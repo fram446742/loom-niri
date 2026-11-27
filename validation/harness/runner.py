@@ -127,7 +127,9 @@ def run_case(case: dict, config: RunConfig) -> dict:
         "machine": config.machine,
         "commit": _git_head(config.repo_root),
         "binary_sha256": None,
+        "binary": None,
         "config_sha256": None,
+        "requires": dict(case.get("requires", {})),
         "environment": report.environment_summary(config.environment),
         "command": list(case.get("command", [])),
         "exit_code": None,
@@ -162,6 +164,15 @@ def run_case(case: dict, config: RunConfig) -> dict:
         report.write_result(result, config.out_dir / "results" / f"{case['id']}.json")
         return result
 
+    missing = [name for name in case.get("dependencies", []) if shutil.which(name) is None]
+    if missing:
+        result["status"] = "skipped"
+        result["message"] = "missing dependency: " + ", ".join(missing)
+        result["duration_seconds"] = round(time.monotonic() - started_monotonic, 3)
+        result["finished_at"] = datetime.now(timezone.utc).isoformat()
+        report.write_result(result, config.out_dir / "results" / f"{case['id']}.json")
+        return result
+
     temp = Path(tempfile.mkdtemp(prefix=f"loom-validation-{case['id']}-")).resolve()
     (temp / ".loom-validation-owner").write_text(f"{case['id']}\n")
     result["temp_dir"] = str(temp)
@@ -173,6 +184,7 @@ def run_case(case: dict, config: RunConfig) -> dict:
         binary = _verify_case_binary(case, config, config.repo_root)
         if binary:
             result["binary_sha256"] = binary["sha256"]
+            result["binary"] = binary
             env["LOOM_TEST_BINARY"] = binary["path"]
             env["LOOM_TEST_BINARY_SHA256"] = binary["sha256"]
             env["LOOM_TEST_BINARY_IDENTITY"] = binary["identity"]

@@ -63,9 +63,11 @@ Exit codes: `0` pass/skip, `1` a case failed or errored, `2` guard/usage refusal
 ## Result record
 
 Every case emits a JSON record with: schema version, case id, feature, layer,
-machine, commit, binary SHA-256, config SHA-256, environment summary, command,
-exit code, assertion list, artifact paths, status, duration, stdout/stderr tails,
-case path, temp dir and timestamps. JUnit is generated from the same records.
+machine, commit, verified binary metadata (path, identity, SHA-256, version,
+commit, dirty state, profile, declared features), config SHA-256, requirements,
+environment summary, command, exit code, assertion list, artifact paths, status,
+duration, stdout/stderr tails, case path, temp dir and timestamps. JUnit is
+generated from the same records.
 Reports are written to `--out` (default: a new `/tmp/loom-validation-report-*`).
 
 The temp directory is kept by default as evidence. Use `--cleanup` only after
@@ -90,8 +92,9 @@ assertions = [
 
 Optional: `timeout_s`, `cwd` (`repo`/`temp`/path), `env` table, `config` path,
 `binary` path, `binary_identity`, `binary_commit`, `binary_profile`,
-`binary_features`, `artifacts`, `requires = { graphical, drm, compositor,
-production, private_bus }`.
+`binary_features`, `dependencies` (executable names checked before the case),
+`artifacts`, `requires = { graphical, drm, compositor, production, private_bus,
+hardware }`. A missing dependency skips the case with an explicit reason.
 
 Placeholders: `${REPO}`, `${TMP}`, `${PYTHON}`, `${BINARY}`. The runner expands
 them after creating the private temp tree. `${BINARY}` is the verified binary

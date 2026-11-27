@@ -1,0 +1,11 @@
+id = "SMOKE-DEPENDENCY-SKIP"
+feature = "infra.execution-guards"
+layer = "static"
+machine = "any"
+description = "A case with an absent required tool is skipped, not run with a partial environment."
+timeout_s = 30
+dependencies = ["loom-validation-definitely-missing-tool"]
+command = ["${PYTHON}", "-c", "print('must not run')"]
+assertions = [
+  { kind = "exit_code", equals = 0 },
+]

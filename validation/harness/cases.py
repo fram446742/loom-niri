@@ -65,8 +65,25 @@ def validate_case(case: dict) -> None:
     if not isinstance(requires, dict):
         raise CaseError(f"{case['id']}: requires must be a table")
     for key in requires:
-        if key not in {"graphical", "drm", "compositor", "production", "private_bus"}:
+        if key not in {
+            "graphical",
+            "drm",
+            "compositor",
+            "production",
+            "private_bus",
+            "hardware",
+        }:
             raise CaseError(f"{case['id']}: unknown requires key {key!r}")
+    if "hardware" in requires and not (
+        isinstance(requires["hardware"], list)
+        and all(isinstance(item, str) for item in requires["hardware"])
+    ):
+        raise CaseError(f"{case['id']}: requires.hardware must be a list of strings")
+    dependencies = case.get("dependencies", [])
+    if not isinstance(dependencies, list) or not all(
+        isinstance(item, str) for item in dependencies
+    ):
+        raise CaseError(f"{case['id']}: dependencies must be a list of strings")
     for assertion in case["assertions"]:
         if "kind" not in assertion:
             raise CaseError(f"{case['id']}: assertion missing kind")

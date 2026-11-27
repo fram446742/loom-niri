@@ -96,6 +96,7 @@ fn main() -> anyhow::Result<()> {
     let mut renderer = unsafe { GlesRenderer::new(context) }.context("creating GlesRenderer")?;
     resources::init(&mut renderer);
     shaders::init(&mut renderer);
+    niri::render_helpers::blend::FrameBlendState::init(&mut renderer);
 
     // Layout setup, mirroring the visual test cases.
     let mut clock = Clock::with_time(Duration::ZERO);

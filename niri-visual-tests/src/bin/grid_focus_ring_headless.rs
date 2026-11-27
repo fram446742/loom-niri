@@ -96,6 +96,7 @@ fn main() -> anyhow::Result<()> {
     let mut renderer = unsafe { GlesRenderer::new(context) }.context("creating GlesRenderer")?;
     resources::init(&mut renderer);
     shaders::init(&mut renderer);
+    niri::render_helpers::blend::FrameBlendState::init(&mut renderer);
 
     // Optional grid focus-ring-width override, in logical pixels.
     // Usage: grid-focus-ring-headless OUT_DIR [none|grow|slide] [GRID_RING_WIDTH]

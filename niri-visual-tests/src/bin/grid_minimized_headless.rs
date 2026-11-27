@@ -103,6 +103,7 @@ fn make_env() -> anyhow::Result<Env> {
     let mut renderer = unsafe { GlesRenderer::new(context) }.context("creating GlesRenderer")?;
     resources::init(&mut renderer);
     shaders::init(&mut renderer);
+    niri::render_helpers::blend::FrameBlendState::init(&mut renderer);
 
     let clock = Clock::with_time(Duration::ZERO);
     let size: Size<i32, Logical> = Size::from((1280, 720));

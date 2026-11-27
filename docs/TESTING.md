@@ -16,9 +16,12 @@ python3 -m validation.harness.selftest
 ```
 
 The result counts in section 1 are the historical 2026-11-25 record and are kept
-for context. The current tree reports 942 workspace tests and 461
-no-default-features tests (2026-11-27); Phase 1 will replace this section with a
-fingerprinted baseline rather than prose counts.
+for context. Phase 1 re-ran the full gate at commit `ad753b89` (2026-11-27):
+`scripts/test-all.sh` passed 54/54, the extras passed 10/10, and the candidate
+JSON/JUnit baseline is recorded in
+[`validation/reports/phase1-2026-11-27.md`](../validation/reports/phase1-2026-11-27.md).
+That baseline is pending review; it has not been copied into
+`validation/baselines/`.
 
 ## 1. Current results (2026-11-25)
 

@@ -48,7 +48,9 @@ def valid_result(case_id: str = "SELFTEST-ONE") -> dict:
         "machine": "test",
         "commit": "0123456789ab",
         "binary_sha256": None,
+        "binary": None,
         "config_sha256": None,
+        "requires": {},
         "environment": {"machine": "test", "kernel": "test-kernel"},
         "command": [PYTHON, "-c", "pass"],
         "exit_code": 0,
@@ -212,6 +214,40 @@ class HarnessSelfTests(unittest.TestCase):
         }
         result = runner.run_case(case, self._config(self.tmp / "fail"))
         self.assertEqual(result["status"], "failed")
+
+    def test_runner_skips_missing_dependency(self) -> None:
+        case = {
+            "id": "SELFTEST-DEPENDENCY",
+            "feature": "infra.execution-guards",
+            "layer": "static",
+            "machine": "any",
+            "description": "self test dependency guard",
+            "dependencies": ["loom-definitely-missing-tool"],
+            "command": [PYTHON, "-c", "print('should not run')"],
+            "assertions": [{"kind": "exit_code", "equals": 0}],
+        }
+        result = runner.run_case(case, self._config(self.tmp / "dependency"))
+        self.assertEqual(result["status"], "skipped")
+        self.assertIn("missing dependency", result["message"])
+
+    def test_runner_records_verified_binary(self) -> None:
+        stub = make_stub(self.tmp / "niri")
+        case = {
+            "id": "SELFTEST-BINARY",
+            "feature": "infra.binary-identity",
+            "layer": "static",
+            "machine": "any",
+            "description": "self test binary metadata",
+            "binary": str(stub),
+            "binary_identity": "niri",
+            "binary_commit": "0123456789ab",
+            "command": [PYTHON, "-c", "print('ok')"],
+            "assertions": [{"kind": "exit_code", "equals": 0}],
+        }
+        result = runner.run_case(case, self._config(self.tmp / "binary"))
+        self.assertEqual(result["status"], "passed")
+        self.assertEqual(result["binary"]["identity"], "niri")
+        self.assertEqual(result["binary"]["commit"], "0123456789ab")
 
     def test_runner_skips_drm_without_authorization(self) -> None:
         case = {

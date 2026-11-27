@@ -13,7 +13,9 @@
     "machine",
     "commit",
     "binary_sha256",
+    "binary",
     "config_sha256",
+    "requires",
     "environment",
     "command",
     "exit_code",
@@ -30,50 +32,259 @@
     "finished_at"
   ],
   "properties": {
-    "schema_version": { "type": "integer", "minimum": 1 },
-    "id": { "type": "string", "pattern": "^[A-Z][A-Z0-9-]{2,64}$" },
-    "feature": { "type": "string", "minLength": 1 },
-    "layer": { "type": "string", "enum": ["static", "unit", "integration", "e2e", "graphics", "hardware", "performance"] },
-    "machine": { "type": "string", "minLength": 1 },
-    "commit": { "type": ["string", "null"] },
-    "binary_sha256": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" },
-    "config_sha256": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" },
+    "schema_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9-]{2,64}$"
+    },
+    "feature": {
+      "type": "string",
+      "minLength": 1
+    },
+    "layer": {
+      "type": "string",
+      "enum": [
+        "static",
+        "unit",
+        "integration",
+        "e2e",
+        "graphics",
+        "hardware",
+        "performance"
+      ]
+    },
+    "machine": {
+      "type": "string",
+      "minLength": 1
+    },
+    "commit": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "binary_sha256": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "config_sha256": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9a-f]{64}$"
+    },
     "environment": {
       "type": "object",
-      "required": ["machine", "kernel"],
+      "required": [
+        "machine",
+        "kernel"
+      ],
       "properties": {
-        "machine": { "type": "string" },
-        "hostname": { "type": ["string", "null"] },
-        "kernel": { "type": ["string", "null"] },
-        "gpus": { "type": "array", "items": { "type": "string" } },
-        "vulkan_devices": { "type": "array", "items": { "type": "object" } },
-        "session": { "type": ["object", "null"] }
+        "machine": {
+          "type": "string"
+        },
+        "hostname": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kernel": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "gpus": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "vulkan_devices": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "session": {
+          "type": [
+            "object",
+            "null"
+          ]
+        }
       }
     },
-    "command": { "type": "array", "minItems": 1, "items": { "type": "string" } },
-    "exit_code": { "type": ["integer", "null"] },
+    "command": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string"
+      }
+    },
+    "exit_code": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
     "assertions": {
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["name", "passed", "details"],
+        "required": [
+          "name",
+          "passed",
+          "details"
+        ],
         "properties": {
-          "name": { "type": "string" },
-          "passed": { "type": "boolean" },
-          "details": { "type": "string" }
+          "name": {
+            "type": "string"
+          },
+          "passed": {
+            "type": "boolean"
+          },
+          "details": {
+            "type": "string"
+          }
         }
       }
     },
-    "artifacts": { "type": "array", "items": { "type": "string" } },
-    "status": { "type": "string", "enum": ["passed", "failed", "error", "skipped"] },
-    "duration_seconds": { "type": "number", "minimum": 0 },
-    "message": { "type": "string" },
-    "stdout_tail": { "type": "string" },
-    "stderr_tail": { "type": "string" },
-    "case_path": { "type": ["string", "null"] },
-    "temp_dir": { "type": ["string", "null"] },
-    "started_at": { "type": "string" },
-    "finished_at": { "type": "string" }
+    "artifacts": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "passed",
+        "failed",
+        "error",
+        "skipped"
+      ]
+    },
+    "duration_seconds": {
+      "type": "number",
+      "minimum": 0
+    },
+    "message": {
+      "type": "string"
+    },
+    "stdout_tail": {
+      "type": "string"
+    },
+    "stderr_tail": {
+      "type": "string"
+    },
+    "case_path": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "temp_dir": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "started_at": {
+      "type": "string"
+    },
+    "finished_at": {
+      "type": "string"
+    },
+    "binary": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "realpath",
+        "identity",
+        "sha256",
+        "version",
+        "commit",
+        "dirty",
+        "profile",
+        "features",
+        "features_source"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "realpath": {
+          "type": "string"
+        },
+        "identity": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "version": {
+          "type": "string"
+        },
+        "commit": {
+          "type": "string"
+        },
+        "dirty": {
+          "type": "boolean"
+        },
+        "profile": {
+          "type": "string"
+        },
+        "features": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "features_source": {
+          "type": "string"
+        }
+      }
+    },
+    "requires": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "graphical": {
+          "type": "boolean"
+        },
+        "drm": {
+          "type": "boolean"
+        },
+        "compositor": {
+          "type": "boolean"
+        },
+        "production": {
+          "type": "boolean"
+        },
+        "private_bus": {
+          "type": "boolean"
+        },
+        "hardware": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
   }
 }

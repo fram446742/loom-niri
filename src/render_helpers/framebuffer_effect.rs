@@ -484,6 +484,7 @@ impl RenderElement<GlesRenderer> for FramebufferEffectElement {
             uniforms
         });
         let uniforms = uniforms.as_ref().map_or(&[][..], |x| &x[..]);
+        crate::audit_texture_program!("postprocess_and_clip", if program.is_some());
 
         let surface_tex_id = self
             .alpha_mask
@@ -719,6 +720,7 @@ impl FramebufferEffectElement {
         // The alpha-mask branch is disabled above, but the program still declares the sampler.
         let surface_tex = surface_fallback.unwrap_or_else(|| texture.clone());
         let textures = [("tex", &texture), ("surface_tex", &surface_tex)];
+        crate::audit_texture_program!("postprocess_and_clip");
 
         frame.render_custom(&program, clamped_dst, damage, &uniforms, &textures, 1.0)
     }

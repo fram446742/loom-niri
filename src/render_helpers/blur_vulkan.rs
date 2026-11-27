@@ -84,6 +84,7 @@ impl VulkanBlur {
         options: BlurOptions,
     ) -> Result<Option<VulkanTexture>, VulkanError> {
         let _span = tracy_client::span!("VulkanBlur::render_in_frame");
+        crate::audit_texture_program!("blur");
 
         // Clone the programs out first: `get_vulkan_frame` borrows the frame and the passes
         // below need it mutably.

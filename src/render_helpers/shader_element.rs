@@ -501,6 +501,23 @@ impl RenderElement<GlesRenderer> for ShaderRenderElement {
             })
             .collect();
 
+        #[cfg(test)]
+        draw_audit::record(draw_audit::DrawRecord {
+            program: self.program,
+            gl_program: Some(if has_debug {
+                shader.0.debug.program
+            } else {
+                shader.0.normal.program
+            }),
+            uniforms: self
+                .additional_uniforms
+                .iter()
+                .chain(&blend_uniforms)
+                .map(|uniform| uniform.name.to_string())
+                .collect(),
+            textures: self.textures.keys().cloned().collect(),
+        });
+
         // render
         let span_loc = smithay::gpu_span_location!("draw shader");
         frame.with_profiled_context(span_loc, move |gl| -> Result<(), GlesError> {
@@ -741,6 +758,17 @@ impl ShaderRenderElement {
             value: CustomUniformValue::Float(self.scale),
         });
 
+        #[cfg(test)]
+        draw_audit::record(draw_audit::DrawRecord {
+            program: self.program,
+            gl_program: None,
+            uniforms: uniforms.iter().map(|u| u.name.to_string()).collect(),
+            textures: textures
+                .iter()
+                .map(|(name, _)| (*name).to_owned())
+                .collect(),
+        });
+
         frame.render_custom(&program, dst, damage, &uniforms, &textures, self.alpha)
     }
 }
@@ -935,5 +963,73 @@ mod vulkan_tests {
             );
             return;
         }
+    }
+}
+
+/// Records a draw with one of the renderer's custom texture programs into the test audit
+/// trail, and compiles to nothing outside of tests.
+#[macro_export]
+macro_rules! audit_texture_program {
+    ($name:literal) => {
+        #[cfg(test)]
+        $crate::render_helpers::shader_element::draw_audit::record_texture_program($name);
+    };
+    ($name:literal, if $cond:expr) => {
+        #[cfg(test)]
+        if $cond {
+            $crate::render_helpers::shader_element::draw_audit::record_texture_program($name);
+        }
+    };
+}
+
+/// Test-only audit trail of the shader draws that a render pass performed.
+#[cfg(test)]
+pub mod draw_audit {
+    use std::cell::RefCell;
+
+    use super::super::shaders::ProgramType;
+
+    #[derive(Debug, Clone)]
+    pub struct DrawRecord {
+        pub program: ProgramType,
+        pub gl_program: Option<u32>,
+        pub uniforms: Vec<String>,
+        pub textures: Vec<String>,
+    }
+
+    thread_local! {
+        static RECORDS: RefCell<Option<Vec<DrawRecord>>> = const { RefCell::new(None) };
+        static TEXTURE_PROGRAMS: RefCell<Option<Vec<&'static str>>> = const { RefCell::new(None) };
+    }
+
+    pub fn start() {
+        RECORDS.with(|records| *records.borrow_mut() = Some(Vec::new()));
+        TEXTURE_PROGRAMS.with(|programs| *programs.borrow_mut() = Some(Vec::new()));
+    }
+
+    pub fn take() -> Vec<DrawRecord> {
+        RECORDS.with(|records| records.borrow_mut().take().unwrap_or_default())
+    }
+
+    pub fn take_texture_programs() -> Vec<&'static str> {
+        TEXTURE_PROGRAMS.with(|programs| programs.borrow_mut().take().unwrap_or_default())
+    }
+
+    pub(super) fn record(record: DrawRecord) {
+        RECORDS.with(|records| {
+            if let Some(records) = &mut *records.borrow_mut() {
+                records.push(record);
+            }
+        });
+    }
+
+    pub fn record_texture_program(name: &'static str) {
+        TEXTURE_PROGRAMS.with(|programs| {
+            if let Some(programs) = &mut *programs.borrow_mut() {
+                if !programs.contains(&name) {
+                    programs.push(name);
+                }
+            }
+        });
     }
 }

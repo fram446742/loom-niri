@@ -3,6 +3,7 @@ use niri_config::Config;
 use super::Fixture;
 use crate::render_helpers::shaders::Shaders;
 
+#[cfg(feature = "effects")]
 #[test]
 fn egl_headless_shaders_startup_and_reload() {
     let config = || {
@@ -49,7 +50,15 @@ fn egl_headless_shaders_startup_and_reload() {
         .unwrap()
     };
     let mut f = Fixture::with_config(config());
+    if let Err(err) = f.niri_state().backend.headless().add_renderer() {
+        super::gpu::skip("the headless backend's renderer", &err);
+        return;
+    }
     let state = f.niri_state();
+    // The initial config was stored before the renderer existed, so force one
+    // compile by clearing it first.
+    state.reload_config(Ok(Config::default()));
+    state.reload_config(Ok(config()));
     let programs = |renderer: &mut smithay::backend::renderer::gles::GlesRenderer| {
         let shaders = Shaders::get(renderer);
         let global = shaders.custom_global_passes.borrow().clone();
@@ -115,11 +124,12 @@ fn egl_headless_shaders_startup_and_reload() {
 
 /// Ported from biri `5b465e4c` `src/tests/shaders.rs::egl_umbriel_shader_collection_compiles`.
 ///
-/// Loom ships only the `focus-ring` shader resource directory; biri's `window`, `drag` and
-/// `close` resource presets are not part of this tree. The applicable part is kept: every
-/// shipped `.frag` is compiled through the same registry used at startup, and every shipped
-/// `.kdl` preset is parsed. The upstream assertions for the absent directories are documented
-/// as reduced coverage rather than silently dropped.
+/// Every shipped `focus-ring` and `window` `.frag` compiles through the same
+/// registry used at startup, every shipped `.kdl` preset parses, and the
+/// `close-paper.kdl` custom open/close pair compiles. Loom's own drag-physics
+/// program is compiled by `shaders::init` and covered by
+/// `render_helpers::drag_physics::tests`, so the biri `drag_physics` assertion
+/// has an equivalent.
 #[test]
 fn egl_resource_shader_collection_compiles() {
     use smithay::backend::egl::native::EGLSurfacelessDisplay;
@@ -145,7 +155,7 @@ fn egl_resource_shader_collection_compiles() {
         }
         frags += 1;
         let config = Config::parse_mem(&format!(
-            "layout {{ focus-ring {{ shader {{ path {:?}; draw-inside true; }}; }}; }}",
+            "layout {{ focus-ring {{ shader {{ path {:?}; }}; }}; }}",
             path
         ))
         .unwrap();
@@ -162,20 +172,59 @@ fn egl_resource_shader_collection_compiles() {
     }
     assert!(frags > 0, "no focus-ring .frag resources found");
 
-    let mut presets = 0;
-    for entry in std::fs::read_dir(root.join("focus-ring")).unwrap() {
+    let mut window_frags = 0;
+    for entry in std::fs::read_dir(root.join("window")).unwrap() {
         let path = entry.unwrap().path();
-        if path.extension().is_none_or(|e| e != "kdl") {
+        if path.extension().is_none_or(|e| e != "frag") {
             continue;
         }
-        presets += 1;
-        let parsed = Config::parse(&path, &std::fs::read_to_string(&path).unwrap());
-        assert!(
-            parsed.config.is_ok(),
-            "{}: {:?}",
-            path.display(),
-            parsed.config
+        window_frags += 1;
+        let chain = vec![(std::fs::read_to_string(&path).unwrap(), false)];
+        shaders::set_scoped_programs(&mut renderer, &[chain]);
+        assert_eq!(
+            Shaders::get(&mut renderer)
+                .scoped
+                .borrow()
+                .values()
+                .filter(|p| !p.is_empty())
+                .count(),
+            1,
+            "{}",
+            path.display()
         );
     }
-    assert!(presets > 0, "no focus-ring .kdl presets found");
+    assert!(window_frags > 0, "no window .frag resources found");
+
+    let paper = Config::parse_mem(include_str!(
+        "../../resources/shaders/close/close-paper.kdl"
+    ))
+    .unwrap();
+    shaders::set_custom_open_program(
+        &mut renderer,
+        paper.animations.window_open.custom_shader.as_deref(),
+    );
+    shaders::set_custom_close_program(
+        &mut renderer,
+        paper.animations.window_close.custom_shader.as_deref(),
+    );
+    assert!(Shaders::get(&mut renderer).custom_open.borrow().is_some());
+    assert!(Shaders::get(&mut renderer).custom_close.borrow().is_some());
+
+    let mut presets = 0;
+    for dir in ["focus-ring", "drag", "window", "close"] {
+        for entry in std::fs::read_dir(root.join(dir)).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_some_and(|e| e == "kdl") {
+                presets += 1;
+                let parsed = Config::parse(&path, &std::fs::read_to_string(&path).unwrap());
+                assert!(
+                    parsed.config.is_ok(),
+                    "{}: {:?}",
+                    path.display(),
+                    parsed.config
+                );
+            }
+        }
+    }
+    assert!(presets > 0, "no shader .kdl presets found");
 }

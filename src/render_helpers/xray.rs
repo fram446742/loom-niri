@@ -545,6 +545,7 @@ impl RenderElement<smithay::backend::renderer::gles::GlesRenderer> for XrayEleme
             })?;
         }
 
+        crate::audit_texture_program!("postprocess_and_clip", if self.program.is_some());
         let result = frame.render_texture_from_to(
             &texture,
             src,

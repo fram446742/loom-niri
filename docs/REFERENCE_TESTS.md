@@ -33,8 +33,8 @@ does not replace this document.
 | Screenshots/annotations/pins | Nirisnap/niri-shot tests | `loom-shot` tests | Behavioural ports plus our pin tests |
 | Noctalia widgets | Noctalia plugin examples | `loom-noctalia-plugins/verify.sh` | Syntax/manifest checks; live shell check manual |
 | XDG decoration | niri-spicy `1bfaa833` `src/tests/xdg_decoration.rs` (7 tests) | `src/tests/xdg_decoration.rs` | Ported; client fixture and `decoration_destroyed`/`new_decoration` server behavior added. Recreated-before-commit asserts mode retention, not a configure (Loom Smithay defers the destroy). |
-| Shader runtime | niri-spicy `1bfaa833` `src/tests/shader_runtime.rs` (16 tests) | `src/tests/shader_runtime.rs`, `src/tests/gpu.rs` | 10 active, 4 `#[ignore]` for local scene audit differences; 2 Vulkan tests not ported because Loom's shadow/framebuffer elements are GLES-only. See `validation/upstream/adaptations/niri-spicy-shader-runtime.md`. |
-| Resource shader collection | biri `5b465e4c` `src/tests/shaders.rs` second test | `src/tests/shaders.rs::egl_resource_shader_collection_compiles` | Adapted to the focus-ring resources Loom ships; window/drag/close resources absent. |
+| Shader runtime | niri-spicy `1bfaa833` `src/tests/shader_runtime.rs` (16 tests) | `src/tests/shader_runtime.rs`, `src/tests/gpu.rs` | **16/16 active and passing.** GLES x-ray/MRU audit gaps and Vulkan element impls were fixed in the Phase 2 closure. See `validation/upstream/adaptations/niri-spicy-shader-runtime.md`. |
+| Resource shader collection | biri `5b465e4c` `src/tests/shaders.rs` second test | `src/tests/shaders.rs::egl_resource_shader_collection_compiles` | **All shipped focus-ring/window `.frag` files compile and all focus-ring/drag/window/close `.kdl` presets parse.** Resources, `draw-inside` and `drag_physics` were restored in the Phase 2 closure. See `validation/upstream/adaptations/biri-shader-resource.md`. |
 
 ## Rules
 

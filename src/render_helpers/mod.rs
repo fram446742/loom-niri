@@ -41,6 +41,7 @@ pub mod damage;
 pub mod debug;
 #[cfg(feature = "effects")]
 pub mod decoration_light;
+pub mod drag_physics;
 pub mod effect_buffer;
 pub mod framebuffer_effect;
 #[cfg(feature = "effects")]

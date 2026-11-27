@@ -400,7 +400,7 @@ impl<W: LayoutElement> GridOverview<W> {
                 0.,
                 1.,
                 0.,
-                self.options.animations.window_movement.0,
+                self.options.animations.window_movement.anim,
             ));
         }
         self.layout = new_layout;
@@ -1169,7 +1169,7 @@ impl<W: LayoutElement> GridOverview<W> {
         // with it instead.
         let grows_in = self.open && self.tab_indicators_laid_out;
         self.tab_indicators_laid_out = self.open;
-        let movement = self.options.animations.window_movement.0;
+        let movement = self.options.animations.window_movement.anim;
 
         let mut old = std::mem::take(&mut self.tab_indicators);
         for target in targets {

@@ -6982,7 +6982,7 @@ fn grid_retarget_during_spring_overshoot_doesnt_jump() {
     use super::grid_overview::{GridItem, GridOverview, GridSource};
 
     let mut options = Options::default();
-    options.animations.window_movement.0 = niri_config::Animation {
+    options.animations.window_movement.anim = niri_config::Animation {
         off: false,
         kind: Kind::Spring(SpringParams {
             damping_ratio: 0.3,
@@ -8394,7 +8394,7 @@ fn grid_cross_workspace_move_uses_workspace_switch_animation_for_fly_in() {
         duration_ms: 1000,
         curve: Curve::Linear,
     });
-    options.animations.window_movement.0.kind = Kind::Easing(EasingParams {
+    options.animations.window_movement.anim.kind = Kind::Easing(EasingParams {
         duration_ms: 1,
         curve: Curve::Linear,
     });
@@ -9930,7 +9930,7 @@ fn removing_active_middle_column_uses_window_movement_for_left_refill() {
         duration_ms: 100,
         curve: Curve::EaseOutExpo,
     });
-    options.animations.window_movement.0.kind = Kind::Easing(EasingParams {
+    options.animations.window_movement.anim.kind = Kind::Easing(EasingParams {
         duration_ms: 1000,
         curve: Curve::Linear,
     });

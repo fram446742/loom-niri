@@ -1,7 +1,7 @@
 # Baselines
 
-No approved baseline is stored yet. Phase 1 will create the first one at a
-pinned commit.
+Approved baseline: [`A/ad753b8908f613c2ee6e6194f47a09fb8c8fd0d0/`](A/ad753b8908f613c2ee6e6194f47a09fb8c8fd0d0/)
+(2026-11-27, 64/64 checks; see its `README.md`).
 
 Baseline rules:
 

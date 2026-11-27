@@ -1,0 +1,67 @@
+commit ad753b8908f613c2ee6e6194f47a09fb8c8fd0d0
+work /var/tmp/loom-phase1-baseline
+total=64 passed=64 failed=0 skipped=0
+PASSED  root-fmt                                      1.00s
+PASSED  root-tests                                 (942 tests)   40.00s
+PASSED  minimal-tests                              (461 tests)   28.00s
+PASSED  niri-ipc-clap                              (8 tests)    0.00s
+PASSED  visual-tests-build                           15.00s
+PASSED  root-clippy                                   7.00s
+PASSED  check-feature-agent                           3.00s
+PASSED  check-feature-effects                         3.00s
+PASSED  check-feature-navigation                      2.00s
+PASSED  check-feature-cursor                          3.00s
+PASSED  check-feature-kde                             3.00s
+PASSED  check-feature-dbus                            3.00s
+PASSED  check-feature-systemd                         3.00s
+PASSED  check-feature-xdp-gnome-screencast            4.00s
+PASSED  check-feature-vulkan                          3.00s
+PASSED  check-full-explicit                           4.00s
+PASSED  loom-companion-fmt                            0.00s
+PASSED  loom-companion-tests                       (230 tests)    1.00s
+PASSED  loom-companion-clippy                         0.00s
+PASSED  loom-portal-fmt                               0.00s
+PASSED  loom-portal-tests                          (42 tests)    0.00s
+PASSED  loom-portal-clippy                            0.00s
+PASSED  loom-monitor-fmt                              1.00s
+PASSED  loom-monitor-tests                         (90 tests)    0.00s
+PASSED  loom-monitor-clippy                           0.00s
+PASSED  loom-session-fmt                              0.00s
+PASSED  loom-session-tests                         (54 tests)    0.00s
+PASSED  loom-session-clippy                           0.00s
+PASSED  loom-shot-fmt                                 0.00s
+PASSED  loom-shot-tests                            (132 tests)    1.00s
+PASSED  loom-shot-clippy                              0.00s
+PASSED  loom-wallpaper-fmt                            0.00s
+PASSED  loom-wallpaper-tests                       (56 tests)    0.00s
+PASSED  loom-wallpaper-clippy                         0.00s
+PASSED  loom-settings-fmt                             0.00s
+PASSED  loom-settings-tests                        (98 tests)    1.00s
+PASSED  loom-settings-clippy                          0.00s
+PASSED  loom-audio-fmt                                0.00s
+PASSED  loom-audio-tests                           (54 tests)    0.00s
+PASSED  loom-audio-clippy                             0.00s
+PASSED  loom-sidepanels-fmt                           0.00s
+PASSED  loom-sidepanels-tests                      (71 tests)    0.00s
+PASSED  loom-sidepanels-clippy                        0.00s
+PASSED  loom-tui-fmt                                  0.00s
+PASSED  loom-tui-tests                             (3 tests)    0.00s
+PASSED  loom-tui-clippy                               0.00s
+PASSED  sidepanels-stack-fmt                          0.00s
+PASSED  sidepanels-stack-tests                     (104 tests)    0.00s
+PASSED  sidepanels-stack-clippy                       0.00s
+PASSED  packaging-verify                              0.00s
+PASSED  completions-check                             0.00s
+PASSED  noctalia-plugins                              0.00s
+PASSED  nsticky-tests                              (473 tests)    2.00s
+PASSED  nsticky-fmt                                   0.00s
+PASSED  smithay-tests                              (204 tests)    2.94s
+PASSED  smithay-renderer-vulkan-check                 0.05s
+PASSED  floating-raise-headless                       0.30s
+PASSED  grid-focus-ring-headless                      0.67s
+PASSED  grid-issues-headless                          0.42s
+PASSED  grid-layout-headless                          0.14s
+PASSED  grid-minimized-headless                       0.48s
+PASSED  grid-move-headless                            0.45s
+PASSED  grid-tabs-headless                            0.27s
+PASSED  grid-timing-headless                          0.25s

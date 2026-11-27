@@ -14,3 +14,22 @@ Every case must reference an existing feature id in
 
 Do not add a case that uses `~/.config/niri`, a production socket or a
 system-installed binary. The guards are tested in `smoke/`.
+
+## Headless cases
+
+`headless/` starts a real Loom compositor with `NIRI_BACKEND=headless` and real
+`foot` clients through `validation/probes/headless_session.py`. Run them with a
+verified build:
+
+```sh
+PATH=/path/to/companion/bin:/path/to/tool/bin:$PATH \
+python3 -m validation.harness.cli run-suite \
+  --case-dir validation/cases/headless --out /tmp/loom-phase3 --machine A \
+  --binary /path/to/target/debug/loom-niri
+```
+
+`identity/` contains the `niri` argv[0] variant; run it separately with a
+symlink named `niri` because the identity is selected from the invoked name.
+The probe requires `foot` for client tests and finds `loom-companion`,
+`loomctl`, `loom-monitor`, `loom-session` and `loom-tui` on `PATH` for the
+integration cases; their hashes are recorded in the result.

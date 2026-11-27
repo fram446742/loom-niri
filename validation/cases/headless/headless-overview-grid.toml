@@ -1,0 +1,17 @@
+id = "HEADLESS-OVERVIEW-GRID"
+feature = "ux.grid-overview"
+layer = "e2e"
+machine = "A"
+description = "Open and close the overview via IPC, then open the grid overview and prove the rendered screen changes before closing it."
+timeout_s = 120
+binary = "loom-niri"
+binary_identity = "loom-niri"
+binary_profile = "debug"
+command = ["${PYTHON}", "validation/probes/headless_session.py", "overview", "--binary", "${BINARY}", "--work", "${TMP}"]
+assertions = [
+  { kind = "exit_code", equals = 0 },
+  { kind = "json_path_equals", path = "status", equals = "passed" },
+  { kind = "json_path_equals", path = "scenario", equals = "overview" },
+  { kind = "json_path_equals", path = "observations.opened.is_open", equals = true },
+]
+artifacts = ["${TMP}/overview-base.png", "${TMP}/overview-grid.png"]

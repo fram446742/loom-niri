@@ -26,6 +26,7 @@ class RunConfig:
     allow_production: bool = False
     allow_system_binary: bool = False
     allow_dirty_binary: bool = False
+    binary_override: Path | None = None
     cleanup: bool = False
     environment: dict = field(default_factory=dict)
 
@@ -87,10 +88,10 @@ def _guard_case(case: dict, config: RunConfig) -> None:
 
 
 def _verify_case_binary(case: dict, config: RunConfig, repo: Path) -> dict | None:
-    raw = case.get("binary")
+    raw = config.binary_override or case.get("binary")
     if not raw:
         return None
-    path = _expand_path(raw, repo, Path("/nonexistent"))
+    path = Path(raw).absolute() if config.binary_override else _expand_path(raw, repo, Path("/nonexistent"))
     identity = case.get("binary_identity")
     expected_commit = case.get("binary_commit") or _git_head(repo)
     expected_profile = case.get("binary_profile")
@@ -173,7 +174,10 @@ def run_case(case: dict, config: RunConfig) -> dict:
         report.write_result(result, config.out_dir / "results" / f"{case['id']}.json")
         return result
 
-    temp = Path(tempfile.mkdtemp(prefix=f"loom-validation-{case['id']}-")).resolve()
+    # Keep the private tree under a short path: compositor IPC sockets have a
+    # 108-byte sun_path limit and a deep TMPDIR can make the bind fail.
+    temp_root = Path("/tmp") if Path("/tmp").is_dir() else None
+    temp = Path(tempfile.mkdtemp(prefix=f"loom-validation-{case['id']}-", dir=temp_root)).resolve()
     (temp / ".loom-validation-owner").write_text(f"{case['id']}\n")
     result["temp_dir"] = str(temp)
     timed_out = False

@@ -38,6 +38,13 @@ python3 -m validation.harness.cli run-suite \
   --case-dir validation/cases/smoke \
   --out /tmp/loom-validation-smoke --machine A
 
+# Phase 3 headless E2E (verified build from a clean checkout)
+PATH=/path/to/companion/bin:/path/to/tool/bin:$PATH \
+python3 -m validation.harness.cli run-suite \
+  --case-dir validation/cases/headless \
+  --out /tmp/loom-phase3-headless --machine A \
+  --binary /path/to/target/debug/loom-niri
+
 # Fingerprint (standalone; can be piped over SSH)
 python3 validation/harness/fingerprint.py --machine A --out /tmp/loom-fp-A.json
 python3 validation/harness/fingerprint.py --machine A --light
@@ -71,7 +78,9 @@ generated from the same records.
 Reports are written to `--out` (default: a new `/tmp/loom-validation-report-*`).
 
 The temp directory is kept by default as evidence. Use `--cleanup` only after
-review; it verifies the owner marker and path before removing anything.
+review; it verifies the owner marker and path before removing anything. The
+runner keeps the private tree under `/tmp` so compositor IPC socket paths stay
+below the 108-byte `sun_path` limit.
 
 ## Case format
 

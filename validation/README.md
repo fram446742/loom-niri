@@ -43,7 +43,8 @@ PATH=/path/to/companion/bin:/path/to/tool/bin:$PATH \
 python3 -m validation.harness.cli run-suite \
   --case-dir validation/cases/headless \
   --out /tmp/loom-phase3-headless --machine A \
-  --binary /path/to/target/debug/loom-niri
+  --binary /path/to/target/debug/loom-niri \
+  --binary-commit <commit>
 
 # Fingerprint (standalone; can be piped over SSH)
 python3 validation/harness/fingerprint.py --machine A --out /tmp/loom-fp-A.json

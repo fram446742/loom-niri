@@ -112,3 +112,70 @@ fn egl_headless_shaders_startup_and_reload() {
     assert!(cleared.1.is_empty());
     assert!(cleared.2.is_empty());
 }
+
+/// Ported from biri `5b465e4c` `src/tests/shaders.rs::egl_umbriel_shader_collection_compiles`.
+///
+/// Loom ships only the `focus-ring` shader resource directory; biri's `window`, `drag` and
+/// `close` resource presets are not part of this tree. The applicable part is kept: every
+/// shipped `.frag` is compiled through the same registry used at startup, and every shipped
+/// `.kdl` preset is parsed. The upstream assertions for the absent directories are documented
+/// as reduced coverage rather than silently dropped.
+#[test]
+fn egl_resource_shader_collection_compiles() {
+    use smithay::backend::egl::native::EGLSurfacelessDisplay;
+    use smithay::backend::egl::{EGLContext, EGLDisplay};
+    use smithay::backend::renderer::gles::GlesRenderer;
+
+    use crate::render_helpers::shaders;
+
+    let mut renderer = unsafe {
+        let display = EGLDisplay::new(EGLSurfacelessDisplay).unwrap();
+        GlesRenderer::new(EGLContext::new(&display).unwrap()).unwrap()
+    };
+    crate::render_helpers::resources::init(&mut renderer);
+    shaders::init(&mut renderer);
+    crate::render_helpers::blend::FrameBlendState::init(&mut renderer);
+
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/shaders");
+    let mut frags = 0;
+    for entry in std::fs::read_dir(root.join("focus-ring")).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|e| e != "frag") {
+            continue;
+        }
+        frags += 1;
+        let config = Config::parse_mem(&format!(
+            "layout {{ focus-ring {{ shader {{ path {:?}; draw-inside true; }}; }}; }}",
+            path
+        ))
+        .unwrap();
+        shaders::set_decoration_programs(&mut renderer, &config);
+        let key = config.layout.focus_ring.shader.unwrap().key().unwrap();
+        assert!(
+            Shaders::get(&mut renderer)
+                .decorations
+                .borrow()
+                .contains_key(&key),
+            "{}",
+            path.display()
+        );
+    }
+    assert!(frags > 0, "no focus-ring .frag resources found");
+
+    let mut presets = 0;
+    for entry in std::fs::read_dir(root.join("focus-ring")).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|e| e != "kdl") {
+            continue;
+        }
+        presets += 1;
+        let parsed = Config::parse(&path, &std::fs::read_to_string(&path).unwrap());
+        assert!(
+            parsed.config.is_ok(),
+            "{}: {:?}",
+            path.display(),
+            parsed.config
+        );
+    }
+    assert!(presets > 0, "no focus-ring .kdl presets found");
+}

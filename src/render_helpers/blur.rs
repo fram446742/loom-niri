@@ -170,6 +170,7 @@ impl Blur {
     ) -> anyhow::Result<GlesTexture> {
         let _span = tracy_client::span!("Blur::render");
         trace!("rendering blur");
+        crate::audit_texture_program!("blur");
 
         ensure!(
             renderer.context_id() == self.renderer_context_id,

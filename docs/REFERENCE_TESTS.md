@@ -18,7 +18,7 @@ does not replace this document.
 | Overview focus-ring/shadow overrides | demoji `36f6868f` config test | `niri-config/src/lib.rs::reference_test_ports` | Ported (config level) |
 | Focused-workspace-only decorations | demoji `41022fe2` | covered indirectly by layout render tests | No dedicated reference test |
 | Sticky focus switching/centering | biri `699e508b` (2 tests) | `layout/tests.rs::sticky_*` | Ported; the centering test is adapted to our `TestWindow` |
-| Carousel pointer warp | biri `87b37916` `src/tests/carousel.rs` | none | Not ported: depends on biri-only fixture helpers (`move_cursor`, visual rectangle). The handler is exercised by session tests, not by a reference port. |
+| Carousel pointer warp | biri `87b37916` `src/tests/carousel.rs` (4 tests) | `src/tests/carousel.rs` | Ported in Phase 2; porting exposed and fixed the Return-in-lens dispatch ordering. |
 | Spawn floating at cursor | Naxdy `be7586dc` | none | The reference only updated call sites; it has no behavioural test |
 | Blur brightness/contrast | Naxdy `5059f785` | `niri-config` config test | Config covered; reference had no render test |
 | Window groups/tabbed tiles | Naxdy `src/layout/tests/animations.rs` group tests | `layout/tests/animations.rs` (`appear_group_indicator`, `move_window_into_and_out_of_group_*`) plus `layout/tests.rs` model/geometry tests | Animation ops ported; exact pixel snapshots adapted because our tabs reserve a title band and normalise position |
@@ -32,6 +32,9 @@ does not replace this document.
 | Audio routing | PWSW tests | `loom-audio` tests | Behavioural ports |
 | Screenshots/annotations/pins | Nirisnap/niri-shot tests | `loom-shot` tests | Behavioural ports plus our pin tests |
 | Noctalia widgets | Noctalia plugin examples | `loom-noctalia-plugins/verify.sh` | Syntax/manifest checks; live shell check manual |
+| XDG decoration | niri-spicy `1bfaa833` `src/tests/xdg_decoration.rs` (7 tests) | `src/tests/xdg_decoration.rs` | Ported; client fixture and `decoration_destroyed`/`new_decoration` server behavior added. Recreated-before-commit asserts mode retention, not a configure (Loom Smithay defers the destroy). |
+| Shader runtime | niri-spicy `1bfaa833` `src/tests/shader_runtime.rs` (16 tests) | `src/tests/shader_runtime.rs`, `src/tests/gpu.rs` | 10 active, 4 `#[ignore]` for local scene audit differences; 2 Vulkan tests not ported because Loom's shadow/framebuffer elements are GLES-only. See `validation/upstream/adaptations/niri-spicy-shader-runtime.md`. |
+| Resource shader collection | biri `5b465e4c` `src/tests/shaders.rs` second test | `src/tests/shaders.rs::egl_resource_shader_collection_compiles` | Adapted to the focus-ring resources Loom ships; window/drag/close resources absent. |
 
 ## Rules
 

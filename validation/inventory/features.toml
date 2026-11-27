@@ -106,13 +106,13 @@ id = "render.shaders"
 name = "Global/region/window/output/focus-ring shader scopes, multipass, feedback, presets, reload"
 source = "biri 5b465e4c"
 implementation = ["src/render_helpers/shaders", "src/render_helpers/global_shader_element.rs", "src/render_helpers/scoped_shader_element.rs", "niri-config/src/{global,region,window,output,decoration}_shader.rs"]
-local_tests = ["src/tests/shaders.rs (1)", "niri-config shader modules (~40)"]
+local_tests = ["src/tests/shaders.rs (2)", "src/tests/shader_runtime.rs (10 active, 4 ignored)", "niri-config shader modules (~40)"]
 upstream_tests = ["biri src/tests/shaders.rs (2)", "niri-spicy src/tests/shader_runtime.rs (16, not ported)"]
 layers = ["unit", "graphics"]
 machines = ["A", "B"]
 acceptance = ["A5"]
 status = "TESTS_IDENTIFIED"
-limitations = ["16 shader-runtime tests and one biri shader test are not ported."]
+limitations = ["Shader-runtime: 4 scene tests ignored for a local audit gap; 2 Vulkan element tests not ported because Loom's shadow/framebuffer elements are GLES-only. The biri resource test is adapted to focus-ring resources."]
 
 [[features]]
 id = "render.blur-liquid"
@@ -137,6 +137,19 @@ layers = ["unit", "graphics"]
 machines = ["A", "B"]
 acceptance = ["A5", "A12"]
 status = "TESTS_IDENTIFIED"
+
+[[features]]
+id = "render.xdg-decoration"
+name = "XDG decoration negotiation (zxdg-decoration v2)"
+source = "niri-spicy 1bfaa833"
+implementation = ["src/handlers/xdg_shell.rs", "src/tests/client.rs"]
+local_tests = ["src/tests/xdg_decoration.rs (7)"]
+upstream_tests = ["niri-spicy src/tests/xdg_decoration.rs (7)"]
+layers = ["unit", "integration"]
+machines = ["A", "B"]
+acceptance = ["A10"]
+status = "TESTS_IDENTIFIED"
+limitations = ["Loom's Smithay defers decoration destroy to the next commit; the recreated-before-commit test asserts mode retention rather than a configure."]
 
 [[features]]
 id = "render.elastic-drag"
@@ -204,12 +217,12 @@ id = "present.pointer-warp"
 name = "wp_pointer_warp_v1"
 source = "urayde 80e0f89"
 implementation = ["src/protocols", "src/input", "src/niri.rs"]
-local_tests = []
-layers = ["integration", "e2e"]
+local_tests = ["src/tests/carousel.rs pointer-warp assertions"]
+layers = ["unit", "integration", "e2e"]
 machines = ["A", "B"]
 acceptance = ["A11"]
-status = "REQUIRES_MANUAL_VALIDATION"
-limitations = ["No dedicated local or upstream test was identified."]
+status = "TESTS_IDENTIFIED"
+limitations = ["Carousel confirmation/warp is covered; pointer-lock warp remains manual."]
 
 [[features]]
 id = "present.multi-gpu"
@@ -337,13 +350,13 @@ id = "outputs.carousel"
 name = "Carousel overview and dynamic overview zoom"
 source = "biri 5b465e4c"
 implementation = ["src/layout/grid_overview.rs", "src/layout", "src/ui"]
-local_tests = ["grid visual binaries; no carousel test"]
+local_tests = ["src/tests/carousel.rs (4)", "grid visual binaries"]
 upstream_tests = ["biri src/tests/carousel.rs (4, not ported)"]
 layers = ["unit", "graphics", "e2e"]
 machines = ["A", "B"]
 acceptance = ["A10"]
 status = "TESTS_IDENTIFIED"
-limitations = ["Four biri carousel tests are not ported; pointer-warp interaction is manual."]
+limitations = ["Four biri carousel tests are ported; the Return-in-lens dispatch ordering was fixed by the port."]
 
 [[features]]
 id = "outputs.multi-monitor"

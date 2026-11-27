@@ -117,6 +117,7 @@ impl GradientFadeTextureRenderElement {
         let mut uniforms = vec![Uniform::new("cutoff", self.cutoff)];
         uniforms.extend(FrameBlendState::uniforms(frame));
         let saved = frame.take_tex_program_override();
+        crate::audit_texture_program!("gradient_fade");
         frame.override_default_tex_program(self.program.0.clone(), uniforms);
         let res = frame.render_texture_from_to(
             texture,

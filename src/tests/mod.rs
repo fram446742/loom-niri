@@ -2,11 +2,15 @@ use fixture::Fixture;
 
 mod client;
 mod fixture;
+mod gpu;
 mod server;
+mod shader_runtime;
 mod test_input_backend;
 
 mod animations;
 mod binds;
+#[cfg(feature = "navigation")]
+mod carousel;
 mod color_management;
 mod commit_timing;
 mod confine_mouse;
@@ -34,3 +38,4 @@ mod transactions;
 mod virtual_output;
 mod virtual_pointer;
 mod window_opening;
+mod xdg_decoration;

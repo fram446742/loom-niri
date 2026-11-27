@@ -904,6 +904,22 @@ impl State {
                     )
                 };
 
+                // Enter on the settled-remote carousel lens confirms the jump to that
+                // output's currently-focused window, same as clicking the lens. This takes
+                // priority over the hardcoded Return -> ToggleOverview overview bind, which
+                // would otherwise close the overview back onto the host output.
+                if let ShouldInterceptResult::InterceptAndHandle(bind) = &res {
+                    if bind.key.trigger == Trigger::Keysym(Keysym::Return)
+                        && hardcoded_overview_binds().any(|b| b == bind)
+                        && this.niri.layout.in_carousel_lens()
+                    {
+                        this.confirm_carousel_focus_jump(None);
+                        // FIXME: granular.
+                        this.niri.queue_redraw_all();
+                        return ShouldInterceptResult::InterceptOnly;
+                    }
+                }
+
                 if res.should_forward() {
                     if pressed && this.handle_focus_on_type_in_overview(modified) {
                         // Update keyboard focus right away so that input_forward() below
@@ -935,20 +951,6 @@ impl State {
                     if matches!(res, ShouldInterceptResult::Forward) {
                         // If we didn't find any bind, try other hardcoded keys.
                         if pressed {
-                            // Enter on the settled-remote carousel lens confirms the jump to
-                            // that output's focused window, taking priority over the regular
-                            // Escape/Return -> ToggleOverview hardcoded bind.
-                            if raw_sym == Some(Keysym::Return)
-                                && this.niri.keyboard_focus.is_overview()
-                                && this.niri.layout.in_carousel_lens()
-                            {
-                                this.confirm_carousel_focus_jump(None);
-                                // FIXME: granular.
-                                this.niri.queue_redraw_all();
-                                this.niri.suppressed_keys.insert(key_code);
-                                return ShouldInterceptResult::InterceptOnly;
-                            }
-
                             let hardcoded_bind = raw_sym.and_then(|raw| {
                                 hardcoded_grid_or_overview_bind(
                                     raw,

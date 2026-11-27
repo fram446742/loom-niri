@@ -661,6 +661,7 @@ impl XrayElement {
             .and_then(|mask| mask.texture.as_vulkan());
         let surface_tex = mask_texture.or(black_texture.as_ref()).unwrap_or(&texture);
         let textures = [("tex", &texture), ("surface_tex", surface_tex)];
+        crate::audit_texture_program!("postprocess_and_clip");
 
         frame.render_custom(&program, dst, damage, &uniforms, &textures, 1.0)
     }

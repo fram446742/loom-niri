@@ -44,6 +44,11 @@ where
     type NiriError = R::Error;
 }
 
+/// Marker for renderers that can render into their own offscreen target.
+pub trait NiriCaptureRenderer: NiriRenderer {}
+
+impl<R: NiriRenderer> NiriCaptureRenderer for R {}
+
 /// Trait for getting the underlying `GlesRenderer`, if any.
 ///
 /// Returns `None` for the Vulkan renderer; GLES-specific functionality (custom

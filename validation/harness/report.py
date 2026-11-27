@@ -20,6 +20,14 @@ def validate_result(result: dict, path: Path = SCHEMA_PATH) -> list[str]:
     return schema_module.validate(result, load_schema(path))
 
 
+def validate_results(results: list[dict], path: Path = SCHEMA_PATH) -> list[str]:
+    schema = load_schema(path)
+    errors: list[str] = []
+    for index, result in enumerate(results):
+        errors.extend(f"[{index}] {error}" for error in schema_module.validate(result, schema))
+    return errors
+
+
 def environment_summary(fingerprint: dict) -> dict:
     return {
         "machine": fingerprint.get("machine"),

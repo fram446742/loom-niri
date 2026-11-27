@@ -595,14 +595,37 @@ mod tests {
         }
     }
 
+    // Golden-image EGL test. It runs in a child process because Mesa's
+    // surfaceless EGL state is shared within a test binary; running it beside
+    // the other GPU tests made the repeated draw flaky. The z-order half is
+    // also covered by
+    // `layout::tests::egl_decoration_light_precedes_floating_and_tiled_content`.
     #[test]
     #[cfg(feature = "effects")]
-    // Golden-image test: it depends on global EGL/shader-registry warm-up state shared by the
-    // lib test binary, so it is order-dependent when the whole suite runs. `cargo test -p niri
-    // --lib focus_ring` passes; the z-order half is covered by
-    // `layout::tests::egl_decoration_light_precedes_floating_and_tiled_content`.
-    #[ignore = "order-dependent golden-image EGL test; run with --lib focus_ring"]
     fn egl_decoration_light_spills_onto_window_content() {
+        const CHILD: &str = "LOOM_EGL_LIGHT_ISOLATED_CHILD";
+        if std::env::var_os(CHILD).is_none() {
+            let exe = std::env::current_exe().expect("current test binary");
+            let output = std::process::Command::new(exe)
+                .arg("--exact")
+                .arg("layout::focus_ring::tests::egl_decoration_light_spills_onto_window_content")
+                .arg("--test-threads=1")
+                .env(CHILD, "1")
+                .output()
+                .expect("spawn isolated EGL test");
+            assert!(
+                output.status.success(),
+                "isolated EGL test failed\nstdout:\n{}\nstderr:\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
+        egl_decoration_light_spills_onto_window_content_body();
+    }
+
+    #[cfg(feature = "effects")]
+    fn egl_decoration_light_spills_onto_window_content_body() {
         let _egl = crate::EGL_TEST_LOCK
             .lock()
             .unwrap_or_else(|e| e.into_inner());

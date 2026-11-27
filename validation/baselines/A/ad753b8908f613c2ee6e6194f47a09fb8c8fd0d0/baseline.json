@@ -1,0 +1,2090 @@
+{
+  "campaign": "phase1-baseline",
+  "cargo_target_dir": "/var/tmp/loom-phase1-baseline/target",
+  "commit": "ad753b8908f613c2ee6e6194f47a09fb8c8fd0d0",
+  "commit_short": "ad753b8908f6",
+  "environment": {
+    "cpu": {
+      "count": 32,
+      "model": "AMD Ryzen 9 9950X3D 16-Core Processor"
+    },
+    "drivers": {
+      "gtk4": "1:4.24.2-1.1",
+      "libadwaita": "1:1.10.0-1.1",
+      "libdrm": "2.4.134-1.1",
+      "mesa": "3:26.3.1-5",
+      "pipewire": "1:1.6.12-1",
+      "vulkan-radeon": "3:26.3.1-5",
+      "wayland": "1.26.0-1.1"
+    },
+    "drm": {
+      "cards": [
+        {
+          "device": "0x13c0",
+          "driver": "amdgpu",
+          "name": "card0",
+          "vendor": "0x1002"
+        },
+        {
+          "device": "0x7550",
+          "driver": "amdgpu",
+          "name": "card1",
+          "vendor": "0x1002"
+        }
+      ],
+      "connectors": [
+        {
+          "edid": {
+            "bytes": 0,
+            "colorimetry": false,
+            "cta861": false,
+            "hdr_static_metadata": false,
+            "path": "/sys/class/drm/card0-DP-3/edid",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "enabled": "disabled",
+          "name": "card0-DP-3",
+          "status": "disconnected"
+        },
+        {
+          "edid": {
+            "bytes": 0,
+            "colorimetry": false,
+            "cta861": false,
+            "hdr_static_metadata": false,
+            "path": "/sys/class/drm/card0-DP-4/edid",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "enabled": "disabled",
+          "name": "card0-DP-4",
+          "status": "disconnected"
+        },
+        {
+          "edid": {
+            "bytes": 0,
+            "colorimetry": false,
+            "cta861": false,
+            "hdr_static_metadata": false,
+            "path": "/sys/class/drm/card0-DP-5/edid",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "enabled": "disabled",
+          "name": "card0-DP-5",
+          "status": "disconnected"
+        },
+        {
+          "edid": {
+            "bytes": 0,
+            "colorimetry": false,
+            "cta861": false,
+            "hdr_static_metadata": false,
+            "path": "/sys/class/drm/card0-HDMI-A-3/edid",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "enabled": "disabled",
+          "name": "card0-HDMI-A-3",
+          "status": "disconnected"
+        },
+        {
+          "edid": {
+            "bytes": 0,
+            "colorimetry": false,
+            "cta861": false,
+            "hdr_static_metadata": false,
+            "path": "/sys/class/drm/card0-Writeback-2/edid",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "enabled": "disabled",
+          "name": "card0-Writeback-2",
+          "status": "unknown"
+        },
+        {
+          "edid": {
+            "bytes": 384,
+            "colorimetry": true,
+            "cta861": true,
+            "hdr_static_metadata": true,
+            "path": "/sys/class/drm/card1-DP-1/edid",
+            "sha256": "51d2cde8a1efa9ae8c17f7ebb8850b95f92fcc1c176dec7fecc7e5d936e45440"
+          },
+          "enabled": "enabled",
+          "name": "card1-DP-1",
+          "status": "connected"
+        },
+        {
+          "edid": {
+            "bytes": 0,
+            "colorimetry": false,
+            "cta861": false,
+            "hdr_static_metadata": false,
+            "path": "/sys/class/drm/card1-DP-2/edid",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "enabled": "disabled",
+          "name": "card1-DP-2",
+          "status": "disconnected"
+        },
+        {
+          "edid": {
+            "bytes": 0,
+            "colorimetry": false,
+            "cta861": false,
+            "hdr_static_metadata": false,
+            "path": "/sys/class/drm/card1-HDMI-A-1/edid",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "enabled": "disabled",
+          "name": "card1-HDMI-A-1",
+          "status": "disconnected"
+        },
+        {
+          "edid": {
+            "bytes": 0,
+            "colorimetry": false,
+            "cta861": false,
+            "hdr_static_metadata": false,
+            "path": "/sys/class/drm/card1-HDMI-A-2/edid",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "enabled": "disabled",
+          "name": "card1-HDMI-A-2",
+          "status": "disconnected"
+        },
+        {
+          "edid": {
+            "bytes": 0,
+            "colorimetry": false,
+            "cta861": false,
+            "hdr_static_metadata": false,
+            "path": "/sys/class/drm/card1-Writeback-1/edid",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "enabled": "disabled",
+          "name": "card1-Writeback-1",
+          "status": "unknown"
+        }
+      ],
+      "render_nodes": [
+        {
+          "device": "0000:03:00.0",
+          "name": "renderD128"
+        },
+        {
+          "device": "0000:7c:00.0",
+          "name": "renderD129"
+        }
+      ]
+    },
+    "gpus": {
+      "lspci": [
+        "03:00.0 VGA compatible controller [0300]: Advanced Micro Devices, Inc. [AMD/ATI] Navi 48 [Radeon RX 9070/9070 XT/9070 GRE] [1002:7550] (rev c0)",
+        "7c:00.0 VGA compatible controller [0300]: Advanced Micro Devices, Inc. [AMD/ATI] Granite Ridge [Radeon 610M] [1002:13c0] (rev c9)"
+      ],
+      "nvidia_smi": null,
+      "vulkan_devices": [
+        {
+          "deviceID": "0x7550",
+          "deviceName": "AMD Radeon RX 9070 XT (RADV GFX1201)",
+          "driverID": "DRIVER_ID_MESA_RADV",
+          "driverInfo": "Mesa 26.3.1-arch3.5",
+          "driverName": "radv",
+          "index": "GPU0",
+          "vendorID": "0x1002"
+        },
+        {
+          "deviceID": "0x13c0",
+          "deviceName": "AMD Ryzen 9 9950X3D 16-Core Processor (RADV RAPHAEL_MENDOCINO)",
+          "driverID": "DRIVER_ID_MESA_RADV",
+          "driverInfo": "Mesa 26.3.1-arch3.5",
+          "driverName": "radv",
+          "index": "GPU1",
+          "vendorID": "0x1002"
+        }
+      ]
+    },
+    "kernel": {
+      "release": "7.3.6-3-cachyos",
+      "uname": "Linux cachyos-9950X3D 7.3.6-3-cachyos #1 SMP PREEMPT_DYNAMIC Thu, 26 Nov 2026 16:11:45 +0000 x86_64 ",
+      "version": "#1 SMP PREEMPT_DYNAMIC Thu, 26 Nov 2026 16:11:45 +0000"
+    },
+    "os": {
+      "name": "NAME=\"CachyOS Linux\"\nPRETTY_NAME=\"CachyOS\"\nID=cachyos\nID_LIKE=arch\nBUILD_ID=rolling\nANSI_COLOR=\"38;2;23;147;209\"\nHOME_URL=\"https://cachyos.org/\"\nDOCUMENTATION_URL=\"https://wiki.cachyos.org/\"\nSUPPORT_URL=\"https://discuss.cachyos.org/\"\nBUG_REPORT_URL=\"https://github.com/cachyos\"\nPRIVACY_POLICY_URL=\"https://terms.archlinux.org/docs/privacy-policy/\"\nLOGO=cachyos",
+      "platform": "Linux-7.3.6-3-cachyos-x86_64-with-glibc2.44"
+    },
+    "rust": {
+      "cargo": {
+        "command": [
+          "cargo",
+          "-V"
+        ],
+        "returncode": 0,
+        "stderr": "",
+        "stdout": "cargo 1.102.0-nightly (ae8f06eb4 2026-11-21)"
+      },
+      "rustc": {
+        "command": [
+          "rustc",
+          "-V"
+        ],
+        "returncode": 0,
+        "stderr": "",
+        "stdout": "rustc 1.102.0-nightly (20fe935d5 2026-11-23)"
+      }
+    },
+    "session": {
+      "LOOM_NIRI_SOCKET": null,
+      "NIRI_SOCKET": null,
+      "WAYLAND_DISPLAY": "wayland-1",
+      "XDG_CURRENT_DESKTOP": "niri",
+      "XDG_SESSION_DESKTOP": "niri",
+      "XDG_SESSION_TYPE": "wayland"
+    }
+  },
+  "generated_at": "2026-11-27T14:29:45.589934+00:00",
+  "hostname": "cachyos-9950X3D",
+  "machine": "A",
+  "repository": "/home/franc/checkouts/validation-phase0",
+  "results": [
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: root-fmt",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 1.0,
+      "exit_code": 0,
+      "id": "root-fmt",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/root-fmt.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: root-tests",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 40.0,
+      "exit_code": 0,
+      "id": "root-tests",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/root-tests.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 1,
+        "passed": 942
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: minimal-tests",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 28.0,
+      "exit_code": 0,
+      "id": "minimal-tests",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/minimal-tests.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 461
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: niri-ipc-clap",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 0.0,
+      "exit_code": 0,
+      "id": "niri-ipc-clap",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/niri-ipc-clap.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 8
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: visual-tests-build",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 15.0,
+      "exit_code": 0,
+      "id": "visual-tests-build",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/visual-tests-build.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: root-clippy",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 7.0,
+      "exit_code": 0,
+      "id": "root-clippy",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/root-clippy.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: check-feature-agent",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 3.0,
+      "exit_code": 0,
+      "id": "check-feature-agent",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/check-feature-agent.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: check-feature-effects",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 3.0,
+      "exit_code": 0,
+      "id": "check-feature-effects",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/check-feature-effects.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: check-feature-navigation",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 2.0,
+      "exit_code": 0,
+      "id": "check-feature-navigation",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/check-feature-navigation.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: check-feature-cursor",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 3.0,
+      "exit_code": 0,
+      "id": "check-feature-cursor",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/check-feature-cursor.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: check-feature-kde",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 3.0,
+      "exit_code": 0,
+      "id": "check-feature-kde",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/check-feature-kde.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: check-feature-dbus",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 3.0,
+      "exit_code": 0,
+      "id": "check-feature-dbus",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/check-feature-dbus.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: check-feature-systemd",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 3.0,
+      "exit_code": 0,
+      "id": "check-feature-systemd",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/check-feature-systemd.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: check-feature-xdp-gnome-screencast",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 4.0,
+      "exit_code": 0,
+      "id": "check-feature-xdp-gnome-screencast",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/check-feature-xdp-gnome-screencast.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: check-feature-vulkan",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 3.0,
+      "exit_code": 0,
+      "id": "check-feature-vulkan",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/check-feature-vulkan.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: check-full-explicit",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 4.0,
+      "exit_code": 0,
+      "id": "check-full-explicit",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/check-full-explicit.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: loom-companion-fmt",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 0.0,
+      "exit_code": 0,
+      "id": "loom-companion-fmt",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/loom-companion-fmt.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: loom-companion-tests",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 1.0,
+      "exit_code": 0,
+      "id": "loom-companion-tests",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/loom-companion-tests.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 230
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: loom-companion-clippy",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 0.0,
+      "exit_code": 0,
+      "id": "loom-companion-clippy",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/loom-companion-clippy.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: loom-portal-fmt",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 0.0,
+      "exit_code": 0,
+      "id": "loom-portal-fmt",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/loom-portal-fmt.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: loom-portal-tests",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 0.0,
+      "exit_code": 0,
+      "id": "loom-portal-tests",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/loom-portal-tests.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 42
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: loom-portal-clippy",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 0.0,
+      "exit_code": 0,
+      "id": "loom-portal-clippy",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/loom-portal-clippy.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: loom-monitor-fmt",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 1.0,
+      "exit_code": 0,
+      "id": "loom-monitor-fmt",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/loom-monitor-fmt.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: loom-monitor-tests",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 0.0,
+      "exit_code": 0,
+      "id": "loom-monitor-tests",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/loom-monitor-tests.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 90
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: loom-monitor-clippy",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 0.0,
+      "exit_code": 0,
+      "id": "loom-monitor-clippy",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/loom-monitor-clippy.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: loom-session-fmt",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 0.0,
+      "exit_code": 0,
+      "id": "loom-session-fmt",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/loom-session-fmt.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: loom-session-tests",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 0.0,
+      "exit_code": 0,
+      "id": "loom-session-tests",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/loom-session-tests.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 54
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: loom-session-clippy",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 0.0,
+      "exit_code": 0,
+      "id": "loom-session-clippy",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/loom-session-clippy.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: loom-shot-fmt",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 0.0,
+      "exit_code": 0,
+      "id": "loom-shot-fmt",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/loom-shot-fmt.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: loom-shot-tests",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 1.0,
+      "exit_code": 0,
+      "id": "loom-shot-tests",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/loom-shot-tests.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 132
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: loom-shot-clippy",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 0.0,
+      "exit_code": 0,
+      "id": "loom-shot-clippy",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/loom-shot-clippy.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: loom-wallpaper-fmt",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 0.0,
+      "exit_code": 0,
+      "id": "loom-wallpaper-fmt",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/loom-wallpaper-fmt.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: loom-wallpaper-tests",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 0.0,
+      "exit_code": 0,
+      "id": "loom-wallpaper-tests",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/loom-wallpaper-tests.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 56
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: loom-wallpaper-clippy",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 0.0,
+      "exit_code": 0,
+      "id": "loom-wallpaper-clippy",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/loom-wallpaper-clippy.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: loom-settings-fmt",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 0.0,
+      "exit_code": 0,
+      "id": "loom-settings-fmt",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/loom-settings-fmt.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: loom-settings-tests",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 1.0,
+      "exit_code": 0,
+      "id": "loom-settings-tests",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/loom-settings-tests.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 98
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: loom-settings-clippy",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 0.0,
+      "exit_code": 0,
+      "id": "loom-settings-clippy",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/loom-settings-clippy.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: loom-audio-fmt",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 0.0,
+      "exit_code": 0,
+      "id": "loom-audio-fmt",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/loom-audio-fmt.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: loom-audio-tests",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 0.0,
+      "exit_code": 0,
+      "id": "loom-audio-tests",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/loom-audio-tests.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 54
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: loom-audio-clippy",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 0.0,
+      "exit_code": 0,
+      "id": "loom-audio-clippy",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/loom-audio-clippy.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: loom-sidepanels-fmt",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 0.0,
+      "exit_code": 0,
+      "id": "loom-sidepanels-fmt",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/loom-sidepanels-fmt.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: loom-sidepanels-tests",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 0.0,
+      "exit_code": 0,
+      "id": "loom-sidepanels-tests",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/loom-sidepanels-tests.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 71
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: loom-sidepanels-clippy",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 0.0,
+      "exit_code": 0,
+      "id": "loom-sidepanels-clippy",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/loom-sidepanels-clippy.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: loom-tui-fmt",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 0.0,
+      "exit_code": 0,
+      "id": "loom-tui-fmt",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/loom-tui-fmt.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: loom-tui-tests",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 0.0,
+      "exit_code": 0,
+      "id": "loom-tui-tests",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/loom-tui-tests.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 3
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: loom-tui-clippy",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 0.0,
+      "exit_code": 0,
+      "id": "loom-tui-clippy",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/loom-tui-clippy.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: sidepanels-stack-fmt",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 0.0,
+      "exit_code": 0,
+      "id": "sidepanels-stack-fmt",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/sidepanels-stack-fmt.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: sidepanels-stack-tests",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 0.0,
+      "exit_code": 0,
+      "id": "sidepanels-stack-tests",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/sidepanels-stack-tests.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 104
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: sidepanels-stack-clippy",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 0.0,
+      "exit_code": 0,
+      "id": "sidepanels-stack-clippy",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/sidepanels-stack-clippy.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: packaging-verify",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 0.0,
+      "exit_code": 0,
+      "id": "packaging-verify",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/packaging-verify.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: completions-check",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 0.0,
+      "exit_code": 0,
+      "id": "completions-check",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/completions-check.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: noctalia-plugins",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 0.0,
+      "exit_code": 0,
+      "id": "noctalia-plugins",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/noctalia-plugins.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: nsticky-tests",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 2.0,
+      "exit_code": 0,
+      "id": "nsticky-tests",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/nsticky-tests.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 473
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "PASS",
+          "name": "test_all_status",
+          "passed": true
+        }
+      ],
+      "command": "scripts/test-all.sh: nsticky-fmt",
+      "component": "test-all",
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 0.0,
+      "exit_code": 0,
+      "id": "nsticky-fmt",
+      "log": "/var/tmp/loom-phase1-baseline/logs-final/nsticky-fmt.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "exit=0",
+          "name": "exit_code",
+          "passed": true
+        }
+      ],
+      "command": [
+        "cargo",
+        "test",
+        "--workspace"
+      ],
+      "cwd": "/home/franc/Projects/better-niri/better-smithay",
+      "duration_seconds": 2.94,
+      "exit_code": 0,
+      "id": "smithay-tests",
+      "log": "/var/tmp/loom-phase1-baseline/extra/smithay-tests.log",
+      "status": "passed",
+      "stderr_tail": "warning: unreachable pattern\n  --> src/backend/renderer/element/utils/wayland.rs:32:13\n   |\n29 |             Some(RenderingReason::AsyncFormatUnsupported) | Some(RenderingReason::AsyncScanoutFailed) => {\n   |             ----------------------------------------------------------------------------------------- matches all the relevant values\n...\n32 |             Some(RenderingReason::AsyncFormatUnsupported) | Some(RenderingReason::AsyncScanoutFailed) => {\n   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no value can reach this\n   |\n   = note: `#[warn(unreachable_patterns)]` (part of `#[warn(unused)]`) on by default\n\nwarning: missing documentation for a method\n   --> src/input/dnd/mod.rs:109:5\n    |\n109 | /     fn enter<S: Source>(\n110 | |         &self,\n111 | |         data: &mut D,\n112 | |         #[cfg(feature = \"wayland_frontend\")] dh: &DisplayHandle,\n...   |\n116 | |         serial: &Serial,\n117 | |     ) -> Option<Self::OfferData<S>>;\n    | |____________________________________^\n    |\nnote: the lint level is defined here\n   --> src/lib.rs:2:9\n    |\n  2 | #![warn(missing_docs, missing_debug_implementations, rust_2018_idioms)]\n    |         ^^^^^^^^^^^^\n\nwarning: `smithay` (lib) generated 2 warnings\nwarning: `smithay` (lib test) generated 2 warnings (2 duplicates)\nwarning: unused dependency `image`\n  --> anvil/Cargo.toml:12:1\n   |\n12 | image = {version = \"0.25.10\", default-features = false, optional = true, features = [\"png\"]}\n   | ^^^^^\n   |\n   = note: `cargo::unused_dependencies` is set to `warn` by default\nhelp: consider removing the dependency on `image`\nwarning: `anvil` (manifest) generated 1 warning\n    Finished `test` profile [optimized + debuginfo] target(s) in 0.07s\n     Running unittests src/lib.rs (/var/tmp/loom-phase1-baseline/target/debug/build/anvil/f78a5275fc16d8ae/out/anvil-f78a5275fc16d8ae)\n     Running unittests src/main.rs (/var/tmp/loom-phase1-baseline/target/debug/build/anvil/ff79c4cc6a969c5c/out/anvil-ff79c4cc6a969c5c)\n     Running unittests src/main.rs (/var/tmp/loom-phase1-baseline/target/debug/build/smallvil/6fc3a35a08853201/out/smallvil-6fc3a35a08853201)\n     Running unittests src/lib.rs (/var/tmp/loom-phase1-baseline/target/debug/build/smithay/8f101713a876f79a/out/smithay-8f101713a876f79a)\n     Running unittests src/lib.rs (/var/tmp/loom-phase1-baseline/target/debug/build/smithay-drm-extras/347847b31f99c64e/out/smithay_drm_extras-347847b31f99c64e)\n     Running unittests src/lib.rs (/var/tmp/loom-phase1-baseline/target/debug/build/test_clients/0d529c669aeb1c3f/out/test_clients-0d529c669aeb1c3f)\n     Running unittests src/bin/test_pointer_constraints.rs (/var/tmp/loom-phase1-baseline/target/debug/build/test_clients/947312eeded83b58/out/test_pointer_constraints-947312eeded83b58)\n     Running unittests src/bin/test_subsurface.rs (/var/tmp/loom-phase1-baseline/target/debug/build/test_clients/5bfb26dc54a36135/out/test_subsurface-5bfb26dc54a36135)\n     Running unittests src/bin/test_x11_unmap_notify_repro.rs (/var/tmp/loom-phase1-baseline/target/debug/build/test_clients/fa15bb788de8e16f/out/test_x11_unmap_notify_repro-fa15bb788de8e16f)\n     Running unittests src/bin/test_xdg_decoration.rs (/var/tmp/loom-phase1-baseline/target/debug/build/test_clients/82db72f40bdc5a46/out/test_xdg_decoration-82db72f40bdc5a46)\n     Running unittests src/bin/test_xdg_map_unmap.rs (/var/tmp/loom-phase1-baseline/target/debug/build/test_clients/46d3b78d22540d05/out/test_xdg_map_unmap-46d3b78d22540d05)\n     Running unittests src/lib.rs (/var/tmp/loom-phase1-baseline/target/debug/build/wlcs_anvil/47cd38a8c356fb6f/out/wlcs_anvil-47cd38a8c356fb6f)\n   Doc-tests anvil\n   Doc-tests smithay\n   Doc-tests smithay_drm_extras\n   Doc-tests test_clients\n",
+      "stdout_tail": "... ok\ntest src/input/tablet/mod.rs - input::tablet (line 18) ... ok\ntest src/wayland/shm/mod.rs - wayland::shm (line 59) ... ok\ntest src/wayland/xdg_toplevel_icon.rs - wayland::xdg_toplevel_icon::ToplevelIconCachedState (line 71) - compile ... ok\ntest src/wayland/xdg_toplevel_tag.rs - wayland::xdg_toplevel_tag::XdgToplevelTagSurfaceData (line 51) - compile ... ok\ntest src/wayland/background_effect/mod.rs - wayland::background_effect (line 6) ... ok\ntest src/wayland/commit_timing/mod.rs - wayland::commit_timing (line 9) ... ok\ntest src/wayland/idle_inhibit/mod.rs - wayland::idle_inhibit (line 10) ... ok\ntest src/wayland/presentation/mod.rs - wayland::presentation (line 10) ... ok\ntest src/wayland/fractional_scale/mod.rs - wayland::fractional_scale (line 10) ... ok\ntest src/wayland/pointer_warp.rs - wayland::pointer_warp (line 8) ... ok\ntest src/wayland/relative_pointer.rs - wayland::relative_pointer (line 6) ... ok\ntest src/wayland/output/mod.rs - wayland::output (line 21) ... ok\ntest src/wayland/fifo/mod.rs - wayland::fifo (line 9) ... ok\ntest src/wayland/pointer_gestures.rs - wayland::pointer_gestures (line 18) ... ok\ntest src/wayland/cursor_shape.rs - wayland::cursor_shape (line 8) ... ok\ntest src/xwayland/xwm/mod.rs - xwayland::xwm (line 29) - compile ... ok\ntest src/wayland/idle_notify/mod.rs - wayland::idle_notify (line 3) ... ok\ntest src/wayland/compositor/mod.rs - wayland::compositor (line 30) ... ok\ntest src/wayland/shell/kde/decoration.rs - wayland::shell::kde::decoration (line 7) ... ok\ntest src/wayland/session_lock/mod.rs - wayland::session_lock (line 10) ... ok\ntest src/wayland/single_pixel_buffer/mod.rs - wayland::single_pixel_buffer (line 10) ... ok\ntest src/wayland/selection/data_device/mod.rs - wayland::selection::data_device (line 27) ... ok\ntest src/wayland/shm/mod.rs - wayland::shm (line 18) ... ok\ntest src/wayland/selection/ext_data_control/mod.rs - wayland::selection::ext_data_control (line 8) ... ok\ntest src/wayland/viewporter/mod.rs - wayland::viewporter (line 10) ... ok\ntest src/wayland/seat/mod.rs - wayland::seat (line 10) ... ok\ntest src/wayland/virtual_keyboard/mod.rs - wayland::virtual_keyboard (line 42) ... ok\ntest src/wayland/selection/wlr_data_control/mod.rs - wayland::selection::wlr_data_control (line 8) ... ok\ntest src/wayland/selection/primary_selection/mod.rs - wayland::selection::primary_selection (line 26) ... ok\ntest src/wayland/xdg_system_bell.rs - wayland::xdg_system_bell (line 7) ... ok\ntest src/wayland/virtual_pointer/mod.rs - wayland::virtual_pointer (line 15) ... ok\ntest src/wayland/text_input/mod.rs - wayland::text_input (line 8) ... ok\ntest src/wayland/input_method/mod.rs - wayland::input_method (line 6) ... ok\ntest src/wayland/xdg_toplevel_tag.rs - wayland::xdg_toplevel_tag (line 8) ... ok\ntest src/wayland/xdg_toplevel_icon.rs - wayland::xdg_toplevel_icon (line 8) ... ok\ntest src/wayland/tablet_manager/mod.rs - wayland::tablet_manager (line 10) ... ok\ntest src/wayland/xwayland_keyboard_grab.rs - wayland::xwayland_keyboard_grab (line 3) ... ok\ntest src/wayland/xwayland_shell.rs - wayland::xwayland_shell (line 5) ... ok\n\ntest result: ok. 99 passed; 0 failed; 11 ignored; 0 measured; 0 filtered out; finished in 1.57s\n\nall doctests ran in 1.69s; merged doctests compilation took 0.12s\n\nrunning 4 tests\ntest smithay-drm-extras/src/drm_scanner/connector_scanner.rs - drm_scanner::connector_scanner::ConnectorScanner (line 8) - compile ... ok\ntest smithay-drm-extras/src/display_info.rs - display_info (line 5) - compile ... ok\ntest smithay-drm-extras/src/drm_scanner.rs - drm_scanner (line 9) - compile ... ok\ntest smithay-drm-extras/src/drm_scanner.rs - drm_scanner::DrmScanner<M>::scan_connectors (line 85) - compile ... ok\n\ntest result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s\n\nall doctests ran in 0.03s; merged doctests compilation took 0.01s\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 11,
+        "passed": 204
+      }
+    },
+    {
+      "assertions": [
+        {
+          "details": "exit=0",
+          "name": "exit_code",
+          "passed": true
+        }
+      ],
+      "command": [
+        "cargo",
+        "check",
+        "-p",
+        "smithay",
+        "--features",
+        "renderer_vulkan"
+      ],
+      "cwd": "/home/franc/Projects/better-niri/better-smithay",
+      "duration_seconds": 0.049,
+      "exit_code": 0,
+      "id": "smithay-renderer-vulkan-check",
+      "log": "/var/tmp/loom-phase1-baseline/extra/smithay-renderer-vulkan-check.log",
+      "status": "passed",
+      "stderr_tail": "warning: unreachable pattern\n  --> src/backend/renderer/element/utils/wayland.rs:32:13\n   |\n29 |             Some(RenderingReason::AsyncFormatUnsupported) | Some(RenderingReason::AsyncScanoutFailed) => {\n   |             ----------------------------------------------------------------------------------------- matches all the relevant values\n...\n32 |             Some(RenderingReason::AsyncFormatUnsupported) | Some(RenderingReason::AsyncScanoutFailed) => {\n   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no value can reach this\n   |\n   = note: `#[warn(unreachable_patterns)]` (part of `#[warn(unused)]`) on by default\n\nwarning: missing documentation for a method\n   --> src/input/dnd/mod.rs:109:5\n    |\n109 | /     fn enter<S: Source>(\n110 | |         &self,\n111 | |         data: &mut D,\n112 | |         #[cfg(feature = \"wayland_frontend\")] dh: &DisplayHandle,\n...   |\n116 | |         serial: &Serial,\n117 | |     ) -> Option<Self::OfferData<S>>;\n    | |____________________________________^\n    |\nnote: the lint level is defined here\n   --> src/lib.rs:2:9\n    |\n  2 | #![warn(missing_docs, missing_debug_implementations, rust_2018_idioms)]\n    |         ^^^^^^^^^^^^\n\nwarning: `smithay` (lib) generated 2 warnings\n    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.04s\n",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "artifacts": [
+        "/var/tmp/loom-phase1-baseline/visual/floating-raise-headless/01_floating_focused.png",
+        "/var/tmp/loom-phase1-baseline/visual/floating-raise-headless/02_focus_tiling.png",
+        "/var/tmp/loom-phase1-baseline/visual/floating-raise-headless/03_focus_floating.png",
+        "/var/tmp/loom-phase1-baseline/visual/floating-raise-headless/04_ffm_tiled.png",
+        "/var/tmp/loom-phase1-baseline/visual/floating-raise-headless/05_click_tiled.png",
+        "/var/tmp/loom-phase1-baseline/visual/floating-raise-headless/06_grid_open_start.png",
+        "/var/tmp/loom-phase1-baseline/visual/floating-raise-headless/07_grid_opening.png",
+        "/var/tmp/loom-phase1-baseline/visual/floating-raise-headless/08_grid_opening.png",
+        "/var/tmp/loom-phase1-baseline/visual/floating-raise-headless/09_grid_open.png",
+        "/var/tmp/loom-phase1-baseline/visual/floating-raise-headless/10_grid_close_start.png",
+        "/var/tmp/loom-phase1-baseline/visual/floating-raise-headless/11_grid_closing.png",
+        "/var/tmp/loom-phase1-baseline/visual/floating-raise-headless/12_grid_closing.png",
+        "/var/tmp/loom-phase1-baseline/visual/floating-raise-headless/13_grid_closed.png",
+        "/var/tmp/loom-phase1-baseline/visual/floating-raise-headless/14_focus_floating.png",
+        "/var/tmp/loom-phase1-baseline/visual/floating-raise-headless/15_close_floating.png",
+        "/var/tmp/loom-phase1-baseline/visual/floating-raise-headless/16_floating_closing.png",
+        "/var/tmp/loom-phase1-baseline/visual/floating-raise-headless/17_floating_closing.png",
+        "/var/tmp/loom-phase1-baseline/visual/floating-raise-headless/18_floating_closed.png"
+      ],
+      "assertions": [
+        {
+          "details": "exit=0",
+          "name": "exit_code",
+          "passed": true
+        },
+        {
+          "details": "18 PNGs",
+          "name": "png_count",
+          "passed": true
+        },
+        {
+          "details": "18/18 valid PNG headers",
+          "name": "png_headers",
+          "passed": true
+        }
+      ],
+      "binary": {
+        "path": "/var/tmp/loom-phase1-baseline/target/debug/floating-raise-headless",
+        "sha256": "2a5778363cc88eba3a7d5b104cad791f436ed92c70ef7a438d83c85b081c27d5"
+      },
+      "command": [
+        "/var/tmp/loom-phase1-baseline/target/debug/floating-raise-headless",
+        "/var/tmp/loom-phase1-baseline/visual/floating-raise-headless"
+      ],
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 0.3,
+      "exit_code": 0,
+      "id": "floating-raise-headless",
+      "log": "/var/tmp/loom-phase1-baseline/extra/floating-raise-headless.log",
+      "status": "passed",
+      "stderr_tail": "probe at Point<smithay::utils::geometry::Logical> { x: 534, y: 360 }\n01_floating_focused: focus=Some(2) probe=rgb(25,102,229) -> blue (floating)\n02_focus_tiling: focus=Some(1) probe=rgb(25,102,229) -> blue (floating)\n03_focus_floating: focus=Some(2) probe=rgb(25,102,229) -> blue (floating)\n04_ffm_tiled: focus=Some(0) probe=rgb(25,102,229) -> blue (floating)\n05_click_tiled: focus=Some(0) probe=rgb(38,163,105) -> green (tiled)\n06_grid_open_start: focus=Some(0) probe=rgb(38,163,105) -> green (tiled)\n07_grid_opening: focus=Some(0) probe=rgb(224,28,36) -> other\n08_grid_opening: focus=Some(0) probe=rgb(224,28,36) -> other\n09_grid_open: focus=Some(0) probe=rgb(224,28,36) -> other\n10_grid_close_start: focus=Some(0) probe=rgb(224,28,36) -> other\n11_grid_closing: focus=Some(0) probe=rgb(38,163,105) -> green (tiled)\n12_grid_closing: focus=Some(0) probe=rgb(38,163,105) -> green (tiled)\n13_grid_closed: focus=Some(0) probe=rgb(38,163,105) -> green (tiled)\n14_focus_floating: focus=Some(2) probe=rgb(25,102,229) -> blue (floating)\n15_close_floating: focus=Some(0) probe=rgb(25,102,229) -> blue (floating)\n16_floating_closing: focus=Some(0) probe=rgb(30,124,184) -> blue (floating)\n17_floating_closing: focus=Some(0) probe=rgb(37,156,119) -> green (tiled)\n18_floating_closed: focus=Some(0) probe=rgb(38,163,105) -> green (tiled)\n",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "artifacts": [
+        "/var/tmp/loom-phase1-baseline/visual/grid-focus-ring-headless/01_normal.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-focus-ring-headless/02_open_start.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-focus-ring-headless/03_opening.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-focus-ring-headless/04_open.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-focus-ring-headless/05_move.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-focus-ring-headless/06_move.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-focus-ring-headless/07_move.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-focus-ring-headless/08_move.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-focus-ring-headless/09_move.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-focus-ring-headless/10_move.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-focus-ring-headless/11_moved.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-focus-ring-headless/12_back.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-focus-ring-headless/13_back.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-focus-ring-headless/14_forth.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-focus-ring-headless/15_forth.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-focus-ring-headless/16_forth.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-focus-ring-headless/17_settled.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-focus-ring-headless/18_close_start.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-focus-ring-headless/19_closing.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-focus-ring-headless/20_closed.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-focus-ring-headless/21_layout_left.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-focus-ring-headless/22_layout.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-focus-ring-headless/23_layout.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-focus-ring-headless/24_layout_settled.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-focus-ring-headless/25_grid_again.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-focus-ring-headless/26_new_window.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-focus-ring-headless/27_opening.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-focus-ring-headless/28_opening.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-focus-ring-headless/29_opening.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-focus-ring-headless/30_opened.png"
+      ],
+      "assertions": [
+        {
+          "details": "exit=0",
+          "name": "exit_code",
+          "passed": true
+        },
+        {
+          "details": "30 PNGs",
+          "name": "png_count",
+          "passed": true
+        },
+        {
+          "details": "30/30 valid PNG headers",
+          "name": "png_headers",
+          "passed": true
+        }
+      ],
+      "binary": {
+        "path": "/var/tmp/loom-phase1-baseline/target/debug/grid-focus-ring-headless",
+        "sha256": "e83681f7d519bcbcff543707418a49516578bf1d81b42542968c73dc349ef7a9"
+      },
+      "command": [
+        "/var/tmp/loom-phase1-baseline/target/debug/grid-focus-ring-headless",
+        "/var/tmp/loom-phase1-baseline/visual/grid-focus-ring-headless"
+      ],
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 0.666,
+      "exit_code": 0,
+      "id": "grid-focus-ring-headless",
+      "log": "/var/tmp/loom-phase1-baseline/extra/grid-focus-ring-headless.log",
+      "status": "passed",
+      "stderr_tail": "01_normal: focus=Some(0) cell0= 4.0px cell1= 1.0px  orange x 12..635\n02_open_start: focus=Some(0) cell0= 4.0px cell1= 1.0px  orange x 12..635\n03_opening: focus=Some(0) cell0= 4.0px cell1= 0.5px  orange x 99..434\n04_open: focus=Some(0) cell0= 4.0px cell1= 1.0px  orange x 125..375\n05_move: focus=Some(1) cell0= 4.0px cell1= 1.0px  orange x 125..375\n06_move: focus=Some(1) cell0= 3.0px cell1= 0.0px  orange x 126..374\n07_move: focus=Some(1) cell0= 0.0px cell1= 0.0px\n08_move: focus=Some(1) cell0= 0.0px cell1= 0.0px\n09_move: focus=Some(1) cell0= 0.0px cell1= 0.0px\n10_move: focus=Some(1) cell0= 0.0px cell1= 4.0px  orange x 385..635\n11_moved: focus=Some(1) cell0= 1.0px cell1= 4.0px  orange x 384..635\n12_back: focus=Some(0) cell0= 1.0px cell1= 4.0px  orange x 384..635\n13_back: focus=Some(0) cell0= 0.0px cell1= 0.0px\n14_forth: focus=Some(1) cell0= 0.0px cell1= 0.0px\n15_forth: focus=Some(1) cell0= 0.0px cell1= 0.0px\n16_forth: focus=Some(1) cell0= 0.0px cell1= 3.0px  orange x 385..634\n17_settled: focus=Some(1) cell0= 1.0px cell1= 4.0px  orange x 384..635\n18_close_start: focus=Some(1) cell0= 1.0px cell1= 4.0px  orange x 384..635\n19_closing: focus=Some(1) cell0= 0.5px cell1= 4.0px  orange x 585..1124\n20_closed: focus=Some(1) cell0= 0.0px cell1= 4.0px  orange x 644..1267\n21_layout_left: focus=Some(0) cell0= 0.0px cell1= 4.0px  orange x 644..1267\n22_layout: focus=Some(0) cell0= 0.0px cell1= 0.0px\n23_layout: focus=Some(0) cell0= 3.5px cell1= 1.0px  orange x 13..635\n24_layout_settled: focus=Some(0) cell0= 4.0px cell1= 1.0px  orange x 12..635\n25_grid_again: focus=Some(0) cell0= 4.0px cell1= 1.0px  orange x 12..635\n26_new_window: focus=Some(6) cell0= 4.0px cell1= 1.0px  orange x 125..375\n27_opening: focus=Some(6) cell0= 0.0px cell1= 0.0px\n28_opening: focus=Some(6) cell0= 0.0px cell1= 0.0px\n29_opening: focus=Some(6) cell0= 0.0px cell1= 2.0px  orange x 435..600\n30_opened: focus=Some(6) cell0= 1.0px cell1= 2.0px  orange x 434..600\n",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "artifacts": [
+        "/var/tmp/loom-phase1-baseline/visual/grid-issues-headless/a1_before.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-issues-headless/a2_move_start.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-issues-headless/a3_fly1.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-issues-headless/a4_fly2.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-issues-headless/a5_fly3.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-issues-headless/a6_settled.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-issues-headless/b0_grid_closed.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-issues-headless/b1_minimize.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-issues-headless/b2_open_grid.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-issues-headless/b3_open_early.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-issues-headless/b4_open_mid.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-issues-headless/b5_open_done.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-issues-headless/b6_close_grid.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-issues-headless/b7_close_early.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-issues-headless/b8_close_mid.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-issues-headless/b9_close_done.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-issues-headless/d1_before.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-issues-headless/d2_move1.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-issues-headless/d3_fly1.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-issues-headless/d4_pre_move2.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-issues-headless/d5_move2.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-issues-headless/d6_fly2.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-issues-headless/d7_fly2_mid.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-issues-headless/d8_settled.png"
+      ],
+      "assertions": [
+        {
+          "details": "exit=0",
+          "name": "exit_code",
+          "passed": true
+        },
+        {
+          "details": "24 PNGs",
+          "name": "png_count",
+          "passed": true
+        },
+        {
+          "details": "24/24 valid PNG headers",
+          "name": "png_headers",
+          "passed": true
+        }
+      ],
+      "binary": {
+        "path": "/var/tmp/loom-phase1-baseline/target/debug/grid-issues-headless",
+        "sha256": "9a820b88e732f170861b65d6fa9a787bbc3e1e61281889090198d589b7e23c5e"
+      },
+      "command": [
+        "/var/tmp/loom-phase1-baseline/target/debug/grid-issues-headless",
+        "/var/tmp/loom-phase1-baseline/visual/grid-issues-headless"
+      ],
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 0.421,
+      "exit_code": 0,
+      "id": "grid-issues-headless",
+      "log": "/var/tmp/loom-phase1-baseline/extra/grid-issues-headless.log",
+      "status": "passed",
+      "stderr_tail": "wrote /var/tmp/loom-phase1-baseline/visual/grid-issues-headless/a1_before.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-issues-headless/a2_move_start.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-issues-headless/a3_fly1.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-issues-headless/a4_fly2.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-issues-headless/a5_fly3.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-issues-headless/a6_settled.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-issues-headless/b0_grid_closed.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-issues-headless/b1_minimize.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-issues-headless/b2_open_grid.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-issues-headless/b3_open_early.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-issues-headless/b4_open_mid.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-issues-headless/b5_open_done.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-issues-headless/b6_close_grid.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-issues-headless/b7_close_early.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-issues-headless/b8_close_mid.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-issues-headless/b9_close_done.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-issues-headless/d1_before.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-issues-headless/d2_move1.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-issues-headless/d3_fly1.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-issues-headless/d4_pre_move2.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-issues-headless/d5_move2.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-issues-headless/d6_fly2.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-issues-headless/d7_fly2_mid.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-issues-headless/d8_settled.png\nC: minimized after minimize = true\nC: minimized after grid open = true\nC: hit-test found minimized window at Point<smithay::utils::geometry::Logical> { x: 200.0, y: 80.0 }\nC: interactive_move_begin on minimized window = true\nC: minimized after grab = false\n",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "artifacts": [
+        "/var/tmp/loom-phase1-baseline/visual/grid-layout-headless/mixed_0_desktop.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-layout-headless/mixed_1_grid.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-layout-headless/mixed_2_floating_dragged_into_tiling.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-layout-headless/mixed_3_tiled_dragged_out_to_floating.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-layout-headless/mixed_4_floating_dragged_elsewhere.png"
+      ],
+      "assertions": [
+        {
+          "details": "exit=0",
+          "name": "exit_code",
+          "passed": true
+        },
+        {
+          "details": "5 PNGs",
+          "name": "png_count",
+          "passed": true
+        },
+        {
+          "details": "5/5 valid PNG headers",
+          "name": "png_headers",
+          "passed": true
+        }
+      ],
+      "binary": {
+        "path": "/var/tmp/loom-phase1-baseline/target/debug/grid-layout-headless",
+        "sha256": "5af29e29764fd3d82f8ebe0885e840245604e3ed628e9adbb1e363fee2808e13"
+      },
+      "command": [
+        "/var/tmp/loom-phase1-baseline/target/debug/grid-layout-headless",
+        "/var/tmp/loom-phase1-baseline/visual/grid-layout-headless"
+      ],
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 0.141,
+      "exit_code": 0,
+      "id": "grid-layout-headless",
+      "log": "/var/tmp/loom-phase1-baseline/extra/grid-layout-headless.log",
+      "status": "passed",
+      "stderr_tail": "wrote /var/tmp/loom-phase1-baseline/visual/grid-layout-headless/mixed_0_desktop.png\n== 1_grid: scale 0.269, wrap 0.85, grid focus Some(0), active Some(0)\n   window 0 tiled    row Some(0) at (500, 40) size 210x236\n   window 1 tiled    row Some(0) at (722, 40) size 139x236\n   window 2 tiled    row Some(1) at (206, 288) size 210x236\n   window 3 tiled    row Some(1) at (429, 288) size 210x236\n   window 4 tiled    row Some(1) at (651, 288) size 210x236\n   window 5 tiled    row Some(1) at (874, 288) size 281x236\n   window 8 floating row None at (40, 519) size 154x103\n   window 7 floating row None at (544, 536) size 192x144\n   window 6 floating row None at (874, 96) size 171x124\n   covered 39% of the working area\nwrote /var/tmp/loom-phase1-baseline/visual/grid-layout-headless/mixed_1_grid.png\n== 2_floating_dragged_into_tiling: scale 0.320, wrap 1, grid focus Some(6), active Some(6)\n   window 0 tiled    row Some(0) at (40, 77) size 247x277\n   window 1 tiled    row Some(0) at (299, 77) size 164x277\n   window 2 tiled    row Some(0) at (475, 77) size 247x277\n   window 3 tiled    row Some(0) at (734, 77) size 247x277\n   window 4 tiled    row Some(0) at (993, 77) size 247x277\n   window 6 tiled    row Some(1) at (398, 366) size 142x277\n   window 5 tiled    row Some(1) at (552, 366) size 330x277\n   window 8 floating row None at (217, 448) size 169x113\n   window 7 floating row None at (894, 424) size 215x161\n   covered 55% of the working area\n   floating windows moved by 8: 196, 7: 376\n   other tiled windows moved by 1: 415, 2: 344, 3: 375, 4: 407, 6: 601, 5: 314\nwrote /var/tmp/loom-phase1-baseline/visual/grid-layout-headless/mixed_2_floating_dragged_into_tiling.png\n== 3_tiled_dragged_out_to_floating: scale 0.314, wrap 1, grid focus Some(5), active Some(5)\n   window 0 tiled    row Some(0) at (40, 77) size 247x277\n   window 1 tiled    row Some(0) at (299, 77) size 164x277\n   window 2 tiled    row Some(0) at (475, 77) size 247x277\n   window 3 tiled    row Some(0) at (734, 77) size 247x277\n   window 4 tiled    row Some(0) at (993, 77) size 247x277\n   window 6 tiled    row Some(1) at (569, 366) size 142x277\n   window 5 floating row None at (723, 380) size 298x249\n   window 8 floating row None at (390, 449) size 167x111\n   window 7 floating row None at (166, 425) size 212x159\n   covered 53% of the working area\n   floating windows moved by 5: 155, 8: 172, 7: 729\n   other tiled windows moved by 1: 0, 2: 0, 3: 0, 4: 0, 6: 171\nwrote /var/tmp/loom-phase1-baseline/visual/grid-layout-headless/mixed_3_tiled_dragged_out_to_floating.png\n== 4_floating_dragged_elsewhere: scale 0.314, wrap 1, grid focus Some(7), active Some(7)\n   window 0 tiled    row Some(0) at (40, 77) size 247x277\n   window 1 tiled    row Some(0) at (299, 77) size 164x277\n   window 2 tiled    row Some(0) at (475, 77) size 247x277\n   window 3 tiled    row Some(0) at (734, 77) size 247x277\n   window 4 tiled    row Some(0) at (993, 77) size 247x277\n   window 6 tiled    row Some(1) at (569, 366) size 142x277\n   window 7 floating row None at (345, 425) size 212x159\n   window 5 floating row None at (723, 380) size 298x249\n   window 8 floating row None at (166, 449) size 167x111\n   covered 53% of the working area\n   floating windows moved by 7: 179, 5: 0, 8: 224\n   other tiled windows moved by 1: 0, 2: 0, 3: 0, 4: 0, 6: 0\nwrote /var/tmp/loom-phase1-baseline/visual/grid-layout-headless/mixed_4_floating_dragged_elsewhere.png\n",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "artifacts": [
+        "/var/tmp/loom-phase1-baseline/visual/grid-minimized-headless/a1_open_early.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-minimized-headless/a2_open_mid.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-minimized-headless/a3_open.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-minimized-headless/a4_close_early.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-minimized-headless/a5_close_mid.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-minimized-headless/a6_closed.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-minimized-headless/b1_open.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-minimized-headless/b2_move_early.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-minimized-headless/b3_move_mid.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-minimized-headless/b4_moved.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-minimized-headless/c1_open.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-minimized-headless/c2_focused.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-minimized-headless/c3_restore_early.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-minimized-headless/c4_restore_mid.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-minimized-headless/c5_restore_late.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-minimized-headless/c6_restore_end.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-minimized-headless/c7_settled.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-minimized-headless/d10_minimized.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-minimized-headless/d1_minimized.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-minimized-headless/d2_focused.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-minimized-headless/d3_fadeout_early.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-minimized-headless/d4_fadeout_mid.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-minimized-headless/d5_fadeout_late.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-minimized-headless/d6_restored.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-minimized-headless/d7_fadein_early.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-minimized-headless/d8_fadein_mid.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-minimized-headless/d9_fadein_late.png"
+      ],
+      "assertions": [
+        {
+          "details": "exit=0",
+          "name": "exit_code",
+          "passed": true
+        },
+        {
+          "details": "27 PNGs",
+          "name": "png_count",
+          "passed": true
+        },
+        {
+          "details": "27/27 valid PNG headers",
+          "name": "png_headers",
+          "passed": true
+        }
+      ],
+      "binary": {
+        "path": "/var/tmp/loom-phase1-baseline/target/debug/grid-minimized-headless",
+        "sha256": "5aab027352ea89329bac6c7b6bc279ae2b427e761487ca2c3d75592232833d22"
+      },
+      "command": [
+        "/var/tmp/loom-phase1-baseline/target/debug/grid-minimized-headless",
+        "/var/tmp/loom-phase1-baseline/visual/grid-minimized-headless"
+      ],
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 0.477,
+      "exit_code": 0,
+      "id": "grid-minimized-headless",
+      "log": "/var/tmp/loom-phase1-baseline/extra/grid-minimized-headless.log",
+      "status": "passed",
+      "stderr_tail": " 1060ms a1_open_early.png: 181+295x560 181+295x560 486+307x572 492+295x560 492+295x560 492+295x560 804+295x560 804+295x560\n 1200ms a2_open_mid.png: 181+295x560 181+295x560 486+307x572 492+295x560 492+295x560 492+295x560 804+295x560 804+295x560\n 2000ms a3_open.png: 181+295x560 181+295x560 486+307x572 492+295x560 492+295x560 492+295x560 804+295x560 804+295x560\n 2060ms a4_close_early.png: 289+330x625 289+330x625 629+342x637 635+330x625 635+330x625 789+330x625 789+330x625\n 2200ms a5_close_mid.png: 390+361x685 390+361x685 761+373x697 767+361x685 767+361x685 775+361x685 775+361x685\n 3000ms a6_closed.png: 395+363x688 395+363x688 770+371x696 774+363x688 774+363x688\n 2000ms b1_open.png: 181+295x560 181+295x560 486+307x572 492+295x560 492+295x560 492+295x560 804+295x560 804+295x560\n 2080ms b2_move_early.png: 181+295x560 181+295x560 598+295x560 598+295x560 692+307x572 698+295x560 698+295x560 698+295x560\n 2200ms b3_move_mid.png: 181+295x560 181+295x560 500+295x560 500+295x560 790+307x572 796+295x560 796+295x560 796+295x560\n 3000ms b4_moved.png: 181+295x560 181+295x560 492+295x560 492+295x560 798+307x572 804+295x560 804+295x560 804+295x560\n 2000ms c1_open.png: 181+295x560 181+295x560 486+307x572 492+295x560 492+295x560 492+295x560 804+295x560 804+295x560\nC: grid focus = Some(1)\n 2100ms c2_focused.png: 181+295x560 181+295x560 486+307x572 492+295x560 492+295x560 492+295x560 804+295x560 804+295x560\n 2130ms c3_restore_early.png: 226+310x587 226+310x587 545+322x599 551+310x587 551+310x587 551+310x587 877+310x587 877+310x587\n 2180ms c4_restore_mid.png: 322+340x645 322+340x645 672+352x657 678+340x645 678+340x645 678+340x645 1034+340x645 1034+340x645\n 2260ms c5_restore_late.png: 382+359x680 382+359x680 751+371x692 757+359x680 757+359x680 757+359x680 1132+359x680 1132+359x680\n 2400ms c6_restore_end.png: 395+363x688 395+363x688 773+363x688 773+363x688 1152+363x688 1152+363x688\n 3200ms c7_settled.png: 395+363x688 395+363x688 770+371x696 774+363x688 774+363x688 1153+363x688 1153+363x688\n 2000ms d1_minimized.png: 181+295x560 181+295x560 486+307x572 492+295x560 492+295x560 492+295x560 804+295x560 804+295x560\n 2100ms d2_focused.png: 181+295x560 181+295x560 486+307x572 492+295x560 492+295x560 492+295x560 804+295x560 804+295x560\n 2130ms d3_fadeout_early.png: 181+295x560 181+295x560 486+307x572 492+295x560 492+295x560 492+295x560 804+295x560 804+295x560\n 2180ms d4_fadeout_mid.png: 181+295x560 181+295x560 486+307x572 492+295x560 492+295x560 492+295x560 804+295x560 804+295x560\n 2260ms d5_fadeout_late.png: 181+295x560 181+295x560 486+307x572 492+295x560 492+295x560 492+295x560 804+295x560 804+295x560\n 3000ms d6_restored.png: 181+295x560 181+295x560 492+295x560 492+295x560 804+295x560 804+295x560\n 3030ms d7_fadein_early.png: 181+295x560 181+295x560 486+307x572 492+295x560 492+295x560 492+295x560 804+295x560 804+295x560\n 3080ms d8_fadein_mid.png: 181+295x560 181+295x560 486+307x572 492+295x560 492+295x560 492+295x560 804+295x560 804+295x560\n 3160ms d9_fadein_late.png: 181+295x560 181+295x560 486+307x572 492+295x560 492+295x560 492+295x560 804+295x560 804+295x560\n 4000ms d10_minimized.png: 181+295x560 181+295x560 486+307x572 492+295x560 492+295x560 492+295x560 804+295x560 804+295x560\nD: minimized=true grid_open=true grid_focus=Some(1)\n",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "artifacts": [
+        "/var/tmp/loom-phase1-baseline/visual/grid-move-headless/01_grid_open.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-move-headless/02_before_move.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-move-headless/03_move_start.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-move-headless/04_flying.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-move-headless/05_mid_flight.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-move-headless/06_late_flight.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-move-headless/07_settled.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-move-headless/08_before_up.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-move-headless/09_up_start.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-move-headless/10_up_flying.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-move-headless/11_up_mid.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-move-headless/12_up_settled.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-move-headless/13_before_no_focus.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-move-headless/14_no_focus_fly1.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-move-headless/15_no_focus_fly2.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-move-headless/15a_no_focus_dense1.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-move-headless/15b_no_focus_dense2.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-move-headless/15c_no_focus_dense3.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-move-headless/15d_no_focus_dense4.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-move-headless/16_no_focus_fly3.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-move-headless/17_no_focus_fly4.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-move-headless/18_no_focus_settled.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-move-headless/19_before_column_move.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-move-headless/20_column_move_start.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-move-headless/21_column_fly1.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-move-headless/22_column_fly2.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-move-headless/23_column_fly3.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-move-headless/24_column_settled.png"
+      ],
+      "assertions": [
+        {
+          "details": "exit=0",
+          "name": "exit_code",
+          "passed": true
+        },
+        {
+          "details": "28 PNGs",
+          "name": "png_count",
+          "passed": true
+        },
+        {
+          "details": "28/28 valid PNG headers",
+          "name": "png_headers",
+          "passed": true
+        }
+      ],
+      "binary": {
+        "path": "/var/tmp/loom-phase1-baseline/target/debug/grid-move-headless",
+        "sha256": "6cb6320235938df8ef2e4c0dc63e6f7f8c52f912496b48d574c964714738d7d9"
+      },
+      "command": [
+        "/var/tmp/loom-phase1-baseline/target/debug/grid-move-headless",
+        "/var/tmp/loom-phase1-baseline/visual/grid-move-headless"
+      ],
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 0.454,
+      "exit_code": 0,
+      "id": "grid-move-headless",
+      "log": "/var/tmp/loom-phase1-baseline/extra/grid-move-headless.log",
+      "status": "passed",
+      "stderr_tail": "wrote /var/tmp/loom-phase1-baseline/visual/grid-move-headless/01_grid_open.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-move-headless/02_before_move.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-move-headless/03_move_start.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-move-headless/04_flying.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-move-headless/05_mid_flight.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-move-headless/06_late_flight.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-move-headless/07_settled.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-move-headless/08_before_up.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-move-headless/09_up_start.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-move-headless/10_up_flying.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-move-headless/11_up_mid.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-move-headless/12_up_settled.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-move-headless/13_before_no_focus.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-move-headless/14_no_focus_fly1.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-move-headless/15a_no_focus_dense1.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-move-headless/15b_no_focus_dense2.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-move-headless/15c_no_focus_dense3.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-move-headless/15d_no_focus_dense4.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-move-headless/15_no_focus_fly2.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-move-headless/16_no_focus_fly3.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-move-headless/17_no_focus_fly4.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-move-headless/18_no_focus_settled.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-move-headless/19_before_column_move.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-move-headless/20_column_move_start.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-move-headless/21_column_fly1.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-move-headless/22_column_fly2.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-move-headless/23_column_fly3.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-move-headless/24_column_settled.png\n",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "artifacts": [
+        "/var/tmp/loom-phase1-baseline/visual/grid-tabs-headless/01_layout.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-tabs-headless/02_open_start.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-tabs-headless/03_opening.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-tabs-headless/04_open.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-tabs-headless/04a_expel.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-tabs-headless/04b_expelling.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-tabs-headless/04c_expelling.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-tabs-headless/04d_expelled.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-tabs-headless/05_close_start.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-tabs-headless/06_closing.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-tabs-headless/07_closed.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-tabs-headless/08_join.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-tabs-headless/09_joining.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-tabs-headless/10_joining.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-tabs-headless/11_joining.png",
+        "/var/tmp/loom-phase1-baseline/visual/grid-tabs-headless/12_joined.png"
+      ],
+      "assertions": [
+        {
+          "details": "exit=0",
+          "name": "exit_code",
+          "passed": true
+        },
+        {
+          "details": "16 PNGs",
+          "name": "png_count",
+          "passed": true
+        },
+        {
+          "details": "16/16 valid PNG headers",
+          "name": "png_headers",
+          "passed": true
+        }
+      ],
+      "binary": {
+        "path": "/var/tmp/loom-phase1-baseline/target/debug/grid-tabs-headless",
+        "sha256": "930fd4942b27cb49919a141bf2a1dae4d824a149cbe6ef787f86ac872c4a2d4e"
+      },
+      "command": [
+        "/var/tmp/loom-phase1-baseline/target/debug/grid-tabs-headless",
+        "/var/tmp/loom-phase1-baseline/visual/grid-tabs-headless"
+      ],
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 0.269,
+      "exit_code": 0,
+      "id": "grid-tabs-headless",
+      "log": "/var/tmp/loom-phase1-baseline/extra/grid-tabs-headless.log",
+      "status": "passed",
+      "stderr_tail": "wrote /var/tmp/loom-phase1-baseline/visual/grid-tabs-headless/01_layout.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-tabs-headless/02_open_start.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-tabs-headless/03_opening.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-tabs-headless/04_open.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-tabs-headless/04a_expel.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-tabs-headless/04b_expelling.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-tabs-headless/04c_expelling.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-tabs-headless/04d_expelled.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-tabs-headless/05_close_start.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-tabs-headless/06_closing.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-tabs-headless/07_closed.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-tabs-headless/08_join.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-tabs-headless/09_joining.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-tabs-headless/10_joining.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-tabs-headless/11_joining.png\nwrote /var/tmp/loom-phase1-baseline/visual/grid-tabs-headless/12_joined.png\n",
+      "stdout_tail": "",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    {
+      "artifacts": [
+        "/var/tmp/loom-phase1-baseline/extra/grid-timing-headless.log"
+      ],
+      "assertions": [
+        {
+          "details": "exit=0",
+          "name": "exit_code",
+          "passed": true
+        },
+        {
+          "details": "300 timing lines",
+          "name": "timing_lines",
+          "passed": true
+        }
+      ],
+      "binary": {
+        "path": "/var/tmp/loom-phase1-baseline/target/debug/grid-timing-headless",
+        "sha256": "28257ffd46a426910314a1eaa81cfc20936ffc42ee3c5c3de89e26e2d270b76c"
+      },
+      "command": [
+        "/var/tmp/loom-phase1-baseline/target/debug/grid-timing-headless",
+        "/var/tmp/loom-phase1-baseline/visual/grid-timing-headless"
+      ],
+      "cwd": "/home/franc/checkouts/validation-phase0",
+      "duration_seconds": 0.247,
+      "exit_code": 0,
+      "id": "grid-timing-headless",
+      "log": "/var/tmp/loom-phase1-baseline/extra/grid-timing-headless.log",
+      "status": "passed",
+      "stderr_tail": "",
+      "stdout_tail": "100 16 615\n108 18 607\n116 25 586\n124 33 559\n132 42 529\n140 51 499\n148 60 468\n156 69 440\n164 77 414\n172 84 390\n180 91 369\n188 96 350\n196 101 334\n204 105 320\n212 109 308\n220 112 297\n228 115 289\n236 117 281\n244 119 275\n252 121 269\n260 122 265\n268 123 261\n276 124 258\n284 125 255\n292 126 253\n300 126 251\n308 127 249\n316 127 248\n324 127 247\n332 128 246\n340 128 246\n348 128 245\n356 128 245\n364 128 244\n372 128 244\n380 129 243\n388 129 243\n396 129 243\n404 129 243\n412 129 243\n420 129 243\n428 129 242\n436 129 242\n444 129 242\n452 129 242\n460 129 242\n468 129 242\n476 129 242\n484 129 242\n492 129 242\n500 129 242\n508 129 242\n516 129 242\n524 129 242\n532 129 242\n540 129 242\n548 129 242\n556 129 242\n564 129 242\n572 129 242\n580 129 242\n588 129 242\n596 129 242\n604 129 242\n612 129 242\n620 129 242\n628 129 242\n636 129 242\n644 129 242\n652 129 242\n660 129 242\n668 129 242\n676 129 242\n684 129 242\n692 129 242\n700 129 242\n708 129 242\n716 129 242\n724 129 242\n732 129 242\n740 129 242\n748 129 242\n756 129 242\n764 129 242\n772 129 242\n780 129 242\n788 129 242\n796 129 242\n804 129 242\n812 129 242\n820 129 242\n828 129 242\n836 129 242\n844 129 242\n852 129 242\n860 129 242\n868 129 242\n876 129 242\n884 129 242\n892 129 242\n900 129 242\n908 129 242\n916 129 242\n924 129 242\n932 129 242\n940 129 242\n948 129 242\n956 129 242\n964 129 242\n972 129 242\n980 129 242\n988 129 242\n996 129 242\n1004 129 242\n1012 129 242\n1020 129 242\n1028 129 242\n1036 129 242\n1044 129 242\n1052 129 242\n1060 129 242\n1068 129 242\n1076 129 242\n1084 129 242\n1092 129 242\n1100 129 242\n1108 129 242\n1116 129 242\n1124 129 242\n1132 129 242\n1140 129 242\n1148 129 242\n1156 129 242\n1164 129 242\n1172 129 242\n1180 129 242\n1188 129 242\n1196 129 242\n1204 129 242\n1212 129 242\n1220 129 242\n1228 129 242\n1236 129 242\n1244 129 242\n1252 129 242\n1260 129 242\n1268 129 242\n1276 129 242\n1284 129 242\n1292 129 242\n2100 129 242\n2108 126 251\n2116 120 271\n2124 112 298\n2132 103 328\n2140 94 359\n2148 84 389\n2156 76 417\n2164 68 444\n2172 61 467\n2180 54 489\n2188 49 507\n2196 44 523\n2204 39 538\n2212 36 549\n2220 33 560\n2228 30 569\n2236 28 576\n2244 26 583\n2252 24 588\n2260 23 592\n2268 22 596\n2276 21 599\n2284 20 602\n2292 19 605\n2300 19 606\n2308 18 608\n2316 18 609\n2324 17 610\n2332 17 611\n2340 17 612\n2348 17 612\n2356 17 612\n2364 17 613\n2372 16 614\n2380 16 614\n2388 16 614\n2396 16 614\n2404 16 614\n2412 16 614\n2420 16 615\n2428 16 615\n2436 16 615\n2444 16 615\n2452 16 615\n2460 16 615\n2468 16 615\n2476 16 615\n2484 16 615\n2492 16 615\n2500 16 615\n2508 16 615\n2516 16 615\n2524 16 615\n2532 16 615\n2540 16 615\n2548 16 615\n2556 16 615\n2564 16 615\n2572 16 615\n2580 16 615\n2588 16 615\n2596 16 615\n2604 16 615\n2612 16 615\n2620 16 615\n2628 16 615\n2636 16 615\n2644 16 615\n2652 16 615\n2660 16 615\n2668 16 615\n2676 16 615\n2684 16 615\n2692 16 615\n2700 16 615\n2708 16 615\n2716 16 615\n2724 16 615\n2732 16 615\n2740 16 615\n2748 16 615\n2756 16 615\n2764 16 615\n2772 16 615\n2780 16 615\n2788 16 615\n2796 16 615\n2804 16 615\n2812 16 615\n2820 16 615\n2828 16 615\n2836 16 615\n2844 16 615\n2852 16 615\n2860 16 615\n2868 16 615\n2876 16 615\n2884 16 615\n2892 16 615\n2900 16 615\n2908 16 615\n2916 16 615\n2924 16 615\n2932 16 615\n2940 16 615\n2948 16 615\n2956 16 615\n2964 16 615\n2972 16 615\n2980 16 615\n2988 16 615\n2996 16 615\n3004 16 615\n3012 16 615\n3020 16 615\n3028 16 615\n3036 16 615\n3044 16 615\n3052 16 615\n3060 16 615\n3068 16 615\n3076 16 615\n3084 16 615\n3092 16 615\n3100 16 615\n3108 16 615\n3116 16 615\n3124 16 615\n3132 16 615\n3140 16 615\n3148 16 615\n3156 16 615\n3164 16 615\n3172 16 615\n3180 16 615\n3188 16 615\n3196 16 615\n3204 16 615\n3212 16 615\n3220 16 615\n3228 16 615\n3236 16 615\n3244 16 615\n3252 16 615\n3260 16 615\n3268 16 615\n3276 16 615\n3284 16 615\n3292 16 615\n",
+      "test_counts": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    }
+  ],
+  "schema_version": 1,
+  "summary": {
+    "failed": 0,
+    "passed": 64,
+    "skipped": 0,
+    "total": 64
+  },
+  "work_dir": "/var/tmp/loom-phase1-baseline"
+}

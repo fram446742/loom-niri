@@ -1,0 +1,63 @@
+Loom test run
+root:  /home/franc/checkouts/validation-phase0
+logs:  /var/tmp/loom-phase1-baseline/logs-final
+
+PASS  root-fmt                                      1s
+PASS  root-tests                                   40s
+PASS  minimal-tests                                28s
+PASS  niri-ipc-clap                                 0s
+PASS  visual-tests-build                           15s
+PASS  root-clippy                                   7s
+PASS  check-feature-agent                           3s
+PASS  check-feature-effects                         3s
+PASS  check-feature-navigation                      2s
+PASS  check-feature-cursor                          3s
+PASS  check-feature-kde                             3s
+PASS  check-feature-dbus                            3s
+PASS  check-feature-systemd                         3s
+PASS  check-feature-xdp-gnome-screencast            4s
+PASS  check-feature-vulkan                          3s
+PASS  check-full-explicit                           4s
+PASS  loom-companion-fmt                            0s
+PASS  loom-companion-tests                          1s
+PASS  loom-companion-clippy                         0s
+PASS  loom-portal-fmt                               0s
+PASS  loom-portal-tests                             0s
+PASS  loom-portal-clippy                            0s
+PASS  loom-monitor-fmt                              1s
+PASS  loom-monitor-tests                            0s
+PASS  loom-monitor-clippy                           0s
+PASS  loom-session-fmt                              0s
+PASS  loom-session-tests                            0s
+PASS  loom-session-clippy                           0s
+PASS  loom-shot-fmt                                 0s
+PASS  loom-shot-tests                               1s
+PASS  loom-shot-clippy                              0s
+PASS  loom-wallpaper-fmt                            0s
+PASS  loom-wallpaper-tests                          0s
+PASS  loom-wallpaper-clippy                         0s
+PASS  loom-settings-fmt                             0s
+PASS  loom-settings-tests                           1s
+PASS  loom-settings-clippy                          0s
+PASS  loom-audio-fmt                                0s
+PASS  loom-audio-tests                              0s
+PASS  loom-audio-clippy                             0s
+PASS  loom-sidepanels-fmt                           0s
+PASS  loom-sidepanels-tests                         0s
+PASS  loom-sidepanels-clippy                        0s
+PASS  loom-tui-fmt                                  0s
+PASS  loom-tui-tests                                0s
+PASS  loom-tui-clippy                               0s
+PASS  sidepanels-stack-fmt                          0s
+PASS  sidepanels-stack-tests                        0s
+PASS  sidepanels-stack-clippy                       0s
+PASS  packaging-verify                              0s
+PASS  completions-check                             0s
+PASS  noctalia-plugins                              0s
+PASS  nsticky-tests                                 2s
+PASS  nsticky-fmt                                   0s
+
+PASS=54 FAIL=0 SKIP=0
+summary: /var/tmp/loom-phase1-baseline/logs-final/summary.tsv
+logs:    /var/tmp/loom-phase1-baseline/logs-final
+TEST_ALL_RC=0

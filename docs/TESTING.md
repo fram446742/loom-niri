@@ -17,11 +17,11 @@ python3 -m validation.harness.selftest
 
 The result counts in section 1 are the historical 2026-11-25 record and are kept
 for context. Phase 1 re-ran the full gate at commit `ad753b89` (2026-11-27):
-`scripts/test-all.sh` passed 54/54, the extras passed 10/10, and the candidate
-JSON/JUnit baseline is recorded in
+`scripts/test-all.sh` passed 54/54, the extras passed 10/10, and the approved
+JSON/JUnit baseline is stored in
+[`validation/baselines/A/ad753b89…/`](../validation/baselines/A/ad753b8908f613c2ee6e6194f47a09fb8c8fd0d0/README.md).
+The Phase 1 report is
 [`validation/reports/phase1-2026-11-27.md`](../validation/reports/phase1-2026-11-27.md).
-That baseline is pending review; it has not been copied into
-`validation/baselines/`.
 
 ## 1. Current results (2026-11-25)
 

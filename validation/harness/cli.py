@@ -183,13 +183,18 @@ def cmd_list(args: argparse.Namespace) -> int:
 
 
 def cmd_schema_check(args: argparse.Namespace) -> int:
-    result = json.loads(Path(args.result).read_text())
-    errors = report.validate_result(result)
+    payload = json.loads(Path(args.result).read_text())
+    if isinstance(payload, list):
+        errors = report.validate_results(payload)
+        count = len(payload)
+    else:
+        errors = report.validate_result(payload)
+        count = 1
     if errors:
         for error in errors:
             print(f"ERROR {error}", file=sys.stderr)
         return 1
-    print("schema: ok")
+    print(f"schema: ok ({count} result{'s' if count != 1 else ''})")
     return 0
 
 

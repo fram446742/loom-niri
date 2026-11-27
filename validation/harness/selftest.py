@@ -105,6 +105,12 @@ class HarnessSelfTests(unittest.TestCase):
         del result["id"]
         self.assertTrue(report.validate_result(result))
 
+    def test_schema_accepts_result_array(self) -> None:
+        self.assertEqual(report.validate_results([valid_result(), valid_result("SELFTEST-TWO")]), [])
+        bad = valid_result()
+        del bad["status"]
+        self.assertTrue(report.validate_results([bad]))
+
     def test_binary_accepts_matching_stub(self) -> None:
         stub = make_stub(self.tmp / "niri")
         info = guards.verify_binary(

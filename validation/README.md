@@ -27,7 +27,7 @@ the current gap list without replacing that document.
 ## Quick start (non-disruptive)
 
 ```sh
-cd /home/franc/Projects/better-niri/better-niri
+cd <repo-root>
 
 # Manifest and self-tests
 python3 -m validation.harness.cli manifest

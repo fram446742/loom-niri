@@ -25,8 +25,8 @@ No hardware, DRM/KMS, display or live-session operation was performed.
 
 | Check | Result |
 |---|---|
-| `cargo test --workspace` | **833 passed, 1 ignored, 0 failed** |
-| `cargo test -p niri --lib` | **833 passed, 1 ignored, 0 failed** |
+| `cargo test --workspace` | **834 passed, 0 ignored, 0 failed** |
+| `cargo test -p niri --lib` | **834 passed, 0 ignored, 0 failed** |
 | `cargo test -p niri --lib --no-default-features` | **482 passed, 0 ignored, 0 failed** |
 | `cargo test -p niri-config` | **129 passed, 0 failed** |
 | `cargo test -p niri --lib shader` | **47 passed, 0 failed** |
@@ -34,8 +34,9 @@ No hardware, DRM/KMS, display or live-session operation was performed.
 | `cargo fmt --all -- --check` | clean |
 | `cargo clippy -p niri --all-targets` | no errors; pre-existing warnings only |
 
-The remaining ignored test is not one of the Phase 2 gaps. It predates this
-closure and is unrelated to the shader/resource work.
+The previously pre-existing ignored decoration-light test is active. It now
+runs in an isolated child process because Mesa's surfaceless EGL state is
+shared within a test binary; ten consecutive full-suite runs passed.
 
 ## Notes
 

@@ -30,7 +30,7 @@ commit = "5b465e4c"
 role = "layout, shaders, outputs, input"
 local_checkout = "repo-sibling:../biri"
 test_functions = 575
-notes = "virtual_output 5/5, keyboard 6/6, shaders 2/1, carousel 4/0."
+notes = "virtual_output 5/5, keyboard 6/6, shaders 2/2, carousel 4/4; resources and drag physics ported."
 
 [[sources]]
 id = "niri-spicy"
@@ -39,7 +39,7 @@ commit = "1bfaa833"
 role = "HDR, Vulkan, presentation"
 local_checkout = "repo-sibling:../niri-spicy"
 test_functions = 295
-notes = "suspended 2/2, color 13/14, shader_runtime 16/0, xdg_decoration 7/0."
+notes = "suspended 2/2, color 13/14, shader_runtime 16/16, xdg_decoration 7/7."
 
 [[sources]]
 id = "kde-niri"

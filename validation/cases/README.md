@@ -25,7 +25,7 @@ verified build:
 PATH=/path/to/companion/bin:/path/to/tool/bin:$PATH \
 python3 -m validation.harness.cli run-suite \
   --case-dir validation/cases/headless --out /tmp/loom-phase3 --machine A \
-  --binary /path/to/target/debug/loom-niri
+  --binary /path/to/target/debug/loom-niri --binary-commit <commit>
 ```
 
 `identity/` contains the `niri` argv[0] variant; run it separately with a

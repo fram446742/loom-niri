@@ -555,6 +555,33 @@ def scenario_tools(binary: Path, work: Path) -> dict:
         )
     return observations
 
+
+def scenario_hidden(binary: Path, work: Path) -> dict:
+    config = write_config(
+        work,
+        """
+input {
+  keyboard {
+    xkb {
+      layout "us"
+    }
+  }
+}
+workspace "visible"
+workspace "hidden" {
+  hidden true
+}
+""",
+    )
+    with Session(binary, config, work) as s:
+        normal = s.workspaces()
+        all_ws = s.ipc("workspaces-with-hidden")
+        hidden = [w for w in all_ws if w["is_hidden"]]
+        check(len(normal) == 2 and all(not w["is_hidden"] for w in normal), f"normal: {normal}")
+        check(len(hidden) == 1 and hidden[0]["name"] == "hidden", f"hidden: {hidden}")
+        check(any(w["name"] == "visible" and w["is_focused"] for w in normal), f"visible: {normal}")
+        return {"normal": normal, "all": all_ws, "hidden": hidden}
+
 SCENARIOS = {
     "layout": scenario_layout,
     "agent": scenario_agent,
@@ -563,6 +590,7 @@ SCENARIOS = {
     "identity": scenario_identity,
     "overview": scenario_overview,
     "sticky": scenario_sticky,
+    "hidden": scenario_hidden,
     "companion": scenario_companion,
     "tools": scenario_tools,
 }

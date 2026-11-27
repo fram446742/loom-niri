@@ -27,6 +27,7 @@ class RunConfig:
     allow_system_binary: bool = False
     allow_dirty_binary: bool = False
     binary_override: Path | None = None
+    binary_commit: str | None = None
     cleanup: bool = False
     environment: dict = field(default_factory=dict)
 
@@ -93,7 +94,7 @@ def _verify_case_binary(case: dict, config: RunConfig, repo: Path) -> dict | Non
         return None
     path = Path(raw).absolute() if config.binary_override else _expand_path(raw, repo, Path("/nonexistent"))
     identity = case.get("binary_identity")
-    expected_commit = case.get("binary_commit") or _git_head(repo)
+    expected_commit = config.binary_commit or case.get("binary_commit") or _git_head(repo)
     expected_profile = case.get("binary_profile")
     return guards.verify_binary(
         str(path),

@@ -1,0 +1,16 @@
+id = "HEADLESS-HIDDEN-WORKSPACES"
+feature = "outputs.hidden-workspaces"
+layer = "e2e"
+machine = "A"
+description = "Named hidden workspace is absent from the normal workspace list but present with is_hidden=true in workspaces-with-hidden; the visible named workspace is focused."
+timeout_s = 90
+binary = "loom-niri"
+binary_identity = "loom-niri"
+binary_profile = "debug"
+command = ["${PYTHON}", "validation/probes/headless_session.py", "hidden", "--binary", "${BINARY}", "--work", "${TMP}"]
+assertions = [
+  { kind = "exit_code", equals = 0 },
+  { kind = "json_path_equals", path = "status", equals = "passed" },
+  { kind = "json_path_equals", path = "scenario", equals = "hidden" },
+  { kind = "json_path_equals", path = "observations.hidden.0.is_hidden", equals = true },
+]

@@ -1,0 +1,11 @@
+id = "SMOKE-GUARD-CONFIG"
+feature = "infra.execution-guards"
+layer = "static"
+machine = "any"
+description = "A user niri configuration path is refused as a test fixture."
+timeout_s = 30
+command = ["${PYTHON}", "${REPO}/validation/fixtures/stubs/check_guards.py", "config"]
+assertions = [
+  { kind = "exit_code", equals = 0 },
+  { kind = "stdout_contains", text = "refused" },
+]

@@ -1,0 +1,11 @@
+id = "SMOKE-ECHO"
+feature = "infra.reporting"
+layer = "static"
+machine = "any"
+description = "Harness executes a case, captures stdout and writes a validated result."
+timeout_s = 30
+command = ["${PYTHON}", "-c", "print('loom-validation-ok')"]
+assertions = [
+  { kind = "exit_code", equals = 0 },
+  { kind = "stdout_contains", text = "loom-validation-ok" },
+]

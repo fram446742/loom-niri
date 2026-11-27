@@ -1,0 +1,3 @@
+#!/usr/bin/env python3
+"""Guard self-test stub. Not a compositor; prints a fake version only."""
+print("niri 26.4.0+loom.1 (0123456789ab)")

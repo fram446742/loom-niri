@@ -1,0 +1,12 @@
+id = "SMOKE-ISOLATION"
+feature = "infra.execution-guards"
+layer = "static"
+machine = "any"
+description = "Case runs with a private HOME/runtime and no production compositor socket."
+timeout_s = 30
+command = ["${PYTHON}", "-c", "import os; print('HOME=' + os.environ['HOME']); print('NIRI_SOCKET=' + os.environ.get('NIRI_SOCKET', 'MISSING'))"]
+assertions = [
+  { kind = "exit_code", equals = 0 },
+  { kind = "stdout_matches", pattern = "HOME=.*loom-validation-SMOKE-ISOLATION-" },
+  { kind = "stdout_contains", text = "NIRI_SOCKET=MISSING" },
+]

@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://loom.invalid/validation/result.schema.json",
+  "title": "Loom validation case result",
+  "description": "One executed validation case. Kept deliberately strict so a report cannot omit machine, binary or evidence fields.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "id",
+    "feature",
+    "layer",
+    "machine",
+    "commit",
+    "binary_sha256",
+    "config_sha256",
+    "environment",
+    "command",
+    "exit_code",
+    "assertions",
+    "artifacts",
+    "status",
+    "duration_seconds",
+    "message",
+    "stdout_tail",
+    "stderr_tail",
+    "case_path",
+    "temp_dir",
+    "started_at",
+    "finished_at"
+  ],
+  "properties": {
+    "schema_version": { "type": "integer", "minimum": 1 },
+    "id": { "type": "string", "pattern": "^[A-Z][A-Z0-9-]{2,64}$" },
+    "feature": { "type": "string", "minLength": 1 },
+    "layer": { "type": "string", "enum": ["static", "unit", "integration", "e2e", "graphics", "hardware", "performance"] },
+    "machine": { "type": "string", "minLength": 1 },
+    "commit": { "type": ["string", "null"] },
+    "binary_sha256": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" },
+    "config_sha256": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" },
+    "environment": {
+      "type": "object",
+      "required": ["machine", "kernel"],
+      "properties": {
+        "machine": { "type": "string" },
+        "hostname": { "type": ["string", "null"] },
+        "kernel": { "type": ["string", "null"] },
+        "gpus": { "type": "array", "items": { "type": "string" } },
+        "vulkan_devices": { "type": "array", "items": { "type": "object" } },
+        "session": { "type": ["object", "null"] }
+      }
+    },
+    "command": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+    "exit_code": { "type": ["integer", "null"] },
+    "assertions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "passed", "details"],
+        "properties": {
+          "name": { "type": "string" },
+          "passed": { "type": "boolean" },
+          "details": { "type": "string" }
+        }
+      }
+    },
+    "artifacts": { "type": "array", "items": { "type": "string" } },
+    "status": { "type": "string", "enum": ["passed", "failed", "error", "skipped"] },
+    "duration_seconds": { "type": "number", "minimum": 0 },
+    "message": { "type": "string" },
+    "stdout_tail": { "type": "string" },
+    "stderr_tail": { "type": "string" },
+    "case_path": { "type": ["string", "null"] },
+    "temp_dir": { "type": ["string", "null"] },
+    "started_at": { "type": "string" },
+    "finished_at": { "type": "string" }
+  }
+}

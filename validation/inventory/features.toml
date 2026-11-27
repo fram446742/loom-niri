@@ -1,0 +1,836 @@
+# Loom feature manifest.
+#
+# Source of truth for what exists, where it lives, which tests exercise it and
+# which acceptance criteria apply. Status values are the campaign statuses from
+# the validation plan; they are not verification claims. No feature is marked
+# PASSED until the campaign records evidence against every applicable criterion.
+#
+# Keep ids stable: cases, reports and baselines reference them.
+
+schema_version = 1
+
+[[features]]
+id = "render.hdr-signalling"
+name = "HDR output signalling (HDR_OUTPUT_METADATA, BT.2020, 10-bit)"
+source = "niri-spicy 1bfaa833"
+implementation = ["src/backend/tty.rs", "src/backend/mod.rs", "niri-config/src/output.rs"]
+local_tests = ["src/tests/color_management.rs (14)", "src/backend/tty.rs::hdr_metadata_luminance_priorities"]
+upstream_tests = ["niri-spicy src/tests/color_management.rs"]
+layers = ["unit", "hardware"]
+hardware = ["amdgpu", "hdr", "10-bit-scanout"]
+machines = ["A"]
+acceptance = ["A1", "A2"]
+status = "IMPLEMENTATION_READY"
+limitations = ["Physical PQ accuracy needs a colorimeter; EDID is advertised capability, not measurement."]
+
+[[features]]
+id = "render.color-management"
+name = "wp_color_management_v1, scRGB, BT.2100, primaries and SDR/HDR mixing"
+source = "niri-spicy 1bfaa833; losnoco/smithay dba9452b; MEKCCK/smithay 66b0670"
+implementation = ["src/handlers/mod.rs", "src/render_helpers/blend.rs", "src/render_helpers/surface.rs", "better-smithay/wayland/color"]
+local_tests = ["src/tests/color_management.rs (14)", "better-smithay src/wayland/color/management/mod.rs (9)", "better-smithay src/backend/drm/color.rs (4)"]
+upstream_tests = ["niri-spicy color_management.rs", "Smithay color/management tests"]
+layers = ["unit", "graphics", "hardware"]
+hardware = ["amdgpu", "nvidia", "hdr"]
+machines = ["A", "B"]
+acceptance = ["A1", "A2"]
+status = "IMPLEMENTATION_READY"
+
+[[features]]
+id = "render.tone-mapping"
+name = "Tone mapping, peak-luminance override and HDR metadata transitions"
+source = "niri-spicy 1bfaa833"
+implementation = ["src/backend/mod.rs", "src/backend/tty.rs", "niri-config/src/output.rs"]
+local_tests = ["src/backend/tty.rs::hdr_metadata_luminance_priorities", "niri-config/src/output.rs"]
+upstream_tests = ["niri-spicy 34722b2a assertions"]
+layers = ["unit", "graphics", "hardware"]
+hardware = ["hdr"]
+machines = ["A"]
+acceptance = ["A2", "A3"]
+status = "IMPLEMENTATION_READY"
+
+[[features]]
+id = "render.hdr-scanout"
+name = "HDR scanout transforms, post-blend PQ and HDR cursor plane"
+source = "niri-spicy 1bfaa833"
+implementation = ["src/backend/tty.rs", "src/render_helpers/colorimetry.rs", "src/render_helpers/blend.rs"]
+local_tests = ["no dedicated plane/scanout assertion"]
+upstream_tests = ["niri-spicy 96c7e4a7 blend/colorimetry tests"]
+layers = ["graphics", "hardware"]
+hardware = ["amdgpu", "hdr", "10-bit-scanout"]
+machines = ["A"]
+acceptance = ["A1", "A3", "A9"]
+status = "IMPLEMENTATION_READY"
+limitations = ["KMS plane state and final panel output are not yet asserted."]
+
+[[features]]
+id = "render.vulkan"
+name = "Vulkan renderer for the TTY backend"
+source = "niri-spicy 1bfaa833; losnoco/smithay dba9452b"
+implementation = ["src/backend/tty.rs", "src/render_helpers", "better-smithay/src/backend/vulkan", "Cargo.toml feature vulkan"]
+local_tests = ["niri-visual-tests 8 headless GLES binaries (not Vulkan-specific)", "renderer readback tests in src/backend/tty.rs"]
+upstream_tests = ["losnoco Smithay Vulkan tests"]
+layers = ["static", "unit", "graphics", "hardware"]
+hardware = ["amdgpu", "nvidia"]
+machines = ["A", "B"]
+acceptance = ["A4", "A15"]
+status = "IMPLEMENTATION_READY"
+
+[[features]]
+id = "render.gles"
+name = "GLES renderer and upstream rendering regressions"
+source = "niri 02ee0585"
+implementation = ["src/backend/tty.rs", "src/render_helpers"]
+local_tests = ["upstream renderer/layout tests", "src/tests/snapshots (5280)"]
+upstream_tests = ["niri src/tests"]
+layers = ["unit", "graphics"]
+machines = ["A", "B"]
+acceptance = ["A4", "A16"]
+status = "TESTS_IDENTIFIED"
+
+[[features]]
+id = "render.dmabuf"
+name = "DMA-BUF import/export and format probing"
+source = "niri 02ee0585; niri-spicy 1bfaa833"
+implementation = ["src/backend/tty.rs", "src/protocols", "src/screencasting"]
+local_tests = ["capture/format tests", "hardware design check"]
+upstream_tests = ["niri capture tests"]
+layers = ["unit", "graphics", "hardware"]
+hardware = ["amdgpu", "nvidia"]
+machines = ["A", "B"]
+acceptance = ["A4", "A9", "A12"]
+status = "TESTS_IDENTIFIED"
+
+[[features]]
+id = "render.shaders"
+name = "Global/region/window/output/focus-ring shader scopes, multipass, feedback, presets, reload"
+source = "biri 5b465e4c"
+implementation = ["src/render_helpers/shaders", "src/render_helpers/global_shader_element.rs", "src/render_helpers/scoped_shader_element.rs", "niri-config/src/{global,region,window,output,decoration}_shader.rs"]
+local_tests = ["src/tests/shaders.rs (1)", "niri-config shader modules (~40)"]
+upstream_tests = ["biri src/tests/shaders.rs (2)", "niri-spicy src/tests/shader_runtime.rs (16, not ported)"]
+layers = ["unit", "graphics"]
+machines = ["A", "B"]
+acceptance = ["A5"]
+status = "TESTS_IDENTIFIED"
+limitations = ["16 shader-runtime tests and one biri shader test are not ported."]
+
+[[features]]
+id = "render.blur-liquid"
+name = "Background blur, KDE blur, liquid glass, custom borders and light spill"
+source = "upstream 02ee0585; kde-niri b09a30b7; niri-elite 31458c94"
+implementation = ["src/render_helpers/background_effect.rs", "src/render_helpers/framebuffer_effect.rs", "src/protocols/kde_blur.rs", "niri-config/src/appearance.rs"]
+local_tests = ["niri-config appearance/layer-rule tests", "layout render snapshots"]
+upstream_tests = ["upstream blur tests", "kde-niri configuration tests"]
+layers = ["unit", "graphics"]
+machines = ["A", "B"]
+acceptance = ["A5"]
+status = "TESTS_IDENTIFIED"
+
+[[features]]
+id = "render.layer-fades-privacy"
+name = "Layer fades, focused-workspace decorations, overview overrides and block-out-blur"
+source = "kde-niri b09a30b7; demoji 3d4ba3e"
+implementation = ["src/layer/mapped.rs", "src/render_helpers", "niri-config/src/layer_rule.rs", "niri-config/src/window_rule.rs"]
+local_tests = ["src/tests/layer_shell.rs (8)", "src/layout/tests/animations.rs (21)"]
+upstream_tests = ["demoji config tests", "kde-niri animation tests"]
+layers = ["unit", "graphics"]
+machines = ["A", "B"]
+acceptance = ["A5", "A12"]
+status = "TESTS_IDENTIFIED"
+
+[[features]]
+id = "render.elastic-drag"
+name = "Elastic drag physics"
+source = "biri 5b465e4c"
+implementation = ["src/rubber_band.rs", "src/layout"]
+local_tests = ["layout/rubber-band tests"]
+layers = ["unit"]
+machines = ["A", "B"]
+acceptance = ["A10"]
+status = "TESTS_IDENTIFIED"
+
+[[features]]
+id = "present.explicit-sync"
+name = "linux-drm-syncobj-v1 explicit synchronization"
+source = "urayde 80e0f89; losnoco/smithay dba9452b"
+implementation = ["src/niri.rs", "src/handlers", "better-smithay/src/backend/drm"]
+local_tests = ["better-smithay src/backend/drm/surface/atomic.rs (3)", "config/IPC capability checks"]
+upstream_tests = ["Smithay syncobj tests"]
+layers = ["unit", "graphics", "hardware"]
+hardware = ["amdgpu", "nvidia"]
+machines = ["A", "B"]
+acceptance = ["A6"]
+status = "IMPLEMENTATION_READY"
+
+[[features]]
+id = "present.tearing-fifo"
+name = "Tearing control, FIFO, mailbox and asynchronous page flips"
+source = "urayde 80e0f89"
+implementation = ["src/backend/tty.rs", "niri-config/src/output.rs", "niri-config/src/window_rule.rs"]
+local_tests = ["niri-config output/window-rule parse tests"]
+upstream_tests = ["urayde has no mapped test suite for this path"]
+layers = ["unit", "graphics", "hardware"]
+hardware = ["amdgpu", "nvidia", "vrr"]
+machines = ["A", "B"]
+acceptance = ["A7"]
+status = "IMPLEMENTATION_READY"
+limitations = ["Effective tearing needs high-speed capture or presentation evidence; otherwise manual."]
+
+[[features]]
+id = "present.surface-barrier"
+name = "SurfaceBarrier atomic transactions"
+source = "niri-spicy 1bfaa833; losnoco/smithay dba9452b"
+implementation = ["src/utils/transaction.rs", "better-smithay delayed blockers"]
+local_tests = ["src/tests/transactions.rs (2)"]
+layers = ["unit", "integration"]
+machines = ["A", "B"]
+acceptance = ["A6", "A8"]
+status = "TESTS_IDENTIFIED"
+
+[[features]]
+id = "present.commit-timing"
+name = "wp-commit-timing-v1"
+source = "niri-spicy 1bfaa833; losnoco/smithay dba9452b"
+implementation = ["src/utils/commit_timing.rs", "src/backend/tty.rs", "better-smithay commit_timing"]
+local_tests = ["src/tests/commit_timing.rs (3)"]
+layers = ["unit", "graphics", "hardware"]
+hardware = ["amdgpu", "nvidia"]
+machines = ["A", "B"]
+acceptance = ["A8"]
+status = "IMPLEMENTATION_READY"
+
+[[features]]
+id = "present.pointer-warp"
+name = "wp_pointer_warp_v1"
+source = "urayde 80e0f89"
+implementation = ["src/protocols", "src/input", "src/niri.rs"]
+local_tests = []
+layers = ["integration", "e2e"]
+machines = ["A", "B"]
+acceptance = ["A11"]
+status = "REQUIRES_MANUAL_VALIDATION"
+limitations = ["No dedicated local or upstream test was identified."]
+
+[[features]]
+id = "present.multi-gpu"
+name = "Multi-GPU rendering and display-only GPU"
+source = "niri-elite 31458c94"
+implementation = ["src/backend/tty.rs", "src/backend/mod.rs", "better-smithay/src/backend"]
+local_tests = []
+layers = ["graphics", "hardware"]
+hardware = ["amdgpu", "nvidia"]
+machines = ["A", "B"]
+acceptance = ["A4", "A9"]
+status = "IMPLEMENTATION_READY"
+limitations = ["Second-GPU scanout is frozen: Machine A has no connector on the iGPU."]
+
+[[features]]
+id = "present.direct-scanout"
+name = "Direct scanout eligibility and KMS plane use"
+source = "niri 02ee0585"
+implementation = ["src/backend/tty.rs", "src/render_helpers"]
+local_tests = []
+layers = ["graphics", "hardware"]
+hardware = ["amdgpu", "nvidia"]
+machines = ["A", "B"]
+acceptance = ["A9"]
+status = "IMPLEMENTATION_READY"
+limitations = ["No local plane-state assertion; drm_info/debugfs probe required."]
+
+[[features]]
+id = "present.software-egl"
+name = "Software EGL/llvmpipe fallback"
+source = "niri-elite 31458c94"
+implementation = ["src/backend/tty.rs"]
+local_tests = []
+layers = ["graphics", "hardware"]
+hardware = ["llvmpipe"]
+machines = ["A", "B"]
+acceptance = ["A4"]
+status = "IMPLEMENTATION_READY"
+
+[[features]]
+id = "present.dpms-cleanup"
+name = "DPMS texture-cache cleanup without a rendered frame"
+source = "RiversJin/niri #4550 4da66421"
+implementation = ["src/backend/mod.rs", "src/backend/tty.rs"]
+local_tests = ["src/tests/renderer_cleanup.rs (2)"]
+layers = ["unit", "hardware"]
+hardware = ["amdgpu"]
+machines = ["A"]
+acceptance = ["A15", "A16"]
+status = "TESTS_IDENTIFIED"
+limitations = ["Real VRAM/GTT profiling across DPMS cycles is not automated."]
+
+[[features]]
+id = "present.suspend-resume"
+name = "Suspend/resume and hotplug recovery"
+source = "upstream 02ee0585; niri-spicy 1bfaa833"
+implementation = ["src/backend/tty.rs", "src/niri.rs"]
+local_tests = []
+layers = ["hardware", "integration"]
+hardware = ["amdgpu", "nvidia"]
+machines = ["A", "B"]
+acceptance = ["A9", "A16"]
+status = "BLOCKED"
+limitations = ["Requires authorization and a physical laptop session; not run in Phase 0."]
+
+[[features]]
+id = "outputs.virtual"
+name = "Virtual outputs"
+source = "biri 5b465e4c"
+implementation = ["src/backend/virtual_output.rs", "src/backend/headless.rs", "niri-config/src"]
+local_tests = ["src/tests/virtual_output.rs (5)"]
+upstream_tests = ["biri src/tests/virtual_output.rs (5)"]
+layers = ["unit", "integration", "e2e"]
+machines = ["A", "B"]
+acceptance = ["A10"]
+status = "TESTS_IDENTIFIED"
+
+[[features]]
+id = "outputs.isolated"
+name = "Isolated outputs"
+source = "biri 5b465e4c"
+implementation = ["src/layout/monitor.rs", "src/layout", "niri-config/src/output.rs"]
+local_tests = ["layout/output tests"]
+layers = ["unit", "integration"]
+machines = ["A", "B"]
+acceptance = ["A10"]
+status = "TESTS_IDENTIFIED"
+
+[[features]]
+id = "outputs.hidden-workspaces"
+name = "Hidden workspaces"
+source = "biri 5b465e4c"
+implementation = ["src/layout/workspace.rs", "src/layout/monitor.rs", "niri-ipc"]
+local_tests = ["layout tests", "config tests"]
+layers = ["unit", "integration", "e2e"]
+machines = ["A", "B"]
+acceptance = ["A10"]
+status = "TESTS_IDENTIFIED"
+
+[[features]]
+id = "outputs.portrait-axis"
+name = "Portrait/vertical main axis"
+source = "biri 5b465e4c"
+implementation = ["src/layout/scrolling.rs", "src/input", "niri-config"]
+local_tests = ["layout tests"]
+layers = ["unit", "e2e"]
+machines = ["A", "B"]
+acceptance = ["A10", "A11"]
+status = "TESTS_IDENTIFIED"
+
+[[features]]
+id = "outputs.sticky"
+name = "Native sticky windows, sticky floating and float-above-fullscreen"
+source = "biri 5b465e4c"
+implementation = ["src/layout", "niri-config/src/window_rule.rs"]
+local_tests = ["src/layout/tests.rs sticky tests"]
+upstream_tests = ["biri 699e508b sticky tests"]
+layers = ["unit", "integration", "e2e"]
+machines = ["A", "B"]
+acceptance = ["A10"]
+status = "TESTS_IDENTIFIED"
+
+[[features]]
+id = "outputs.carousel"
+name = "Carousel overview and dynamic overview zoom"
+source = "biri 5b465e4c"
+implementation = ["src/layout/grid_overview.rs", "src/layout", "src/ui"]
+local_tests = ["grid visual binaries; no carousel test"]
+upstream_tests = ["biri src/tests/carousel.rs (4, not ported)"]
+layers = ["unit", "graphics", "e2e"]
+machines = ["A", "B"]
+acceptance = ["A10"]
+status = "TESTS_IDENTIFIED"
+limitations = ["Four biri carousel tests are not ported; pointer-warp interaction is manual."]
+
+[[features]]
+id = "outputs.multi-monitor"
+name = "Multi-monitor layout, per-output behavior and mixed refresh"
+source = "niri-elite 31458c94; biri 5b465e4c"
+implementation = ["src/layout", "src/backend/tty.rs"]
+local_tests = ["layout tests"]
+layers = ["unit", "integration", "hardware"]
+hardware = ["two-outputs"]
+machines = ["A", "B"]
+acceptance = ["A10", "A15"]
+status = "IMPLEMENTATION_READY"
+limitations = ["Only one connected output per machine in the current setup."]
+
+[[features]]
+id = "ux.grid-overview"
+name = "Grid overview"
+source = "niri-elite 31458c94"
+implementation = ["src/layout/grid_overview.rs", "src/ui", "niri-ipc"]
+local_tests = ["src/tests/grid_*.rs (30)", "niri-visual-tests grid bins (6)"]
+upstream_tests = ["niri-elite grid tests (30)"]
+layers = ["unit", "graphics", "e2e"]
+machines = ["A", "B"]
+acceptance = ["A10"]
+status = "TESTS_IDENTIFIED"
+
+[[features]]
+id = "ux.minimize"
+name = "Window minimisation"
+source = "niri-spicy 1bfaa833; niri-elite 31458c94"
+implementation = ["src/layout", "src/window", "niri-ipc", "niri-config"]
+local_tests = ["layout tests", "visual minimized bin"]
+layers = ["unit", "graphics", "e2e"]
+machines = ["A", "B"]
+acceptance = ["A10"]
+status = "TESTS_IDENTIFIED"
+
+[[features]]
+id = "ux.magnifier"
+name = "Screen magnifier and pick-colour overlay"
+source = "niri-elite 31458c94"
+implementation = ["src/layout", "src/input", "src/ui/pick_color_ui.rs"]
+local_tests = ["layout/config tests"]
+layers = ["unit", "graphics", "e2e"]
+machines = ["A", "B"]
+acceptance = ["A10", "A11"]
+status = "TESTS_IDENTIFIED"
+
+[[features]]
+id = "ux.window-groups"
+name = "Tile groups, tab titles and tabbed-column flattening"
+source = "kde-niri b09a30b7"
+implementation = ["src/layout/scrolling.rs", "src/layout/tab_indicator.rs"]
+local_tests = ["src/layout/tests/animations.rs (21)", "layout model/geometry tests"]
+upstream_tests = ["kde-niri layout/tests/animations.rs (17)"]
+layers = ["unit", "graphics", "e2e"]
+machines = ["A", "B"]
+acceptance = ["A10"]
+status = "TESTS_IDENTIFIED"
+
+[[features]]
+id = "ux.hot-corners"
+name = "Per-corner overview/grid-overview actions"
+source = "niri-elite 31458c94"
+implementation = ["niri-config/src/gestures.rs", "src/input"]
+local_tests = ["niri-config hot-corner parse tests (2)"]
+layers = ["unit", "e2e"]
+machines = ["A", "B"]
+acceptance = ["A11"]
+status = "TESTS_IDENTIFIED"
+limitations = ["Only overview and grid-overview actions exist; not arbitrary actions."]
+
+[[features]]
+id = "ux.agent-seat"
+name = "Agent seat and agent IPC automation"
+source = "niri-elite 31458c94"
+implementation = ["src/agent", "niri-ipc/src/agent.rs", "Cargo.toml feature agent"]
+local_tests = ["src/agent/mod.rs and receipt.rs unit tests"]
+layers = ["unit", "integration", "e2e"]
+machines = ["A", "B"]
+acceptance = ["A10", "A11"]
+status = "TESTS_IDENTIFIED"
+limitations = ["Seat is on by default; authorization boundaries need explicit tests."]
+
+[[features]]
+id = "ux.svg-cursors"
+name = "SVG/scalable cursors"
+source = "niri-elite 31458c94"
+implementation = ["src/cursor.rs", "Cargo.toml feature cursor"]
+local_tests = ["cursor/config tests"]
+layers = ["unit", "e2e"]
+machines = ["A", "B"]
+acceptance = ["A11"]
+status = "TESTS_IDENTIFIED"
+
+[[features]]
+id = "ux.shake-to-enlarge"
+name = "Shake-to-enlarge cursor"
+source = "niri-elite 31458c94"
+implementation = ["src/cursor.rs", "niri-config/src"]
+local_tests = ["cursor/config tests"]
+layers = ["unit", "e2e"]
+machines = ["A", "B"]
+acceptance = ["A11"]
+status = "TESTS_IDENTIFIED"
+
+[[features]]
+id = "input.multi-action-binds"
+name = "Multi-action bindings"
+source = "biri 5b465e4c"
+implementation = ["niri-config/src/binds.rs", "src/input"]
+local_tests = ["src/tests/binds.rs (35)", "niri-config binds tests (19)"]
+layers = ["unit", "e2e"]
+machines = ["A", "B"]
+acceptance = ["A11"]
+status = "TESTS_IDENTIFIED"
+
+[[features]]
+id = "input.press-release-binds"
+name = "Press/release bindings"
+source = "niri-elite 31458c94"
+implementation = ["niri-config/src/binds.rs", "src/input"]
+local_tests = ["src/tests/binds.rs"]
+layers = ["unit", "e2e"]
+machines = ["A", "B"]
+acceptance = ["A11"]
+status = "TESTS_IDENTIFIED"
+
+[[features]]
+id = "input.bare-modifier"
+name = "Bare modifier triggers and raw/ASCII keysym fallback"
+source = "niri-elite 31458c94"
+implementation = ["niri-config/src/binds.rs", "src/input"]
+local_tests = ["src/tests/binds.rs", "config tests"]
+layers = ["unit", "e2e"]
+machines = ["A", "B"]
+acceptance = ["A11"]
+status = "TESTS_IDENTIFIED"
+
+[[features]]
+id = "input.per-keyboard"
+name = "Per-keyboard configuration, Num Lock and locale1/IPC"
+source = "biri 5b465e4c"
+implementation = ["niri-config/src/input.rs", "src/input", "src/dbus/freedesktop_locale1.rs"]
+local_tests = ["src/tests/keyboard_config.rs (6)"]
+upstream_tests = ["biri src/tests/keyboard_config.rs (6)"]
+layers = ["unit", "e2e"]
+machines = ["A", "B"]
+acceptance = ["A11"]
+status = "TESTS_IDENTIFIED"
+
+[[features]]
+id = "input.dwt"
+name = "Runtime toggle-dwt"
+source = "biri 5b465e4c"
+implementation = ["src/input", "niri-config/src/input.rs"]
+local_tests = ["input/config tests"]
+layers = ["unit", "e2e"]
+machines = ["A", "B"]
+acceptance = ["A11"]
+status = "TESTS_IDENTIFIED"
+
+[[features]]
+id = "input.confine-mouse"
+name = "Confine mouse to fullscreen"
+source = "niri-elite 31458c94"
+implementation = ["src/input", "niri-config/src"]
+local_tests = ["src/tests/confine_mouse.rs (11)"]
+upstream_tests = ["niri-elite confine_mouse.rs (11)"]
+layers = ["unit", "e2e"]
+machines = ["A", "B"]
+acceptance = ["A11"]
+status = "TESTS_IDENTIFIED"
+
+[[features]]
+id = "input.gestures"
+name = "Touchpad gestures, grid/carousel gestures and hotplug"
+source = "niri-elite 31458c94; biri 5b465e4c"
+implementation = ["src/input", "niri-config/src/gestures.rs"]
+local_tests = ["config gesture tests"]
+layers = ["unit", "e2e", "hardware"]
+hardware = ["touchpad"]
+machines = ["A", "B"]
+acceptance = ["A11"]
+status = "TESTS_IDENTIFIED"
+
+[[features]]
+id = "input.accesskit"
+name = "AccessKit accessibility tree"
+source = "niri-elite 31458c94"
+implementation = ["src/dbus", "src/a11y.rs"]
+local_tests = []
+layers = ["integration", "e2e"]
+machines = ["A", "B"]
+acceptance = ["A13"]
+status = "REQUIRES_MANUAL_VALIDATION"
+limitations = ["No dedicated automated accessibility test identified."]
+
+[[features]]
+id = "portal.xdg-backend"
+name = "Built-in XDG desktop portal backend"
+source = "niri-elite 31458c94"
+implementation = ["src/dbus/freedesktop_portal.rs"]
+local_tests = ["src/dbus/freedesktop_portal.rs (8)"]
+layers = ["unit", "integration", "e2e"]
+machines = ["A", "B"]
+acceptance = ["A12"]
+status = "TESTS_IDENTIFIED"
+
+[[features]]
+id = "portal.screencast-picker"
+name = "Native ScreenCast picker and selection"
+source = "niri-elite 31458c94"
+implementation = ["src/ui/screencast_picker.rs", "src/screencasting", "src/dbus/freedesktop_portal.rs"]
+local_tests = ["portal unit tests", "scripts/pending-checks/portal.sh"]
+layers = ["unit", "e2e"]
+machines = ["A", "B"]
+acceptance = ["A12"]
+status = "TESTS_IDENTIFIED"
+
+[[features]]
+id = "portal.screenshot"
+name = "Screenshot, region/window/cursor capture and PipeWire"
+source = "upstream 02ee0585; urayde 80e0f89; niri-elite 31458c94"
+implementation = ["src/protocols/screencopy.rs", "src/screencasting", "src/ipc"]
+local_tests = ["capture tests", "hardware-validation screenshot assertion"]
+layers = ["unit", "integration", "graphics", "hardware"]
+hardware = ["amdgpu", "nvidia"]
+machines = ["A", "B"]
+acceptance = ["A12"]
+status = "IMPLEMENTATION_READY"
+
+[[features]]
+id = "portal.kde-screenshot"
+name = "KDE Screenshot and ScreenShot2 D-Bus interfaces"
+source = "kde-niri b09a30b7"
+implementation = ["src/dbus/kwin_screenshot.rs", "src/dbus/kwin_screenshot2.rs"]
+local_tests = ["src/dbus/kwin_screenshot2.rs (3)", "private-bus round trip"]
+layers = ["unit", "integration", "e2e"]
+machines = ["A", "B"]
+acceptance = ["A13"]
+status = "TESTS_IDENTIFIED"
+limitations = ["Spectacle/Plasma live client not available."]
+
+[[features]]
+id = "portal.kde-output-order"
+name = "KDE output ordering and colour picker"
+source = "kde-niri b09a30b7"
+implementation = ["src/protocols/kde_output_order.rs", "src/dbus/kwin_colorpicker.rs"]
+local_tests = ["protocol/D-Bus tests"]
+layers = ["unit", "integration"]
+machines = ["A", "B"]
+acceptance = ["A13"]
+status = "TESTS_IDENTIFIED"
+
+[[features]]
+id = "portal.privacy-blockout"
+name = "Privacy block-out and block-out-blur in captures"
+source = "demoji 3d4ba3e"
+implementation = ["niri-config/src/window_rule.rs", "niri-config/src/layer_rule.rs", "src/render_helpers"]
+local_tests = ["config privacy tests", "capture path tests"]
+layers = ["unit", "e2e", "graphics"]
+machines = ["A", "B"]
+acceptance = ["A12"]
+status = "TESTS_IDENTIFIED"
+
+[[features]]
+id = "portal.hdr-capture"
+name = "HDR-to-SDR capture conversion"
+source = "niri-spicy 1bfaa833"
+implementation = ["src/screencasting", "src/render_helpers", "src/protocols/screencopy.rs"]
+local_tests = ["capture/color tests"]
+layers = ["graphics", "hardware"]
+hardware = ["hdr"]
+machines = ["A"]
+acceptance = ["A2", "A12"]
+status = "IMPLEMENTATION_READY"
+
+[[features]]
+id = "integration.stage-scratchpad"
+name = "Stage and scratchpad workflows"
+source = "nsticky f4f5bfd; companion"
+implementation = ["loom-companion/companion-parking", "loom-companion/companion-niri"]
+local_tests = ["companion parking/stage/scratchpad tests", "nsticky tests"]
+layers = ["unit", "integration", "e2e"]
+machines = ["A", "B"]
+acceptance = ["A10", "A14"]
+status = "TESTS_IDENTIFIED"
+
+[[features]]
+id = "tools.loom-companion"
+name = "loom-companion daemon and loomctl"
+source = "Loom ecosystem"
+implementation = ["loom-companion"]
+local_tests = ["~230 static tests", "daemon/loomctl integration"]
+layers = ["unit", "integration", "e2e"]
+machines = ["A", "B"]
+acceptance = ["A14"]
+status = "TESTS_IDENTIFIED"
+
+[[features]]
+id = "tools.loom-portal"
+name = "loom-portal standalone backend"
+source = "Loom ecosystem"
+implementation = ["loom-portal"]
+local_tests = ["42 tests: picker, private-bus portal, install artifacts"]
+layers = ["unit", "integration", "e2e"]
+machines = ["A", "B"]
+acceptance = ["A14", "A12"]
+status = "TESTS_IDENTIFIED"
+
+[[features]]
+id = "tools.loom-monitor"
+name = "loom-monitor output profiles and rules"
+source = "Loom ecosystem"
+implementation = ["loom-monitor"]
+local_tests = ["90 tests: schema v2, plans, rules, watch, rollback, mirror"]
+layers = ["unit", "integration", "e2e"]
+machines = ["A", "B"]
+acceptance = ["A14", "A10"]
+status = "TESTS_IDENTIFIED"
+
+[[features]]
+id = "tools.loom-session"
+name = "loom-session contexts, restore and history"
+source = "Loom ecosystem"
+implementation = ["loom-session"]
+local_tests = ["54 tests + CLI integration"]
+layers = ["unit", "integration", "e2e"]
+machines = ["A", "B"]
+acceptance = ["A14"]
+status = "TESTS_IDENTIFIED"
+
+[[features]]
+id = "tools.loom-shot"
+name = "loom-shot capture, annotation, OCR, pin and recording"
+source = "Loom ecosystem"
+implementation = ["loom-shot"]
+local_tests = ["132 tests"]
+layers = ["unit", "integration", "e2e", "graphics"]
+machines = ["A", "B"]
+acceptance = ["A14", "A12"]
+status = "TESTS_IDENTIFIED"
+
+[[features]]
+id = "tools.loom-wallpaper"
+name = "loom-wallpaper scenes, playlists, video and HDR"
+source = "Loom ecosystem"
+implementation = ["loom-wallpaper"]
+local_tests = ["56 tests"]
+layers = ["unit", "integration", "e2e", "graphics"]
+machines = ["A", "B"]
+acceptance = ["A14"]
+status = "TESTS_IDENTIFIED"
+
+[[features]]
+id = "tools.loom-audio"
+name = "loom-audio routing, mixer and diagnostics"
+source = "Loom ecosystem"
+implementation = ["loom-audio"]
+local_tests = ["54 tests + mixer integration"]
+layers = ["unit", "integration", "e2e", "hardware"]
+hardware = ["pipewire"]
+machines = ["A", "B"]
+acceptance = ["A14"]
+status = "TESTS_IDENTIFIED"
+
+[[features]]
+id = "tools.loom-sidepanels"
+name = "loom-sidepanels panels, modules, tray and minimap"
+source = "Loom ecosystem"
+implementation = ["loom-sidepanels", "loom-sidepanels/stack"]
+local_tests = ["175 tests + 104 stack tests"]
+layers = ["unit", "integration", "e2e", "graphics"]
+machines = ["A", "B"]
+acceptance = ["A14"]
+status = "TESTS_IDENTIFIED"
+
+[[features]]
+id = "tools.loom-settings"
+name = "loom-settings text-preserving KDL editor and GUI"
+source = "Loom ecosystem"
+implementation = ["loom-settings"]
+local_tests = ["98 tests"]
+layers = ["unit", "integration", "e2e"]
+machines = ["A", "B"]
+acceptance = ["A14"]
+status = "TESTS_IDENTIFIED"
+
+[[features]]
+id = "tools.loom-tui"
+name = "loom-tui dashboard"
+source = "Loom ecosystem"
+implementation = ["loom-tui"]
+local_tests = ["3 tests"]
+layers = ["unit", "integration"]
+machines = ["A", "B"]
+acceptance = ["A14"]
+status = "TESTS_IDENTIFIED"
+
+[[features]]
+id = "tools.loom-state"
+name = "loom-state event-driven niri cache"
+source = "Loom ecosystem"
+implementation = ["loom-state"]
+local_tests = ["2 tests", "sidepanels/TUI consumers"]
+layers = ["unit", "integration"]
+machines = ["A", "B"]
+acceptance = ["A14"]
+status = "TESTS_IDENTIFIED"
+
+[[features]]
+id = "ecosystem.noctalia-plugins"
+name = "Noctalia plugin widgets"
+source = "Loom ecosystem"
+implementation = ["loom-noctalia-plugins"]
+local_tests = ["verify.sh manifest/Luau syntax", "live check recorded 8/9"]
+layers = ["static", "e2e"]
+machines = ["A", "B"]
+acceptance = ["A14"]
+status = "TESTS_IDENTIFIED"
+limitations = ["No live 9/9 run; screentime widget added after the recorded check."]
+
+[[features]]
+id = "ecosystem.packaging"
+name = "Arch/AUR split packaging and meta package"
+source = "Loom ecosystem"
+implementation = ["packaging/arch", "packaging/aur", "packaging/scripts"]
+local_tests = ["packaging/scripts/verify.sh", "completions check"]
+layers = ["static", "integration"]
+machines = ["A", "B"]
+acceptance = ["A16"]
+status = "IMPLEMENTATION_READY"
+
+[[features]]
+id = "ecosystem.loom-smithay"
+name = "loom-smithay fork (colour, Vulkan, DRM, barriers)"
+source = "MEKCCK/smithay 66b0670 + losnoco/smithay dba9452b"
+implementation = ["better-smithay"]
+local_tests = ["101 test functions; not in scripts/test-all.sh"]
+layers = ["unit", "graphics"]
+machines = ["A", "B"]
+acceptance = ["A4", "A6", "A8"]
+status = "TESTS_IDENTIFIED"
+limitations = ["Fork tests are outside the default gate."]
+
+[[features]]
+id = "ecosystem.loom-nsticky"
+name = "External nsticky daemon and compatibility"
+source = "nsticky f4f5bfd"
+implementation = ["external checkout at ~/Projects/better-nsticky/source"]
+local_tests = ["238 static test functions", "test-all fallback path"]
+layers = ["unit", "integration"]
+machines = ["A", "B"]
+acceptance = ["A10", "A14"]
+status = "TESTS_IDENTIFIED"
+limitations = ["Checkout is named better-nsticky locally; not the loom-nsticky path."]
+
+[[features]]
+id = "infra.binary-identity"
+name = "Binary identity and commit verification"
+source = "Loom validation infrastructure"
+implementation = ["validation/harness/guards.py", "validation/harness/cli.py"]
+local_tests = ["validation/harness/selftest.py"]
+layers = ["static"]
+machines = ["A", "B"]
+acceptance = ["A16"]
+status = "IMPLEMENTATION_READY"
+
+[[features]]
+id = "infra.reporting"
+name = "JSON/JUnit result reporting and fingerprinting"
+source = "Loom validation infrastructure"
+implementation = ["validation/harness/report.py", "validation/harness/fingerprint.py", "validation/schemas/result.schema.json"]
+local_tests = ["validation/harness/selftest.py", "validation/cases/smoke"]
+layers = ["static"]
+machines = ["A", "B"]
+acceptance = ["A16"]
+status = "IMPLEMENTATION_READY"
+
+[[features]]
+id = "infra.execution-guards"
+name = "Production socket, config and DRM guards"
+source = "Loom validation infrastructure"
+implementation = ["validation/harness/guards.py", "scripts/pending-checks/lib-guard.sh"]
+local_tests = ["validation/harness/selftest.py"]
+layers = ["static"]
+machines = ["A", "B"]
+acceptance = ["A16"]
+status = "IMPLEMENTATION_READY"

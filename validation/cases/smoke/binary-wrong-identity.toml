@@ -1,0 +1,11 @@
+id = "SMOKE-BINARY-WRONG-IDENTITY"
+feature = "infra.binary-identity"
+layer = "static"
+machine = "any"
+description = "A niri-named binary is rejected when the test expects loom-niri identity."
+timeout_s = 30
+command = ["${PYTHON}", "-m", "validation.harness.cli", "verify-binary", "--binary", "${REPO}/validation/fixtures/stubs/niri", "--identity", "loom-niri", "--expect-commit", "0123456789ab"]
+assertions = [
+  { kind = "exit_code", equals = 2 },
+  { kind = "stderr_contains", text = "identity mismatch" },
+]

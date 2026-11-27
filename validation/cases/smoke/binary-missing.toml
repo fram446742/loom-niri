@@ -1,0 +1,11 @@
+id = "SMOKE-BINARY-MISSING"
+feature = "infra.binary-identity"
+layer = "static"
+machine = "any"
+description = "A missing binary is refused instead of falling back to a system niri."
+timeout_s = 30
+command = ["${PYTHON}", "-m", "validation.harness.cli", "verify-binary", "--binary", "${TMP}/missing-niri", "--identity", "niri", "--expect-commit", "0123456789ab"]
+assertions = [
+  { kind = "exit_code", equals = 2 },
+  { kind = "stderr_contains", text = "does not exist" },
+]

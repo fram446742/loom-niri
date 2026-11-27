@@ -1,0 +1,145 @@
+# Loom validation infrastructure
+
+This directory is the Phase 0 foundation for the functional validation campaign.
+It does not claim that any feature works. It records what exists, what must be
+observed, and how every run identifies its machine, binary and configuration.
+
+The authoritative human provenance for adapted upstream tests remains
+[`docs/REFERENCE_TESTS.md`](../docs/REFERENCE_TESTS.md). `inventory/features.toml`
+is the machine-readable coverage manifest; `upstream/` adds source revisions and
+the current gap list without replacing that document.
+
+## Safety rules enforced here
+
+- A case never uses `~/.config/niri`, `~/.config/loom-niri`, a production
+  `NIRI_SOCKET`/`LOOM_NIRI_SOCKET`, or a system-installed `niri`/`loom-niri`
+  binary.
+- Every case runs with private `HOME`, `XDG_*`, `TMPDIR` and no compositor
+  socket unless it explicitly opts into a production target.
+- DRM/KMS cases are skipped unless `--allow-drm` is given; that flag is only for
+  a prepared, authorized Phase 4 run.
+- A binary is accepted only after its path, `argv[0]` identity, SHA-256,
+  `--version` commit and profile are checked. Dirty trees are refused unless
+  `--allow-dirty-binary` is explicit.
+- Cleanup deletes only a harness-created temp directory carrying
+  `.loom-validation-owner`; there are no wildcard deletions.
+
+## Quick start (non-disruptive)
+
+```sh
+cd /home/franc/Projects/better-niri/better-niri
+
+# Manifest and self-tests
+python3 -m validation.harness.cli manifest
+python3 -m validation.harness.selftest
+
+# Smoke cases, JSON + JUnit reports
+python3 -m validation.harness.cli run-suite \
+  --case-dir validation/cases/smoke \
+  --out /tmp/loom-validation-smoke --machine A
+
+# Fingerprint (standalone; can be piped over SSH)
+python3 validation/harness/fingerprint.py --machine A --out /tmp/loom-fp-A.json
+python3 validation/harness/fingerprint.py --machine A --light
+```
+
+Run everything from the repository root. `python3 -m validation.harness.cli`
+requires the package layout; the standalone fingerprint script does not import
+the harness.
+
+## Commands
+
+| Command | Purpose |
+|---|---|
+| `cli.py manifest` | Parse and validate `features.toml`; print status counts. |
+| `cli.py fingerprint` | Record OS, kernel, CPU, GPU, Vulkan, DRM, EDID/HDR, packages, Rust, Git and binary hashes. |
+| `cli.py verify-binary --binary PATH --identity niri --expect-commit REV` | Refuse a missing, system, wrong-commit, dirty or wrong-identity binary. |
+| `cli.py run --case FILE --out DIR` | Run one TOML case in a private temp environment. |
+| `cli.py run-suite --case-dir DIR --out DIR` | Run a directory and write `results.json`, `junit.xml`, `summary.txt`. |
+| `cli.py schema-check RESULT.json` | Validate a result against `schemas/result.schema.json`. |
+
+Exit codes: `0` pass/skip, `1` a case failed or errored, `2` guard/usage refusal.
+
+## Result record
+
+Every case emits a JSON record with: schema version, case id, feature, layer,
+machine, commit, binary SHA-256, config SHA-256, environment summary, command,
+exit code, assertion list, artifact paths, status, duration, stdout/stderr tails,
+case path, temp dir and timestamps. JUnit is generated from the same records.
+Reports are written to `--out` (default: a new `/tmp/loom-validation-report-*`).
+
+The temp directory is kept by default as evidence. Use `--cleanup` only after
+review; it verifies the owner marker and path before removing anything.
+
+## Case format
+
+See `cases/smoke/*.toml`. Required fields:
+
+```toml
+id = "SMOKE-ECHO"              # uppercase, stable
+feature = "infra.reporting"    # must exist in features.toml
+layer = "static"               # static|unit|integration|e2e|graphics|hardware|performance
+machine = "any"                # A|B|any
+description = "..."
+command = ["${PYTHON}", "-c", "print('ok')"]
+assertions = [
+  { kind = "exit_code", equals = 0 },
+  { kind = "stdout_contains", text = "ok" },
+]
+```
+
+Optional: `timeout_s`, `cwd` (`repo`/`temp`/path), `env` table, `config` path,
+`binary` path, `binary_identity`, `binary_commit`, `binary_profile`,
+`binary_features`, `artifacts`, `requires = { graphical, drm, compositor,
+production, private_bus }`.
+
+Placeholders: `${REPO}`, `${TMP}`, `${PYTHON}`, `${BINARY}`. The runner expands
+them after creating the private temp tree. `${BINARY}` is the verified binary
+path, never a fallback.
+
+Supported assertions: `exit_code`, `stdout_contains`, `stderr_contains`,
+`stdout_matches`, `file_exists`, `file_sha256`, `json_path_equals`.
+
+## Fixtures
+
+`fixtures/configs/minimal.kdl` is the only compositor fixture in Phase 0. It has
+no startup apps, scripts, portals, personal binds or user paths. Never point a
+test at a user configuration. `fixtures/stubs/` contains fake binaries and guard
+checks used only by the smoke tests; they must never be used as a compositor.
+
+## Isolation
+
+- Each case gets `mktemp -d`-style `loom-validation-<ID>-*` containing `home`,
+  `config`, `cache`, `state`, `data`, `run`, `tmp`, stdout/stderr and an owner
+  marker.
+- `NIRI_SOCKET`, `LOOM_NIRI_SOCKET`, `WAYLAND_DISPLAY`, `DISPLAY` and
+  `DBUS_SESSION_BUS_ADDRESS` are removed from the child environment.
+- A test that needs a compositor must point at the verified binary and the
+  fixture; a test that needs DRM must be marked and explicitly authorized.
+- `scripts/pending-checks/lib-guard.sh` applies the same rules to the legacy
+  manual scripts.
+
+## Maintenance
+
+1. Add one entry to `inventory/features.toml` with source, implementation, local
+   tests, upstream tests, acceptance IDs and status.
+2. Add or reference an acceptance criterion in `inventory/acceptance-criteria.md`.
+3. Add a case under `cases/<layer>/`; link its feature id.
+4. Run the case and store the result under a reviewed baseline path, not
+   directly over an approved baseline.
+5. When porting an upstream test, record the repository, commit, original test
+   name and adaptation in `upstream/provenance.md` and `docs/REFERENCE_TESTS.md`.
+
+Statuses are independent verification levels, never a single PASS: COMPILED,
+STATICALLY VALIDATED, UNIT TESTED, INTEGRATION VERIFIED, END-TO-END VERIFIED,
+HARDWARE VERIFIED, PERFORMANCE VERIFIED, REGRESSION VERIFIED, FULLY VERIFIED.
+
+## Phase 0 scope
+
+Implemented: manifest, acceptance structure, upstream revision map, JSON schema
++ JUnit, fingerprint, binary guard, production socket/config/DRM guards, minimal
+fixture, case runner, self-tests, smoke cases, maintenance docs.
+
+Not implemented in Phase 0: the full baseline run, upstream test ports, headless
+compositor E2E, KMS/HDR/VRR, performance, NVIDIA execution. Those are Phases 1–7
+and require the approvals described in the campaign plan.

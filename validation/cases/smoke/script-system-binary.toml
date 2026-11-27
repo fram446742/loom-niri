@@ -1,0 +1,12 @@
+id = "SMOKE-SCRIPT-SYSTEM-BINARY"
+feature = "infra.execution-guards"
+layer = "static"
+machine = "any"
+description = "The legacy isolated-session script refuses a system niri instead of testing it."
+timeout_s = 30
+env = { NIRI_BIN = "/usr/bin/niri", PENDING_LOG = "${TMP}/pending-isolated.log" }
+command = ["bash", "${REPO}/scripts/pending-checks/isolated-session.sh", "${TMP}/loom-session"]
+assertions = [
+  { kind = "exit_code", equals = 2 },
+  { kind = "stdout_contains", text = "system-installed binary" },
+]

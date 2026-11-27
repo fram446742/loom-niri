@@ -1,0 +1,13 @@
+id = "SMOKE-FINGERPRINT"
+feature = "infra.reporting"
+layer = "static"
+machine = "any"
+description = "Standalone fingerprint records machine, kernel, DRM and version fields."
+timeout_s = 60
+command = ["${PYTHON}", "${REPO}/validation/harness/fingerprint.py", "--repo", "${REPO}", "--machine", "smoke", "--light", "--out", "${TMP}/fingerprint.json"]
+assertions = [
+  { kind = "exit_code", equals = 0 },
+  { kind = "file_exists", path = "${TMP}/fingerprint.json" },
+  { kind = "json_path_equals", source = "${TMP}/fingerprint.json", path = "machine", equals = "smoke" },
+  { kind = "json_path_equals", source = "${TMP}/fingerprint.json", path = "schema_version", equals = 1 },
+]

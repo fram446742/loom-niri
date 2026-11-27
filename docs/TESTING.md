@@ -4,6 +4,22 @@ Compilation is not validation. This document separates what runs in CI from what
 requires real hardware, and records actual results. A feature is only "tested"
 when the row says so.
 
+## 0. Validation campaign (Phase 0)
+
+The reproducible campaign lives in [`validation/`](../validation/README.md):
+feature manifest, acceptance criteria, upstream revision map, binary-identity
+guards, isolated fixtures, JSON/JUnit reports and the case runner. Start with:
+
+```sh
+python3 -m validation.harness.cli manifest
+python3 -m validation.harness.selftest
+```
+
+The result counts in section 1 are the historical 2026-11-25 record and are kept
+for context. The current tree reports 942 workspace tests and 461
+no-default-features tests (2026-11-27); Phase 1 will replace this section with a
+fingerprinted baseline rather than prose counts.
+
 ## 1. Current results (2026-11-25)
 
 `scripts/test-all.sh` is the single non-hardware gate. It runs the compositor

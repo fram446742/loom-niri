@@ -1,0 +1,16 @@
+// Minimal Loom validation fixture.
+// No startup applications, portals, scripts, personal binds or user paths.
+// Every compositor test must point at this file or another file under
+// validation/fixtures; never at ~/.config/niri or ~/.config/loom-niri.
+
+input {
+    keyboard {
+        xkb {
+            layout "us"
+        }
+    }
+}
+
+layout {
+    gaps 16
+}

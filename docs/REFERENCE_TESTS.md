@@ -4,6 +4,10 @@ This file records which tests from the source repositories were ported or
 adapted, so a green suite points at behaviour that the references also exercise
 instead of only our own assumptions. Entries that could not be ported say why.
 
+Machine-readable source revisions and the current gap list are in
+[`validation/upstream/`](../validation/upstream/provenance.md). That directory
+does not replace this document.
+
 | Feature | Reference test | Ours | Status |
 | --- | --- | --- | --- |
 | xdg-toplevel Suspended while locked/off | niri-spicy `83783afb` `src/tests/suspended.rs` (2 tests) | `src/tests/suspended.rs` | Ported verbatim (API adapted) |

@@ -1,0 +1,14 @@
+id = "SMOKE-BINARY-ACCEPT"
+feature = "infra.binary-identity"
+layer = "static"
+machine = "any"
+description = "A matching stub binary passes identity, commit and hash verification."
+timeout_s = 30
+binary = "validation/fixtures/stubs/niri"
+binary_identity = "niri"
+binary_commit = "0123456789ab"
+command = ["${PYTHON}", "-m", "validation.harness.cli", "verify-binary", "--binary", "${BINARY}", "--identity", "niri", "--expect-commit", "0123456789ab"]
+assertions = [
+  { kind = "exit_code", equals = 0 },
+  { kind = "stdout_contains", text = "\"identity\": \"niri\"" },
+]

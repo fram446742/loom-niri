@@ -1,22 +1,35 @@
 # Pending-feature checks (Vulkan/portal/companions)
 
-Run these **inside** a niri session on tty3 with `NIRI_RENDERER=vulkan`
-(switch with Ctrl+Alt+F3, log in, start niri, open a terminal).
+Run these **inside** an isolated test session on tty3 with
+`NIRI_RENDERER=vulkan` (switch with Ctrl+Alt+F3, log in, start the test session,
+open a terminal).
 
-Rebuild the test binary first (`cargo build -p niri`); the scripts default to
-`target/debug/niri` and will silently test a stale build otherwise. `niri msg
-version` at the start of every run shows the commit in use.
+The scripts refuse `command -v niri` fallbacks, `/usr/bin` binaries, user
+configurations and production sockets. Rebuild the test binary
+(`cargo build -p niri`) and verify it before a run:
+
+```sh
+python3 -m validation.harness.cli verify-binary \
+  --binary target/debug/niri \
+  --identity niri \
+  --expect-commit "$(git rev-parse --short=12 HEAD)"
+```
+
+`niri msg version` at the start of every run shows the commit in use.
 
 ## Isolated config
 
-`isolated-session.sh [DIR]` clones `~/.config/niri` into `/tmp/niri-test-session`
-(override with `NIRI_TEST_DIR`) and validates it. Run the test session with
-`./target/debug/niri -c "$NIRI_TEST_DIR"` (the **elite** build; stock
-`/usr/bin/niri` does not accept a directory and fails with "Is a directory").
-The scripts default to the repo's `target/debug/niri` via `NIRI_BIN`.
-`HDR_OUTPUT=DP-1` adds an `hdr` block to the copy in `auto` mode by default
-(`HDR_MODE=on` forces the whole desktop into HDR). The block persists in the
-test copy, so regenerate it without `HDR_OUTPUT` to return to SDR.
+`isolated-session.sh [DIR]` copies the authored fixture
+`validation/fixtures/configs/minimal.kdl` into `/tmp/niri-test-session` (override
+with `NIRI_TEST_DIR` or `NIRI_TEST_CONFIG`) and validates it. It never reads
+`~/.config/niri`. Run the test session with
+`./target/debug/niri -c "$NIRI_TEST_DIR"` (the Loom build; stock `/usr/bin/niri`
+does not accept a directory and fails with "Is a directory"). The scripts
+default to the repo's `target/debug/niri` via `NIRI_BIN` but abort if it is
+missing rather than falling back. `HDR_OUTPUT=DP-1` adds an `hdr` block to the
+copy in `auto` mode by default (`HDR_MODE=on` forces the whole desktop into
+HDR). The block persists in the test copy, so regenerate it without
+`HDR_OUTPUT` to return to SDR.
 
 ## Debug files
 

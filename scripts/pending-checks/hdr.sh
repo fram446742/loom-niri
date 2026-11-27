@@ -3,11 +3,14 @@
 # HDR passthrough, and ffmpeg with libx265 + zscale to generate the clip.
 # Usage: ./scripts/pending-checks/hdr.sh [extra mpv args]
 set -u
+ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
+. "$ROOT/scripts/pending-checks/lib-guard.sh"
 LOG=${PENDING_LOG:-/tmp/pending-hdr.log}
 exec > >(tee -a "$LOG") 2>&1
 echo "logging to $LOG"
 CLIP=${HDR_CLIP:-/home/franc/Downloads/hdr10+test_lake_2021_02_01.mp4}
 TEST_DIR=${NIRI_TEST_DIR:-/tmp/niri-test-session}
+guard_require_temp_dir "$TEST_DIR"
 NIRI_LOG_FILE=${NIRI_LOG:-/tmp/niri-test-session.log}
 MPV_LOG=/tmp/pending-hdr-mpv.log
 SUMMARY=/tmp/pending-hdr-summary.txt
@@ -34,6 +37,7 @@ if command -v ffprobe >/dev/null; then
   printf 'clip: %s\n' "$INFO" > /tmp/pending-hdr-clip.txt
 fi
 CONFIG=${NIRI_TEST_CONFIG:-$TEST_DIR/config.kdl}
+guard_refuse_user_config "$CONFIG"
 if ! grep -RqsE 'hdr([[:space:]]|$)' "$TEST_DIR" --include='*.kdl' 2>/dev/null; then
   echo "no explicit hdr block: HDR-capable outputs default to mode=auto"
 fi

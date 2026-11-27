@@ -1,0 +1,11 @@
+id = "SMOKE-PRODUCTION-SKIP"
+feature = "infra.execution-guards"
+layer = "static"
+machine = "any"
+description = "A production-session case is skipped unless --allow-production is explicit."
+timeout_s = 30
+requires = { production = true }
+command = ["${PYTHON}", "-c", "print('must not run')"]
+assertions = [
+  { kind = "exit_code", equals = 0 },
+]

@@ -1,0 +1,105 @@
+# Machine-readable upstream source revisions used by the manifest.
+# docs/REFERENCE_TESTS.md remains the canonical human provenance for adapted
+# tests; this file records the revisions and counts the harness compares
+# against.
+
+schema_version = 1
+
+[[sources]]
+id = "niri"
+repository = "https://github.com/niri-wm/niri"
+commit = "02ee0585"
+role = "base"
+local_checkout = "repo-sibling:../niri"
+test_functions = 328
+notes = "Local compositor test tree is a superset of upstream."
+
+[[sources]]
+id = "niri-elite"
+repository = "https://github.com/MEKCCK/niri-elite"
+commit = "31458c94"
+role = "UX/grid/agent/portal base"
+local_checkout = "repo-sibling:../niri-elite"
+test_functions = 604
+notes = "Grid 30, color 13, confine 11; ported."
+
+[[sources]]
+id = "biri"
+repository = "https://github.com/barrulus/biri"
+commit = "5b465e4c"
+role = "layout, shaders, outputs, input"
+local_checkout = "repo-sibling:../biri"
+test_functions = 575
+notes = "virtual_output 5/5, keyboard 6/6, shaders 2/1, carousel 4/0."
+
+[[sources]]
+id = "niri-spicy"
+repository = "https://github.com/losnoco/niri"
+commit = "1bfaa833"
+role = "HDR, Vulkan, presentation"
+local_checkout = "repo-sibling:../niri-spicy"
+test_functions = 295
+notes = "suspended 2/2, color 13/14, shader_runtime 16/0, xdg_decoration 7/0."
+
+[[sources]]
+id = "kde-niri"
+repository = "https://github.com/Naxdy/niri"
+commit = "b09a30b7"
+role = "KDE interop, groups, layer fades"
+local_checkout = "repo-sibling:../kde-niri"
+test_functions = 209
+notes = "Animations 17 upstream, 21 local."
+
+[[sources]]
+id = "urayde-niri"
+repository = "https://github.com/urayde/niri"
+commit = "80e0f89"
+role = "tearing, FIFO, syncobj, pointer warp"
+local_checkout = "none"
+test_functions = 0
+notes = "No mapped test suite in the local reference checkouts."
+
+[[sources]]
+id = "demoji"
+repository = "https://github.com/demoj1/niri"
+commit = "3d4ba3e"
+role = "privacy and DPMS fixes"
+local_checkout = "none"
+test_functions = 0
+notes = "Config-level tests referenced in docs/REFERENCE_TESTS.md; no checkout."
+
+[[sources]]
+id = "losnoco-smithay"
+repository = "https://github.com/losnoco/smithay"
+commit = "dba9452b"
+role = "Vulkan, DRM colour, barriers"
+local_checkout = "repo-sibling:../smithay"
+test_functions = 0
+notes = "Merged into better-smithay."
+
+[[sources]]
+id = "mekcck-smithay"
+repository = "https://github.com/MEKCCK/smithay"
+commit = "66b0670"
+role = "colour rebase and seat filter"
+local_checkout = "none"
+test_functions = 0
+notes = "First parent of the Loom Smithay fork."
+
+[[sources]]
+id = "loom-smithay"
+repository = "https://github.com/fram446742/loom-smithay"
+commit = "70bff21b"
+role = "single Smithay fork"
+local_checkout = "repo-sibling:../better-smithay"
+test_functions = 101
+notes = "Tests are not part of scripts/test-all.sh."
+
+[[sources]]
+id = "nsticky"
+repository = "https://github.com/fram446742/loom-nsticky"
+commit = "f4f5bfd"
+role = "sticky/stage/scratchpad workflow"
+local_checkout = "repo-sibling:../better-nsticky"
+test_functions = 238
+notes = "Local checkout is better-nsticky; test-all falls back to it."

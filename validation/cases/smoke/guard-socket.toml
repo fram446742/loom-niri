@@ -1,0 +1,11 @@
+id = "SMOKE-GUARD-SOCKET"
+feature = "infra.execution-guards"
+layer = "static"
+machine = "any"
+description = "A live /run/user niri socket is refused unless production is explicit."
+timeout_s = 30
+command = ["${PYTHON}", "${REPO}/validation/fixtures/stubs/check_guards.py", "socket"]
+assertions = [
+  { kind = "exit_code", equals = 0 },
+  { kind = "stdout_contains", text = "refused" },
+]

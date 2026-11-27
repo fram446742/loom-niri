@@ -19,6 +19,7 @@
 set -u
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
+. "$ROOT/scripts/pending-checks/lib-guard.sh"
 NIRI_BIN=${NIRI_BIN:-"$ROOT/target/debug/niri"}
 TEST_DIR=${NIRI_TEST_DIR:-/tmp/niri-test-session}
 OUTDIR=${HW_OUTDIR:-/tmp/hardware-validation}
@@ -27,6 +28,9 @@ SUMMARY="$OUTDIR/summary.txt"
 RENDERER=${NIRI_RENDERER:-vulkan}
 HDR_OUTPUT=${HDR_OUTPUT:-}
 CHECK_ONLY=${1:-}
+if [ "$CHECK_ONLY" != "--check" ]; then
+    guard_require_drm_auth
+fi
 
 pass=0
 fail=0
@@ -49,6 +53,8 @@ have() { command -v "$1" >/dev/null 2>&1; }
 strip_ansi() { sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g' "$1"; }
 
 prereqs() {
+    guard_refuse_system_binary "$NIRI_BIN"
+    guard_require_temp_dir "$TEST_DIR"
     [ -x "$NIRI_BIN" ] || { echo "missing $NIRI_BIN (build with: cargo build -p niri)" >&2; return 1; }
     local cards
     cards=$(find /dev/dri -maxdepth 1 -name 'card[0-9]*' 2>/dev/null | wc -l)

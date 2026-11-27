@@ -1,20 +1,30 @@
 #!/usr/bin/env bash
-# Clone the user's niri config into an isolated directory for testing on tty3.
+# Build an isolated test config from the authored fixture, for testing on tty3.
 # niri accepts a directory for -c: it loads <dir>/config.kdl and resolves
 # `include` relative to it.
 set -euo pipefail
+ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
+. "$ROOT/scripts/pending-checks/lib-guard.sh"
 LOG=${PENDING_LOG:-/tmp/pending-isolated.log}
 exec > >(tee -a "$LOG") 2>&1
 DIR=${1:-/tmp/niri-test-session}
-NIRI_BIN=${NIRI_BIN:-/home/franc/Projects/loom-niri/loom-niri/target/debug/niri}
-[ -x "$NIRI_BIN" ] || NIRI_BIN=$(command -v niri || true)
-case "$DIR" in /|"$HOME"|"") echo "refusing to use $DIR"; exit 1;; esac
-SRC="$HOME/.config/niri"
-[ -d "$SRC" ] || { echo "no $SRC"; exit 1; }
+guard_require_temp_dir "$DIR"
+NIRI_BIN=${NIRI_BIN:-"$ROOT/target/debug/niri"}
+[ -x "$NIRI_BIN" ] || {
+  echo "missing $NIRI_BIN; build with: cargo build -p niri" >&2
+  exit 2
+}
+guard_refuse_system_binary "$NIRI_BIN"
+SRC=${NIRI_TEST_CONFIG:-"$ROOT/validation/fixtures/configs/minimal.kdl"}
+guard_refuse_user_config "$SRC"
+[ -f "$SRC" ] || {
+  echo "missing fixture $SRC" >&2
+  exit 2
+}
 rm -rf -- "$DIR"
 mkdir -p "$DIR"
-cp -a "$SRC/." "$DIR/"
-echo "cloned $SRC -> $DIR"
+cp "$SRC" "$DIR/config.kdl"
+echo "fixture $SRC -> $DIR/config.kdl"
 
 # Optional HDR override: HDR_OUTPUT=DP-1 inserts an hdr node into the existing
 # output block (niri uses the first matching block, so appending a second one

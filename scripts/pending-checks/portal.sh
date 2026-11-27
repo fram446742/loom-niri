@@ -2,12 +2,21 @@
 # Exercise loom-portal from a user session bus. Build it first:
 #   cargo build --manifest-path loom-portal/Cargo.toml
 set -u
+ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
+. "$ROOT/scripts/pending-checks/lib-guard.sh"
 TEST_DIR=${NIRI_TEST_DIR:-/tmp/niri-test-session}
+guard_require_temp_dir "$TEST_DIR"
 LOG=${PENDING_LOG:-/tmp/pending-portal.log}
 exec > >(tee -a "$LOG") 2>&1
 echo "logging to $LOG"
 BIN=${LOOM_PORTAL_BIN:-./loom-portal/target/debug/loom-portal}
 BUS=${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/$(id -u)/bus}
+case "$BUS" in
+  unix:path=/run/user/$(id -u)/bus)
+    if [ "${LOOM_ALLOW_PRODUCTION:-0}" != "1" ]; then
+      guard_fail "portal test would use the production session bus; run under dbus-run-session or set LOOM_ALLOW_PRODUCTION=1 after approval"
+    fi ;;
+esac
 export DBUS_SESSION_BUS_ADDRESS=$BUS
 [ -x "$BIN" ] || { echo "missing $BIN (cargo build --manifest-path loom-portal/Cargo.toml)"; exit 1; }
 say() { printf '\n== %s ==\n' "$*"; }

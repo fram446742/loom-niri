@@ -1,0 +1,11 @@
+id = "SMOKE-BINARY-WRONG-COMMIT"
+feature = "infra.binary-identity"
+layer = "static"
+machine = "any"
+description = "A binary built from another commit is refused."
+timeout_s = 30
+command = ["${PYTHON}", "-m", "validation.harness.cli", "verify-binary", "--binary", "${REPO}/validation/fixtures/stubs/niri", "--identity", "niri", "--expect-commit", "deadbeef"]
+assertions = [
+  { kind = "exit_code", equals = 2 },
+  { kind = "stderr_contains", text = "does not match expected" },
+]

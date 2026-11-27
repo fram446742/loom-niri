@@ -3,12 +3,16 @@
 # and exercise the Vulkan visuals (windows, animations, overview, capture).
 # Usage: ./scripts/pending-checks/drive.sh [/path/to/niri]
 set -u
+ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
+. "$ROOT/scripts/pending-checks/lib-guard.sh"
 TEST_DIR=${NIRI_TEST_DIR:-/tmp/niri-test-session}
+guard_require_temp_dir "$TEST_DIR"
 LOG=${PENDING_LOG:-/tmp/pending-drive.log}
 exec > >(tee -a "$LOG") 2>&1
 echo "logging to $LOG"
-NIRI=${NIRI_BIN:-/home/franc/Projects/loom-niri/loom-niri/target/debug/niri}
-[ -x "$NIRI" ] || NIRI=niri
+NIRI=${NIRI_BIN:-"$ROOT/target/debug/niri"}
+[ -x "$NIRI" ] || { echo "missing $NIRI; cargo build -p niri" >&2; exit 2; }
+guard_refuse_system_binary "$NIRI"
 say() { printf '\n== %s ==\n' "$*"; }
 have() { command -v "$1" >/dev/null 2>&1; }
 OUTDIR=${PENDING_OUTDIR:-/tmp/pending-drive}

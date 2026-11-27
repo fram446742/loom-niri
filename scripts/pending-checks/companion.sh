@@ -2,7 +2,11 @@
 # Exercise loom-companion rules/park/swallow plumbing against the current
 # niri session. Build: cargo build --manifest-path loom-companion/Cargo.toml
 set -u
+ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
+. "$ROOT/scripts/pending-checks/lib-guard.sh"
 TEST_DIR=${NIRI_TEST_DIR:-/tmp/niri-test-session}
+guard_require_temp_dir "$TEST_DIR"
+guard_require_private_socket
 LOG=${PENDING_LOG:-/tmp/pending-companion.log}
 exec > >(tee -a "$LOG") 2>&1
 echo "logging to $LOG"

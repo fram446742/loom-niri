@@ -3,6 +3,13 @@
 Scope: close the explicit gaps recorded by the Phase 2 report (`82d2f308`).
 No hardware, DRM/KMS, display or live-session operation was performed.
 
+## Pin
+
+| Item | Value |
+|---|---|
+| Commit | `9b0df925fb69748fecbdf80ff7ca8627297a65e1` |
+| Parent | `82d2f308` (Phase 2 report) |
+
 ## Closed
 
 | Gap | Resolution | Verification |

@@ -23,6 +23,14 @@ JSON/JUnit baseline is stored in
 The Phase 1 report is
 [`validation/reports/phase1-2026-11-27.md`](../validation/reports/phase1-2026-11-27.md).
 
+Phase 2 (upstream test ports) at commit `ff517672`: workspace 963 passed / 5
+ignored, minimal 476 / 4 ignored, `scripts/test-all.sh` 54/54, and the Phase 2
+candidate baseline 64/64 with the same check ids as `ad753b89`. The four
+ignored shader-scene tests and two GLES-only Vulkan element tests are explicit
+coverage gaps. See
+[`validation/reports/phase2-2026-11-27.md`](../validation/reports/phase2-2026-11-27.md).
+The Phase 2 candidate has not replaced the approved baseline.
+
 ## 1. Current results (2026-11-25)
 
 `scripts/test-all.sh` is the single non-hardware gate. It runs the compositor

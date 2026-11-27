@@ -1,0 +1,16 @@
+id = "HEADLESS-NIRI-IDENTITY"
+feature = "infra.binary-identity"
+layer = "e2e"
+machine = "A"
+description = "The same Loom binary invoked as niri selects the niri identity: niri.* IPC socket and version output, still running the Loom compositor."
+timeout_s = 90
+binary = "niri"
+binary_identity = "niri"
+binary_profile = "debug"
+command = ["${PYTHON}", "validation/probes/headless_session.py", "identity", "--binary", "${BINARY}", "--work", "${TMP}"]
+assertions = [
+  { kind = "exit_code", equals = 0 },
+  { kind = "json_path_equals", path = "status", equals = "passed" },
+  { kind = "json_path_equals", path = "scenario", equals = "identity" },
+  { kind = "stdout_contains", text = "\"socket\": \"niri." },
+]

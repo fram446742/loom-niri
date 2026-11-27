@@ -1,0 +1,16 @@
+id = "HEADLESS-AGENT-INPUT"
+feature = "ux.agent-seat"
+layer = "e2e"
+machine = "A"
+description = "Agent seat launches a real client, types text and Return, and the client writes the received line; agent capture and info are also checked."
+timeout_s = 120
+binary = "loom-niri"
+binary_identity = "loom-niri"
+binary_profile = "debug"
+command = ["${PYTHON}", "validation/probes/headless_session.py", "agent", "--binary", "${BINARY}", "--work", "${TMP}"]
+assertions = [
+  { kind = "exit_code", equals = 0 },
+  { kind = "json_path_equals", path = "status", equals = "passed" },
+  { kind = "json_path_equals", path = "scenario", equals = "agent" },
+  { kind = "json_path_equals", path = "observations.marker", equals = "hello-loom" },
+]

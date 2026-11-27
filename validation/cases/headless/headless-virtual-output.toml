@@ -1,0 +1,16 @@
+id = "HEADLESS-VIRTUAL-OUTPUT"
+feature = "outputs.virtual"
+layer = "e2e"
+machine = "A"
+description = "Create an 800x600 virtual output over IPC, observe its mode/logical size, then remove it."
+timeout_s = 90
+binary = "loom-niri"
+binary_identity = "loom-niri"
+binary_profile = "debug"
+command = ["${PYTHON}", "validation/probes/headless_session.py", "virtual", "--binary", "${BINARY}", "--work", "${TMP}"]
+assertions = [
+  { kind = "exit_code", equals = 0 },
+  { kind = "json_path_equals", path = "status", equals = "passed" },
+  { kind = "json_path_equals", path = "scenario", equals = "virtual" },
+  { kind = "json_path_equals", path = "observations.virtual.logical.width", equals = 800 },
+]

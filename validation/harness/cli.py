@@ -133,6 +133,7 @@ def _run_config(args: argparse.Namespace, out: Path) -> runner.RunConfig:
         allow_production=args.allow_production,
         allow_system_binary=args.allow_system_binary,
         allow_dirty_binary=args.allow_dirty_binary,
+        binary_override=Path(args.binary).absolute() if args.binary else None,
         cleanup=args.cleanup,
         environment=env,
     )
@@ -231,6 +232,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--allow-production", action="store_true")
     p.add_argument("--allow-system-binary", action="store_true")
     p.add_argument("--allow-dirty-binary", action="store_true")
+    p.add_argument("--binary", help="verified test binary; overrides each case's binary path")
     p.add_argument("--cleanup", action="store_true")
     p.set_defaults(func=cmd_run)
 
@@ -242,6 +244,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--allow-production", action="store_true")
     p.add_argument("--allow-system-binary", action="store_true")
     p.add_argument("--allow-dirty-binary", action="store_true")
+    p.add_argument("--binary", help="verified test binary; overrides each case's binary path")
     p.add_argument("--cleanup", action="store_true")
     p.set_defaults(func=cmd_run_suite)
 

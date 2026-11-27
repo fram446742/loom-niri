@@ -1,0 +1,16 @@
+id = "HEADLESS-STICKY"
+feature = "outputs.sticky"
+layer = "e2e"
+machine = "A"
+description = "Toggle the focused real client sticky through IPC, observe is_sticky in the public window state, then toggle it back."
+timeout_s = 90
+binary = "loom-niri"
+binary_identity = "loom-niri"
+binary_profile = "debug"
+command = ["${PYTHON}", "validation/probes/headless_session.py", "sticky", "--binary", "${BINARY}", "--work", "${TMP}"]
+assertions = [
+  { kind = "exit_code", equals = 0 },
+  { kind = "json_path_equals", path = "status", equals = "passed" },
+  { kind = "json_path_equals", path = "scenario", equals = "sticky" },
+  { kind = "json_path_equals", path = "observations.sticky.is_sticky", equals = true },
+]

@@ -3,15 +3,23 @@
 - Source: `barrulus/biri` `5b465e4c`, `src/tests/shaders.rs`,
   `egl_umbriel_shader_collection_compiles` (the second test in that file).
 - Ported as `src/tests/shaders.rs::egl_resource_shader_collection_compiles`.
+- Resources restored from the Umbriel port commit `d0e0693c`:
+  `focus-ring`, `window`, `drag`, `close`, `cursor`, `screen`, `terminals`
+  and the shader-cycle scripts, 94 files in total.
 
-## Reduced coverage
+## Coverage
 
-Loom ships only `resources/shaders/focus-ring` (three `.frag` files and one
-`.kdl` preset). Biri's `window`, `drag` and `close` resource directories, its
-`drag_physics` program and its custom open/close presets are not part of the
-Loom tree. The port compiles every shipped focus-ring `.frag` through the same
-registry used at startup and parses every shipped `.kdl` preset.
+- Every `focus-ring` `.frag` is loaded through the decoration-shader registry.
+- Every `window` `.frag` is loaded through the scoped-shader registry.
+- `close/close-paper.kdl` is parsed and its custom open/close shaders compile.
+- Every `.kdl` preset in `focus-ring`, `drag`, `window` and `close` is parsed.
+- `draw-inside` is implemented for focus rings and borders, so the presets that
+  use it load and render over the client instead of being rejected.
+- The `drag-physics` config block, the elastic sheet solver and the
+  `drag_physics` shader are ported; `jelly.kdl` drives both the solver tests and
+  the interactive-move layout test.
 
-The absent directories are documented here instead of being asserted against
-files Loom does not ship, and no product shader resources were added by this
-port.
+`Shaders::get().drag_physics` is compiled at startup. The biri assertion is
+therefore covered directly rather than skipped; the only adaptation is that
+Loom's shader element renders the deformation on GLES while Vulkan keeps the
+normal tile (the sheet is a GLES-only effect).

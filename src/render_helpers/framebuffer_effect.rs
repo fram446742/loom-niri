@@ -726,6 +726,33 @@ impl FramebufferEffectElement {
     }
 }
 
+#[cfg(feature = "vulkan")]
+impl RenderElement<smithay::backend::renderer::vulkan::VulkanRenderer>
+    for FramebufferEffectElement
+{
+    fn capture_framebuffer(
+        &self,
+        frame: &mut VulkanFrame<'_, '_>,
+        src: Rectangle<f64, Buffer>,
+        dst: Rectangle<i32, Physical>,
+        cache: &UserDataMap,
+    ) -> Result<(), VulkanError> {
+        self.capture_framebuffer_vulkan(frame, src, dst, cache)
+    }
+
+    fn draw(
+        &self,
+        frame: &mut VulkanFrame<'_, '_>,
+        src: Rectangle<f64, Buffer>,
+        dst: Rectangle<i32, Physical>,
+        damage: &[Rectangle<i32, Physical>],
+        _opaque_regions: &[Rectangle<i32, Physical>],
+        cache: Option<&UserDataMap>,
+    ) -> Result<(), VulkanError> {
+        self.draw_vulkan(frame, src, dst, damage, cache)
+    }
+}
+
 impl<'render> RenderElement<TtyRenderer<'render>> for FramebufferEffectElement {
     fn capture_framebuffer(
         &self,

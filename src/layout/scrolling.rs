@@ -1370,11 +1370,11 @@ impl<W: LayoutElement> ScrollingSpace<W> {
             if target_column.active_tile_idx == tile_idx {
                 // Fade out the previously active tile.
                 let tile = &mut target_column.tiles[prev_active_tile_idx];
-                tile.animate_alpha(1., 0., self.options.animations.window_movement.0);
+                tile.animate_alpha(1., 0., self.options.animations.window_movement.anim);
             } else {
                 // Fade out when adding into a tabbed column into the background.
                 let tile = &mut target_column.tiles[tile_idx];
-                tile.animate_alpha(1., 0., self.options.animations.window_movement.0);
+                tile.animate_alpha(1., 0., self.options.animations.window_movement.anim);
             }
         }
 
@@ -1446,7 +1446,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
 
         // Animate movement of other columns.
         let offset = self.column_x(idx + 1) - self.column_x(idx);
-        let config = anim_config.unwrap_or(self.options.animations.window_movement.0);
+        let config = anim_config.unwrap_or(self.options.animations.window_movement.anim);
         if self.active_column_idx <= idx {
             for col in &mut self.columns[idx + 1..] {
                 col.animate_move_x_from_with_config(-offset, config);
@@ -1516,7 +1516,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
         let column = &mut self.columns[column_idx];
         let prev_width = self.data[column_idx].width;
 
-        let movement_config = anim_config.unwrap_or(self.options.animations.window_movement.0);
+        let movement_config = anim_config.unwrap_or(self.options.animations.window_movement.anim);
 
         // Animate movement of other tiles.
         // FIXME: tiles can move by X too, in a centered or resizing layout with one window smaller
@@ -1644,7 +1644,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
         let focus_left_refill = anim_config.is_none() && self.should_focus_left_refill(column_idx);
 
         // Animate movement of the other columns.
-        let movement_config = anim_config.unwrap_or(self.options.animations.window_movement.0);
+        let movement_config = anim_config.unwrap_or(self.options.animations.window_movement.anim);
         let offset = self.column_x(column_idx + 1) - self.column_x(column_idx);
         if self.active_column_idx <= column_idx {
             for col in &mut self.columns[column_idx + 1..] {
@@ -2235,7 +2235,10 @@ impl<W: LayoutElement> ScrollingSpace<W> {
             .next_interactive_column(self.active_column_idx)
             .or_else(|| self.prev_interactive_column(self.active_column_idx));
         if let Some(idx) = idx {
-            self.activate_column_with_anim_config(idx, self.options.animations.window_movement.0);
+            self.activate_column_with_anim_config(
+                idx,
+                self.options.animations.window_movement.anim,
+            );
         }
     }
 
@@ -2516,7 +2519,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
         );
         let width = ColumnWidth::Fixed(new_tile.tile_size().w);
 
-        let anim = Some(self.options.animations.window_movement.0);
+        let anim = Some(self.options.animations.window_movement.anim);
         let (col_idx, tile_idx) = match direction {
             // The group stayed where it was when it had more windows, otherwise it shrank.
             WindowMoveDirection::Up => {
@@ -2582,7 +2585,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
                 col_idx,
                 tile_idx,
                 Transaction::new(),
-                Some(self.options.animations.window_movement.0),
+                Some(self.options.animations.window_movement.anim),
             );
             return Some((removed.tile.take_window(), true));
         }
@@ -2761,7 +2764,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
             }
         }
 
-        let config = self.options.animations.window_movement.0;
+        let config = self.options.animations.window_movement.anim;
         if focus {
             self.activate_column_with_anim_config(new_idx, config);
         } else {
@@ -3097,7 +3100,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
             true,
             width,
             false,
-            Some(self.options.animations.window_movement.0),
+            Some(self.options.animations.window_movement.anim),
         );
 
         if let (Some(source), Some(target)) = (source_pos, self.tile_render_pos(insert_col, 0)) {
@@ -3188,7 +3191,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
                 source_col_idx,
                 0,
                 Transaction::new(),
-                Some(self.options.animations.window_movement.0),
+                Some(self.options.animations.window_movement.anim),
             );
             self.add_tile_to_column(target_column_idx, None, tile, source_tile_was_active);
 
@@ -3214,7 +3217,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
                 source_tile_was_active,
                 removed.width,
                 removed.is_full_width,
-                Some(self.options.animations.window_movement.0),
+                Some(self.options.animations.window_movement.anim),
             );
 
             if source_tile_was_active {
@@ -3305,7 +3308,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
                 source_col_idx,
                 0,
                 Transaction::new(),
-                Some(self.options.animations.window_movement.0),
+                Some(self.options.animations.window_movement.anim),
             );
             self.add_tile_to_column(target_column_idx, None, tile, source_tile_was_active);
 
@@ -3329,7 +3332,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
                 source_tile_was_active,
                 removed.width,
                 removed.is_full_width,
-                Some(self.options.animations.window_movement.0),
+                Some(self.options.animations.window_movement.anim),
             );
 
             offset.x += if self.active_column_idx <= target_column_idx {
@@ -3455,7 +3458,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
                 false,
                 width,
                 false,
-                Some(self.options.animations.window_movement.0),
+                Some(self.options.animations.window_movement.anim),
             );
 
             if let (Some(source), Some(target)) =
@@ -3490,7 +3493,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
             false,
             removed.width,
             removed.is_full_width,
-            Some(self.options.animations.window_movement.0),
+            Some(self.options.animations.window_movement.anim),
         );
 
         offset.x += cur_x - self.column_x(target_col_idx);
@@ -3577,7 +3580,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
             source_column_idx,
             source_tile_idx,
             transaction.clone(),
-            Some(self.options.animations.window_movement.0),
+            Some(self.options.animations.window_movement.anim),
         );
 
         {
@@ -5746,7 +5749,7 @@ impl<W: LayoutElement> Column<W> {
             // Usually new columns are created together with window movement actions. For new
             // windows, we handle that in start_open_animation().
             rv.tab_indicator
-                .start_open_animation(rv.clock.clone(), rv.options.animations.window_movement.0);
+                .start_open_animation(rv.clock.clone(), rv.options.animations.window_movement.anim);
         }
 
         rv
@@ -5924,7 +5927,7 @@ impl<W: LayoutElement> Column<W> {
         // Tabs coming and going slide the others over, like the windows themselves.
         self.tab_indicator.set_count_animation(
             self.clock.clone(),
-            self.options.animations.window_movement.0,
+            self.options.animations.window_movement.anim,
         );
         self.tab_indicator.update_render_elements(
             enabled,
@@ -5972,7 +5975,7 @@ impl<W: LayoutElement> Column<W> {
     }
 
     pub fn animate_move_from(&mut self, from: Point<f64, Logical>) {
-        self.animate_move_from_with_config(from, self.options.animations.window_movement.0);
+        self.animate_move_from_with_config(from, self.options.animations.window_movement.anim);
     }
 
     pub fn animate_move_from_with_config(
@@ -5987,7 +5990,7 @@ impl<W: LayoutElement> Column<W> {
     pub fn animate_move_x_from(&mut self, from_x_offset: f64) {
         self.animate_move_x_from_with_config(
             from_x_offset,
-            self.options.animations.window_movement.0,
+            self.options.animations.window_movement.anim,
         );
     }
 
@@ -6012,7 +6015,7 @@ impl<W: LayoutElement> Column<W> {
     pub fn animate_move_y_from(&mut self, from_y_offset: f64) {
         self.animate_move_y_from_with_config(
             from_y_offset,
-            self.options.animations.window_movement.0,
+            self.options.animations.window_movement.anim,
         );
     }
 
@@ -7102,7 +7105,7 @@ impl<W: LayoutElement> Column<W> {
                 } else {
                     (0., 1.)
                 };
-                tile.animate_alpha(from, to, self.options.animations.window_movement.0);
+                tile.animate_alpha(from, to, self.options.animations.window_movement.anim);
             }
         }
 
@@ -7110,7 +7113,7 @@ impl<W: LayoutElement> Column<W> {
         if display == ColumnDisplay::Tabbed {
             self.tab_indicator.start_open_animation(
                 self.clock.clone(),
-                self.options.animations.window_movement.0,
+                self.options.animations.window_movement.anim,
             );
         }
 

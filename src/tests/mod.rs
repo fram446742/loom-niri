@@ -5,6 +5,7 @@ mod fixture;
 mod gpu;
 mod server;
 mod shader_runtime;
+mod shaders;
 mod test_input_backend;
 
 mod animations;

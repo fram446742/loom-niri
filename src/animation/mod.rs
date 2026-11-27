@@ -6,6 +6,7 @@ use keyframe::functions::{EaseOutCubic, EaseOutQuad};
 mod bezier;
 use bezier::CubicBezier;
 
+pub(crate) mod drag_physics;
 mod spring;
 pub use spring::{Spring, SpringParams};
 

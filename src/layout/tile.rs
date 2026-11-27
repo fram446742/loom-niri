@@ -8,6 +8,7 @@ use niri_config::{Color, CornerRadius, GradientInterpolation};
 use niri_ipc::WindowLayout;
 use portable_atomic::AtomicU8;
 use smithay::backend::renderer::element::{Element, Id, Kind, RenderElement};
+use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::utils::{Logical, Point, Rectangle, Scale, Size, Transform};
 
 use super::focus_ring::{FocusRing, FocusRingRenderElement};
@@ -449,6 +450,11 @@ pub struct Tile<W: LayoutElement> {
     /// Offset during the initial interactive move rubberband.
     pub(super) interactive_move_offset: Point<f64, Logical>,
 
+    /// Umbriel elastic sheet for the interactive move, when configured.
+    pub(super) drag_physics: Option<crate::animation::drag_physics::DragPhysics>,
+    drag_physics_time: Duration,
+    drag_physics_buffer: OffscreenBuffer,
+
     /// Snapshot of the last render for use in the close animation.
     unmap_snapshot: Option<TileRenderSnapshot>,
 
@@ -610,6 +616,9 @@ impl<W: LayoutElement> Tile<W> {
             move_y_animation: None,
             alpha_animation: None,
             interactive_move_offset: Point::from((0., 0.)),
+            drag_physics: None,
+            drag_physics_time: Duration::ZERO,
+            drag_physics_buffer: OffscreenBuffer::default(),
             unmap_snapshot: None,
             rounded_corner_damage: Default::default(),
             view_size,
@@ -838,7 +847,69 @@ impl<W: LayoutElement> Tile<W> {
         self.rounded_corner_damage.set_corner_radius(radius);
     }
 
+    pub(super) fn begin_drag_physics(&mut self, grab: Point<f64, Logical>) {
+        if let Some(parameters) = self
+            .options
+            .animations
+            .window_movement
+            .drag_physics
+            .filter(|p| {
+                p.enable
+                    && !self.options.animations.off
+                    && !self.options.animations.window_movement.anim.off
+            })
+        {
+            let size = self.window_size();
+            self.drag_physics = Some(crate::animation::drag_physics::DragPhysics::new(
+                [size.w, size.h],
+                [grab.x, grab.y],
+                parameters,
+            ));
+            self.drag_physics_time = self.clock.now();
+        }
+    }
+
+    pub(super) fn move_drag_physics(&mut self, delta: Point<f64, Logical>) {
+        self.advance_drag_physics();
+        if let Some(physics) = &mut self.drag_physics {
+            physics.move_by([delta.x, delta.y]);
+        }
+    }
+
+    fn advance_drag_physics(&mut self) {
+        if self.drag_physics.is_none() {
+            return;
+        }
+        let size = self.window_size();
+        let parameters = self
+            .options
+            .animations
+            .window_movement
+            .drag_physics
+            .filter(|p| {
+                p.enable
+                    && !self.options.animations.off
+                    && !self.options.animations.window_movement.anim.off
+            });
+        if let (Some(physics), Some(parameters)) = (&mut self.drag_physics, parameters) {
+            let now = self.clock.now();
+            physics.parameters = parameters;
+            physics.resize([size.w, size.h]);
+            physics.tick(now.saturating_sub(self.drag_physics_time).as_secs_f64());
+            self.drag_physics_time = now;
+            if !physics.grabbed && !physics.active {
+                self.drag_physics = None;
+            }
+        } else {
+            self.drag_physics = None;
+        }
+        if self.drag_physics.as_ref().is_none_or(|p| !p.active) {
+            self.drag_physics_buffer.clear();
+        }
+    }
+
     pub fn advance_animations(&mut self) {
+        self.advance_drag_physics();
         if let Some(open) = &mut self.open_animation
             && open.is_done()
         {
@@ -938,7 +1009,8 @@ impl<W: LayoutElement> Tile<W> {
     }
 
     pub fn are_transitions_ongoing(&self) -> bool {
-        self.open_animation.is_some()
+        self.drag_physics.as_ref().is_some_and(|p| p.active)
+            || self.open_animation.is_some()
             || self.resize_animation.is_some()
             || self.move_x_animation.is_some()
             || self.move_y_animation.is_some()
@@ -1171,7 +1243,7 @@ impl<W: LayoutElement> Tile<W> {
     }
 
     pub fn animate_move_from(&mut self, from: Point<f64, Logical>) {
-        self.animate_move_from_with_config(from, self.options.animations.window_movement.0);
+        self.animate_move_from_with_config(from, self.options.animations.window_movement.anim);
     }
 
     pub fn animate_move_from_with_config(
@@ -1184,7 +1256,7 @@ impl<W: LayoutElement> Tile<W> {
     }
 
     pub fn animate_move_x_from(&mut self, from: f64) {
-        self.animate_move_x_from_with_config(from, self.options.animations.window_movement.0);
+        self.animate_move_x_from_with_config(from, self.options.animations.window_movement.anim);
     }
 
     pub fn animate_move_x_from_with_config(&mut self, from: f64, config: niri_config::Animation) {
@@ -1208,7 +1280,7 @@ impl<W: LayoutElement> Tile<W> {
     }
 
     pub fn animate_move_y_from(&mut self, from: f64) {
-        self.animate_move_y_from_with_config(from, self.options.animations.window_movement.0);
+        self.animate_move_y_from_with_config(from, self.options.animations.window_movement.anim);
     }
 
     pub fn animate_move_y_from_with_config(&mut self, from: f64, config: niri_config::Animation) {
@@ -1388,7 +1460,7 @@ impl<W: LayoutElement> Tile<W> {
     pub fn start_tab_indicator_open_animation(&mut self) {
         self.tab_indicator.start_open_animation(
             self.clock.clone(),
-            self.options.animations.window_movement.0,
+            self.options.animations.window_movement.anim,
         );
     }
 
@@ -1978,6 +2050,8 @@ impl<W: LayoutElement> Tile<W> {
     ) where
         LayoutElementRenderElement<R>: RenderElement<R>,
         PrimaryGpuTextureRenderElement: RenderElement<R>,
+        TileRenderElement<R>: RenderElement<R>,
+        TileRenderElement<GlesRenderer>: RenderElement<GlesRenderer>,
     {
         let _span = tracy_client::span!("Tile::render_inner");
 
@@ -2418,6 +2492,41 @@ impl<W: LayoutElement> Tile<W> {
                 Err(err) => {
                     warn!("error rendering window opening animation: {err:?}");
                 }
+            }
+        } else if let Some(physics) = self
+            .drag_physics
+            .as_ref()
+            .filter(|p| p.active)
+            .filter(|_| Shaders::has_program(ctx.renderer, ProgramType::DragPhysics))
+            && let Some(mut ctx) = ctx.as_gles()
+        {
+            let mut elements = Vec::new();
+            self.render_inner::<GlesRenderer>(
+                ctx.r(),
+                Point::new(0., 0.),
+                xray_pos,
+                focus_ring,
+                &mut |e| elements.push(e),
+            );
+            match self
+                .drag_physics_buffer
+                .render(ctx.renderer, scale, &elements)
+            {
+                Ok((source, _sync, mut data)) => {
+                    let element = crate::render_helpers::drag_physics::render(
+                        physics,
+                        &source,
+                        &mut data,
+                        Rectangle::new(self.window_loc(), self.window_size()),
+                        location,
+                        scale,
+                        tile_alpha,
+                    );
+                    self.window().set_offscreen_data(Some(data));
+                    push(OpeningWindowRenderElement::Shader(element).into());
+                    pushed = true;
+                }
+                Err(err) => warn!("error rendering drag physics: {err:?}"),
             }
         } else if alpha_animations && let Some(alpha) = &self.alpha_animation {
             let mut elements = Vec::new();

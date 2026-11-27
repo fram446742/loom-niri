@@ -76,7 +76,7 @@ fn set_up() -> Fixture {
     let mut config = Config::default();
     config.layout.gaps = 0.0;
     config.animations.window_resize.anim.kind = LINEAR;
-    config.animations.window_movement.0.kind = LINEAR;
+    config.animations.window_movement.anim.kind = LINEAR;
 
     let mut f = Fixture::with_config(config);
     f.niri_state().backend.headless().add_renderer().unwrap();
@@ -202,7 +202,7 @@ fn closing_window_stays_in_place_during_left_refill() {
 
     let mut config = Config::default();
     config.layout.gaps = 0.;
-    config.animations.window_movement.0.kind = MOVEMENT;
+    config.animations.window_movement.anim.kind = MOVEMENT;
     config.animations.window_close.anim.kind = CLOSE;
     config.debug.disable_transactions = true;
 

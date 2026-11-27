@@ -139,7 +139,21 @@ fn shadow_draws_gles() {
     }
 }
 
-// `shadow_draws_vulkan` is not ported: Loom's `ShadowRenderElement` is GLES-only.
+#[cfg(feature = "vulkan")]
+#[test]
+fn shadow_draws_vulkan() {
+    let Some(mut renderer) = gpu::vulkan_renderer() else {
+        return;
+    };
+
+    for blend in [None, HDR_BLEND] {
+        blend::set_frame_blend_vulkan(&mut renderer, blend);
+
+        gpu::render_offscreen_audited(&mut renderer, size(), 1., &[shadow_element()])
+            .unwrap()
+            .assert_drew(&[ProgramType::Shadow]);
+    }
+}
 
 #[test]
 fn resize_draws_gles() {
@@ -205,9 +219,22 @@ fn framebuffer_effect_draws_gles() {
     }
 }
 
-// `framebuffer_effect_draws_vulkan` is not ported: Loom's `FramebufferEffectElement` is GLES-only.
+#[cfg(feature = "vulkan")]
+#[test]
+fn framebuffer_effect_draws_vulkan() {
+    let Some(mut renderer) = gpu::vulkan_renderer() else {
+        return;
+    };
 
-#[ignore = "local scene path does not emit the postprocess/gradient audit; see Phase 2 report"]
+    for blend in [None, HDR_BLEND] {
+        blend::set_frame_blend_vulkan(&mut renderer, blend);
+
+        gpu::render_offscreen_audited(&mut renderer, size(), 1., &[framebuffer_effect_element()])
+            .unwrap()
+            .assert_drew_texture(&["blur", "postprocess_and_clip"]);
+    }
+}
+
 #[test]
 fn scene_with_effects_draws_gles() {
     let Some(mut f) = set_up(effects_config()) else {
@@ -316,7 +343,6 @@ fn scene_window_resize_draws_gles() {
 }
 
 /// Renders the overview, which draws the workspace backdrop and shadows.
-#[ignore = "local scene path does not emit the postprocess/gradient audit; see Phase 2 report"]
 #[test]
 fn scene_overview_draws_gles() {
     let Some(mut f) = set_up(effects_config()) else {
@@ -395,7 +421,6 @@ fn scene_hdr_content_draws_gles() {
 
 /// Renders the recent-windows (MRU) overlay, which fades window previews out with the
 /// gradient-fade shader.
-#[ignore = "local scene path does not emit the postprocess/gradient audit; see Phase 2 report"]
 #[test]
 fn scene_recent_windows_draws_gles() {
     use crate::ui::mru::WindowMru;
@@ -440,7 +465,6 @@ fn scene_recent_windows_draws_gles() {
 
 /// Renders a scene with a layer-shell background and a window blurring it through the xray
 /// path, which samples the backdrop once instead of the whole framebuffer.
-#[ignore = "local scene path does not emit the postprocess/gradient audit; see Phase 2 report"]
 #[test]
 fn scene_xray_layer_surface_draws_gles() {
     use smithay::reexports::wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::Layer;

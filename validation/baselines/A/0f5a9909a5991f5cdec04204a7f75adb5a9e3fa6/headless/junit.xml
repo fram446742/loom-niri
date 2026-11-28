@@ -1,0 +1,1174 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuites name="loom-validation" tests="11" failures="0" errors="0" skipped="0"><testsuite name="ux.agent-seat" tests="1" failures="0" errors="0" skipped="0" time="1.618"><testcase classname="ux.agent-seat" name="HEADLESS-AGENT-INPUT" time="1.618"><system-out>{
+  "binary": {
+    "path": "/var/tmp/loom-phase3/target/debug/loom-niri",
+    "sha256": "381786c9db93b8429f4fb94b329a96c4bfbb77a816c54f3b4dc5324a5c878e81",
+    "version": "loom-niri 26.4.0+loom.1 (0f5a9909)"
+  },
+  "observations": {
+    "capture_sha256": "c367aafe08d64c27435344745a6bf7dce0f897e14c19d1b085c2ec25044b6477",
+    "info": "{\"id\":2,\"pid\":52207,\"surface_offset\":[0.0,-26.0],\"size\":[936.0,1034.0],\"scale\":1.0,\"popup_surfaces\":[]}",
+    "launch": "{\"id\":2,\"app_id\":\"foot\",\"title\":\"agent-probe\",\"parent_id\":null}",
+    "marker": "hello-loom",
+    "window": {
+      "app_id": "foot",
+      "content_type": null,
+      "focus_timestamp": {
+        "nanos": 730974902,
+        "secs": 270
+      },
+      "id": 2,
+      "is_agent": true,
+      "is_floating": false,
+      "is_focused": true,
+      "is_minimized": false,
+      "is_sticky": false,
+      "is_urgent": false,
+      "layout": {
+        "pos_in_scrolling_layout": [
+          1,
+          1
+        ],
+        "tile_pos_in_workspace_view": null,
+        "tile_size": [
+          936.0,
+          1034.0
+        ],
+        "window_offset_in_tile": [
+          0.0,
+          0.0
+        ],
+        "window_size": [
+          936,
+          1034
+        ]
+      },
+      "pid": 52207,
+      "tearing_allowed": false,
+      "title": "agent-probe",
+      "workspace_id": 1
+    }
+  },
+  "scenario": "agent",
+  "status": "passed"
+}
+</system-out></testcase></testsuite><testsuite name="tools.loom-companion" tests="1" failures="0" errors="0" skipped="0" time="1.322"><testcase classname="tools.loom-companion" name="HEADLESS-COMPANION" time="1.322"><system-out>{
+  "binary": {
+    "path": "/var/tmp/loom-phase3/target/debug/loom-niri",
+    "sha256": "381786c9db93b8429f4fb94b329a96c4bfbb77a816c54f3b4dc5324a5c878e81",
+    "version": "loom-niri 26.4.0+loom.1 (0f5a9909)"
+  },
+  "observations": {
+    "companion_sha256": "dfc4441d95aed400719b51bd31a42b48469da49945970d822d5fad2346318c8a",
+    "find": {
+      "count": 1,
+      "windows": [
+        {
+          "app_id": "foot",
+          "id": 2,
+          "is_focused": true,
+          "is_sticky": false,
+          "mark": null,
+          "title": "companion-probe",
+          "workspace_id": 1
+        }
+      ]
+    },
+    "loomctl_sha256": "328f2877efdad23f6a488aa97607cf745f832c830a3ee2c069e114f7ed66e60b",
+    "status": {
+      "contexts": [
+        "adapters",
+        "audio",
+        "automation",
+        "compositor",
+        "config",
+        "history",
+        "hooks",
+        "idle",
+        "marks",
+        "monitor",
+        "nsticky",
+        "parker",
+        "parking",
+        "rotate",
+        "rules",
+        "scratchpad",
+        "screentime",
+        "session",
+        "stage",
+        "swallow",
+        "system",
+        "wallpaper",
+        "windows"
+      ],
+      "kind": "status",
+      "pid": 52386,
+      "socket": "/tmp/loom-validation-HEADLESS-COMPANION-1caijydn/companion.sock",
+      "uptime_secs": 0,
+      "version": "0.1.0"
+    },
+    "toggle": {
+      "action": "toggled",
+      "previous": false,
+      "sticky": true,
+      "window": 2
+    },
+    "windows": [
+      {
+        "app_id": "foot",
+        "content_type": null,
+        "focus_timestamp": {
+          "nanos": 312525350,
+          "secs": 272
+        },
+        "id": 2,
+        "is_agent": false,
+        "is_floating": false,
+        "is_focused": true,
+        "is_minimized": false,
+        "is_sticky": false,
+        "is_urgent": false,
+        "layout": {
+          "pos_in_scrolling_layout": [
+            1,
+            1
+          ],
+          "tile_pos_in_workspace_view": null,
+          "tile_size": [
+            936.0,
+            1034.0
+          ],
+          "window_offset_in_tile": [
+            0.0,
+            0.0
+          ],
+          "window_size": [
+            936,
+            1034
+          ]
+        },
+        "pid": 52345,
+        "tearing_allowed": false,
+        "title": "companion-probe",
+        "workspace_id": 1
+      }
+    ]
+  },
+  "scenario": "companion",
+  "status": "passed"
+}
+</system-out></testcase></testsuite><testsuite name="outputs.hidden-workspaces" tests="1" failures="0" errors="0" skipped="0" time="0.932"><testcase classname="outputs.hidden-workspaces" name="HEADLESS-HIDDEN-WORKSPACES" time="0.932"><system-out>{
+  "binary": {
+    "path": "/var/tmp/loom-phase3/target/debug/loom-niri",
+    "sha256": "381786c9db93b8429f4fb94b329a96c4bfbb77a816c54f3b4dc5324a5c878e81",
+    "version": "loom-niri 26.4.0+loom.1 (0f5a9909)"
+  },
+  "observations": {
+    "all": [
+      {
+        "active_window_id": null,
+        "id": 3,
+        "idx": 2,
+        "is_active": false,
+        "is_focused": false,
+        "is_hidden": false,
+        "is_urgent": false,
+        "name": null,
+        "output": "HEADLESS-1"
+      },
+      {
+        "active_window_id": null,
+        "id": 2,
+        "idx": 3,
+        "is_active": false,
+        "is_focused": false,
+        "is_hidden": true,
+        "is_urgent": false,
+        "name": "hidden",
+        "output": "HEADLESS-1"
+      },
+      {
+        "active_window_id": null,
+        "id": 1,
+        "idx": 1,
+        "is_active": true,
+        "is_focused": true,
+        "is_hidden": false,
+        "is_urgent": false,
+        "name": "visible",
+        "output": "HEADLESS-1"
+      }
+    ],
+    "hidden": [
+      {
+        "active_window_id": null,
+        "id": 2,
+        "idx": 3,
+        "is_active": false,
+        "is_focused": false,
+        "is_hidden": true,
+        "is_urgent": false,
+        "name": "hidden",
+        "output": "HEADLESS-1"
+      }
+    ],
+    "normal": [
+      {
+        "active_window_id": null,
+        "id": 3,
+        "idx": 2,
+        "is_active": false,
+        "is_focused": false,
+        "is_hidden": false,
+        "is_urgent": false,
+        "name": null,
+        "output": "HEADLESS-1"
+      },
+      {
+        "active_window_id": null,
+        "id": 1,
+        "idx": 1,
+        "is_active": true,
+        "is_focused": true,
+        "is_hidden": false,
+        "is_urgent": false,
+        "name": "visible",
+        "output": "HEADLESS-1"
+      }
+    ]
+  },
+  "scenario": "hidden",
+  "status": "passed"
+}
+</system-out></testcase></testsuite><testsuite name="input.per-keyboard" tests="1" failures="0" errors="0" skipped="0" time="0.916"><testcase classname="input.per-keyboard" name="HEADLESS-INPUT-LAYOUTS" time="0.916"><system-out>{
+  "binary": {
+    "path": "/var/tmp/loom-phase3/target/debug/loom-niri",
+    "sha256": "381786c9db93b8429f4fb94b329a96c4bfbb77a816c54f3b4dc5324a5c878e81",
+    "version": "loom-niri 26.4.0+loom.1 (0f5a9909)"
+  },
+  "observations": {
+    "capabilities": {
+      "agent_seat": true,
+      "async_flips": true,
+      "carousel": true,
+      "commit_timing": true,
+      "decoration_light": true,
+      "explicit_sync": true,
+      "ext_image_copy_capture": true,
+      "fifo": true,
+      "float_above_fullscreen": true,
+      "grid_overview": true,
+      "hdr": true,
+      "hidden_workspaces": true,
+      "isolated_outputs": true,
+      "kde_blur": true,
+      "kde_output_order": true,
+      "kde_screenshot": true,
+      "liquid_glass": true,
+      "magnifier": true,
+      "multi_action_binds": true,
+      "per_keyboard_config": true,
+      "pick_color": true,
+      "pointer_warp": true,
+      "portal_screencast_selection": true,
+      "screencast": true,
+      "screencopy": true,
+      "screenshot": true,
+      "shaders": true,
+      "shake_to_enlarge": true,
+      "sticky": true,
+      "surface_barrier": true,
+      "svg_cursors": true,
+      "tearing": true,
+      "vertical_axis": true,
+      "virtual_outputs": true,
+      "vulkan": true,
+      "window_minimize": true,
+      "xdp_gnome_screencast": true
+    },
+    "layouts": {
+      "current_idx": 0,
+      "names": [
+        "English (US)",
+        "German"
+      ]
+    }
+  },
+  "scenario": "input",
+  "status": "passed"
+}
+</system-out></testcase></testsuite><testsuite name="layout.window-management" tests="1" failures="0" errors="0" skipped="0" time="1.436"><testcase classname="layout.window-management" name="HEADLESS-LAYOUT" time="1.436"><system-out>{
+  "binary": {
+    "path": "/var/tmp/loom-phase3/target/debug/loom-niri",
+    "sha256": "381786c9db93b8429f4fb94b329a96c4bfbb77a816c54f3b4dc5324a5c878e81",
+    "version": "loom-niri 26.4.0+loom.1 (0f5a9909)"
+  },
+  "observations": {
+    "capabilities": {
+      "agent_seat": true,
+      "async_flips": true,
+      "carousel": true,
+      "commit_timing": true,
+      "decoration_light": true,
+      "explicit_sync": true,
+      "ext_image_copy_capture": true,
+      "fifo": true,
+      "float_above_fullscreen": true,
+      "grid_overview": true,
+      "hdr": true,
+      "hidden_workspaces": true,
+      "isolated_outputs": true,
+      "kde_blur": true,
+      "kde_output_order": true,
+      "kde_screenshot": true,
+      "liquid_glass": true,
+      "magnifier": true,
+      "multi_action_binds": true,
+      "per_keyboard_config": true,
+      "pick_color": true,
+      "pointer_warp": true,
+      "portal_screencast_selection": true,
+      "screencast": true,
+      "screencopy": true,
+      "screenshot": true,
+      "shaders": true,
+      "shake_to_enlarge": true,
+      "sticky": true,
+      "surface_barrier": true,
+      "svg_cursors": true,
+      "tearing": true,
+      "vertical_axis": true,
+      "virtual_outputs": true,
+      "vulkan": true,
+      "window_minimize": true,
+      "xdp_gnome_screencast": true
+    },
+    "outputs": {
+      "HEADLESS-1": {
+        "current_mode": 0,
+        "hdr_active": false,
+        "hdr_enabled": false,
+        "hdr_mode": "auto",
+        "hdr_supported": false,
+        "is_custom_mode": true,
+        "logical": {
+          "height": 1080,
+          "scale": 1.0,
+          "transform": "Normal",
+          "width": 1920,
+          "x": 0,
+          "y": 0
+        },
+        "make": "niri",
+        "max_bpc": null,
+        "model": "HEADLESS-1",
+        "modes": [
+          {
+            "height": 1080,
+            "is_preferred": true,
+            "refresh_rate": 60000,
+            "width": 1920
+          }
+        ],
+        "name": "HEADLESS-1",
+        "physical_size": null,
+        "serial": null,
+        "vrr_enabled": false,
+        "vrr_supported": false
+      }
+    },
+    "version": "Compositor version: 26.4.0+loom.1 (0f5a9909)\nCLI version:        26.4.0+loom.1 (0f5a9909)",
+    "windows_final": [
+      {
+        "app_id": "foot",
+        "content_type": null,
+        "focus_timestamp": {
+          "nanos": 594864498,
+          "secs": 275
+        },
+        "id": 3,
+        "is_agent": false,
+        "is_floating": false,
+        "is_focused": true,
+        "is_minimized": false,
+        "is_sticky": false,
+        "is_urgent": false,
+        "layout": {
+          "pos_in_scrolling_layout": [
+            1,
+            1
+          ],
+          "tile_pos_in_workspace_view": null,
+          "tile_size": [
+            936.0,
+            1034.0
+          ],
+          "window_offset_in_tile": [
+            0.0,
+            0.0
+          ],
+          "window_size": [
+            936,
+            1034
+          ]
+        },
+        "pid": 52721,
+        "tearing_allowed": false,
+        "title": "loom-b",
+        "workspace_id": 1
+      }
+    ],
+    "workspaces_final": [
+      {
+        "active_window_id": 3,
+        "id": 1,
+        "idx": 1,
+        "is_active": true,
+        "is_focused": true,
+        "is_hidden": false,
+        "is_urgent": false,
+        "name": null,
+        "output": "HEADLESS-1"
+      },
+      {
+        "active_window_id": null,
+        "id": 2,
+        "idx": 2,
+        "is_active": false,
+        "is_focused": false,
+        "is_hidden": false,
+        "is_urgent": false,
+        "name": null,
+        "output": "HEADLESS-1"
+      }
+    ],
+    "workspaces_initial": [
+      {
+        "active_window_id": null,
+        "id": 1,
+        "idx": 1,
+        "is_active": true,
+        "is_focused": true,
+        "is_hidden": false,
+        "is_urgent": false,
+        "name": null,
+        "output": "HEADLESS-1"
+      }
+    ]
+  },
+  "scenario": "layout",
+  "status": "passed"
+}
+</system-out></testcase></testsuite><testsuite name="ux.grid-overview" tests="1" failures="0" errors="0" skipped="0" time="1.599"><testcase classname="ux.grid-overview" name="HEADLESS-OVERVIEW-GRID" time="1.599"><system-out>{
+  "binary": {
+    "path": "/var/tmp/loom-phase3/target/debug/loom-niri",
+    "sha256": "381786c9db93b8429f4fb94b329a96c4bfbb77a816c54f3b4dc5324a5c878e81",
+    "version": "loom-niri 26.4.0+loom.1 (0f5a9909)"
+  },
+  "observations": {
+    "base_sha256": "749b03c4962a74f9ab2117dab59dcc58a71aab5e52228e9daec6b1d19198158f",
+    "before": {
+      "is_open": false
+    },
+    "grid_sha256": "bee4c893c16e65590c75dacea43cf444e1ba53fc66818d532b6c50554b065725",
+    "opened": {
+      "is_open": true
+    },
+    "windows": [
+      {
+        "app_id": "foot",
+        "content_type": null,
+        "focus_timestamp": {
+          "nanos": 897350579,
+          "secs": 276
+        },
+        "id": 2,
+        "is_agent": false,
+        "is_floating": false,
+        "is_focused": false,
+        "is_minimized": false,
+        "is_sticky": false,
+        "is_urgent": false,
+        "layout": {
+          "pos_in_scrolling_layout": [
+            1,
+            1
+          ],
+          "tile_pos_in_workspace_view": null,
+          "tile_size": [
+            936.0,
+            1034.0
+          ],
+          "window_offset_in_tile": [
+            0.0,
+            0.0
+          ],
+          "window_size": [
+            936,
+            1034
+          ]
+        },
+        "pid": 52832,
+        "tearing_allowed": false,
+        "title": "overview-a",
+        "workspace_id": 1
+      },
+      {
+        "app_id": "foot",
+        "content_type": null,
+        "focus_timestamp": {
+          "nanos": 14129884,
+          "secs": 277
+        },
+        "id": 3,
+        "is_agent": false,
+        "is_floating": false,
+        "is_focused": true,
+        "is_minimized": false,
+        "is_sticky": false,
+        "is_urgent": false,
+        "layout": {
+          "pos_in_scrolling_layout": [
+            2,
+            1
+          ],
+          "tile_pos_in_workspace_view": null,
+          "tile_size": [
+            936.0,
+            1034.0
+          ],
+          "window_offset_in_tile": [
+            0.0,
+            0.0
+          ],
+          "window_size": [
+            936,
+            1034
+          ]
+        },
+        "pid": 52881,
+        "tearing_allowed": false,
+        "title": "overview-b",
+        "workspace_id": 1
+      }
+    ]
+  },
+  "scenario": "overview",
+  "status": "passed"
+}
+</system-out></testcase></testsuite><testsuite name="render.shaders" tests="1" failures="0" errors="0" skipped="0" time="1.693"><testcase classname="render.shaders" name="HEADLESS-SHADER-RELOAD" time="1.693"><system-out>{
+  "binary": {
+    "path": "/var/tmp/loom-phase3/target/debug/loom-niri",
+    "sha256": "381786c9db93b8429f4fb94b329a96c4bfbb77a816c54f3b4dc5324a5c878e81",
+    "version": "loom-niri 26.4.0+loom.1 (0f5a9909)"
+  },
+  "observations": {
+    "after_sha256": "30cf1a83e23be30ec5090ec073b8dd108c19836795fc52e505167bdc9570c4c7",
+    "before_sha256": "e0fc84aa32567685bbe5831dd29308968500bff8695d2a36d06638e23708278a",
+    "config_sha256": "fa79ebfbc188e2cbe332257ee7f15930a56dc0ca54ce51c401ac2525c8433b8c",
+    "shader_sha256": "26d8eb3a60c644d6b3557facea254da02d2c92cf5b77124f006d024ea061268f",
+    "window_id": 2
+  },
+  "scenario": "shader",
+  "status": "passed"
+}
+</system-out></testcase></testsuite><testsuite name="tools.loom-sidepanels" tests="1" failures="0" errors="0" skipped="0" time="1.318"><testcase classname="tools.loom-sidepanels" name="HEADLESS-SIDEPANELS" time="1.318"><system-out>{
+  "binary": {
+    "path": "/var/tmp/loom-phase3/target/debug/loom-niri",
+    "sha256": "381786c9db93b8429f4fb94b329a96c4bfbb77a816c54f3b4dc5324a5c878e81",
+    "version": "loom-niri 26.4.0+loom.1 (0f5a9909)"
+  },
+  "observations": {
+    "capture_sha256": "264dab75f8dd8aed8267f963b493f044d53a8097f249ad69088c5c4ab6e8cbdc",
+    "config": {
+      "outputs": {},
+      "panels": [
+        {
+          "auto_hide": false,
+          "floating": false,
+          "margin": 8,
+          "padding": 12,
+          "reveal": 6,
+          "row_height": 34,
+          "rows": [
+            {
+              "label": "Workspaces",
+              "module": {
+                "interval_secs": 1,
+                "kind": "workspaces"
+              }
+            },
+            {
+              "label": "Window",
+              "module": {
+                "interval_secs": 1,
+                "kind": "window-title"
+              }
+            },
+            {
+              "label": "",
+              "separator": true
+            },
+            {
+              "label": "Media",
+              "module": {
+                "interval_secs": 2,
+                "kind": "media"
+              }
+            },
+            {
+              "label": "",
+              "separator": true
+            },
+            {
+              "label": "CPU",
+              "module": {
+                "interval_secs": 2,
+                "kind": "cpu"
+              }
+            },
+            {
+              "label": "Memory",
+              "module": {
+                "interval_secs": 5,
+                "kind": "memory"
+              }
+            },
+            {
+              "label": "Battery",
+              "module": {
+                "interval_secs": 30,
+                "kind": "battery"
+              }
+            },
+            {
+              "label": "Network",
+              "module": {
+                "interval_secs": 2,
+                "kind": "network"
+              }
+            },
+            {
+              "label": "Volume",
+              "module": {
+                "interval_secs": 5,
+                "kind": "volume"
+              }
+            },
+            {
+              "label": "",
+              "separator": true
+            },
+            {
+              "label": "Clock",
+              "module": {
+                "interval_secs": 1,
+                "kind": "clock"
+              }
+            }
+          ],
+          "side": "left",
+          "theme": {
+            "accent": "#4f9cf9",
+            "bg": "#14161b",
+            "dim": "#9aa0a6",
+            "fg": "#e6e6e6",
+            "font": "Sans",
+            "opacity": 1.0,
+            "row": "#1d2027"
+          },
+          "title": "LOOM",
+          "width": 260
+        }
+      ],
+      "profiles": {},
+      "rules": [],
+      "version": 2
+    },
+    "init": "wrote /tmp/loom-validation-HEADLESS-SIDEPANELS-txmkp4ld/config/loom-sidepanels/config.json",
+    "layer": {
+      "keyboard_interactivity": "None",
+      "layer": "Top",
+      "namespace": "loom-sidepanels",
+      "output": "HEADLESS-1"
+    },
+    "sidepanels_sha256": "870549457c657cc35ff3ba049c855658bb2846d0602b8e8a6ac461a56c5e9559"
+  },
+  "scenario": "sidepanels",
+  "status": "passed"
+}
+</system-out></testcase></testsuite><testsuite name="outputs.sticky" tests="1" failures="0" errors="0" skipped="0" time="1.341"><testcase classname="outputs.sticky" name="HEADLESS-STICKY" time="1.341"><system-out>{
+  "binary": {
+    "path": "/var/tmp/loom-phase3/target/debug/loom-niri",
+    "sha256": "381786c9db93b8429f4fb94b329a96c4bfbb77a816c54f3b4dc5324a5c878e81",
+    "version": "loom-niri 26.4.0+loom.1 (0f5a9909)"
+  },
+  "observations": {
+    "focused": {
+      "app_id": "foot",
+      "content_type": null,
+      "focus_timestamp": {
+        "nanos": 644089422,
+        "secs": 281
+      },
+      "id": 3,
+      "is_agent": false,
+      "is_floating": false,
+      "is_focused": true,
+      "is_minimized": false,
+      "is_sticky": false,
+      "is_urgent": false,
+      "layout": {
+        "pos_in_scrolling_layout": [
+          2,
+          1
+        ],
+        "tile_pos_in_workspace_view": null,
+        "tile_size": [
+          936.0,
+          1034.0
+        ],
+        "window_offset_in_tile": [
+          0.0,
+          0.0
+        ],
+        "window_size": [
+          936,
+          1034
+        ]
+      },
+      "pid": 53324,
+      "tearing_allowed": false,
+      "title": "sticky-b",
+      "workspace_id": 1
+    },
+    "sticky": {
+      "app_id": "foot",
+      "content_type": null,
+      "focus_timestamp": {
+        "nanos": 644089422,
+        "secs": 281
+      },
+      "id": 3,
+      "is_agent": false,
+      "is_floating": true,
+      "is_focused": true,
+      "is_minimized": false,
+      "is_sticky": true,
+      "is_urgent": false,
+      "layout": {
+        "pos_in_scrolling_layout": null,
+        "tile_pos_in_workspace_view": [
+          984.0,
+          46.0
+        ],
+        "tile_size": [
+          936.0,
+          1034.0
+        ],
+        "window_offset_in_tile": [
+          0.0,
+          0.0
+        ],
+        "window_size": [
+          936,
+          1034
+        ]
+      },
+      "pid": 53324,
+      "tearing_allowed": false,
+      "title": "sticky-b",
+      "workspace_id": null
+    },
+    "windows": [
+      {
+        "app_id": "foot",
+        "content_type": null,
+        "focus_timestamp": {
+          "nanos": 525942221,
+          "secs": 281
+        },
+        "id": 2,
+        "is_agent": false,
+        "is_floating": false,
+        "is_focused": false,
+        "is_minimized": false,
+        "is_sticky": false,
+        "is_urgent": false,
+        "layout": {
+          "pos_in_scrolling_layout": [
+            1,
+            1
+          ],
+          "tile_pos_in_workspace_view": null,
+          "tile_size": [
+            936.0,
+            1034.0
+          ],
+          "window_offset_in_tile": [
+            0.0,
+            0.0
+          ],
+          "window_size": [
+            936,
+            1034
+          ]
+        },
+        "pid": 53281,
+        "tearing_allowed": false,
+        "title": "sticky-a",
+        "workspace_id": 1
+      },
+      {
+        "app_id": "foot",
+        "content_type": null,
+        "focus_timestamp": {
+          "nanos": 644089422,
+          "secs": 281
+        },
+        "id": 3,
+        "is_agent": false,
+        "is_floating": false,
+        "is_focused": true,
+        "is_minimized": false,
+        "is_sticky": false,
+        "is_urgent": false,
+        "layout": {
+          "pos_in_scrolling_layout": [
+            2,
+            1
+          ],
+          "tile_pos_in_workspace_view": null,
+          "tile_size": [
+            936.0,
+            1034.0
+          ],
+          "window_offset_in_tile": [
+            0.0,
+            0.0
+          ],
+          "window_size": [
+            936,
+            1034
+          ]
+        },
+        "pid": 53324,
+        "tearing_allowed": false,
+        "title": "sticky-b",
+        "workspace_id": 1
+      }
+    ]
+  },
+  "scenario": "sticky",
+  "status": "passed"
+}
+</system-out></testcase></testsuite><testsuite name="tools.loom-monitor" tests="1" failures="0" errors="0" skipped="0" time="1.197"><testcase classname="tools.loom-monitor" name="HEADLESS-TOOLS" time="1.197"><system-out>{
+  "binary": {
+    "path": "/var/tmp/loom-phase3/target/debug/loom-niri",
+    "sha256": "381786c9db93b8429f4fb94b329a96c4bfbb77a816c54f3b4dc5324a5c878e81",
+    "version": "loom-niri 26.4.0+loom.1 (0f5a9909)"
+  },
+  "observations": {
+    "monitor_applied_dry_run": {
+      "command": "apply",
+      "data": {
+        "actions": [
+          {
+            "action": "On",
+            "output": "HEADLESS-1",
+            "phase": "on"
+          },
+          {
+            "action": {
+              "Mode": {
+                "mode": {
+                  "Specific": {
+                    "height": 1080,
+                    "refresh": 60.0,
+                    "width": 1920
+                  }
+                }
+              }
+            },
+            "output": "HEADLESS-1",
+            "phase": "mode"
+          },
+          {
+            "action": {
+              "Scale": {
+                "scale": {
+                  "Specific": 1.0
+                }
+              }
+            },
+            "output": "HEADLESS-1",
+            "phase": "scale"
+          },
+          {
+            "action": {
+              "Transform": {
+                "transform": "Normal"
+              }
+            },
+            "output": "HEADLESS-1",
+            "phase": "transform"
+          },
+          {
+            "action": {
+              "Position": {
+                "position": {
+                  "Specific": {
+                    "x": 0,
+                    "y": 0
+                  }
+                }
+              }
+            },
+            "output": "HEADLESS-1",
+            "phase": "position"
+          },
+          {
+            "action": {
+              "Vrr": {
+                "vrr": {
+                  "on_demand": false,
+                  "vrr": false
+                }
+              }
+            },
+            "output": "HEADLESS-1",
+            "phase": "vrr"
+          }
+        ],
+        "applied": [],
+        "config_only": [],
+        "dry_run": true,
+        "errors": [],
+        "failed_action": null,
+        "mirrors": [],
+        "previous_saved": false,
+        "profile": "phase3",
+        "resolved": {
+          "HEADLESS-1": "HEADLESS-1"
+        },
+        "rollback_actions": [],
+        "rollback_errors": [],
+        "status": "planned",
+        "warnings": []
+      },
+      "ok": true
+    },
+    "monitor_saved": {
+      "command": "save",
+      "data": {
+        "name": "phase3",
+        "profile": {
+          "outputs": {
+            "HEADLESS-1": {
+              "mode": [
+                1920,
+                1080,
+                60000
+              ],
+              "off": false,
+              "position": [
+                0,
+                0
+              ],
+              "scale": 1.0,
+              "transform": "Normal",
+              "vrr": false
+            }
+          },
+          "version": 2
+        }
+      },
+      "ok": true
+    },
+    "monitor_sha256": "9f48584704f4d315e3da0dc3ccb3c0554d30cf0468b3eca127600c3dad7c574f",
+    "position": {
+      "command": "position",
+      "data": {
+        "positions": [
+          {
+            "enabled": true,
+            "height": 1080,
+            "output": "HEADLESS-1",
+            "scale": 1.0,
+            "transform": "Normal",
+            "width": 1920,
+            "x": 0,
+            "y": 0
+          }
+        ]
+      },
+      "ok": true
+    },
+    "session_captured": {
+      "created_at": 1795863267,
+      "outputs": {
+        "HEADLESS-1": {
+          "mode": [
+            1920,
+            1080,
+            60000
+          ],
+          "off": false,
+          "position": [
+            0,
+            0
+          ],
+          "scale": 1.0,
+          "transform": "Normal",
+          "vrr": false
+        }
+      },
+      "updated_at": 1795863267,
+      "windows": [
+        {
+          "app_id": "foot",
+          "is_floating": false,
+          "is_focused": true,
+          "title": "tools-probe",
+          "workspace_id": 1,
+          "workspace_idx": 1,
+          "workspace_output": "HEADLESS-1"
+        }
+      ],
+      "workspaces": [
+        {
+          "id": 1,
+          "idx": 1,
+          "is_active": true,
+          "is_focused": true,
+          "output": "HEADLESS-1"
+        },
+        {
+          "id": 2,
+          "idx": 2,
+          "is_active": false,
+          "is_focused": false,
+          "output": "HEADLESS-1"
+        }
+      ]
+    },
+    "session_explained": {
+      "aborted": false,
+      "applied": [],
+      "context": "phase3",
+      "dry_run": true,
+      "explain": false,
+      "extra": [],
+      "hooks": {
+        "activate": {
+          "commands": [],
+          "error": "dry-run",
+          "status": "skipped"
+        },
+        "post": {
+          "commands": [],
+          "error": "dry-run",
+          "status": "skipped"
+        },
+        "pre": {
+          "commands": [],
+          "error": "dry-run",
+          "status": "skipped"
+        }
+      },
+      "ok": true,
+      "partial": false,
+      "profiles": [],
+      "skipped": [
+        {
+          "phase": "output",
+          "reason": "already applied",
+          "target": "HEADLESS-1"
+        },
+        {
+          "phase": "workspace",
+          "reason": "already active",
+          "target": "index 1"
+        },
+        {
+          "phase": "workspace",
+          "reason": "already focused",
+          "target": "index 1"
+        },
+        {
+          "phase": "window",
+          "reason": "already focused",
+          "target": "foot"
+        }
+      ],
+      "unmatched": [],
+      "wait_ms": 2000
+    },
+    "session_sha256": "2a070951b2e02a494ca1cd5fcf283d4c0d9f07f3a5fc3f4f3af47b8af313a944",
+    "tui_sha256": "488270ec204cebc0cd5d8d24180d11ed2ac72882aae24ab45fa1370825f923de",
+    "tui_version": "loom-tui 0.1.0"
+  },
+  "scenario": "tools",
+  "status": "passed"
+}
+</system-out></testcase></testsuite><testsuite name="outputs.virtual" tests="1" failures="0" errors="0" skipped="0" time="1.125"><testcase classname="outputs.virtual" name="HEADLESS-VIRTUAL-OUTPUT" time="1.125"><system-out>{
+  "binary": {
+    "path": "/var/tmp/loom-phase3/target/debug/loom-niri",
+    "sha256": "381786c9db93b8429f4fb94b329a96c4bfbb77a816c54f3b4dc5324a5c878e81",
+    "version": "loom-niri 26.4.0+loom.1 (0f5a9909)"
+  },
+  "observations": {
+    "final_outputs": [
+      "HEADLESS-1"
+    ],
+    "focused_right": {
+      "active_window_id": null,
+      "id": 2,
+      "idx": 1,
+      "is_active": true,
+      "is_focused": true,
+      "is_hidden": false,
+      "is_urgent": false,
+      "name": null,
+      "output": "PROBE-V"
+    },
+    "initial_outputs": [
+      "HEADLESS-1"
+    ],
+    "virtual": {
+      "current_mode": 0,
+      "hdr_active": false,
+      "hdr_enabled": false,
+      "hdr_mode": "auto",
+      "hdr_supported": false,
+      "is_custom_mode": true,
+      "logical": {
+        "height": 600,
+        "scale": 1.0,
+        "transform": "Normal",
+        "width": 800,
+        "x": 1920,
+        "y": 0
+      },
+      "make": "niri",
+      "max_bpc": null,
+      "model": "PROBE-V",
+      "modes": [
+        {
+          "height": 600,
+          "is_preferred": true,
+          "refresh_rate": 60000,
+          "width": 800
+        }
+      ],
+      "name": "PROBE-V",
+      "physical_size": null,
+      "serial": null,
+      "vrr_enabled": false,
+      "vrr_supported": false
+    }
+  },
+  "scenario": "virtual",
+  "status": "passed"
+}
+</system-out></testcase></testsuite></testsuites>

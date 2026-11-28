@@ -1,0 +1,18 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuites name="loom-validation" tests="1" failures="0" errors="0" skipped="0"><testsuite name="infra.binary-identity" tests="1" failures="0" errors="0" skipped="0" time="1.061"><testcase classname="infra.binary-identity" name="HEADLESS-NIRI-IDENTITY" time="1.061"><system-out>{
+  "binary": {
+    "path": "/var/tmp/loom-phase3/niri",
+    "sha256": "381786c9db93b8429f4fb94b329a96c4bfbb77a816c54f3b4dc5324a5c878e81",
+    "version": "niri 26.4.0+loom.1 (0f5a9909)"
+  },
+  "observations": {
+    "outputs": [
+      "HEADLESS-1"
+    ],
+    "socket": "niri.wayland-1.2036250.sock",
+    "version": "Compositor version: 26.4.0+loom.1 (0f5a9909)\nCLI version:        26.4.0+loom.1 (0f5a9909)"
+  },
+  "scenario": "identity",
+  "status": "passed"
+}
+</system-out></testcase></testsuite></testsuites>

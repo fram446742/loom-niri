@@ -1,0 +1,17 @@
+id = "HEADLESS-SIDEPANELS"
+feature = "tools.loom-sidepanels"
+layer = "e2e"
+machine = "A"
+description = "loom-sidepanels initializes/checks its config and attaches a real layer-shell Top surface to the headless output; the layer and screenshot are observed through Loom."
+timeout_s = 120
+binary = "loom-niri"
+binary_identity = "loom-niri"
+binary_profile = "debug"
+command = ["${PYTHON}", "validation/probes/headless_session.py", "sidepanels", "--binary", "${BINARY}", "--work", "${TMP}"]
+assertions = [
+  { kind = "exit_code", equals = 0 },
+  { kind = "json_path_equals", path = "status", equals = "passed" },
+  { kind = "json_path_equals", path = "scenario", equals = "sidepanels" },
+  { kind = "json_path_equals", path = "observations.layer.namespace", equals = "loom-sidepanels" },
+]
+artifacts = ["${TMP}/sidepanels.png"]

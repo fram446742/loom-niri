@@ -1,0 +1,16 @@
+id = "HEADLESS-INPUT-LAYOUTS"
+feature = "input.per-keyboard"
+layer = "e2e"
+machine = "A"
+description = "A private keyboard configuration with us,de layouts is observed through the compositor IPC; agent-seat capability is advertised."
+timeout_s = 90
+binary = "loom-niri"
+binary_identity = "loom-niri"
+binary_profile = "debug"
+command = ["${PYTHON}", "validation/probes/headless_session.py", "input", "--binary", "${BINARY}", "--work", "${TMP}"]
+assertions = [
+  { kind = "exit_code", equals = 0 },
+  { kind = "json_path_equals", path = "status", equals = "passed" },
+  { kind = "json_path_equals", path = "scenario", equals = "input" },
+  { kind = "json_path_equals", path = "observations.layouts.current_idx", equals = 0 },
+]

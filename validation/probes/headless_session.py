@@ -717,6 +717,40 @@ animations {
         check(h1 != h2, "window-open animation did not change the rendered frame")
         return {"window": window, "first_sha256": h1, "second_sha256": h2}
 
+
+def scenario_maximize(binary: Path, work: Path) -> dict:
+    config = write_config(
+        work,
+        """
+input {
+  keyboard {
+    xkb {
+      layout "us"
+    }
+  }
+}
+animations {
+  window-resize {
+    duration-ms 1000
+    curve "ease-out-quad"
+  }
+}
+""",
+    )
+    with Session(binary, config, work) as s:
+        window = s.launch("maximize-probe")
+        s.ipc("action", "maximize-column", json_output=False)
+        time.sleep(0.05)
+        first = work / "maximize-050.png"
+        s.screenshot(first)
+        time.sleep(0.25)
+        second = work / "maximize-300.png"
+        s.screenshot(second)
+        h1 = hashlib.sha256(first.read_bytes()).hexdigest()
+        h2 = hashlib.sha256(second.read_bytes()).hexdigest()
+        check(h1 != h2, "maximize-column did not animate between 50 ms and 300 ms")
+        return {"window": window, "first_sha256": h1, "second_sha256": h2, "animated": True}
+
 SCENARIOS = {
     "layout": scenario_layout,
     "agent": scenario_agent,
@@ -732,6 +766,7 @@ SCENARIOS = {
     "sidepanels": scenario_sidepanels,
     "picker": scenario_picker,
     "animation": scenario_animation,
+    "maximize": scenario_maximize,
 }
 
 

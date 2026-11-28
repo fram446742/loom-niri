@@ -23,6 +23,6 @@ python3 -m validation.harness.cli run-suite \
   --binary-commit 0f5a9909
 ```
 
-Result: headless 13/13, identity 1/1, zero failed/skipped. This is a headless
+Result: headless 14/14, identity 1/1, zero failed/skipped. This is a headless
 integration baseline only; it does not cover KMS/HDR/VRR, physical input,
 PipeWire capture or performance.

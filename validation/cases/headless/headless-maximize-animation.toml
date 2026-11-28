@@ -1,0 +1,17 @@
+id = "HEADLESS-MAXIMIZE-ANIMATION"
+feature = "ux.animations"
+layer = "e2e"
+machine = "A"
+description = "Maximize-column changes the composited frame between 50 ms and 300 ms with no companion/portal service running; real foot client and 1 s resize animation."
+timeout_s = 90
+binary = "loom-niri"
+binary_identity = "loom-niri"
+binary_profile = "debug"
+command = ["${PYTHON}", "validation/probes/headless_session.py", "maximize", "--binary", "${BINARY}", "--work", "${TMP}"]
+assertions = [
+  { kind = "exit_code", equals = 0 },
+  { kind = "json_path_equals", path = "status", equals = "passed" },
+  { kind = "json_path_equals", path = "scenario", equals = "maximize" },
+  { kind = "json_path_equals", path = "observations.animated", equals = true },
+]
+artifacts = ["${TMP}/maximize-050.png", "${TMP}/maximize-300.png"]

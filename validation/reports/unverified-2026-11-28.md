@@ -13,7 +13,7 @@ these may be reported as passing without new evidence.
 | Portal/PipeWire against the real headless compositor | **Pending** | Existing `loom-portal` tests use a private bus + fake niri backend (42 pass). Real compositor capture, PipeWire frame decode, ScreenCast picker and privacy block-out still need a private-bus E2E. |
 | KDE Screenshot/ScreenShot2 with Spectacle | **Pending** | Needs a Plasma/client environment and a live portal broker. |
 | Per-device keyboard switching, binds, DWT, hot corners | **Pending** | Headless keyboard-layout IPC and agent text are covered; no virtual/libinput device fixture or compositor key injection yet. |
-| Performance/stress (frame p50/p95/p99, CPU/GPU/RSS/VRAM/GTT) | **Pending** | Needs a repeatable physical-output workload and baseline; headless startup timings are not a display performance claim. |
+| Performance/stress (frame p50/p95/p99, CPU/GPU/RSS/VRAM/GTT) | **Partial** | Headless baseline passed (`phase5-2026-11-28.md`); physical frame timing, GPU/VRAM and sustained 4K still need Phase 4 authorization. |
 | Machine B full tool/companion matrix | **Partial** | Core headless 8/8 on NVIDIA; tool/companion builds were not run on B, and no live-session mutation was attempted. |
 | NVIDIA direct scanout / explicit-sync / tearing under load | **Pending** | Requires a live NVIDIA KMS session and presentation probes; current B run used headless EGL (NVIDIA surfaceless), not scanout. |
 | Multi-monitor physical behavior | **Pending** | Only virtual-output/headless monitor focus is covered; one physical output per machine. |

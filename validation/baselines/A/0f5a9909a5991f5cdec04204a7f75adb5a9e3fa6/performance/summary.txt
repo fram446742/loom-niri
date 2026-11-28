@@ -1,0 +1,3 @@
+PASSED  PERF-HEADLESS                   3.72s  all assertions passed
+
+passed=1

@@ -828,6 +828,18 @@ status = "TESTS_IDENTIFIED"
 limitations = ["Checkout is named better-nsticky locally; not the loom-nsticky path."]
 
 [[features]]
+id = "infra.performance"
+name = "Reproducible headless performance and stress baseline"
+source = "Loom validation campaign"
+implementation = ["validation/probes/headless_perf.py", "validation/cases/performance"]
+local_tests = ["validation/cases/performance/headless-baseline.toml"]
+layers = ["performance"]
+machines = ["A", "B"]
+acceptance = ["A15"]
+status = "TESTS_IDENTIFIED"
+limitations = ["Headless only: startup, RSS and CPU with five real clients; no physical frame intervals or presentation latency."]
+
+[[features]]
 id = "infra.binary-identity"
 name = "Binary identity and commit verification"
 source = "Loom validation infrastructure"

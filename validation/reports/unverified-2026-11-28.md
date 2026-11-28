@@ -1,5 +1,7 @@
 # Unverified register — 2026-11-28
 
+Detailed final-pass checklist: [`pending-tests-2026-11-28.md`](pending-tests-2026-11-28.md).
+
 This is the current blocked/deferred list. It is intentionally explicit: none of
 these may be reported as passing without new evidence.
 

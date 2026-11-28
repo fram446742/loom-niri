@@ -1,0 +1,16 @@
+id = "PERF-HEADLESS-STRESS"
+feature = "infra.performance"
+layer = "performance"
+machine = "A"
+description = "Two batches of ten real foot clients, close all, verify the compositor stays alive and answers IPC; record RSS/CPU samples."
+timeout_s = 180
+binary = "loom-niri"
+binary_identity = "loom-niri"
+binary_profile = "debug"
+command = ["${PYTHON}", "validation/probes/headless_stress.py", "--binary", "${BINARY}", "--work", "${TMP}"]
+assertions = [
+  { kind = "exit_code", equals = 0 },
+  { kind = "json_path_equals", path = "status", equals = "passed" },
+  { kind = "json_path_equals", path = "compositor_alive", equals = true },
+  { kind = "json_path_equals", path = "final_windows", equals = 1 },
+]

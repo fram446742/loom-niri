@@ -46,11 +46,11 @@
       "--binary",
       "/var/tmp/loom-phase3/target/debug/loom-niri",
       "--work",
-      "/tmp/loom-validation-PERF-HEADLESS-ai3f7ozk"
+      "/tmp/loom-validation-PERF-HEADLESS-xigcxkvy"
     ],
-    "commit": "0f5b0e3a4260",
+    "commit": "227c623d449c",
     "config_sha256": null,
-    "duration_seconds": 3.723,
+    "duration_seconds": 3.734,
     "environment": {
       "gpus": [],
       "hostname": "cachyos-9950X3D",
@@ -68,17 +68,99 @@
     },
     "exit_code": 0,
     "feature": "infra.performance",
-    "finished_at": "2026-11-28T11:22:00.692141+00:00",
+    "finished_at": "2026-11-28T11:36:34.175258+00:00",
     "id": "PERF-HEADLESS",
     "layer": "performance",
     "machine": "A",
     "message": "all assertions passed",
     "requires": {},
     "schema_version": 1,
-    "started_at": "2026-11-28T11:21:56.968988+00:00",
+    "started_at": "2026-11-28T11:36:30.441204+00:00",
     "status": "passed",
     "stderr_tail": "",
-    "stdout_tail": "{\n  \"binary_sha256\": \"381786c9db93b8429f4fb94b329a96c4bfbb77a816c54f3b4dc5324a5c878e81\",\n  \"cpu_percent_2s_idle\": 3.5,\n  \"note\": \"Headless baseline only; no physical frame intervals or presentation latency.\",\n  \"rss_delta_kib_over_2s\": 0,\n  \"rss_kib_after_5_windows\": 165992,\n  \"startup_seconds\": 0.481,\n  \"status\": \"passed\",\n  \"window_count\": 5,\n  \"windows_after_close\": 4\n}\n",
-    "temp_dir": "/tmp/loom-validation-PERF-HEADLESS-ai3f7ozk"
+    "stdout_tail": "{\n  \"binary_sha256\": \"381786c9db93b8429f4fb94b329a96c4bfbb77a816c54f3b4dc5324a5c878e81\",\n  \"cpu_percent_2s_idle\": 2.0,\n  \"note\": \"Headless baseline only; no physical frame intervals or presentation latency.\",\n  \"rss_delta_kib_over_2s\": 0,\n  \"rss_kib_after_5_windows\": 166984,\n  \"startup_seconds\": 0.489,\n  \"status\": \"passed\",\n  \"window_count\": 5,\n  \"windows_after_close\": 4\n}\n",
+    "temp_dir": "/tmp/loom-validation-PERF-HEADLESS-xigcxkvy"
+  },
+  {
+    "artifacts": [
+      "/tmp/loom-perf-suite/artifacts/PERF-HEADLESS-STRESS/stdout.txt",
+      "/tmp/loom-perf-suite/artifacts/PERF-HEADLESS-STRESS/stderr.txt"
+    ],
+    "assertions": [
+      {
+        "details": "exit_code=0, expected 0",
+        "name": "exit_code",
+        "passed": true
+      },
+      {
+        "details": "status='passed', expected 'passed'",
+        "name": "json_path_equals",
+        "passed": true
+      },
+      {
+        "details": "compositor_alive=True, expected True",
+        "name": "json_path_equals",
+        "passed": true
+      },
+      {
+        "details": "final_windows=1, expected 1",
+        "name": "json_path_equals",
+        "passed": true
+      }
+    ],
+    "binary": {
+      "commit": "0f5a9909",
+      "dirty": false,
+      "features": [],
+      "features_source": "unknown",
+      "identity": "loom-niri",
+      "path": "/var/tmp/loom-phase3/target/debug/loom-niri",
+      "profile": "debug",
+      "realpath": "/var/tmp/loom-phase3/target/debug/loom-niri",
+      "sha256": "381786c9db93b8429f4fb94b329a96c4bfbb77a816c54f3b4dc5324a5c878e81",
+      "version": "loom-niri 26.4.0+loom.1 (0f5a9909)"
+    },
+    "binary_sha256": "381786c9db93b8429f4fb94b329a96c4bfbb77a816c54f3b4dc5324a5c878e81",
+    "case_path": "validation/cases/performance/headless-stress.toml",
+    "command": [
+      "/usr/bin/python3",
+      "validation/probes/headless_stress.py",
+      "--binary",
+      "/var/tmp/loom-phase3/target/debug/loom-niri",
+      "--work",
+      "/tmp/loom-validation-PERF-HEADLESS-STRESS-jxd40_ag"
+    ],
+    "commit": "227c623d449c",
+    "config_sha256": null,
+    "duration_seconds": 5.787,
+    "environment": {
+      "gpus": [],
+      "hostname": "cachyos-9950X3D",
+      "kernel": "7.3.6-3-cachyos",
+      "machine": "A",
+      "session": {
+        "LOOM_NIRI_SOCKET": null,
+        "NIRI_SOCKET": null,
+        "WAYLAND_DISPLAY": "wayland-1",
+        "XDG_CURRENT_DESKTOP": "niri",
+        "XDG_SESSION_DESKTOP": "niri",
+        "XDG_SESSION_TYPE": "wayland"
+      },
+      "vulkan_devices": []
+    },
+    "exit_code": 0,
+    "feature": "infra.performance",
+    "finished_at": "2026-11-28T11:36:39.962854+00:00",
+    "id": "PERF-HEADLESS-STRESS",
+    "layer": "performance",
+    "machine": "A",
+    "message": "all assertions passed",
+    "requires": {},
+    "schema_version": 1,
+    "started_at": "2026-11-28T11:36:34.176032+00:00",
+    "status": "passed",
+    "stderr_tail": "",
+    "stdout_tail": "{\n  \"batches\": 2,\n  \"binary_sha256\": \"381786c9db93b8429f4fb94b329a96c4bfbb77a816c54f3b4dc5324a5c878e81\",\n  \"compositor_alive\": true,\n  \"final_windows\": 1,\n  \"note\": \"Headless stress only; no physical display or presentation metrics.\",\n  \"peak_rss_kib\": 173028,\n  \"samples\": [\n    {\n      \"batch\": 0,\n      \"cpu_percent\": 4.0,\n      \"rss_kib\": 166032\n    },\n    {\n      \"batch\": 1,\n      \"cpu_percent\": 2.0,\n      \"rss_kib\": 173028\n    }\n  ],\n  \"status\": \"passed\",\n  \"windows_per_batch\": 10\n}\n",
+    "temp_dir": "/tmp/loom-validation-PERF-HEADLESS-STRESS-jxd40_ag"
   }
 ]

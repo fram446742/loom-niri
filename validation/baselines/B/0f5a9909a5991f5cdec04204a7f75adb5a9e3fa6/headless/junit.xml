@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
-<testsuites name="loom-validation" tests="8" failures="0" errors="0" skipped="0"><testsuite name="ux.agent-seat" tests="1" failures="0" errors="0" skipped="0" time="3.703"><testcase classname="ux.agent-seat" name="HEADLESS-AGENT-INPUT" time="3.703"><system-out>{
+<testsuites name="loom-validation" tests="9" failures="0" errors="0" skipped="0"><testsuite name="ux.agent-seat" tests="1" failures="0" errors="0" skipped="0" time="3.715"><testcase classname="ux.agent-seat" name="HEADLESS-AGENT-INPUT" time="3.715"><system-out>{
   "binary": {
     "path": "/tmp/loom-phase3-b/target/debug/loom-niri",
     "sha256": "e4448920a38e52ccbe38ae63907f5e39b2c74add1aa40277e7769616b8d0f200",
@@ -7,15 +7,15 @@
   },
   "observations": {
     "capture_sha256": "c367aafe08d64c27435344745a6bf7dce0f897e14c19d1b085c2ec25044b6477",
-    "info": "{\"id\":2,\"pid\":36628,\"surface_offset\":[0.0,-26.0],\"size\":[936.0,1034.0],\"scale\":1.0,\"popup_surfaces\":[]}",
+    "info": "{\"id\":2,\"pid\":56195,\"surface_offset\":[0.0,-26.0],\"size\":[936.0,1034.0],\"scale\":1.0,\"popup_surfaces\":[]}",
     "launch": "{\"id\":2,\"app_id\":\"foot\",\"title\":\"agent-probe\",\"parent_id\":null}",
     "marker": "hello-loom",
     "window": {
       "app_id": "foot",
       "content_type": null,
       "focus_timestamp": {
-        "nanos": 69768961,
-        "secs": 636
+        "nanos": 658515192,
+        "secs": 1888
       },
       "id": 2,
       "is_agent": true,
@@ -43,7 +43,7 @@
           1034
         ]
       },
-      "pid": 36628,
+      "pid": 56195,
       "tearing_allowed": false,
       "title": "agent-probe",
       "workspace_id": 1
@@ -52,7 +52,58 @@
   "scenario": "agent",
   "status": "passed"
 }
-</system-out></testcase></testsuite><testsuite name="outputs.hidden-workspaces" tests="1" failures="0" errors="0" skipped="0" time="2.810"><testcase classname="outputs.hidden-workspaces" name="HEADLESS-HIDDEN-WORKSPACES" time="2.810"><system-out>{
+</system-out></testcase></testsuite><testsuite name="ux.animations" tests="1" failures="0" errors="0" skipped="0" time="3.752"><testcase classname="ux.animations" name="HEADLESS-ANIMATION" time="3.752"><system-out>{
+  "binary": {
+    "path": "/tmp/loom-phase3-b/target/debug/loom-niri",
+    "sha256": "e4448920a38e52ccbe38ae63907f5e39b2c74add1aa40277e7769616b8d0f200",
+    "version": "loom-niri 26.4.0+loom.1 (0f5a9909a5991f5cdec04204a7f75adb5a9e3fa6)"
+  },
+  "observations": {
+    "first_sha256": "5ff7299a1e423747b1c8c51f96dfcb1a7515fddddddbdd9d9f5ed76db589ba77",
+    "second_sha256": "1818c00ab5983935553b8a9ff65317f292e4fa88a923a3dee24663df6820e19c",
+    "window": {
+      "app_id": "foot",
+      "content_type": null,
+      "focus_timestamp": {
+        "nanos": 88047972,
+        "secs": 1892
+      },
+      "id": 2,
+      "is_agent": false,
+      "is_floating": false,
+      "is_focused": true,
+      "is_minimized": false,
+      "is_sticky": false,
+      "is_urgent": false,
+      "layout": {
+        "pos_in_scrolling_layout": [
+          1,
+          1
+        ],
+        "tile_pos_in_workspace_view": null,
+        "tile_size": [
+          936.0,
+          1034.0
+        ],
+        "window_offset_in_tile": [
+          0.0,
+          0.0
+        ],
+        "window_size": [
+          936,
+          1034
+        ]
+      },
+      "pid": 56272,
+      "tearing_allowed": false,
+      "title": "animation-probe",
+      "workspace_id": 1
+    }
+  },
+  "scenario": "animation",
+  "status": "passed"
+}
+</system-out></testcase></testsuite><testsuite name="outputs.hidden-workspaces" tests="1" failures="0" errors="0" skipped="0" time="2.785"><testcase classname="outputs.hidden-workspaces" name="HEADLESS-HIDDEN-WORKSPACES" time="2.785"><system-out>{
   "binary": {
     "path": "/tmp/loom-phase3-b/target/debug/loom-niri",
     "sha256": "e4448920a38e52ccbe38ae63907f5e39b2c74add1aa40277e7769616b8d0f200",
@@ -73,17 +124,6 @@
       },
       {
         "active_window_id": null,
-        "id": 2,
-        "idx": 3,
-        "is_active": false,
-        "is_focused": false,
-        "is_hidden": true,
-        "is_urgent": false,
-        "name": "hidden",
-        "output": "HEADLESS-1"
-      },
-      {
-        "active_window_id": null,
         "id": 1,
         "idx": 1,
         "is_active": true,
@@ -91,6 +131,17 @@
         "is_hidden": false,
         "is_urgent": false,
         "name": "visible",
+        "output": "HEADLESS-1"
+      },
+      {
+        "active_window_id": null,
+        "id": 2,
+        "idx": 3,
+        "is_active": false,
+        "is_focused": false,
+        "is_hidden": true,
+        "is_urgent": false,
+        "name": "hidden",
         "output": "HEADLESS-1"
       }
     ],
@@ -135,7 +186,7 @@
   "scenario": "hidden",
   "status": "passed"
 }
-</system-out></testcase></testsuite><testsuite name="input.per-keyboard" tests="1" failures="0" errors="0" skipped="0" time="2.783"><testcase classname="input.per-keyboard" name="HEADLESS-INPUT-LAYOUTS" time="2.783"><system-out>{
+</system-out></testcase></testsuite><testsuite name="input.per-keyboard" tests="1" failures="0" errors="0" skipped="0" time="2.786"><testcase classname="input.per-keyboard" name="HEADLESS-INPUT-LAYOUTS" time="2.786"><system-out>{
   "binary": {
     "path": "/tmp/loom-phase3-b/target/debug/loom-niri",
     "sha256": "e4448920a38e52ccbe38ae63907f5e39b2c74add1aa40277e7769616b8d0f200",
@@ -192,7 +243,7 @@
   "scenario": "input",
   "status": "passed"
 }
-</system-out></testcase></testsuite><testsuite name="layout.window-management" tests="1" failures="0" errors="0" skipped="0" time="3.679"><testcase classname="layout.window-management" name="HEADLESS-LAYOUT" time="3.679"><system-out>{
+</system-out></testcase></testsuite><testsuite name="layout.window-management" tests="1" failures="0" errors="0" skipped="0" time="3.720"><testcase classname="layout.window-management" name="HEADLESS-LAYOUT" time="3.720"><system-out>{
   "binary": {
     "path": "/tmp/loom-phase3-b/target/debug/loom-niri",
     "sha256": "e4448920a38e52ccbe38ae63907f5e39b2c74add1aa40277e7769616b8d0f200",
@@ -278,8 +329,8 @@
         "app_id": "foot",
         "content_type": null,
         "focus_timestamp": {
-          "nanos": 476434606,
-          "secs": 645
+          "nanos": 834058012,
+          "secs": 1901
         },
         "id": 3,
         "is_agent": false,
@@ -307,7 +358,7 @@
             1034
           ]
         },
-        "pid": 36911,
+        "pid": 56548,
         "tearing_allowed": false,
         "title": "loom-b",
         "workspace_id": 1
@@ -354,18 +405,18 @@
   "scenario": "layout",
   "status": "passed"
 }
-</system-out></testcase></testsuite><testsuite name="ux.grid-overview" tests="1" failures="0" errors="0" skipped="0" time="4.156"><testcase classname="ux.grid-overview" name="HEADLESS-OVERVIEW-GRID" time="4.156"><system-out>{
+</system-out></testcase></testsuite><testsuite name="ux.grid-overview" tests="1" failures="0" errors="0" skipped="0" time="4.201"><testcase classname="ux.grid-overview" name="HEADLESS-OVERVIEW-GRID" time="4.201"><system-out>{
   "binary": {
     "path": "/tmp/loom-phase3-b/target/debug/loom-niri",
     "sha256": "e4448920a38e52ccbe38ae63907f5e39b2c74add1aa40277e7769616b8d0f200",
     "version": "loom-niri 26.4.0+loom.1 (0f5a9909a5991f5cdec04204a7f75adb5a9e3fa6)"
   },
   "observations": {
-    "base_sha256": "cadb4883cddf75683902f1728d0c0693c9aa2bb3c58c40107a386fce370889de",
+    "base_sha256": "eed2d9afc423d5d22ee369fa83e4e8e4421ac0ccd98fc11289538612c5a9a108",
     "before": {
       "is_open": false
     },
-    "grid_sha256": "ffcc9ebc8de056ba9af0afa67e3fb7b696a1ff98fa95f85ddcd34db85a5b0d4c",
+    "grid_sha256": "ed225eae9448b2afad94b181c4f3ec36f3c6b0240eaba6a717152a50afcd59f0",
     "opened": {
       "is_open": true
     },
@@ -374,8 +425,8 @@
         "app_id": "foot",
         "content_type": null,
         "focus_timestamp": {
-          "nanos": 345090260,
-          "secs": 649
+          "nanos": 751657854,
+          "secs": 1905
         },
         "id": 3,
         "is_agent": false,
@@ -403,7 +454,7 @@
             1034
           ]
         },
-        "pid": 37071,
+        "pid": 56699,
         "tearing_allowed": false,
         "title": "overview-b",
         "workspace_id": 1
@@ -412,8 +463,8 @@
         "app_id": "foot",
         "content_type": null,
         "focus_timestamp": {
-          "nanos": 998578925,
-          "secs": 648
+          "nanos": 402682072,
+          "secs": 1905
         },
         "id": 2,
         "is_agent": false,
@@ -441,7 +492,7 @@
             1034
           ]
         },
-        "pid": 37046,
+        "pid": 56674,
         "tearing_allowed": false,
         "title": "overview-a",
         "workspace_id": 1
@@ -451,7 +502,7 @@
   "scenario": "overview",
   "status": "passed"
 }
-</system-out></testcase></testsuite><testsuite name="render.shaders" tests="1" failures="0" errors="0" skipped="0" time="4.144"><testcase classname="render.shaders" name="HEADLESS-SHADER-RELOAD" time="4.144"><system-out>{
+</system-out></testcase></testsuite><testsuite name="render.shaders" tests="1" failures="0" errors="0" skipped="0" time="4.176"><testcase classname="render.shaders" name="HEADLESS-SHADER-RELOAD" time="4.176"><system-out>{
   "binary": {
     "path": "/tmp/loom-phase3-b/target/debug/loom-niri",
     "sha256": "e4448920a38e52ccbe38ae63907f5e39b2c74add1aa40277e7769616b8d0f200",
@@ -459,7 +510,7 @@
   },
   "observations": {
     "after_sha256": "46b53e8a48a0c705cb91c2fa9e63bbd987ce7a850cff130b5f8ca339de5036d5",
-    "before_sha256": "02dea4c3383504253edda30c3e0c17d0ee4461e42811410932e9a1ed1279ef58",
+    "before_sha256": "8afbe27de7774628db96a483ac2c072a8e3a209efdf32be81fd870f22de42858",
     "config_sha256": "fa79ebfbc188e2cbe332257ee7f15930a56dc0ca54ce51c401ac2525c8433b8c",
     "shader_sha256": "26d8eb3a60c644d6b3557facea254da02d2c92cf5b77124f006d024ea061268f",
     "window_id": 2
@@ -467,7 +518,7 @@
   "scenario": "shader",
   "status": "passed"
 }
-</system-out></testcase></testsuite><testsuite name="outputs.sticky" tests="1" failures="0" errors="0" skipped="0" time="3.404"><testcase classname="outputs.sticky" name="HEADLESS-STICKY" time="3.404"><system-out>{
+</system-out></testcase></testsuite><testsuite name="outputs.sticky" tests="1" failures="0" errors="0" skipped="0" time="3.417"><testcase classname="outputs.sticky" name="HEADLESS-STICKY" time="3.417"><system-out>{
   "binary": {
     "path": "/tmp/loom-phase3-b/target/debug/loom-niri",
     "sha256": "e4448920a38e52ccbe38ae63907f5e39b2c74add1aa40277e7769616b8d0f200",
@@ -478,8 +529,8 @@
       "app_id": "foot",
       "content_type": null,
       "focus_timestamp": {
-        "nanos": 419913938,
-        "secs": 657
+        "nanos": 871284113,
+        "secs": 1913
       },
       "id": 3,
       "is_agent": false,
@@ -507,7 +558,7 @@
           1034
         ]
       },
-      "pid": 37307,
+      "pid": 56982,
       "tearing_allowed": false,
       "title": "sticky-b",
       "workspace_id": 1
@@ -516,8 +567,8 @@
       "app_id": "foot",
       "content_type": null,
       "focus_timestamp": {
-        "nanos": 419913938,
-        "secs": 657
+        "nanos": 871284113,
+        "secs": 1913
       },
       "id": 3,
       "is_agent": false,
@@ -545,7 +596,7 @@
           1034
         ]
       },
-      "pid": 37307,
+      "pid": 56982,
       "tearing_allowed": false,
       "title": "sticky-b",
       "workspace_id": null
@@ -555,8 +606,8 @@
         "app_id": "foot",
         "content_type": null,
         "focus_timestamp": {
-          "nanos": 283736182,
-          "secs": 657
+          "nanos": 732703508,
+          "secs": 1913
         },
         "id": 2,
         "is_agent": false,
@@ -584,7 +635,7 @@
             1034
           ]
         },
-        "pid": 37280,
+        "pid": 56957,
         "tearing_allowed": false,
         "title": "sticky-a",
         "workspace_id": 1
@@ -593,8 +644,8 @@
         "app_id": "foot",
         "content_type": null,
         "focus_timestamp": {
-          "nanos": 419913938,
-          "secs": 657
+          "nanos": 871284113,
+          "secs": 1913
         },
         "id": 3,
         "is_agent": false,
@@ -622,7 +673,7 @@
             1034
           ]
         },
-        "pid": 37307,
+        "pid": 56982,
         "tearing_allowed": false,
         "title": "sticky-b",
         "workspace_id": 1
@@ -632,7 +683,7 @@
   "scenario": "sticky",
   "status": "passed"
 }
-</system-out></testcase></testsuite><testsuite name="outputs.virtual" tests="1" failures="0" errors="0" skipped="0" time="3.178"><testcase classname="outputs.virtual" name="HEADLESS-VIRTUAL-OUTPUT" time="3.178"><system-out>{
+</system-out></testcase></testsuite><testsuite name="outputs.virtual" tests="1" failures="0" errors="0" skipped="0" time="3.180"><testcase classname="outputs.virtual" name="HEADLESS-VIRTUAL-OUTPUT" time="3.180"><system-out>{
   "binary": {
     "path": "/tmp/loom-phase3-b/target/debug/loom-niri",
     "sha256": "e4448920a38e52ccbe38ae63907f5e39b2c74add1aa40277e7769616b8d0f200",

@@ -685,6 +685,38 @@ def scenario_picker(binary: Path, work: Path) -> dict:
             proc.wait(timeout=5)
             log.close()
 
+
+def scenario_animation(binary: Path, work: Path) -> dict:
+    config = write_config(
+        work,
+        """
+input {
+  keyboard {
+    xkb {
+      layout "us"
+    }
+  }
+}
+animations {
+  window-open {
+    duration-ms 1000
+    curve "ease-out-quad"
+  }
+}
+""",
+    )
+    with Session(binary, config, work) as s:
+        window = s.launch("animation-probe")
+        first = work / "animation-first.png"
+        s.screenshot(first)
+        time.sleep(0.2)
+        second = work / "animation-second.png"
+        s.screenshot(second)
+        h1 = hashlib.sha256(first.read_bytes()).hexdigest()
+        h2 = hashlib.sha256(second.read_bytes()).hexdigest()
+        check(h1 != h2, "window-open animation did not change the rendered frame")
+        return {"window": window, "first_sha256": h1, "second_sha256": h2}
+
 SCENARIOS = {
     "layout": scenario_layout,
     "agent": scenario_agent,
@@ -699,6 +731,7 @@ SCENARIOS = {
     "tools": scenario_tools,
     "sidepanels": scenario_sidepanels,
     "picker": scenario_picker,
+    "animation": scenario_animation,
 }
 
 

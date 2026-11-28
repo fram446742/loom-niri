@@ -1,13 +1,35 @@
 <?xml version='1.0' encoding='utf-8'?>
-<testsuites name="loom-validation" tests="1" failures="0" errors="0" skipped="0"><testsuite name="infra.performance" tests="1" failures="0" errors="0" skipped="0" time="3.723"><testcase classname="infra.performance" name="PERF-HEADLESS" time="3.723"><system-out>{
+<testsuites name="loom-validation" tests="2" failures="0" errors="0" skipped="0"><testsuite name="infra.performance" tests="1" failures="0" errors="0" skipped="0" time="3.734"><testcase classname="infra.performance" name="PERF-HEADLESS" time="3.734"><system-out>{
   "binary_sha256": "381786c9db93b8429f4fb94b329a96c4bfbb77a816c54f3b4dc5324a5c878e81",
-  "cpu_percent_2s_idle": 3.5,
+  "cpu_percent_2s_idle": 2.0,
   "note": "Headless baseline only; no physical frame intervals or presentation latency.",
   "rss_delta_kib_over_2s": 0,
-  "rss_kib_after_5_windows": 165992,
-  "startup_seconds": 0.481,
+  "rss_kib_after_5_windows": 166984,
+  "startup_seconds": 0.489,
   "status": "passed",
   "window_count": 5,
   "windows_after_close": 4
+}
+</system-out></testcase></testsuite><testsuite name="infra.performance" tests="1" failures="0" errors="0" skipped="0" time="5.787"><testcase classname="infra.performance" name="PERF-HEADLESS-STRESS" time="5.787"><system-out>{
+  "batches": 2,
+  "binary_sha256": "381786c9db93b8429f4fb94b329a96c4bfbb77a816c54f3b4dc5324a5c878e81",
+  "compositor_alive": true,
+  "final_windows": 1,
+  "note": "Headless stress only; no physical display or presentation metrics.",
+  "peak_rss_kib": 173028,
+  "samples": [
+    {
+      "batch": 0,
+      "cpu_percent": 4.0,
+      "rss_kib": 166032
+    },
+    {
+      "batch": 1,
+      "cpu_percent": 2.0,
+      "rss_kib": 173028
+    }
+  ],
+  "status": "passed",
+  "windows_per_batch": 10
 }
 </system-out></testcase></testsuite></testsuites>

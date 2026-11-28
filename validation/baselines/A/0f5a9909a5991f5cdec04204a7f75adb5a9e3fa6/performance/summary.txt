@@ -1,3 +1,4 @@
-PASSED  PERF-HEADLESS                   3.72s  all assertions passed
+PASSED  PERF-HEADLESS                   3.73s  all assertions passed
+PASSED  PERF-HEADLESS-STRESS            5.79s  all assertions passed
 
-passed=1
+passed=2

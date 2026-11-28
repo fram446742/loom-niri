@@ -1,0 +1,25 @@
+// Phase 4 KMS/HDR fixture. Never use as a normal user config.
+// Only launch with the verified Loom binary from a free VT after authorization.
+
+input {
+    keyboard {
+        xkb {
+            layout "us"
+        }
+    }
+}
+
+layout {
+    gaps 0
+}
+
+// Keep the display at its measured 160 Hz mode, 10-bit, HDR always on.
+output "DP-1" {
+    mode "3840x2160@160.001"
+    scale 1.0
+    variable-refresh-rate
+    max-bpc 10
+    hdr mode="on" {
+        reference-luminance 203
+    }
+}

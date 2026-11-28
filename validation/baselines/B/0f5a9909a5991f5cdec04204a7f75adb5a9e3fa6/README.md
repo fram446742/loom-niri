@@ -13,7 +13,7 @@ Not an approved baseline. Core headless slice only; tool/companion cases were no
 
 Cases (machine tag rewritten to B in the copied fixture): layout, virtual output,
 overview/grid, sticky, hidden workspaces, keyboard layouts, shader reload and
-agent input. **9 passed, 0 failed, 0 skipped.**
+agent input. **10 passed, 0 failed, 0 skipped.**
 
 The build's version reports the full source commit; the binary was built from a
 copy of the clean `0f5a9909` tree without `.git`, with `NIRI_BUILD_COMMIT` set.

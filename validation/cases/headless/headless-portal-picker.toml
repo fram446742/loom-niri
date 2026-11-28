@@ -1,0 +1,17 @@
+id = "HEADLESS-PORTAL-PICKER"
+feature = "portal.screenshot"
+layer = "e2e"
+machine = "A"
+description = "loom-portal-picker creates an exclusive Overlay layer on the headless output and changes the composited screenshot; base and overlay hashes are recorded."
+timeout_s = 90
+binary = "loom-niri"
+binary_identity = "loom-niri"
+binary_profile = "debug"
+command = ["${PYTHON}", "validation/probes/headless_session.py", "picker", "--binary", "${BINARY}", "--work", "${TMP}"]
+assertions = [
+  { kind = "exit_code", equals = 0 },
+  { kind = "json_path_equals", path = "status", equals = "passed" },
+  { kind = "json_path_equals", path = "scenario", equals = "picker" },
+  { kind = "json_path_equals", path = "observations.layer.layer", equals = "Overlay" },
+]
+artifacts = ["${TMP}/picker-base.png", "${TMP}/picker-overlay.png"]

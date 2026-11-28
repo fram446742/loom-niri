@@ -159,6 +159,15 @@ fn run(tool: &Tool, args: &[OsString]) -> ! {
     }
 }
 
+fn with_default_help(mut args: Vec<OsString>) -> Vec<OsString> {
+    if args.is_empty() {
+        // Bare `loom <tool>` is a discovery command, not a zero-argument
+        // invocation of a tool that requires a subcommand.
+        args.push("--help".into());
+    }
+    args
+}
+
 fn main() {
     let mut args = std::env::args_os();
     let _program = args.next();
@@ -190,7 +199,7 @@ fn main() {
     };
 
     let rest: Vec<OsString> = args.collect();
-    run(tool, &rest);
+    run(tool, &with_default_help(rest));
 }
 
 #[cfg(test)]
@@ -203,6 +212,18 @@ mod tests {
         assert_eq!(find_tool("companion").unwrap().binary, "loomctl");
         assert_eq!(find_tool("monitor").unwrap().binary, "loom-monitor");
         assert!(find_tool("niri").is_none());
+    }
+
+    #[test]
+    fn bare_tool_gets_help() {
+        assert_eq!(
+            with_default_help(Vec::new()),
+            vec![OsString::from("--help")]
+        );
+        assert_eq!(
+            with_default_help(vec![OsString::from("scene")]),
+            vec![OsString::from("scene")]
+        );
     }
 
     #[test]

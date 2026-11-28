@@ -18,6 +18,8 @@ is available. Nothing in this list is claimed as passing.
 
 ## A. AMD KMS / HDR / VRR / BPC — Machine A
 
+Live runtime HDR-on/VRR-on was observed on 2026-11-28 (`phase4-live-2026-11-28.md`).
+
 Authorization required for VT switch + DRM master + mode/HDR/VRR/BPC changes.
 
 1. HDR signalling on: connector BT.2020/PQ, `HDR_OUTPUT_METADATA`, output JSON

@@ -12,6 +12,9 @@ struct Tool {
     binary: &'static str,
     manifest: &'static str,
     summary: &'static str,
+    /// Whether a bare `loom <tool>` should show the tool's help. Daemons and
+    /// GUI/TUI launchers must still start with no arguments.
+    bare_help: bool,
 }
 
 const TOOLS: &[Tool] = &[
@@ -20,78 +23,91 @@ const TOOLS: &[Tool] = &[
         binary: "loomctl",
         manifest: "loom-companion/Cargo.toml",
         summary: "Automation, staging, scratchpads, rules and window marks",
+        bare_help: true,
     },
     Tool {
         name: "companion-daemon",
         binary: "loom-companion",
         manifest: "loom-companion/Cargo.toml",
         summary: "Run the companion automation daemon in the foreground",
+        bare_help: false,
     },
     Tool {
         name: "portal",
         binary: "loom-portal",
         manifest: "loom-portal/Cargo.toml",
         summary: "Desktop portal backend",
+        bare_help: false,
     },
     Tool {
         name: "portal-picker",
         binary: "loom-portal-picker",
         manifest: "loom-portal/Cargo.toml",
         summary: "Portal selection UI",
+        bare_help: false,
     },
     Tool {
         name: "monitor",
         binary: "loom-monitor",
         manifest: "loom-monitor/Cargo.toml",
         summary: "Output profiles, rules and safe apply/rollback",
+        bare_help: true,
     },
     Tool {
         name: "session",
         binary: "loom-session",
         manifest: "loom-session/Cargo.toml",
         summary: "Save and restore work contexts",
+        bare_help: true,
     },
     Tool {
         name: "shot",
         binary: "loom-shot",
         manifest: "loom-shot/Cargo.toml",
         summary: "Capture, recording, annotations, OCR and pins",
+        bare_help: true,
     },
     Tool {
         name: "wallpaper",
         binary: "loom-wallpaper",
         manifest: "loom-wallpaper/Cargo.toml",
         summary: "Scenes and per-workspace wallpapers",
+        bare_help: true,
     },
     Tool {
         name: "settings",
         binary: "loom-settings",
         manifest: "loom-settings/Cargo.toml",
         summary: "Graphical settings",
+        bare_help: false,
     },
     Tool {
         name: "settingsctl",
         binary: "loom-settingsctl",
         manifest: "loom-settings/Cargo.toml",
         summary: "Settings inspection and KDL edits",
+        bare_help: true,
     },
     Tool {
         name: "audio",
         binary: "loom-audio",
         manifest: "loom-audio/Cargo.toml",
         summary: "PipeWire routing by application and window",
+        bare_help: true,
     },
     Tool {
         name: "sidepanels",
         binary: "loom-sidepanels",
         manifest: "loom-sidepanels/Cargo.toml",
         summary: "Layer-shell panels and floating side stacks",
+        bare_help: false,
     },
     Tool {
         name: "tui",
         binary: "loom-tui",
         manifest: "loom-tui/Cargo.toml",
         summary: "Dashboard for outputs, workspaces and windows",
+        bare_help: false,
     },
 ];
 
@@ -159,8 +175,8 @@ fn run(tool: &Tool, args: &[OsString]) -> ! {
     }
 }
 
-fn with_default_help(mut args: Vec<OsString>) -> Vec<OsString> {
-    if args.is_empty() {
+fn with_default_help(tool: &Tool, mut args: Vec<OsString>) -> Vec<OsString> {
+    if args.is_empty() && tool.bare_help {
         // Bare `loom <tool>` is a discovery command, not a zero-argument
         // invocation of a tool that requires a subcommand.
         args.push("--help".into());
@@ -199,7 +215,7 @@ fn main() {
     };
 
     let rest: Vec<OsString> = args.collect();
-    run(tool, &with_default_help(rest));
+    run(tool, &with_default_help(tool, rest));
 }
 
 #[cfg(test)]
@@ -217,13 +233,18 @@ mod tests {
     #[test]
     fn bare_tool_gets_help() {
         assert_eq!(
-            with_default_help(Vec::new()),
+            with_default_help(find_tool("wallpaper").unwrap(), Vec::new()),
             vec![OsString::from("--help")]
         );
         assert_eq!(
-            with_default_help(vec![OsString::from("scene")]),
+            with_default_help(
+                find_tool("wallpaper").unwrap(),
+                vec![OsString::from("scene")]
+            ),
             vec![OsString::from("scene")]
         );
+        assert!(with_default_help(find_tool("portal").unwrap(), Vec::new()).is_empty());
+        assert!(with_default_help(find_tool("tui").unwrap(), Vec::new()).is_empty());
     }
 
     #[test]

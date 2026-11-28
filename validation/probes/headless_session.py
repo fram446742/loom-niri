@@ -647,6 +647,44 @@ def scenario_sidepanels(binary: Path, work: Path) -> dict:
             proc.wait(timeout=5)
             log.close()
 
+
+def scenario_picker(binary: Path, work: Path) -> dict:
+    picker = shutil.which("loom-portal-picker")
+    check(picker is not None, "loom-portal-picker not on PATH")
+    config = write_config(work, basic_config())
+    with Session(binary, config, work) as s:
+        base = work / "picker-base.png"
+        s.screenshot(base)
+        base_hash = hashlib.sha256(base.read_bytes()).hexdigest()
+        log = (work / "picker.log").open("wb")
+        proc = subprocess.Popen([picker], env=s.client_env(), stdout=log, stderr=subprocess.STDOUT)
+        try:
+            layer = wait_until(
+                lambda: next((x for x in s.ipc("layers") if x.get("namespace") == "loom-portal-picker"), None),
+                15,
+            )
+            check(layer["layer"] == "Overlay", f"picker layer: {layer}")
+            check(layer["keyboard_interactivity"] == "Exclusive", f"picker keyboard: {layer}")
+            shot = work / "picker-overlay.png"
+            changed = wait_until(
+                lambda: (
+                    s.screenshot(shot),
+                    hashlib.sha256(shot.read_bytes()).hexdigest() != base_hash,
+                )[1],
+                10,
+            )
+            check(changed, "picker overlay did not change the rendered screen")
+            return {
+                "layer": layer,
+                "base_sha256": base_hash,
+                "overlay_sha256": hashlib.sha256(shot.read_bytes()).hexdigest(),
+                "picker_sha256": hashlib.sha256(Path(picker).read_bytes()).hexdigest(),
+            }
+        finally:
+            proc.terminate()
+            proc.wait(timeout=5)
+            log.close()
+
 SCENARIOS = {
     "layout": scenario_layout,
     "agent": scenario_agent,
@@ -660,6 +698,7 @@ SCENARIOS = {
     "companion": scenario_companion,
     "tools": scenario_tools,
     "sidepanels": scenario_sidepanels,
+    "picker": scenario_picker,
 }
 
 

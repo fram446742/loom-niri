@@ -10,7 +10,7 @@ these may be reported as passing without new evidence.
 | Replace/restart the live Loom session | **Blocked: authorization** | Any restart/replacement or mutating IPC on the production session. Currently only read-only queries were used. |
 | Hotplug / suspend / resume | **Blocked: physical action** | Requires physical cable/device action or suspend authorization; no automated fixture. |
 | Second-GPU scanout, Machine A | **Frozen** | Radeon 610M has no connected display; do not work around. |
-| Portal/PipeWire against the real headless compositor | **Pending** | Existing `loom-portal` tests use a private bus + fake niri backend (42 pass). Real compositor capture, PipeWire frame decode, ScreenCast picker and privacy block-out still need a private-bus E2E. |
+| Portal/PipeWire against the real headless compositor | **Blocked: session/D-Bus boundary** | Built-in Loom portal only owns its bus name when started as a session instance (`--session`), which imports environment globally. Existing `loom-portal` tests use a private bus + fake niri backend (42 pass); a real capture E2E needs an authorized isolated session manager/private D-Bus setup. |
 | KDE Screenshot/ScreenShot2 with Spectacle | **Pending** | Needs a Plasma/client environment and a live portal broker. |
 | Per-device keyboard switching, binds, DWT, hot corners | **Pending** | Headless keyboard-layout IPC and agent text are covered; no virtual/libinput device fixture or compositor key injection yet. |
 | Performance/stress (frame p50/p95/p99, CPU/GPU/RSS/VRAM/GTT) | **Partial** | Headless baseline passed (`phase5-2026-11-28.md`); physical frame timing, GPU/VRAM and sustained 4K still need Phase 4 authorization. |

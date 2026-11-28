@@ -55,7 +55,18 @@ struct Picker {
     result_output: Option<String>,
 }
 
+fn usage() -> &'static str {
+    "loom-portal-picker [--screencast | --screencast-window]\n\n\
+     Without a mode, selects a screenshot region.\n\
+     --screencast selects an output for ScreenCast.\n\
+     --screencast-window selects a window through NIRI_SOCKET.\n"
+}
+
 fn main() {
+    if std::env::args().any(|arg| arg == "--help" || arg == "-h") {
+        print!("{}", usage());
+        return;
+    }
     if std::env::args().any(|arg| arg == "--version" || arg == "-V") {
         println!("loom-portal-picker {}", env!("CARGO_PKG_VERSION"));
         return;

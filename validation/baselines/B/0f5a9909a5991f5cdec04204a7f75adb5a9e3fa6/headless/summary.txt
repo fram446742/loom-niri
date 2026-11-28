@@ -1,10 +1,11 @@
-PASSED  HEADLESS-AGENT-INPUT            3.70s  all assertions passed
-PASSED  HEADLESS-HIDDEN-WORKSPACES      2.81s  all assertions passed
-PASSED  HEADLESS-INPUT-LAYOUTS          2.78s  all assertions passed
-PASSED  HEADLESS-LAYOUT                 3.68s  all assertions passed
-PASSED  HEADLESS-OVERVIEW-GRID          4.16s  all assertions passed
-PASSED  HEADLESS-SHADER-RELOAD          4.14s  all assertions passed
-PASSED  HEADLESS-STICKY                 3.40s  all assertions passed
+PASSED  HEADLESS-AGENT-INPUT            3.71s  all assertions passed
+PASSED  HEADLESS-ANIMATION              3.75s  all assertions passed
+PASSED  HEADLESS-HIDDEN-WORKSPACES      2.79s  all assertions passed
+PASSED  HEADLESS-INPUT-LAYOUTS          2.79s  all assertions passed
+PASSED  HEADLESS-LAYOUT                 3.72s  all assertions passed
+PASSED  HEADLESS-OVERVIEW-GRID          4.20s  all assertions passed
+PASSED  HEADLESS-SHADER-RELOAD          4.18s  all assertions passed
+PASSED  HEADLESS-STICKY                 3.42s  all assertions passed
 PASSED  HEADLESS-VIRTUAL-OUTPUT         3.18s  all assertions passed
 
-passed=8
+passed=9

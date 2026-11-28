@@ -378,9 +378,17 @@ def scenario_virtual(binary: Path, work: Path) -> dict:
         output = wait_until(lambda: s.outputs().get("PROBE-V"), 10)
         check(output["modes"][0]["width"] == 800 and output["modes"][0]["height"] == 600, f"mode: {output['modes']}")
         check(output["logical"]["width"] == 800 and output["logical"]["height"] == 600, f"logical: {output['logical']}")
+        s.ipc("action", "focus-monitor-right", json_output=False)
+        focused_right = wait_until(
+            lambda: next((w for w in s.workspaces() if w["is_focused"] and w["output"] == "PROBE-V"), None),
+            10,
+        )
+        check(focused_right is not None, "focus-monitor-right did not focus PROBE-V")
+        s.ipc("action", "focus-monitor-left", json_output=False)
+        wait_until(lambda: next((w for w in s.workspaces() if w["is_focused"] and w["output"] == "HEADLESS-1"), None), 10)
         s.ipc("remove-virtual-output", "PROBE-V", json_output=False)
         wait_until(lambda: "PROBE-V" not in s.outputs(), 10)
-        observations.update({"initial_outputs": list(initial), "virtual": output, "final_outputs": list(s.outputs())})
+        observations.update({"initial_outputs": list(initial), "virtual": output, "focused_right": focused_right, "final_outputs": list(s.outputs())})
     return observations
 
 
@@ -582,6 +590,63 @@ workspace "hidden" {
         check(any(w["name"] == "visible" and w["is_focused"] for w in normal), f"visible: {normal}")
         return {"normal": normal, "all": all_ws, "hidden": hidden}
 
+
+def scenario_input(binary: Path, work: Path) -> dict:
+    config = write_config(
+        work,
+        """
+input {
+  keyboard {
+    xkb {
+      layout "us,de"
+    }
+  }
+}
+""",
+    )
+    with Session(binary, config, work) as s:
+        layouts = s.ipc("keyboard-layouts")
+        check(layouts["names"] == ["English (US)", "German"], f"layouts: {layouts}")
+        check(layouts["current_idx"] == 0, f"current layout: {layouts}")
+        caps = s.ipc("capabilities")
+        check(caps.get("agent_seat") is True, f"agent seat unavailable: {caps}")
+        return {"layouts": layouts, "capabilities": caps}
+
+
+def scenario_sidepanels(binary: Path, work: Path) -> dict:
+    side = shutil.which("loom-sidepanels")
+    check(side is not None, "loom-sidepanels not on PATH")
+    config = write_config(work, basic_config())
+    with Session(binary, config, work) as s:
+        init = subprocess.run([side, "--init"], env=s.env, capture_output=True, text=True, timeout=15)
+        check(init.returncode == 0, f"sidepanels --init failed: {init.stderr.strip()}")
+        check_run = subprocess.run([side, "--check"], env=s.env, capture_output=True, text=True, timeout=15)
+        check(check_run.returncode == 0, f"sidepanels --check failed: {check_run.stderr.strip()}")
+        parsed_config = json.loads(check_run.stdout)
+        check(parsed_config.get("panels"), f"sidepanels config has no panels: {parsed_config}")
+        log = (work / "sidepanels.log").open("wb")
+        proc = subprocess.Popen([side], env=s.client_env(), stdout=log, stderr=subprocess.STDOUT)
+        try:
+            layer = wait_until(
+                lambda: next((x for x in s.ipc("layers") if x.get("namespace") == "loom-sidepanels"), None),
+                15,
+            )
+            check(layer["output"] == "HEADLESS-1", f"layer output: {layer}")
+            check(layer["layer"] == "Top", f"layer kind: {layer}")
+            png = work / "sidepanels.png"
+            s.screenshot(png)
+            return {
+                "layer": layer,
+                "init": init.stdout.strip(),
+                "config": parsed_config,
+                "capture_sha256": hashlib.sha256(png.read_bytes()).hexdigest(),
+                "sidepanels_sha256": hashlib.sha256(Path(side).read_bytes()).hexdigest(),
+            }
+        finally:
+            proc.terminate()
+            proc.wait(timeout=5)
+            log.close()
+
 SCENARIOS = {
     "layout": scenario_layout,
     "agent": scenario_agent,
@@ -591,8 +656,10 @@ SCENARIOS = {
     "overview": scenario_overview,
     "sticky": scenario_sticky,
     "hidden": scenario_hidden,
+    "input": scenario_input,
     "companion": scenario_companion,
     "tools": scenario_tools,
+    "sidepanels": scenario_sidepanels,
 }
 
 

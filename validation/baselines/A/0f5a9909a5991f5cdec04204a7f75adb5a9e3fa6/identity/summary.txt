@@ -1,0 +1,3 @@
+PASSED  HEADLESS-NIRI-IDENTITY          1.06s  all assertions passed
+
+passed=1

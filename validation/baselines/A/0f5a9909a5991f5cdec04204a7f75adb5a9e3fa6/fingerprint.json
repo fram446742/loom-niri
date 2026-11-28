@@ -1,0 +1,262 @@
+{
+  "binaries": [
+    {
+      "exists": true,
+      "path": "/var/tmp/loom-phase3/target/debug/loom-niri",
+      "sha256": "381786c9db93b8429f4fb94b329a96c4bfbb77a816c54f3b4dc5324a5c878e81",
+      "size": 608371976,
+      "version": "loom-niri 26.4.0+loom.1 (0f5a9909)",
+      "version_returncode": 0
+    }
+  ],
+  "cpu": {
+    "count": 32,
+    "model": "AMD Ryzen 9 9950X3D 16-Core Processor"
+  },
+  "drm": {
+    "cards": [
+      {
+        "device": "0x13c0",
+        "driver": "amdgpu",
+        "name": "card0",
+        "vendor": "0x1002"
+      },
+      {
+        "device": "0x7550",
+        "driver": "amdgpu",
+        "name": "card1",
+        "vendor": "0x1002"
+      }
+    ],
+    "connectors": [
+      {
+        "edid": {
+          "bytes": 0,
+          "colorimetry": false,
+          "cta861": false,
+          "hdr_static_metadata": false,
+          "path": "/sys/class/drm/card0-DP-3/edid",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "enabled": "disabled",
+        "name": "card0-DP-3",
+        "status": "disconnected"
+      },
+      {
+        "edid": {
+          "bytes": 0,
+          "colorimetry": false,
+          "cta861": false,
+          "hdr_static_metadata": false,
+          "path": "/sys/class/drm/card0-DP-4/edid",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "enabled": "disabled",
+        "name": "card0-DP-4",
+        "status": "disconnected"
+      },
+      {
+        "edid": {
+          "bytes": 0,
+          "colorimetry": false,
+          "cta861": false,
+          "hdr_static_metadata": false,
+          "path": "/sys/class/drm/card0-DP-5/edid",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "enabled": "disabled",
+        "name": "card0-DP-5",
+        "status": "disconnected"
+      },
+      {
+        "edid": {
+          "bytes": 0,
+          "colorimetry": false,
+          "cta861": false,
+          "hdr_static_metadata": false,
+          "path": "/sys/class/drm/card0-HDMI-A-3/edid",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "enabled": "disabled",
+        "name": "card0-HDMI-A-3",
+        "status": "disconnected"
+      },
+      {
+        "edid": {
+          "bytes": 0,
+          "colorimetry": false,
+          "cta861": false,
+          "hdr_static_metadata": false,
+          "path": "/sys/class/drm/card0-Writeback-2/edid",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "enabled": "disabled",
+        "name": "card0-Writeback-2",
+        "status": "unknown"
+      },
+      {
+        "edid": {
+          "bytes": 384,
+          "colorimetry": true,
+          "cta861": true,
+          "hdr_static_metadata": true,
+          "path": "/sys/class/drm/card1-DP-1/edid",
+          "sha256": "51d2cde8a1efa9ae8c17f7ebb8850b95f92fcc1c176dec7fecc7e5d936e45440"
+        },
+        "enabled": "enabled",
+        "name": "card1-DP-1",
+        "status": "connected"
+      },
+      {
+        "edid": {
+          "bytes": 0,
+          "colorimetry": false,
+          "cta861": false,
+          "hdr_static_metadata": false,
+          "path": "/sys/class/drm/card1-DP-2/edid",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "enabled": "disabled",
+        "name": "card1-DP-2",
+        "status": "disconnected"
+      },
+      {
+        "edid": {
+          "bytes": 0,
+          "colorimetry": false,
+          "cta861": false,
+          "hdr_static_metadata": false,
+          "path": "/sys/class/drm/card1-HDMI-A-1/edid",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "enabled": "disabled",
+        "name": "card1-HDMI-A-1",
+        "status": "disconnected"
+      },
+      {
+        "edid": {
+          "bytes": 0,
+          "colorimetry": false,
+          "cta861": false,
+          "hdr_static_metadata": false,
+          "path": "/sys/class/drm/card1-HDMI-A-2/edid",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "enabled": "disabled",
+        "name": "card1-HDMI-A-2",
+        "status": "disconnected"
+      },
+      {
+        "edid": {
+          "bytes": 0,
+          "colorimetry": false,
+          "cta861": false,
+          "hdr_static_metadata": false,
+          "path": "/sys/class/drm/card1-Writeback-1/edid",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "enabled": "disabled",
+        "name": "card1-Writeback-1",
+        "status": "unknown"
+      }
+    ],
+    "render_nodes": [
+      {
+        "device": "0000:03:00.0",
+        "name": "renderD128"
+      },
+      {
+        "device": "0000:7c:00.0",
+        "name": "renderD129"
+      }
+    ]
+  },
+  "generated_at": "2026-11-28T10:54:37.185943+00:00",
+  "git": {
+    "branch": "main",
+    "dirty_count": 15,
+    "error": null,
+    "head": "9de69525496655e5de25b3de61127886c4e32a79"
+  },
+  "gpus": {
+    "lspci": [
+      "03:00.0 VGA compatible controller [0300]: Advanced Micro Devices, Inc. [AMD/ATI] Navi 48 [Radeon RX 9070/9070 XT/9070 GRE] [1002:7550] (rev c0)",
+      "7c:00.0 VGA compatible controller [0300]: Advanced Micro Devices, Inc. [AMD/ATI] Granite Ridge [Radeon 610M] [1002:13c0] (rev c9)"
+    ],
+    "nvidia_smi": null,
+    "vulkan_devices": [
+      {
+        "deviceID": "0x7550",
+        "deviceName": "AMD Radeon RX 9070 XT (RADV GFX1201)",
+        "driverID": "DRIVER_ID_MESA_RADV",
+        "driverInfo": "Mesa 26.3.1-arch3.5",
+        "driverName": "radv",
+        "index": "GPU0",
+        "vendorID": "0x1002"
+      },
+      {
+        "deviceID": "0x13c0",
+        "deviceName": "AMD Ryzen 9 9950X3D 16-Core Processor (RADV RAPHAEL_MENDOCINO)",
+        "driverID": "DRIVER_ID_MESA_RADV",
+        "driverInfo": "Mesa 26.3.1-arch3.5",
+        "driverName": "radv",
+        "index": "GPU1",
+        "vendorID": "0x1002"
+      }
+    ]
+  },
+  "hostname": "cachyos-9950X3D",
+  "kernel": {
+    "release": "7.3.6-3-cachyos",
+    "uname": "Linux cachyos-9950X3D 7.3.6-3-cachyos #1 SMP PREEMPT_DYNAMIC Thu, 26 Nov 2026 16:11:45 +0000 x86_64 ",
+    "version": "#1 SMP PREEMPT_DYNAMIC Thu, 26 Nov 2026 16:11:45 +0000"
+  },
+  "loom_packages": {
+    "niri": "26.04-1.1",
+    "niri-float-sticky": "0.0.8-1",
+    "niri-focused-booster": "0.3.0-1"
+  },
+  "machine": "A",
+  "os": {
+    "name": "NAME=\"CachyOS Linux\"\nPRETTY_NAME=\"CachyOS\"\nID=cachyos\nID_LIKE=arch\nBUILD_ID=rolling\nANSI_COLOR=\"38;2;23;147;209\"\nHOME_URL=\"https://cachyos.org/\"\nDOCUMENTATION_URL=\"https://wiki.cachyos.org/\"\nSUPPORT_URL=\"https://discuss.cachyos.org/\"\nBUG_REPORT_URL=\"https://github.com/cachyos\"\nPRIVACY_POLICY_URL=\"https://terms.archlinux.org/docs/privacy-policy/\"\nLOGO=cachyos",
+    "platform": "Linux-7.3.6-3-cachyos-x86_64-with-glibc2.44"
+  },
+  "packages": {
+    "gtk4": "1:4.24.2-1.1",
+    "libadwaita": "1:1.10.0-1.1",
+    "libdrm": "2.4.134-1.1",
+    "mesa": "3:26.3.1-5",
+    "pipewire": "1:1.6.12-1",
+    "vulkan-radeon": "3:26.3.1-5",
+    "wayland": "1.26.0-1.1"
+  },
+  "rust": {
+    "cargo": {
+      "command": [
+        "cargo",
+        "-V"
+      ],
+      "returncode": 0,
+      "stderr": "",
+      "stdout": "cargo 1.102.0-nightly (ae8f06eb4 2026-11-21)"
+    },
+    "rustc": {
+      "command": [
+        "rustc",
+        "-V"
+      ],
+      "returncode": 0,
+      "stderr": "",
+      "stdout": "rustc 1.102.0-nightly (20fe935d5 2026-11-23)"
+    }
+  },
+  "schema_version": 1,
+  "session": {
+    "LOOM_NIRI_SOCKET": null,
+    "NIRI_SOCKET": null,
+    "WAYLAND_DISPLAY": "wayland-1",
+    "XDG_CURRENT_DESKTOP": "niri",
+    "XDG_SESSION_DESKTOP": "niri",
+    "XDG_SESSION_TYPE": "wayland"
+  }
+}

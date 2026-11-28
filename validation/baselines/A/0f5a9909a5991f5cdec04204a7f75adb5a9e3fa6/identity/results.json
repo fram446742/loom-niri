@@ -1,0 +1,85 @@
+[
+  {
+    "artifacts": [
+      "/tmp/loom-phase3-identity/artifacts/HEADLESS-NIRI-IDENTITY/stdout.txt",
+      "/tmp/loom-phase3-identity/artifacts/HEADLESS-NIRI-IDENTITY/stderr.txt"
+    ],
+    "assertions": [
+      {
+        "details": "exit_code=0, expected 0",
+        "name": "exit_code",
+        "passed": true
+      },
+      {
+        "details": "status='passed', expected 'passed'",
+        "name": "json_path_equals",
+        "passed": true
+      },
+      {
+        "details": "scenario='identity', expected 'identity'",
+        "name": "json_path_equals",
+        "passed": true
+      },
+      {
+        "details": "stdout contains '\"socket\": \"niri.'",
+        "name": "stdout_contains",
+        "passed": true
+      }
+    ],
+    "binary": {
+      "commit": "0f5a9909",
+      "dirty": false,
+      "features": [],
+      "features_source": "unknown",
+      "identity": "niri",
+      "path": "/var/tmp/loom-phase3/niri",
+      "profile": "debug",
+      "realpath": "/var/tmp/loom-phase3/target/debug/loom-niri",
+      "sha256": "381786c9db93b8429f4fb94b329a96c4bfbb77a816c54f3b4dc5324a5c878e81",
+      "version": "niri 26.4.0+loom.1 (0f5a9909)"
+    },
+    "binary_sha256": "381786c9db93b8429f4fb94b329a96c4bfbb77a816c54f3b4dc5324a5c878e81",
+    "case_path": "validation/cases/identity/headless-niri-identity.toml",
+    "command": [
+      "/usr/bin/python3",
+      "validation/probes/headless_session.py",
+      "identity",
+      "--binary",
+      "/var/tmp/loom-phase3/niri",
+      "--work",
+      "/tmp/loom-validation-HEADLESS-NIRI-IDENTITY-1ij5f_wh"
+    ],
+    "commit": "9de695254966",
+    "config_sha256": null,
+    "duration_seconds": 1.061,
+    "environment": {
+      "gpus": [],
+      "hostname": "cachyos-9950X3D",
+      "kernel": "7.3.6-3-cachyos",
+      "machine": "A",
+      "session": {
+        "LOOM_NIRI_SOCKET": null,
+        "NIRI_SOCKET": null,
+        "WAYLAND_DISPLAY": null,
+        "XDG_CURRENT_DESKTOP": "niri",
+        "XDG_SESSION_DESKTOP": "niri",
+        "XDG_SESSION_TYPE": "wayland"
+      },
+      "vulkan_devices": []
+    },
+    "exit_code": 0,
+    "feature": "infra.binary-identity",
+    "finished_at": "2026-11-27T16:10:04.816495+00:00",
+    "id": "HEADLESS-NIRI-IDENTITY",
+    "layer": "e2e",
+    "machine": "A",
+    "message": "all assertions passed",
+    "requires": {},
+    "schema_version": 1,
+    "started_at": "2026-11-27T16:10:03.755291+00:00",
+    "status": "passed",
+    "stderr_tail": "",
+    "stdout_tail": "{\n  \"binary\": {\n    \"path\": \"/var/tmp/loom-phase3/niri\",\n    \"sha256\": \"381786c9db93b8429f4fb94b329a96c4bfbb77a816c54f3b4dc5324a5c878e81\",\n    \"version\": \"niri 26.4.0+loom.1 (0f5a9909)\"\n  },\n  \"observations\": {\n    \"outputs\": [\n      \"HEADLESS-1\"\n    ],\n    \"socket\": \"niri.wayland-1.2036250.sock\",\n    \"version\": \"Compositor version: 26.4.0+loom.1 (0f5a9909)\\nCLI version:        26.4.0+loom.1 (0f5a9909)\"\n  },\n  \"scenario\": \"identity\",\n  \"status\": \"passed\"\n}\n",
+    "temp_dir": "/tmp/loom-validation-HEADLESS-NIRI-IDENTITY-1ij5f_wh"
+  }
+]

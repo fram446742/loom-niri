@@ -29,6 +29,17 @@ REPO = Path(__file__).resolve().parents[2]
 VALIDATION = REPO / "validation"
 MANIFEST = VALIDATION / "inventory" / "features.toml"
 ACCEPTANCE = VALIDATION / "inventory" / "acceptance-criteria.md"
+VERIFICATION_LEVELS = {
+    "COMPILED",
+    "STATICALLY VALIDATED",
+    "UNIT TESTED",
+    "INTEGRATION VERIFIED",
+    "END-TO-END VERIFIED",
+    "HARDWARE VERIFIED",
+    "PERFORMANCE VERIFIED",
+    "REGRESSION VERIFIED",
+    "FULLY VERIFIED",
+}
 STATUSES = {
     "NOT_INVESTIGATED",
     "TESTS_IDENTIFIED",
@@ -75,6 +86,15 @@ def validate_manifest(data: dict) -> tuple[list[str], dict]:
         for acceptance in feature.get("acceptance", []):
             if acceptance not in known_acceptance:
                 errors.append(f"{fid}: unknown acceptance criterion {acceptance!r}")
+        verified = feature.get("verified", [])
+        if not isinstance(verified, list):
+            errors.append(f"{fid}: verified must be a list")
+        else:
+            for level in verified:
+                if level not in VERIFICATION_LEVELS:
+                    errors.append(f"{fid}: unknown verification level {level!r}")
+            if len(set(verified)) != len(verified):
+                errors.append(f"{fid}: duplicate verification level")
         for report in feature.get("reports", []):
             if not isinstance(report, str) or not (VALIDATION / "reports" / report).is_file():
                 errors.append(f"{fid}: missing report {report!r}")
@@ -92,6 +112,12 @@ def cmd_manifest(args: argparse.Namespace) -> int:
     print(f"features: {len(data['features'])}")
     for status, count in sorted(by_status.items()):
         print(f"  {status}: {count}")
+    levels = {}
+    for feature in data["features"]:
+        for level in feature.get("verified", []):
+            levels[level] = levels.get(level, 0) + 1
+    for level, count in sorted(levels.items()):
+        print(f"  verified {level}: {count}")
     return 0
 
 

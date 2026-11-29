@@ -88,6 +88,26 @@ class HarnessSelfTests(unittest.TestCase):
         self.assertGreater(len(data["features"]), 50)
         self.assertIn("IMPLEMENTATION_READY", by_status)
 
+    def test_manifest_rejects_unknown_verification_level(self) -> None:
+        from . import cli
+
+        feature = {
+            "id": "x",
+            "name": "x",
+            "source": "x",
+            "implementation": [],
+            "local_tests": [],
+            "layers": [],
+            "acceptance": [],
+            "status": "TESTS_IDENTIFIED",
+            "verified": ["PROBABLY WORKS"],
+        }
+        errors = cli.validate_manifest({"features": [feature]})[0]
+        self.assertTrue(
+            any("unknown verification level" in error for error in errors),
+            errors,
+        )
+
     def test_manifest_rejects_missing_report(self) -> None:
         from . import cli
 

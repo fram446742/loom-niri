@@ -49,6 +49,25 @@ LUT; HDR did not.
 - Limitation (commented in code): night light/calibration does not operate
   while HDR is active; it would need re-encoding into the PQ blend space.
 
+## Reproducible probe
+
+```sh
+validation/probes/drm_gamma_dump.sh /dev/dri/card1
+```
+
+It is read-only, needs no root, compiles into `$TMPDIR` and prints the connected
+connector plus every CRTC's gamma LUT. Current live output:
+
+```json
+{"connector":{"id":492,"colorspace":"BT2020_RGB","max_bpc":10,"hdr_metadata":true},
+ "crtcs":[{"id":472,"gamma_blob":565,"entries":4096,
+           "max_r":65535,"max_g":52894,"max_b":42682}, ...]}
+```
+
+Acceptance after the fix and a session restart: while the connector reports
+`BT2020_RGB` with `hdr_metadata:true`, the active CRTC must report
+`"gamma_blob":0` (no SDR ramp).
+
 ## Verification
 
 - `cargo check -p niri --lib`: pass.

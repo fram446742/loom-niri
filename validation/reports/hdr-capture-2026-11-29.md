@@ -44,9 +44,29 @@ capture itself was correct.
 `/etc/loom-niri/config.kdl` before `/etc/niri/config.kdl`. The niri fallback is
 kept for binaries running under the legacy identity.
 
-Regression test `hdr::tests::config_paths_prefer_loom_naming` asserts the
-ordering. Verification: `cargo test` in `loom-shot` → **132 passed, 0 failed**;
-`cargo fmt --check` clean.
+A second gap surfaced when the new path was used: the Loom config keeps the
+`hdr` block in `cfg/display.kdl`, and the mini-KDL reader did not follow
+`include`. `load_config_text()` now splices literal includes recursively
+(relative to the including file, cycle- and depth-guarded); glob includes are
+still not expanded.
 
-Limitation: the installed `/usr/bin/loom-shot` still carries the old list until
-the package is rebuilt; the live metadata above is from that binary.
+Regression tests `hdr::tests::config_paths_prefer_loom_naming` and
+`hdr::tests::includes_are_followed_for_hdr_detection`. Verification:
+`cargo test` in `loom-shot` → **133 passed, 0 failed**; `cargo fmt --check`
+clean.
+
+## Live verification of the fixed binary
+
+Built from the checkout and run against the live session:
+
+```json
+{"output": "DP-1", "max_bpc": 10, "mode": "on", "configured": true,
+ "config_path": "/home/franc/.config/loom-niri/config.kdl",
+ "reference_luminance": null, "niri_tone_maps_capture": true, "error": null}
+```
+
+`configured: true` and `mode: "on"` now match the actual session; the earlier
+`false`/`null` values were the bug. Artifacts: `/tmp/loom-shot-fixed2.Ci0vKN/`.
+
+Limitation: the installed `/usr/bin/loom-shot` still carries the old code until
+the package is rebuilt; the first metadata capture in this report is from it.

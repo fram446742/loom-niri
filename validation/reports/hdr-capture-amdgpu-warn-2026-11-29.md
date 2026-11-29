@@ -45,11 +45,34 @@ configuration the DCN401 code asserts on, but it is **not proven**: no isolated
 reproduction was run, and one of the captures near the window was the earlier
 `loom-shot` matrix.
 
+## Root cause (source cross-check)
+
+The kernel API and the DCN401 implementation disagree:
+
+- `amdgpu_dm_color.c::__set_dm_plane_colorop_shaper()` sets
+  `tf->type = TF_TYPE_DISTRIBUTED_POINTS` for **every** enabled shaper TF or
+  shaper LUT colorop, including the named curves (`PQ_125_INV_EOTF`,
+  `GAMMA22_INV`, …) that the driver advertises via
+  `amdgpu_dm_supported_shaper_tfs`.
+- `dcn401_hwseq.c::dcn401_set_mcm_luts()` hits `ASSERT(false)` in its
+  `TF_TYPE_DISTRIBUTED_POINTS` shaper branch (the line in the WARN), then still
+  converts the distributed points to a hardware PWL curve with
+  `cm3_helper_translate_curve_to_hw_format(..., true)` and programs it.
+
+So the warning is a driver placeholder assertion on a path that is actually
+handled; it fires the first time a shaper colorop is committed on DCN 4.0.1.
+Loom's scanout transforms use shaper encode curves (for example
+`Pq125InvEotf` for SDR→PQ on an HDR output), which is why the first such
+commit triggered it. The temporal proximity to the portal screenshot was
+coincidental: it was simply the first shaper-enabled commit after boot.
+
 ## Classification
 
-**DRIVER LIMITATION (suspected), needs review.** Capture output was still
-written, HDR stayed signalled, and the compositor continued. It is not counted
-as a pass or a compositor bug.
+**DRIVER LIMITATION (benign assert), no compositor action.** Capture output was
+written, HDR stayed signalled, and the compositor continued. The one-time
+`WARN` does not indicate an invalid configuration from Loom. This is source
+analysis, not a runtime reproduction; a rebuild/repro would be needed to
+confirm the one-time behaviour.
 
 ## Follow-up (Phase 4, needs KMS/VT authorization)
 

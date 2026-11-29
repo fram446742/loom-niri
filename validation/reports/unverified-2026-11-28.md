@@ -19,7 +19,7 @@ these may be reported as passing without new evidence.
 | KDE Screenshot/ScreenShot2 with Spectacle | **Protocol verified; Spectacle pending** | Live calls return a full 3840x2160 PNG (old API) and complete raw fd (ScreenShot2, 33,177,600 bytes, DP-1). See `kde-screenshot-2026-11-29.md`. Spectacle's own flow and ColorPicker click remain. |
 | Per-device keyboard switching, binds, DWT, hot corners | **Pending** | Headless keyboard-layout IPC and agent text are covered; no virtual/libinput device fixture or compositor key injection yet. |
 | Performance/stress (frame p50/p95/p99, CPU/GPU/RSS/VRAM/GTT) | **Partial** | Headless baseline passed (`phase5-2026-11-28.md`); physical frame timing, GPU/VRAM and sustained 4K still need Phase 4 authorization. |
-| Machine B full tool/companion matrix | **Partial** | Core headless 8/8 on NVIDIA; tool/companion builds were not run on B, and no live-session mutation was attempted. |
+| Machine B full tool/companion matrix | **Partial** | Core headless 10/10 on NVIDIA; tool/companion builds were not run on B, the raw JSON/JUnit were not retained, and no live-session mutation was attempted. |
 | NVIDIA direct scanout / explicit-sync / tearing under load | **Pending** | Requires a live NVIDIA KMS session and presentation probes; current B run used headless EGL (NVIDIA surfaceless), not scanout. |
 | Multi-monitor physical behavior | **Pending** | Only virtual-output/headless monitor focus is covered; one physical output per machine. |
 | Subjective animation/tearing perception | **Manual only** | Never substitute for the objective tests; record separately. |

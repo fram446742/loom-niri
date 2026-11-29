@@ -32,13 +32,13 @@ cd /home/franc/checkouts/validation-phase0
 CARGO_TARGET_DIR=/var/tmp/loom-fix-target cargo test --workspace
 CARGO_TARGET_DIR=/var/tmp/loom-fix-target cargo test -p niri --lib --no-default-features
 
-# Phase 3 headless, 12 cases
+# Phase 3 headless, 14 cases
 PATH=/var/tmp/loom-phase3/bin:$PATH \
 python3 -m validation.harness.cli run-suite \
   --case-dir validation/cases/headless \
   --out /tmp/loom-phase3-headless --machine A \
-  --binary /var/tmp/loom-phase3/target/debug/loom-niri \
-  --binary-commit 0f5a9909
+  --binary /path/to/target/debug/loom-niri \
+  --binary-commit "$(git rev-parse --short HEAD)"
 
 # Machine B NVIDIA core, 8 cases
 # See validation/reports/phase6-2026-11-28.md and the B candidate baseline.

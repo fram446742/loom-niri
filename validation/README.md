@@ -28,6 +28,24 @@ Every operation that can affect a live session, display state or persistent
 data, with its rollback and safer alternative, is listed in
 [`RISK_REGISTER.md`](RISK_REGISTER.md).
 
+## Current evidence index
+
+Start with [`reports/`](reports/):
+
+| Report | Covers |
+|---|---|
+| `phase0-2026-11-27.md` | Infrastructure, guards, smoke cases |
+| `phase1-2026-11-27.md` | Full automated baseline and gate |
+| `phase2-2026-11-27.md` | Ported upstream tests and provenance |
+| `phase3-2026-11-27.md` | Headless E2E cases |
+| `phase4-live-2026-11-28.md`, `live-runtime-2026-11-29.md` | Live AMD HDR/VRR/10-bit/sync/capture evidence |
+| `phase5-2026-11-28.md` | Headless performance baseline |
+| `phase6-2026-11-28.md` | Machine B NVIDIA core |
+| `regression-2026-11-29.md` | Full workspace/tool regression |
+| `unverified-2026-11-28.md` | Everything still blocked or pending |
+
+Every manifest feature carries a `report` path in `inventory/features.toml`; the harness refuses entries whose report file is missing.
+
 ## Quick start (non-disruptive)
 
 ```sh

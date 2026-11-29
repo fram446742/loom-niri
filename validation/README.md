@@ -157,9 +157,10 @@ checks used only by the smoke tests; they must never be used as a compositor.
 ## Maintenance
 
 1. Add one entry to `inventory/features.toml` with source, implementation, local
-   tests, upstream tests, acceptance IDs and status. Link evidence with
-   `reports = ["…"]` (file names under `reports/`); `manifest` refuses missing
-   links.
+   tests, upstream tests, acceptance IDs and status. Record the levels actually
+   demonstrated in `verified` (the campaign's independent levels); link evidence
+   with `reports = ["…"]` (file names under `reports/`). `manifest` refuses
+   missing report links and unknown verification levels.
 2. Add or reference an acceptance criterion in `inventory/acceptance-criteria.md`.
 3. Add a case under `cases/<layer>/`; link its feature id.
 4. Run the case and store the result under a reviewed baseline path, not
@@ -167,9 +168,12 @@ checks used only by the smoke tests; they must never be used as a compositor.
 5. When porting an upstream test, record the repository, commit, original test
    name and adaptation in `upstream/provenance.md` and `docs/REFERENCE_TESTS.md`.
 
-Statuses are independent verification levels, never a single PASS: COMPILED,
-STATICALLY VALIDATED, UNIT TESTED, INTEGRATION VERIFIED, END-TO-END VERIFIED,
-HARDWARE VERIFIED, PERFORMANCE VERIFIED, REGRESSION VERIFIED, FULLY VERIFIED.
+`status` is the campaign workflow state (TESTS_IDENTIFIED, TESTING, PASSED,
+BLOCKED, …). Verification is tracked separately in `verified`, never collapsed
+into a single PASS: COMPILED, STATICALLY VALIDATED, UNIT TESTED, INTEGRATION
+VERIFIED, END-TO-END VERIFIED, HARDWARE VERIFIED, PERFORMANCE VERIFIED,
+REGRESSION VERIFIED, FULLY VERIFIED. `forget` nothing: a feature can be UNIT
+TESTED and still blocked on HARDWARE VERIFIED.
 
 ## Scope and current state
 

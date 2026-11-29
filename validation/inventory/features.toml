@@ -22,6 +22,7 @@ machines = ["A"]
 acceptance = ["A1", "A2"]
 reports = ["phase4-live-2026-11-28.md", "regression-2026-11-29.md", "hdr-capture-amdgpu-warn-2026-11-29.md"]
 status = "IMPLEMENTATION_READY"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED", "HARDWARE VERIFIED"]
 limitations = ["Physical PQ accuracy needs a colorimeter; EDID is advertised capability, not measurement."]
 
 [[features]]
@@ -37,6 +38,7 @@ machines = ["A", "B"]
 acceptance = ["A1", "A2"]
 reports = ["phase4-live-2026-11-28.md", "regression-2026-11-29.md"]
 status = "IMPLEMENTATION_READY"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED", "HARDWARE VERIFIED"]
 
 [[features]]
 id = "render.tone-mapping"
@@ -50,6 +52,7 @@ hardware = ["hdr"]
 machines = ["A"]
 acceptance = ["A2", "A3"]
 status = "IMPLEMENTATION_READY"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED"]
 
 [[features]]
 id = "render.hdr-scanout"
@@ -63,6 +66,7 @@ hardware = ["amdgpu", "hdr", "10-bit-scanout"]
 machines = ["A"]
 acceptance = ["A1", "A3", "A9"]
 status = "IMPLEMENTATION_READY"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED"]
 limitations = ["KMS plane state and final panel output are not yet asserted."]
 
 [[features]]
@@ -78,6 +82,7 @@ machines = ["A", "B"]
 acceptance = ["A4", "A15"]
 reports = ["live-runtime-2026-11-29.md"]
 status = "IMPLEMENTATION_READY"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED", "HARDWARE VERIFIED"]
 
 [[features]]
 id = "render.gles"
@@ -90,6 +95,7 @@ layers = ["unit", "graphics"]
 machines = ["A", "B"]
 acceptance = ["A4", "A16"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED"]
 
 [[features]]
 id = "render.dmabuf"
@@ -103,6 +109,7 @@ hardware = ["amdgpu", "nvidia"]
 machines = ["A", "B"]
 acceptance = ["A4", "A9", "A12"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED"]
 
 [[features]]
 id = "render.shaders"
@@ -115,6 +122,7 @@ layers = ["unit", "graphics"]
 machines = ["A", "B"]
 acceptance = ["A5"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED", "END-TO-END VERIFIED"]
 limitations = ["All 16 shader-runtime tests are active. Vulkan drag physics intentionally keeps the normal tile; the sheet shader is GLES-only."]
 
 [[features]]
@@ -128,6 +136,7 @@ layers = ["unit", "graphics"]
 machines = ["A", "B"]
 acceptance = ["A5"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED"]
 
 [[features]]
 id = "render.layer-fades-privacy"
@@ -140,6 +149,7 @@ layers = ["unit", "graphics"]
 machines = ["A", "B"]
 acceptance = ["A5", "A12"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED"]
 
 [[features]]
 id = "render.xdg-decoration"
@@ -152,6 +162,7 @@ layers = ["unit", "integration"]
 machines = ["A", "B"]
 acceptance = ["A10"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED"]
 limitations = ["Loom's Smithay defers decoration destroy to the next commit; the recreated-before-commit test asserts mode retention rather than a configure."]
 
 [[features]]
@@ -164,6 +175,7 @@ layers = ["unit", "graphics"]
 machines = ["A", "B"]
 acceptance = ["A10"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED"]
 
 [[features]]
 id = "present.explicit-sync"
@@ -178,6 +190,7 @@ machines = ["A", "B"]
 acceptance = ["A6"]
 reports = ["live-runtime-2026-11-29.md"]
 status = "IMPLEMENTATION_READY"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED"]
 
 [[features]]
 id = "present.tearing-fifo"
@@ -191,6 +204,7 @@ hardware = ["amdgpu", "nvidia", "vrr"]
 machines = ["A", "B"]
 acceptance = ["A7"]
 status = "IMPLEMENTATION_READY"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED"]
 limitations = ["Effective tearing needs high-speed capture or presentation evidence; otherwise manual."]
 
 [[features]]
@@ -203,6 +217,7 @@ layers = ["unit", "integration"]
 machines = ["A", "B"]
 acceptance = ["A6", "A8"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED"]
 
 [[features]]
 id = "present.commit-timing"
@@ -215,6 +230,7 @@ hardware = ["amdgpu", "nvidia"]
 machines = ["A", "B"]
 acceptance = ["A8"]
 status = "IMPLEMENTATION_READY"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED"]
 
 [[features]]
 id = "present.pointer-warp"
@@ -226,6 +242,7 @@ layers = ["unit", "integration", "e2e"]
 machines = ["A", "B"]
 acceptance = ["A11"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED"]
 limitations = ["Carousel confirmation/warp is covered; pointer-lock warp remains manual."]
 
 [[features]]
@@ -239,6 +256,7 @@ hardware = ["amdgpu", "nvidia"]
 machines = ["A", "B"]
 acceptance = ["A4", "A9"]
 status = "IMPLEMENTATION_READY"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED"]
 limitations = ["Second-GPU scanout is frozen: Machine A has no connector on the iGPU."]
 
 [[features]]
@@ -252,6 +270,7 @@ hardware = ["amdgpu", "nvidia"]
 machines = ["A", "B"]
 acceptance = ["A9"]
 status = "IMPLEMENTATION_READY"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED"]
 limitations = ["No local plane-state assertion; drm_info/debugfs probe required."]
 
 [[features]]
@@ -265,6 +284,7 @@ hardware = ["llvmpipe"]
 machines = ["A", "B"]
 acceptance = ["A4"]
 status = "IMPLEMENTATION_READY"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED"]
 
 [[features]]
 id = "present.dpms-cleanup"
@@ -277,6 +297,7 @@ hardware = ["amdgpu"]
 machines = ["A"]
 acceptance = ["A15", "A16"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED"]
 limitations = ["Real VRAM/GTT profiling across DPMS cycles is not automated."]
 
 [[features]]
@@ -290,6 +311,7 @@ hardware = ["amdgpu", "nvidia"]
 machines = ["A", "B"]
 acceptance = ["A9", "A16"]
 status = "BLOCKED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED"]
 limitations = ["Requires authorization and a physical laptop session; not run in Phase 0."]
 
 [[features]]
@@ -302,6 +324,7 @@ layers = ["integration", "e2e"]
 machines = ["A", "B"]
 acceptance = ["A10"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED", "END-TO-END VERIFIED"]
 limitations = ["Headless E2E uses real foot clients; no keyboard/pointer hardware path is exercised."]
 
 [[features]]
@@ -315,6 +338,7 @@ layers = ["unit", "integration", "e2e"]
 machines = ["A", "B"]
 acceptance = ["A10"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED", "END-TO-END VERIFIED"]
 
 [[features]]
 id = "outputs.isolated"
@@ -326,6 +350,7 @@ layers = ["unit", "integration"]
 machines = ["A", "B"]
 acceptance = ["A10"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED"]
 
 [[features]]
 id = "outputs.hidden-workspaces"
@@ -337,6 +362,7 @@ layers = ["unit", "integration", "e2e"]
 machines = ["A", "B"]
 acceptance = ["A10"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED", "END-TO-END VERIFIED"]
 
 [[features]]
 id = "outputs.portrait-axis"
@@ -348,6 +374,7 @@ layers = ["unit", "e2e"]
 machines = ["A", "B"]
 acceptance = ["A10", "A11"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED"]
 
 [[features]]
 id = "outputs.sticky"
@@ -360,6 +387,7 @@ layers = ["unit", "integration", "e2e"]
 machines = ["A", "B"]
 acceptance = ["A10"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED", "END-TO-END VERIFIED"]
 
 [[features]]
 id = "outputs.carousel"
@@ -372,6 +400,7 @@ layers = ["unit", "graphics", "e2e"]
 machines = ["A", "B"]
 acceptance = ["A10"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED"]
 limitations = ["Four biri carousel tests are ported; the Return-in-lens dispatch ordering was fixed by the port."]
 
 [[features]]
@@ -385,6 +414,7 @@ hardware = ["two-outputs"]
 machines = ["A", "B"]
 acceptance = ["A10", "A15"]
 status = "IMPLEMENTATION_READY"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED"]
 limitations = ["Only one connected output per machine in the current setup."]
 
 [[features]]
@@ -397,6 +427,7 @@ layers = ["unit", "e2e"]
 machines = ["A", "B"]
 acceptance = ["A10"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED", "END-TO-END VERIFIED"]
 limitations = ["Headless frame-hash evidence; physical frame pacing is a separate Phase 5 claim."]
 
 [[features]]
@@ -410,6 +441,7 @@ layers = ["unit", "graphics", "e2e"]
 machines = ["A", "B"]
 acceptance = ["A10"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED", "END-TO-END VERIFIED"]
 
 [[features]]
 id = "ux.minimize"
@@ -421,6 +453,7 @@ layers = ["unit", "graphics", "e2e"]
 machines = ["A", "B"]
 acceptance = ["A10"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED"]
 
 [[features]]
 id = "ux.magnifier"
@@ -432,6 +465,7 @@ layers = ["unit", "graphics", "e2e"]
 machines = ["A", "B"]
 acceptance = ["A10", "A11"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED"]
 
 [[features]]
 id = "ux.window-groups"
@@ -444,6 +478,7 @@ layers = ["unit", "graphics", "e2e"]
 machines = ["A", "B"]
 acceptance = ["A10"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED"]
 
 [[features]]
 id = "ux.hot-corners"
@@ -455,6 +490,7 @@ layers = ["unit", "e2e"]
 machines = ["A", "B"]
 acceptance = ["A11"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED"]
 limitations = ["Only overview and grid-overview actions exist; not arbitrary actions."]
 
 [[features]]
@@ -467,6 +503,7 @@ layers = ["unit", "integration", "e2e"]
 machines = ["A", "B"]
 acceptance = ["A10", "A11"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED", "END-TO-END VERIFIED"]
 limitations = ["Seat is on by default; authorization boundaries need explicit tests."]
 
 [[features]]
@@ -479,6 +516,7 @@ layers = ["unit", "e2e"]
 machines = ["A", "B"]
 acceptance = ["A11"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED"]
 
 [[features]]
 id = "ux.shake-to-enlarge"
@@ -490,6 +528,7 @@ layers = ["unit", "e2e"]
 machines = ["A", "B"]
 acceptance = ["A11"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED"]
 
 [[features]]
 id = "input.multi-action-binds"
@@ -501,6 +540,7 @@ layers = ["unit", "e2e"]
 machines = ["A", "B"]
 acceptance = ["A11"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED"]
 
 [[features]]
 id = "input.press-release-binds"
@@ -512,6 +552,7 @@ layers = ["unit", "e2e"]
 machines = ["A", "B"]
 acceptance = ["A11"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED"]
 
 [[features]]
 id = "input.bare-modifier"
@@ -523,6 +564,7 @@ layers = ["unit", "e2e"]
 machines = ["A", "B"]
 acceptance = ["A11"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED"]
 
 [[features]]
 id = "input.per-keyboard"
@@ -535,6 +577,7 @@ layers = ["unit", "e2e"]
 machines = ["A", "B"]
 acceptance = ["A11"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED", "END-TO-END VERIFIED"]
 
 [[features]]
 id = "input.dwt"
@@ -546,6 +589,7 @@ layers = ["unit", "e2e"]
 machines = ["A", "B"]
 acceptance = ["A11"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED"]
 
 [[features]]
 id = "input.confine-mouse"
@@ -558,6 +602,7 @@ layers = ["unit", "e2e"]
 machines = ["A", "B"]
 acceptance = ["A11"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED"]
 
 [[features]]
 id = "input.gestures"
@@ -570,6 +615,7 @@ hardware = ["touchpad"]
 machines = ["A", "B"]
 acceptance = ["A11"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED"]
 
 [[features]]
 id = "input.accesskit"
@@ -581,6 +627,7 @@ layers = ["integration", "e2e"]
 machines = ["A", "B"]
 acceptance = ["A13"]
 status = "REQUIRES_MANUAL_VALIDATION"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED"]
 limitations = ["No dedicated automated accessibility test identified."]
 
 [[features]]
@@ -593,6 +640,7 @@ layers = ["unit", "integration", "e2e"]
 machines = ["A", "B"]
 acceptance = ["A12"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED", "INTEGRATION VERIFIED"]
 
 [[features]]
 id = "portal.screencast-picker"
@@ -604,6 +652,7 @@ layers = ["unit", "e2e"]
 machines = ["A", "B"]
 acceptance = ["A12"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED"]
 
 [[features]]
 id = "portal.screenshot"
@@ -616,6 +665,7 @@ hardware = ["amdgpu", "nvidia"]
 machines = ["A", "B"]
 acceptance = ["A12"]
 status = "IMPLEMENTATION_READY"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED", "INTEGRATION VERIFIED", "END-TO-END VERIFIED"]
 
 [[features]]
 id = "portal.kde-screenshot"
@@ -628,6 +678,7 @@ machines = ["A", "B"]
 acceptance = ["A13"]
 reports = ["kde-screenshot-2026-11-29.md"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED", "INTEGRATION VERIFIED", "HARDWARE VERIFIED"]
 limitations = ["Spectacle/Plasma live client not available; both interfaces verified by live D-Bus calls."]
 
 [[features]]
@@ -640,6 +691,7 @@ layers = ["unit", "integration"]
 machines = ["A", "B"]
 acceptance = ["A13"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED", "INTEGRATION VERIFIED"]
 
 [[features]]
 id = "portal.privacy-blockout"
@@ -651,6 +703,7 @@ layers = ["unit", "e2e", "graphics"]
 machines = ["A", "B"]
 acceptance = ["A12"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED"]
 
 [[features]]
 id = "portal.hdr-capture"
@@ -664,6 +717,7 @@ machines = ["A"]
 acceptance = ["A2", "A12"]
 reports = ["hdr-capture-amdgpu-warn-2026-11-29.md"]
 status = "IMPLEMENTATION_READY"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED"]
 
 [[features]]
 id = "integration.stage-scratchpad"
@@ -675,6 +729,7 @@ layers = ["unit", "integration", "e2e"]
 machines = ["A", "B"]
 acceptance = ["A10", "A14"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED", "INTEGRATION VERIFIED"]
 
 [[features]]
 id = "tools.loom-companion"
@@ -686,6 +741,7 @@ layers = ["unit", "integration", "e2e"]
 machines = ["A", "B"]
 acceptance = ["A14"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED", "INTEGRATION VERIFIED", "END-TO-END VERIFIED"]
 
 [[features]]
 id = "tools.loom-portal"
@@ -698,6 +754,7 @@ machines = ["A", "B"]
 acceptance = ["A14", "A12"]
 reports = ["loom-portal-bus-2026-11-29.md", "tool-loom-paths-audit-2026-11-29.md"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED", "INTEGRATION VERIFIED"]
 
 [[features]]
 id = "tools.loom-monitor"
@@ -709,6 +766,7 @@ layers = ["unit", "integration", "e2e"]
 machines = ["A", "B"]
 acceptance = ["A14", "A10"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED", "INTEGRATION VERIFIED", "END-TO-END VERIFIED"]
 
 [[features]]
 id = "tools.loom-session"
@@ -720,6 +778,7 @@ layers = ["unit", "integration", "e2e"]
 machines = ["A", "B"]
 acceptance = ["A14"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED", "INTEGRATION VERIFIED"]
 
 [[features]]
 id = "tools.loom-shot"
@@ -732,6 +791,7 @@ machines = ["A", "B"]
 acceptance = ["A14", "A12"]
 reports = ["hdr-capture-2026-11-29.md", "tool-loom-paths-audit-2026-11-29.md"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED", "INTEGRATION VERIFIED"]
 
 [[features]]
 id = "tools.loom-wallpaper"
@@ -743,6 +803,7 @@ layers = ["unit", "integration", "e2e", "graphics"]
 machines = ["A", "B"]
 acceptance = ["A14"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED", "INTEGRATION VERIFIED"]
 
 [[features]]
 id = "tools.loom-audio"
@@ -755,6 +816,7 @@ hardware = ["pipewire"]
 machines = ["A", "B"]
 acceptance = ["A14"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED", "INTEGRATION VERIFIED"]
 
 [[features]]
 id = "tools.loom-sidepanels"
@@ -767,6 +829,7 @@ machines = ["A", "B"]
 acceptance = ["A14"]
 reports = ["loom-sidepanels-struts-2026-11-29.md", "tool-loom-paths-audit-2026-11-29.md"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED", "INTEGRATION VERIFIED", "END-TO-END VERIFIED"]
 
 [[features]]
 id = "tools.loom-settings"
@@ -779,6 +842,7 @@ machines = ["A", "B"]
 acceptance = ["A14"]
 reports = ["loom-settings-path-2026-11-29.md", "tool-loom-paths-audit-2026-11-29.md"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED", "INTEGRATION VERIFIED"]
 
 [[features]]
 id = "tools.loom-tui"
@@ -790,6 +854,7 @@ layers = ["unit", "integration"]
 machines = ["A", "B"]
 acceptance = ["A14"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED", "INTEGRATION VERIFIED"]
 
 [[features]]
 id = "tools.loom-state"
@@ -801,6 +866,7 @@ layers = ["unit", "integration"]
 machines = ["A", "B"]
 acceptance = ["A14"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED", "INTEGRATION VERIFIED"]
 
 [[features]]
 id = "ecosystem.noctalia-plugins"
@@ -812,6 +878,7 @@ layers = ["static", "e2e"]
 machines = ["A", "B"]
 acceptance = ["A14"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "REGRESSION VERIFIED", "INTEGRATION VERIFIED"]
 limitations = ["No live 9/9 run; screentime widget added after the recorded check."]
 
 [[features]]
@@ -824,6 +891,7 @@ layers = ["static", "integration"]
 machines = ["A", "B"]
 acceptance = ["A16"]
 status = "IMPLEMENTATION_READY"
+verified = ["COMPILED", "STATICALLY VALIDATED", "REGRESSION VERIFIED", "INTEGRATION VERIFIED"]
 
 [[features]]
 id = "ecosystem.loom-smithay"
@@ -835,6 +903,7 @@ layers = ["unit", "graphics"]
 machines = ["A", "B"]
 acceptance = ["A4", "A6", "A8"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED"]
 limitations = ["Fork tests are outside the default gate."]
 
 [[features]]
@@ -847,6 +916,7 @@ layers = ["unit", "integration"]
 machines = ["A", "B"]
 acceptance = ["A10", "A14"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED", "INTEGRATION VERIFIED"]
 limitations = ["Checkout is named better-nsticky locally; not the loom-nsticky path."]
 
 [[features]]
@@ -860,6 +930,7 @@ machines = ["A", "B"]
 acceptance = ["A15"]
 reports = ["phase5-2026-11-28.md"]
 status = "TESTS_IDENTIFIED"
+verified = ["COMPILED", "STATICALLY VALIDATED", "REGRESSION VERIFIED", "PERFORMANCE VERIFIED"]
 limitations = ["Headless only: startup, RSS and CPU with five real clients; no physical frame intervals or presentation latency."]
 
 [[features]]
@@ -873,6 +944,7 @@ machines = ["A", "B"]
 acceptance = ["A16"]
 reports = ["phase0-2026-11-27.md"]
 status = "IMPLEMENTATION_READY"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED", "INTEGRATION VERIFIED", "END-TO-END VERIFIED"]
 
 [[features]]
 id = "infra.reporting"
@@ -885,6 +957,7 @@ machines = ["A", "B"]
 acceptance = ["A16"]
 reports = ["phase0-2026-11-27.md"]
 status = "IMPLEMENTATION_READY"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED", "INTEGRATION VERIFIED", "END-TO-END VERIFIED"]
 
 [[features]]
 id = "infra.execution-guards"
@@ -897,3 +970,4 @@ machines = ["A", "B"]
 acceptance = ["A16"]
 reports = ["phase0-2026-11-27.md"]
 status = "IMPLEMENTATION_READY"
+verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED", "INTEGRATION VERIFIED", "END-TO-END VERIFIED"]

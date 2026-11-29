@@ -8,7 +8,7 @@ these may be reported as passing without new evidence.
 | Item | Status | Required evidence / blocker |
 |---|---|---|
 | AMD KMS/HDR/VRR/BPC on Machine A | **Blocked: authorization** | Free VT + DRM master + DP-1 mode/HDR/VRR/BPC change. Prepared: `validation/fixtures/configs/phase4-hdr.kdl`, `validation/probes/kms_state.py`, `phase4-prep-2026-11-28.md`. Needs user approval of the exact VT operation. |
-| HDR content path with `wp_color_manager_v1` | **Blocked: restart** | Root cause found and fixed in the checkout (advertisement is now re-evaluated on config reload, regression test green). The live session still runs the old binary; re-test mpv PQ/HDR headroom after restarting with the new build and an `hdr` config node. |
+| HDR content path with `wp_color_manager_v1` | **Blocked: restart** | Root cause found and fixed (advertisement re-evaluated on config reload; unit test green; fresh headless instance: mpv message absent after reload). The live session still runs the old binary; re-test mpv PQ/HDR headroom after restarting with the new build and an `hdr` config node. |
 | Physical HDR/PQ accuracy | **Blocked: hardware** | Colorimeter; EDID/CRC and metadata are only capability evidence. Level 3 must stay unverified. |
 | Replace/restart the live Loom session | **Blocked: authorization** | Any restart/replacement or mutating IPC on the production session. Currently only read-only queries were used. |
 | Hotplug / suspend / resume | **Blocked: physical action** | Requires physical cable/device action or suspend authorization; no automated fixture. |

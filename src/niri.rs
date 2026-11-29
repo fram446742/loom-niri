@@ -473,6 +473,9 @@ pub struct Niri {
     pub security_context_state: SecurityContextState,
     pub gamma_control_manager_state: GammaControlManagerState,
     pub color_management_state: ColorManagementState,
+    /// Whether `wp_color_manager_v1` is advertised to newly connected clients. Updated on config
+    /// reload, so enabling `hdr` in the config does not need a compositor restart.
+    pub color_management_advertised: Arc<AtomicBool>,
     pub activation_state: XdgActivationState,
     pub mutter_x11_interop_state: MutterX11InteropManagerState,
     pub fifo_manager_state: FifoManagerState,
@@ -2802,6 +2805,10 @@ impl State {
             .as_ref()
             .is_none_or(|s| s.off);
 
+        self.niri.color_management_advertised.store(
+            config.outputs.0.iter().any(|o| o.hdr.is_some()),
+            Ordering::Relaxed,
+        );
         *old_config = config;
 
         if let Some(outputs) = preserved_output_config {
@@ -5073,10 +5080,13 @@ impl Niri {
         // Advertise color management only when at least one output opts into HDR in the config.
         // This keeps HDR fully opt-in and off by default — with no `hdr` config, niri behaves
         // exactly as before. Actual HDR signalling is additionally restricted to the TTY backend
-        // (it lives in `Tty::render`), so advertising on winit/headless is harmless. (Snapshot
-        // taken at startup; toggling `hdr` in the config needs a restart to (un)advertise the
-        // global.)
-        let advertise_color_management = config.borrow().outputs.0.iter().any(|o| o.hdr.is_some());
+        // (it lives in `Tty::render`), so advertising on winit/headless is harmless. The flag is
+        // re-evaluated on config reload; clients connected afterwards see the global, earlier
+        // clients must reconnect to bind it.
+        let advertise_color_management = Arc::new(AtomicBool::new(
+            config.borrow().outputs.0.iter().any(|o| o.hdr.is_some()),
+        ));
+        let color_management_filter = advertise_color_management.clone();
         let color_management_state = ColorManagementState::new::<State, _>(
             &display_handle,
             // ext_linear is what Mesa's Vulkan WSI needs (in combination with sRGB primaries
@@ -5106,7 +5116,7 @@ impl Niri {
                 Feature::WindowsBt2100,
             ],
             [CmRenderIntent::Perceptual],
-            move |_client| advertise_color_management,
+            move |_client| color_management_filter.load(Ordering::Relaxed),
         );
         let activation_state = XdgActivationState::new::<State>(&display_handle);
         event_loop
@@ -5406,6 +5416,7 @@ impl Niri {
             security_context_state,
             gamma_control_manager_state,
             color_management_state,
+            color_management_advertised: advertise_color_management,
             activation_state,
             mutter_x11_interop_state,
             fifo_manager_state,

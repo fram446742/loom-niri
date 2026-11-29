@@ -57,6 +57,33 @@ fn global_not_advertised_without_hdr_config() {
 }
 
 #[test]
+fn global_advertised_to_new_clients_after_reload() {
+    // Enabling `hdr` in the config must not need a compositor restart: clients that connect after
+    // the reload see (and can bind) color management.
+    let mut f = Fixture::new();
+    f.add_output(1, (1920, 1080));
+
+    let before = f.add_client();
+    f.double_roundtrip(before);
+    assert!(f.client(before).state.color_manager.is_none());
+
+    let mut config = Config::default();
+    config.outputs.0.push(Output {
+        name: "headless-1".to_owned(),
+        hdr: Some(Hdr::default()),
+        ..Default::default()
+    });
+    f.niri_state().reload_config(Ok(config));
+
+    let after = f.add_client();
+    f.double_roundtrip(after);
+    assert!(
+        f.client(after).state.color_manager.is_some(),
+        "wp_color_manager_v1 was not advertised after enabling hdr without a restart"
+    );
+}
+
+#[test]
 fn probe_output_image_description_like_wayland_info() {
     let mut f = fixture_with_hdr();
     f.add_output(1, (1920, 1080));

@@ -601,6 +601,42 @@ pub fn tonemap_to_sdr(image: &DynamicImage, reference_luminance: f64) -> Result<
 mod tests {
     use super::*;
 
+    #[test]
+    fn config_paths_prefer_loom_naming() {
+        if std::env::var_os("LOOM_NIRI_CONFIG").is_some()
+            || std::env::var_os("NIRI_CONFIG").is_some()
+        {
+            // Explicit override returns exactly that path; nothing to order.
+            return;
+        }
+
+        let paths = config_paths();
+        // The system-wide pair is always present and Loom comes first.
+        let etc_loom = paths
+            .iter()
+            .position(|p| p.ends_with("/etc/loom-niri/config.kdl"));
+        let etc_niri = paths
+            .iter()
+            .position(|p| p.ends_with("/etc/niri/config.kdl"));
+        assert!(
+            matches!((etc_loom, etc_niri), (Some(l), Some(n)) if l < n),
+            "system config candidates out of order: {paths:?}"
+        );
+
+        let has_home =
+            std::env::var_os("XDG_CONFIG_HOME").is_some() || std::env::var_os("HOME").is_some();
+        if has_home {
+            let loom = paths
+                .iter()
+                .position(|p| p.ends_with("loom-niri/config.kdl"));
+            let niri = paths.iter().position(|p| p.ends_with("niri/config.kdl"));
+            assert!(
+                matches!((loom, niri), (Some(l), Some(n)) if l < n),
+                "user config candidates out of order: {paths:?}"
+            );
+        }
+    }
+
     const CONFIG: &str = r#"
 // A comment
 input {

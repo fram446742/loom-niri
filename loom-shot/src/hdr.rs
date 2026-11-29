@@ -143,23 +143,34 @@ impl HdrDetection {
     }
 }
 
-/// Config candidates in niri's own precedence order.
+/// Config candidates in niri's precedence order, Loom naming first. A binary
+/// running under the legacy `niri` identity still falls back to `niri` paths.
 pub fn config_paths() -> Vec<PathBuf> {
     let mut paths = Vec::new();
-    if let Some(explicit) = std::env::var_os("NIRI_CONFIG").filter(|p| !p.is_empty()) {
-        let path = PathBuf::from(explicit);
-        paths.push(if path.is_dir() {
-            path.join("config.kdl")
-        } else {
-            path
+    for var in ["LOOM_NIRI_CONFIG", "NIRI_CONFIG"] {
+        if let Some(explicit) = std::env::var_os(var).filter(|p| !p.is_empty()) {
+            let path = PathBuf::from(explicit);
+            return vec![if path.is_dir() {
+                path.join("config.kdl")
+            } else {
+                path
+            }];
+        }
+    }
+    let config_home = std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .filter(|p| !p.is_empty())
+                .map(|home| PathBuf::from(home).join(".config"))
         });
-        return paths;
+    if let Some(config_home) = config_home {
+        for project in ["loom-niri", "niri"] {
+            paths.push(config_home.join(project).join("config.kdl"));
+        }
     }
-    if let Some(config_home) = std::env::var_os("XDG_CONFIG_HOME").filter(|p| !p.is_empty()) {
-        paths.push(PathBuf::from(config_home).join("niri/config.kdl"));
-    } else if let Some(home) = std::env::var_os("HOME").filter(|p| !p.is_empty()) {
-        paths.push(PathBuf::from(home).join(".config/niri/config.kdl"));
-    }
+    paths.push(PathBuf::from("/etc/loom-niri/config.kdl"));
     paths.push(PathBuf::from("/etc/niri/config.kdl"));
     paths.dedup();
     paths

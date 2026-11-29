@@ -809,8 +809,11 @@ pub fn patch_many(text: &str, edits: &[Edit]) -> Result<String, PatchError> {
     Ok(current)
 }
 
-/// The niri config path: `$NIRI_CONFIG`, then
-/// `$XDG_CONFIG_HOME/niri/config.kdl`, then `~/.config/niri/config.kdl`.
+/// The niri-compatible config path, Loom naming first: `$LOOM_NIRI_CONFIG`,
+/// then `$NIRI_CONFIG`, then the first existing of
+/// `$XDG_CONFIG_HOME/loom-niri/config.kdl` and `niri/config.kdl` (same under
+/// `~/.config`). With neither present the Loom path is returned, so a Loom tool
+/// never creates a niri config by accident.
 pub fn config_path() -> PathBuf {
     if let Some(path) = std::env::var_os("NIRI_CONFIG") {
         return PathBuf::from(path);
@@ -819,7 +822,19 @@ pub fn config_path() -> PathBuf {
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
         .unwrap_or_default();
-    base.join("niri/config.kdl")
+    pick_config_path(&base)
+}
+
+fn pick_config_path(base: &Path) -> PathBuf {
+    let loom = base.join("loom-niri/config.kdl");
+    if loom.exists() {
+        return loom;
+    }
+    let niri = base.join("niri/config.kdl");
+    if niri.exists() {
+        return niri;
+    }
+    loom
 }
 
 /// Writes `text` to `path`, copying the previous file to
@@ -865,6 +880,32 @@ pub fn save(path: &Path, text: &str, dry_run: bool) -> std::io::Result<Option<Pa
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn config_path_prefers_loom_config_and_falls_back() {
+        let unique = format!(
+            "loom-settings-path-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let base = std::env::temp_dir().join(unique);
+        std::fs::create_dir_all(&base).unwrap();
+
+        assert_eq!(pick_config_path(&base), base.join("loom-niri/config.kdl"));
+
+        std::fs::create_dir_all(base.join("niri")).unwrap();
+        std::fs::write(base.join("niri/config.kdl"), "").unwrap();
+        assert_eq!(pick_config_path(&base), base.join("niri/config.kdl"));
+
+        std::fs::create_dir_all(base.join("loom-niri")).unwrap();
+        std::fs::write(base.join("loom-niri/config.kdl"), "").unwrap();
+        assert_eq!(pick_config_path(&base), base.join("loom-niri/config.kdl"));
+
+        std::fs::remove_dir_all(&base).unwrap();
+    }
 
     const CONFIG: &str = r#"// niri config
 input {

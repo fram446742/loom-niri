@@ -134,7 +134,11 @@ Verified on this branch:
 commit-timing client, an output on the second GPU, rotated transitions, HDR
 mixed contrast, popups/animations, a real portal client), hardware profiling
 across DPMS cycles, and the KMS validation of the HDR scan-out, post-blend and
-cursor-plane path in `docs/UNIMPLEMENTED.md`. See
+cursor-plane path in `docs/UNIMPLEMENTED.md`. The compositor-side handling of
+output removal and suspended toggles is covered by `remove_output` and
+`suspended` tests; the physical hotplug and suspend/resume checks still need
+the machine. Physical HDR colorimetry (panel ΔE) needs a colorimeter and stays
+unverified; only pipeline/capture evidence exists. See
 `docs/validation/hardware.md` and `docs/TESTING.md`.
 
 ## What is published

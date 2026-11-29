@@ -81,8 +81,26 @@ const NIRI_BUS: &str = "org.gnome.Shell.Screenshot";
 const NIRI_PATH: &str = "/org/gnome/Shell/Screenshot";
 
 const NIRI_PORTAL_BUS: &str = "org.freedesktop.impl.portal.desktop.niri";
+/// The compositor's built-in portal bus when running under the Loom identity.
+const LOOM_PORTAL_BUS: &str = "org.freedesktop.impl.portal.desktop.loom-niri";
 const NIRI_PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
 const SCREENCAST_SELECTION_INTERFACE: &str = "org.loom.portal.ScreenCastSelection";
+
+/// The compositor's built-in portal bus that owns screencast sessions: Loom's
+/// first, falling back to niri's name for a niri-identity session.
+async fn compositor_portal_bus(connection: &Connection) -> &'static str {
+    let Ok(dbus) = zbus::fdo::DBusProxy::new(connection).await else {
+        return NIRI_PORTAL_BUS;
+    };
+    let Ok(name) = zbus::names::BusName::try_from(LOOM_PORTAL_BUS.to_owned()) else {
+        return NIRI_PORTAL_BUS;
+    };
+    if dbus.get_name_owner(name).await.is_ok() {
+        LOOM_PORTAL_BUS
+    } else {
+        NIRI_PORTAL_BUS
+    }
+}
 
 pub type PortalResult = (u32, HashMap<String, OwnedValue>);
 
@@ -848,14 +866,15 @@ impl ScreenCastBackend {
         session_handle: &OwnedObjectPath,
         sources: Vec<(u32, String)>,
     ) -> Result<(), String> {
+        let bus = compositor_portal_bus(connection).await;
         let proxy = Proxy::new_owned(
             connection.clone(),
-            NIRI_PORTAL_BUS,
+            bus,
             NIRI_PORTAL_PATH,
             SCREENCAST_SELECTION_INTERFACE,
         )
         .await
-        .map_err(|err| format!("niri selection proxy: {err}"))?;
+        .map_err(|err| format!("compositor selection proxy: {err}"))?;
         let _: () = proxy
             .call("SetSelection", &(session_handle.clone(), sources, 0u32))
             .await
@@ -867,9 +886,10 @@ impl ScreenCastBackend {
         connection: &Connection,
         session_handle: &OwnedObjectPath,
     ) {
+        let bus = compositor_portal_bus(connection).await;
         let Ok(proxy) = Proxy::new_owned(
             connection.clone(),
-            NIRI_PORTAL_BUS,
+            bus,
             NIRI_PORTAL_PATH,
             SCREENCAST_SELECTION_INTERFACE,
         )
@@ -887,35 +907,28 @@ async fn niri_portal_proxy(
     connection: &Connection,
     interface: &'static str,
 ) -> Result<Proxy<'static>, String> {
-    Proxy::new_owned(
-        connection.clone(),
-        NIRI_PORTAL_BUS,
-        NIRI_PORTAL_PATH,
-        interface,
-    )
-    .await
-    .map_err(|err| format!("niri portal proxy: {err}"))
+    let bus = compositor_portal_bus(connection).await;
+    Proxy::new_owned(connection.clone(), bus, NIRI_PORTAL_PATH, interface)
+        .await
+        .map_err(|err| format!("compositor portal proxy: {err}"))
 }
 
 async fn forward_close(connection: &Connection, path: &OwnedObjectPath, interface: &'static str) {
-    let Ok(proxy) = Proxy::new_owned(
-        connection.clone(),
-        NIRI_PORTAL_BUS,
-        path.as_str().to_owned(),
-        interface,
-    )
-    .await
+    let bus = compositor_portal_bus(connection).await;
+    let Ok(proxy) =
+        Proxy::new_owned(connection.clone(), bus, path.as_str().to_owned(), interface).await
     else {
         return;
     };
     let _: Result<(), _> = proxy.call("Close", &()).await;
 }
 
-/// Waits until niri closes the session or niri leaves the bus.
+/// Waits until the compositor closes the session or leaves the bus.
 async fn wait_for_niri_session_end(connection: Connection, path: OwnedObjectPath) -> bool {
+    let bus = compositor_portal_bus(&connection).await;
     let Ok(proxy) = Proxy::new_owned(
         connection.clone(),
-        NIRI_PORTAL_BUS,
+        bus,
         path.as_str().to_owned(),
         "org.freedesktop.impl.portal.Session",
     )
@@ -943,7 +956,7 @@ async fn wait_for_niri_session_end(connection: Connection, path: OwnedObjectPath
             let Ok(args) = signal.args() else {
                 continue;
             };
-            if args.name().as_str() == NIRI_PORTAL_BUS && args.new_owner().is_none() {
+            if args.name().as_str() == bus && args.new_owner().is_none() {
                 return true;
             }
         }

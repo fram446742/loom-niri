@@ -223,6 +223,48 @@ fn screencast_monitor_picker_sets_and_clears_the_selection() {
 }
 
 #[test]
+fn screencast_selection_targets_the_loom_compositor_bus() {
+    async_io::block_on(async {
+        let Some(bus) = TestBus::start() else {
+            return;
+        };
+        let niri = FakeNiri::start_as(&bus, "org.freedesktop.impl.portal.desktop.loom-niri").await;
+        let dir = temp_dir("picker-loom-bus");
+        let picker = script(
+            &dir,
+            "picker",
+            "#!/bin/sh\nif [ \"$1\" = \"--screencast\" ]; then printf '{\"output\":\"eDP-1\"}'\nelse exit 9\nfi\n",
+        );
+        let _portal = Portal::start(&bus, Some(&picker)).await;
+        let connection = connect(&bus.address).await;
+        let screencast = portal_proxy(&connection, SCREENCAST_INTERFACE).await;
+
+        let session = path(&unique_name("session"));
+        assert_eq!(create_session(&screencast, &session).await.unwrap().0, 0);
+        assert_eq!(
+            select_sources(&screencast, &session, SOURCE_TYPE_MONITOR)
+                .await
+                .unwrap()
+                .0,
+            0
+        );
+        assert_eq!(start_session(&screencast, &session).await.unwrap().0, 0);
+
+        let state = niri.state.lock().unwrap();
+        assert_eq!(
+            state.set_selection,
+            vec![(
+                session.clone(),
+                vec![(SOURCE_TYPE_MONITOR, "eDP-1".to_owned())],
+                0
+            )],
+            "selection must reach the loom-niri compositor portal bus"
+        );
+        assert_eq!(state.clear_selection, vec![session.clone()]);
+    });
+}
+
+#[test]
 fn screencast_window_picker_sets_a_window_selection() {
     async_io::block_on(async {
         let Some(bus) = TestBus::start() else {

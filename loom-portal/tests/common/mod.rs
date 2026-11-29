@@ -319,6 +319,11 @@ impl Default for FakeState {
 
 impl FakeNiri {
     pub async fn start(bus: &TestBus) -> Self {
+        Self::start_as(bus, NIRI_PORTAL_BUS).await
+    }
+
+    /// Starts the fake compositor portal under a specific bus name.
+    pub async fn start_as(bus: &TestBus, portal_bus: &'static str) -> Self {
         let connection = connect(&bus.address).await;
         let state = Arc::new(Mutex::new(FakeState::default()));
 
@@ -354,7 +359,7 @@ impl FakeNiri {
             .await
             .unwrap();
 
-        connection.request_name(NIRI_PORTAL_BUS).await.unwrap();
+        connection.request_name(portal_bus).await.unwrap();
         connection.request_name(NIRI_SCREENSHOT_BUS).await.unwrap();
 
         Self { connection, state }

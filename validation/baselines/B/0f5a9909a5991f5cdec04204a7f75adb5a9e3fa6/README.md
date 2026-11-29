@@ -12,8 +12,14 @@ Not an approved baseline. Core headless slice only; tool/companion cases were no
 - Existing AUR Loom `r3943.g1ed3751-1` was not modified; this run used only `/tmp`.
 
 Cases (machine tag rewritten to B in the copied fixture): layout, virtual output,
-overview/grid, sticky, hidden workspaces, keyboard layouts, shader reload and
-agent input. **10 passed, 0 failed, 0 skipped.**
+overview/grid, sticky, hidden workspaces, keyboard layouts, shader reload,
+agent input, animation and maximize animation. **10 passed, 0 failed, 0 skipped.**
+
+**Evidence limit:** only the fingerprint and this summary were retained; the
+remote `/tmp` `results.json`/`junit.xml` were not copied back before cleanup.
+This directory is therefore a summary baseline, not a machine-readable one. A
+rerun on Machine B must write `results.json` and `junit.xml` here before it can
+be compared or approved.
 
 The build's version reports the full source commit; the binary was built from a
 copy of the clean `0f5a9909` tree without `.git`, with `NIRI_BUILD_COMMIT` set.

@@ -139,7 +139,9 @@ checks used only by the smoke tests; they must never be used as a compositor.
 ## Maintenance
 
 1. Add one entry to `inventory/features.toml` with source, implementation, local
-   tests, upstream tests, acceptance IDs and status.
+   tests, upstream tests, acceptance IDs and status. Link evidence with
+   `reports = ["…"]` (file names under `reports/`); `manifest` refuses missing
+   links.
 2. Add or reference an acceptance criterion in `inventory/acceptance-criteria.md`.
 3. Add a case under `cases/<layer>/`; link its feature id.
 4. Run the case and store the result under a reviewed baseline path, not

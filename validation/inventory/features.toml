@@ -20,6 +20,7 @@ layers = ["unit", "hardware"]
 hardware = ["amdgpu", "hdr", "10-bit-scanout"]
 machines = ["A"]
 acceptance = ["A1", "A2"]
+reports = ["phase4-live-2026-11-28.md", "regression-2026-11-29.md"]
 status = "IMPLEMENTATION_READY"
 limitations = ["Physical PQ accuracy needs a colorimeter; EDID is advertised capability, not measurement."]
 
@@ -34,6 +35,7 @@ layers = ["unit", "graphics", "hardware"]
 hardware = ["amdgpu", "nvidia", "hdr"]
 machines = ["A", "B"]
 acceptance = ["A1", "A2"]
+reports = ["phase4-live-2026-11-28.md", "regression-2026-11-29.md"]
 status = "IMPLEMENTATION_READY"
 
 [[features]]
@@ -690,6 +692,7 @@ local_tests = ["43 tests: picker, private-bus portal, compositor-bus resolution,
 layers = ["unit", "integration", "e2e"]
 machines = ["A", "B"]
 acceptance = ["A14", "A12"]
+reports = ["loom-portal-bus-2026-11-29.md", "tool-loom-paths-audit-2026-11-29.md"]
 status = "TESTS_IDENTIFIED"
 
 [[features]]
@@ -723,6 +726,7 @@ local_tests = ["133 tests"]
 layers = ["unit", "integration", "e2e", "graphics"]
 machines = ["A", "B"]
 acceptance = ["A14", "A12"]
+reports = ["hdr-capture-2026-11-29.md", "tool-loom-paths-audit-2026-11-29.md"]
 status = "TESTS_IDENTIFIED"
 
 [[features]]
@@ -757,6 +761,7 @@ local_tests = ["175 tests + 105 stack tests", "validation/cases/headless/headles
 layers = ["unit", "integration", "e2e", "graphics"]
 machines = ["A", "B"]
 acceptance = ["A14"]
+reports = ["loom-sidepanels-struts-2026-11-29.md", "tool-loom-paths-audit-2026-11-29.md"]
 status = "TESTS_IDENTIFIED"
 
 [[features]]
@@ -768,6 +773,7 @@ local_tests = ["99 tests"]
 layers = ["unit", "integration", "e2e"]
 machines = ["A", "B"]
 acceptance = ["A14"]
+reports = ["loom-settings-path-2026-11-29.md", "tool-loom-paths-audit-2026-11-29.md"]
 status = "TESTS_IDENTIFIED"
 
 [[features]]
@@ -848,6 +854,7 @@ local_tests = ["validation/cases/performance/headless-baseline.toml", "validatio
 layers = ["performance"]
 machines = ["A", "B"]
 acceptance = ["A15"]
+reports = ["phase5-2026-11-28.md"]
 status = "TESTS_IDENTIFIED"
 limitations = ["Headless only: startup, RSS and CPU with five real clients; no physical frame intervals or presentation latency."]
 
@@ -860,6 +867,7 @@ local_tests = ["validation/harness/selftest.py", "validation/cases/identity/head
 layers = ["static", "e2e"]
 machines = ["A", "B"]
 acceptance = ["A16"]
+reports = ["phase0-2026-11-27.md"]
 status = "IMPLEMENTATION_READY"
 
 [[features]]
@@ -871,6 +879,7 @@ local_tests = ["validation/harness/selftest.py", "validation/cases/smoke"]
 layers = ["static"]
 machines = ["A", "B"]
 acceptance = ["A16"]
+reports = ["phase0-2026-11-27.md"]
 status = "IMPLEMENTATION_READY"
 
 [[features]]
@@ -882,4 +891,5 @@ local_tests = ["validation/harness/selftest.py", "validation/cases/identity/head
 layers = ["static", "e2e"]
 machines = ["A", "B"]
 acceptance = ["A16"]
+reports = ["phase0-2026-11-27.md"]
 status = "IMPLEMENTATION_READY"

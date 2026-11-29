@@ -88,6 +88,17 @@ class HarnessSelfTests(unittest.TestCase):
         self.assertGreater(len(data["features"]), 50)
         self.assertIn("IMPLEMENTATION_READY", by_status)
 
+    def test_manifest_rejects_missing_report(self) -> None:
+        from . import cli
+
+        data = cli.load_manifest()
+        data["features"][0]["reports"] = ["does-not-exist.md"]
+        errors, _ = cli.validate_manifest(data)
+        self.assertTrue(
+            any("does-not-exist.md" in error for error in errors),
+            "missing report link must be rejected",
+        )
+
     def test_smoke_cases_parse_and_reference_manifest(self) -> None:
         from . import cli
 

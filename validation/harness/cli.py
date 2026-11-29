@@ -75,6 +75,9 @@ def validate_manifest(data: dict) -> tuple[list[str], dict]:
         for acceptance in feature.get("acceptance", []):
             if acceptance not in known_acceptance:
                 errors.append(f"{fid}: unknown acceptance criterion {acceptance!r}")
+        for report in feature.get("reports", []):
+            if not isinstance(report, str) or not (VALIDATION / "reports" / report).is_file():
+                errors.append(f"{fid}: missing report {report!r}")
         by_status[feature.get("status")] = by_status.get(feature.get("status"), 0) + 1
     return errors, by_status
 

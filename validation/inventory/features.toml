@@ -76,6 +76,7 @@ layers = ["static", "unit", "graphics", "hardware"]
 hardware = ["amdgpu", "nvidia"]
 machines = ["A", "B"]
 acceptance = ["A4", "A15"]
+reports = ["live-runtime-2026-11-29.md"]
 status = "IMPLEMENTATION_READY"
 
 [[features]]
@@ -175,6 +176,7 @@ layers = ["unit", "graphics", "hardware"]
 hardware = ["amdgpu", "nvidia"]
 machines = ["A", "B"]
 acceptance = ["A6"]
+reports = ["live-runtime-2026-11-29.md"]
 status = "IMPLEMENTATION_READY"
 
 [[features]]

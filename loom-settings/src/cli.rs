@@ -101,8 +101,9 @@ fn usage() -> &'static str {
      Mutating commands print a preview and refuse to run without --apply.\n\
      Every command accepts --dry-run; mutations also include a unified diff in\n\
      their JSON output. Config defaults to $LOOM_SETTINGS_CONFIG, then\n\
-     $NIRI_CONFIG, then $XDG_CONFIG_HOME/niri/config.kdl, then\n\
-     ~/.config/niri/config.kdl. Writes keep the previous file as <name>.bak-<epoch>."
+     $LOOM_NIRI_CONFIG, then $NIRI_CONFIG, then the first existing of\n\
+     $XDG_CONFIG_HOME/loom-niri/config.kdl and niri/config.kdl (same under\n\
+     ~/.config). Writes keep the previous file as <name>.bak-<epoch>."
 }
 
 struct Globals {

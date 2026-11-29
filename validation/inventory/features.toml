@@ -23,7 +23,7 @@ acceptance = ["A1", "A2"]
 reports = ["phase4-live-2026-11-28.md", "regression-2026-11-29.md", "hdr-capture-amdgpu-warn-2026-11-29.md", "hdr-gamma-lut-2026-11-29.md"]
 status = "IMPLEMENTATION_READY"
 verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED", "HARDWARE VERIFIED"]
-limitations = ["Physical PQ accuracy needs a colorimeter; EDID is advertised capability, not measurement.", "Night light/calibration ramps are suppressed on HDR outputs until they can be re-encoded into PQ; live verification pending."]
+limitations = ["Physical PQ accuracy needs a colorimeter; EDID is advertised capability, not measurement.", "Night light/calibration ramps are suppressed on HDR outputs until they can be re-encoded into PQ; live-verified at 65441aa8 (CRTC gamma_blob=0 with HDR active)."]
 
 [[features]]
 id = "render.color-management"

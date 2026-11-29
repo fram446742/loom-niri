@@ -68,6 +68,28 @@ Acceptance after the fix and a session restart: while the connector reports
 `BT2020_RGB` with `hdr_metadata:true`, the active CRTC must report
 `"gamma_blob":0` (no SDR ramp).
 
+## Live verification (2026-11-29 23:53)
+
+Restarted the session with the release binary at commit
+`65441aa8b7b48bdce82d28c8ebf2cfece019cbe1`
+(`/var/tmp/loom-release-target/release/loom-niri --session`, PID 1119515).
+Noctalia restarted and its night light setting remains enabled.
+
+```
+{"connector":{"id":492,"colorspace":"BT2020_RGB","max_bpc":10,"hdr_metadata":true},
+ "crtcs":[{"id":472,"gamma_blob":0,...}, ...]}
+```
+
+The active CRTC carries **no gamma blob** while the connector signals
+BT.2020/PQ and Noctalia is running; the session is healthy (Noctalia,
+xwayland-satellite, loom-companion). This confirms the fix at evidence Level
+1/2. Physical PQ accuracy is still not measurable without a colorimeter.
+
+Rollback: remove
+`~/.config/systemd/user/loom-niri.service.d/90-loom-hdr-verify.conf`, run
+`systemctl --user daemon-reload`, and restart the service. After updating the
+AUR package, remove the drop-in so the package binary is used again.
+
 ## Verification
 
 - `cargo check -p niri --lib`: pass.

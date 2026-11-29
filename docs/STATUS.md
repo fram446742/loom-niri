@@ -1,6 +1,10 @@
 # Project status
 
-Last updated: 2026-11-27.
+Last updated: 2026-11-29.
+
+Validation campaign: the reproducible infrastructure, baselines, headless E2E,
+live AMD evidence and blocked register live in [`validation/`](../validation/).
+Start with `validation/README.md` and `validation/reports/unverified-2026-11-28.md`.
 
 ## Safe baseline (`main`)
 
@@ -120,6 +124,7 @@ Verified on this branch:
 | `scripts/test-all.sh` | **54/54 PASS** (2026-11-26, Loom rename: compositor, feature matrix, visual tests, 10 tool workspaces, sidepanel stack, packaging, completions, plugins, nsticky) |
 | `cargo test --workspace` | pass, 942 tests, 0 failed |
 | `cargo test -p niri --no-default-features` | pass, 461 tests, 0 failed |
+| Re-verified 2026-11-27 (`HEAD 1ed3751a`) | `cargo test --workspace` 942 passed, 1 ignored; `cargo test -p niri --no-default-features` 461 passed |
 | Feature matrix | pass for agent, effects, navigation, cursor, kde, dbus, systemd, xdp-gnome-screencast, vulkan, and the full explicit set |
 | `cargo test -p niri-ipc --features clap` | pass |
 | `cargo build -p niri-visual-tests` | pass |

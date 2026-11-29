@@ -24,6 +24,10 @@ the current gap list without replacing that document.
 - Cleanup deletes only a harness-created temp directory carrying
   `.loom-validation-owner`; there are no wildcard deletions.
 
+Every operation that can affect a live session, display state or persistent
+data, with its rollback and safer alternative, is listed in
+[`RISK_REGISTER.md`](RISK_REGISTER.md).
+
 ## Quick start (non-disruptive)
 
 ```sh

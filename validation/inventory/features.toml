@@ -20,7 +20,7 @@ layers = ["unit", "hardware"]
 hardware = ["amdgpu", "hdr", "10-bit-scanout"]
 machines = ["A"]
 acceptance = ["A1", "A2"]
-reports = ["phase4-live-2026-11-28.md", "regression-2026-11-29.md"]
+reports = ["phase4-live-2026-11-28.md", "regression-2026-11-29.md", "hdr-capture-amdgpu-warn-2026-11-29.md"]
 status = "IMPLEMENTATION_READY"
 limitations = ["Physical PQ accuracy needs a colorimeter; EDID is advertised capability, not measurement."]
 
@@ -662,6 +662,7 @@ layers = ["graphics", "hardware"]
 hardware = ["hdr"]
 machines = ["A"]
 acceptance = ["A2", "A12"]
+reports = ["hdr-capture-amdgpu-warn-2026-11-29.md"]
 status = "IMPLEMENTATION_READY"
 
 [[features]]

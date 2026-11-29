@@ -624,8 +624,9 @@ local_tests = ["src/dbus/kwin_screenshot2.rs (3)", "private-bus round trip"]
 layers = ["unit", "integration", "e2e"]
 machines = ["A", "B"]
 acceptance = ["A13"]
+reports = ["kde-screenshot-2026-11-29.md"]
 status = "TESTS_IDENTIFIED"
-limitations = ["Spectacle/Plasma live client not available."]
+limitations = ["Spectacle/Plasma live client not available; both interfaces verified by live D-Bus calls."]
 
 [[features]]
 id = "portal.kde-output-order"

@@ -18,6 +18,10 @@ hardware.
 - SDR capture/readback paths and HDR-aware screenshot metadata in loom-shot.
 - 10-bit `wl_shm` formats (`Xrgb2101010`, `Xbgr2101010`) are advertised so a
   color-managed client can provide a 10-bit surface.
+- Gamma-control (night light/calibration) ramps are deferred while the output
+  is HDR: the CRTC carries PQ code values, so an SDR ramp would distort hue and
+  saturation (and is invisible to captures). The ramp is re-applied when the
+  output returns to SDR. Re-encoding it into the blend space is still open.
 
 ## Compared with COSMIC's HDR fork
 

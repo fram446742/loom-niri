@@ -1,0 +1,22 @@
+==> loom-monitor
+==> loom-session
+==> loom-shot
+==> loom-companion
+==> loom-wallpaper
+==> loom-portal
+==> loom-audio
+==> loom-settings
+==> loom-sidepanels
+==> loom-tui
+skip loom-noctalia-plugins    no Cargo.toml
+
+warning: loom-monitor (fmt drift; run cargo fmt --manifest-path loom-monitor/Cargo.toml)
+warning: loom-session (fmt drift; run cargo fmt --manifest-path loom-session/Cargo.toml)
+warning: loom-shot (fmt drift; run cargo fmt --manifest-path loom-shot/Cargo.toml)
+warning: loom-companion (fmt drift; run cargo fmt --manifest-path loom-companion/Cargo.toml)
+warning: loom-wallpaper (fmt drift; run cargo fmt --manifest-path loom-wallpaper/Cargo.toml)
+warning: loom-portal (fmt drift; run cargo fmt --manifest-path loom-portal/Cargo.toml)
+warning: loom-sidepanels (fmt drift; run cargo fmt --manifest-path loom-sidepanels/Cargo.toml)
+warning: loom-tui (fmt drift; run cargo fmt --manifest-path loom-tui/Cargo.toml)
+skipped: loom-noctalia-plugins (no Cargo.toml)
+checked 10 workspace(s), skipped 1, 8 warning(s)

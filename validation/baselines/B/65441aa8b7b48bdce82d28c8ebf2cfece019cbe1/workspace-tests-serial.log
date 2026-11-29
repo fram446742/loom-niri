@@ -1,0 +1,1533 @@
+warning: Cargo.toml: file `/var/tmp/loom-b-1795985966/src/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `loom-niri`
+  * `bin` target `niri`
+warning: `niri` (manifest) generated 1 warning
+warning: unused import: `ImportEgl`
+  --> src/backend/headless.rs:25:45
+   |
+25 | use smithay::backend::renderer::{ImportDma, ImportEgl};
+   |                                             ^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `DmabufFeedbackBuilder`
+  --> src/backend/headless.rs:35:32
+   |
+35 | use smithay::wayland::dmabuf::{DmabufFeedbackBuilder, DmabufGlobal};
+   |                                ^^^^^^^^^^^^^^^^^^^^^
+
+warning: unreachable expression
+   --> src/backend/headless.rs:191:9
+    |
+100 |               return;
+    |               ------ any code following this expression is unreachable
+...
+191 | /         if self.outputs.is_empty() && !cfg!(test) {
+192 | |             let _ = self.create_virtual_output(niri, 1920, 1080, 60, None);
+193 | |         }
+    | |_________^ unreachable expression
+    |
+    = note: `#[warn(unreachable_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `Texture`
+   --> src/layout/closing_window.rs:420:79
+    |
+420 |         Bind, Color32F, ExportMem, Frame as _, Offscreen as _, Renderer as _, Texture as _,
+    |                                                                               ^^^^^^^
+
+warning: unused import: `Frame`
+   --> src/render_helpers/framebuffer_effect.rs:835:65
+    |
+835 |     use smithay::backend::renderer::{Bind, Color32F, ExportMem, Frame as _, Offscreen, Renderer};
+    |                                                                 ^^^^^
+
+warning: unused import: `Frame`
+   --> src/render_helpers/global_shader_element.rs:608:65
+    |
+608 |     use smithay::backend::renderer::{Bind, Color32F, ExportMem, Frame as _, Offscreen, Renderer};
+    |                                                                 ^^^^^
+
+warning: unused import: `Texture`
+   --> src/render_helpers/resize.rs:250:79
+    |
+250 |         Bind, Color32F, ExportMem, Frame as _, Offscreen as _, Renderer as _, Texture as _,
+    |                                                                               ^^^^^^^
+
+warning: unused import: `Frame`
+   --> src/render_helpers/scoped_shader_element.rs:467:65
+    |
+467 |     use smithay::backend::renderer::{Bind, Color32F, ExportMem, Frame as _, Offscreen, Renderer};
+    |                                                                 ^^^^^
+
+warning: variable `workspace` is assigned to, but never used
+    --> src/layout/tests.rs:1093:21
+     |
+1093 |                 let mut workspace: Option<&Workspace<_>> = None;
+     |                     ^^^^^^^^^^^^^
+     |
+     = note: consider using `_workspace` instead
+     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `workspace` is never read
+    --> src/layout/tests.rs:1106:41
+     |
+1106 | ...                   workspace = Some(ws);
+     |                       ^^^^^^^^^^^^^^^^^^^^
+     |
+     = help: maybe it is overwritten before being read?
+     = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `workspace` is never read
+    --> src/layout/tests.rs:1121:37
+     |
+1121 | ...                   workspace = Some(ws);
+     |                       ^^^^^^^^^^^^^^^^^^^^
+     |
+     = help: maybe it is overwritten before being read?
+
+warning: field `dmabuf_global` is never read
+  --> src/backend/headless.rs:45:5
+   |
+43 | pub struct Headless {
+   |            -------- field in this struct
+44 |     renderer: Option<GlesRenderer>,
+45 |     dmabuf_global: Option<DmabufGlobal>,
+   |     ^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused `SyncPoint` that must be used
+    --> src/render_helpers/blend.rs:2242:9
+     |
+2242 |         frame.finish().expect("finish frame");
+     |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: this `SyncPoint` may contain a fence that should be awaited, failing to do so may result in unexpected rendering artifacts
+     = note: `#[warn(unused_must_use)]` (part of `#[warn(unused)]`) on by default
+help: use `let _unused = ...` to ignore the resulting value without dropping it immediately
+     |
+2242 |         let _unused = frame.finish().expect("finish frame");
+     |         +++++++++++++
+
+warning: unused `SyncPoint` that must be used
+   --> src/render_helpers/capture.rs:238:13
+    |
+238 |             frame.finish().expect("finish");
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: this `SyncPoint` may contain a fence that should be awaited, failing to do so may result in unexpected rendering artifacts
+help: use `let _unused = ...` to ignore the resulting value without dropping it immediately
+    |
+238 |             let _unused = frame.finish().expect("finish");
+    |             +++++++++++++
+
+warning: unused `SyncPoint` that must be used
+   --> src/render_helpers/capture.rs:283:13
+    |
+283 |             frame.finish().expect("finish");
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: this `SyncPoint` may contain a fence that should be awaited, failing to do so may result in unexpected rendering artifacts
+help: use `let _unused = ...` to ignore the resulting value without dropping it immediately
+    |
+283 |             let _unused = frame.finish().expect("finish");
+    |             +++++++++++++
+
+warning: unused `SyncPoint` that must be used
+   --> src/render_helpers/effect_buffer.rs:460:17
+    |
+460 |                 frame.finish().expect("finish frame");
+    |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: this `SyncPoint` may contain a fence that should be awaited, failing to do so may result in unexpected rendering artifacts
+help: use `let _unused = ...` to ignore the resulting value without dropping it immediately
+    |
+460 |                 let _unused = frame.finish().expect("finish frame");
+    |                 +++++++++++++
+
+warning: unused `SyncPoint` that must be used
+   --> src/render_helpers/effect_buffer.rs:520:17
+    |
+520 |                 frame.finish().expect("finish frame");
+    |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: this `SyncPoint` may contain a fence that should be awaited, failing to do so may result in unexpected rendering artifacts
+help: use `let _unused = ...` to ignore the resulting value without dropping it immediately
+    |
+520 |                 let _unused = frame.finish().expect("finish frame");
+    |                 +++++++++++++
+
+warning: unused `SyncPoint` that must be used
+   --> src/render_helpers/framebuffer_effect.rs:916:13
+    |
+916 |             frame.finish().expect("finish frame");
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: this `SyncPoint` may contain a fence that should be awaited, failing to do so may result in unexpected rendering artifacts
+help: use `let _unused = ...` to ignore the resulting value without dropping it immediately
+    |
+916 |             let _unused = frame.finish().expect("finish frame");
+    |             +++++++++++++
+
+warning: unused `SyncPoint` that must be used
+    --> src/render_helpers/framebuffer_effect.rs:1007:13
+     |
+1007 |             frame.finish().expect("finish frame");
+     |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: this `SyncPoint` may contain a fence that should be awaited, failing to do so may result in unexpected rendering artifacts
+help: use `let _unused = ...` to ignore the resulting value without dropping it immediately
+     |
+1007 |             let _unused = frame.finish().expect("finish frame");
+     |             +++++++++++++
+
+warning: unused `SyncPoint` that must be used
+    --> src/render_helpers/framebuffer_effect.rs:1168:13
+     |
+1168 |             frame.finish().expect("finish frame");
+     |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: this `SyncPoint` may contain a fence that should be awaited, failing to do so may result in unexpected rendering artifacts
+help: use `let _unused = ...` to ignore the resulting value without dropping it immediately
+     |
+1168 |             let _unused = frame.finish().expect("finish frame");
+     |             +++++++++++++
+
+warning: unused `SyncPoint` that must be used
+   --> src/render_helpers/shader_element.rs:946:13
+    |
+946 |             frame.finish().expect("finish frame");
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: this `SyncPoint` may contain a fence that should be awaited, failing to do so may result in unexpected rendering artifacts
+help: use `let _unused = ...` to ignore the resulting value without dropping it immediately
+    |
+946 |             let _unused = frame.finish().expect("finish frame");
+    |             +++++++++++++
+
+warning: unused `SyncPoint` that must be used
+    --> src/render_helpers/shaders/mod.rs:1716:13
+     |
+1716 |             frame.finish().expect("finish");
+     |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: this `SyncPoint` may contain a fence that should be awaited, failing to do so may result in unexpected rendering artifacts
+help: use `let _unused = ...` to ignore the resulting value without dropping it immediately
+     |
+1716 |             let _unused = frame.finish().expect("finish");
+     |             +++++++++++++
+
+warning: unused `SyncPoint` that must be used
+   --> src/render_helpers/xray.rs:853:17
+    |
+853 |                 frame.finish().expect("finish frame");
+    |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: this `SyncPoint` may contain a fence that should be awaited, failing to do so may result in unexpected rendering artifacts
+help: use `let _unused = ...` to ignore the resulting value without dropping it immediately
+    |
+853 |                 let _unused = frame.finish().expect("finish frame");
+    |                 +++++++++++++
+
+warning: `niri` (lib test) generated 23 warnings (run `cargo fix --lib -p niri --tests` to apply 2 suggestions)
+warning: unused `SyncPoint` that must be used
+  --> niri-visual-tests/src/bin/grid_focus_ring_headless.rs:80:5
+   |
+80 |     frame.finish().context("finishing frame")?;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: this `SyncPoint` may contain a fence that should be awaited, failing to do so may result in unexpected rendering artifacts
+   = note: `#[warn(unused_must_use)]` (part of `#[warn(unused)]`) on by default
+help: use `let _unused = ...` to ignore the resulting value without dropping it immediately
+   |
+80 |     let _unused = frame.finish().context("finishing frame")?;
+   |     +++++++++++++
+
+warning: unused `SyncPoint` that must be used
+  --> niri-visual-tests/src/bin/grid_issues_headless.rs:76:5
+   |
+76 |     frame.finish().context("finishing frame")?;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: this `SyncPoint` may contain a fence that should be awaited, failing to do so may result in unexpected rendering artifacts
+   = note: `#[warn(unused_must_use)]` (part of `#[warn(unused)]`) on by default
+help: use `let _unused = ...` to ignore the resulting value without dropping it immediately
+   |
+76 |     let _unused = frame.finish().context("finishing frame")?;
+   |     +++++++++++++
+
+warning: unused `SyncPoint` that must be used
+  --> niri-visual-tests/src/bin/grid_layout_headless.rs:83:5
+   |
+83 |     frame.finish().context("finishing frame")?;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: this `SyncPoint` may contain a fence that should be awaited, failing to do so may result in unexpected rendering artifacts
+   = note: `#[warn(unused_must_use)]` (part of `#[warn(unused)]`) on by default
+help: use `let _unused = ...` to ignore the resulting value without dropping it immediately
+   |
+83 |     let _unused = frame.finish().context("finishing frame")?;
+   |     +++++++++++++
+
+warning: unused `SyncPoint` that must be used
+  --> niri-visual-tests/src/bin/grid_move_headless.rs:80:5
+   |
+80 |     frame.finish().context("finishing frame")?;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: this `SyncPoint` may contain a fence that should be awaited, failing to do so may result in unexpected rendering artifacts
+   = note: `#[warn(unused_must_use)]` (part of `#[warn(unused)]`) on by default
+help: use `let _unused = ...` to ignore the resulting value without dropping it immediately
+   |
+80 |     let _unused = frame.finish().context("finishing frame")?;
+   |     +++++++++++++
+
+warning: unused `SyncPoint` that must be used
+  --> niri-visual-tests/src/bin/grid_tabs_headless.rs:80:5
+   |
+80 |     frame.finish().context("finishing frame")?;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: this `SyncPoint` may contain a fence that should be awaited, failing to do so may result in unexpected rendering artifacts
+   = note: `#[warn(unused_must_use)]` (part of `#[warn(unused)]`) on by default
+help: use `let _unused = ...` to ignore the resulting value without dropping it immediately
+   |
+80 |     let _unused = frame.finish().context("finishing frame")?;
+   |     +++++++++++++
+
+warning: function `save_png` is never used
+  --> niri-visual-tests/src/bin/grid_timing_headless.rs:24:4
+   |
+24 | fn save_png(path: &str, width: u32, height: u32, xrgb: &[u8]) -> anyhow::Result<()> {
+   |    ^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused `SyncPoint` that must be used
+  --> niri-visual-tests/src/bin/grid_timing_headless.rs:80:5
+   |
+80 |     frame.finish().context("finishing frame")?;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: this `SyncPoint` may contain a fence that should be awaited, failing to do so may result in unexpected rendering artifacts
+   = note: `#[warn(unused_must_use)]` (part of `#[warn(unused)]`) on by default
+help: use `let _unused = ...` to ignore the resulting value without dropping it immediately
+   |
+80 |     let _unused = frame.finish().context("finishing frame")?;
+   |     +++++++++++++
+
+warning: unused `SyncPoint` that must be used
+  --> niri-visual-tests/src/bin/floating_raise_headless.rs:81:5
+   |
+81 |     frame.finish().context("finishing frame")?;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: this `SyncPoint` may contain a fence that should be awaited, failing to do so may result in unexpected rendering artifacts
+   = note: `#[warn(unused_must_use)]` (part of `#[warn(unused)]`) on by default
+help: use `let _unused = ...` to ignore the resulting value without dropping it immediately
+   |
+81 |     let _unused = frame.finish().context("finishing frame")?;
+   |     +++++++++++++
+
+warning: `niri-visual-tests` (bin "grid-focus-ring-headless" test) generated 1 warning
+warning: `niri-visual-tests` (bin "grid-issues-headless" test) generated 1 warning
+warning: `niri-visual-tests` (bin "grid-layout-headless" test) generated 1 warning
+warning: `niri-visual-tests` (bin "grid-move-headless" test) generated 1 warning
+warning: `niri-visual-tests` (bin "grid-tabs-headless" test) generated 1 warning
+warning: `niri-visual-tests` (bin "grid-timing-headless" test) generated 2 warnings
+warning: `niri-visual-tests` (bin "floating-raise-headless" test) generated 1 warning
+    Finished `test` profile [optimized + debuginfo] target(s) in 0.43s
+     Running unittests src/lib.rs (/var/tmp/loom-b-1795985966/target/debug/build/loom-state/f18dd208633150dd/out/loom_state-f18dd208633150dd)
+
+running 2 tests
+test tests::replacing_workspaces_and_windows_keeps_the_snapshot_consistent ... ok
+test tests::window_events_upsert_and_remove ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (/var/tmp/loom-b-1795985966/target/debug/build/niri/bf858583ea2025ec/out/niri-bf858583ea2025ec)
+
+running 836 tests
+test agent::receipt::tests::changes_group_by_tile ... ok
+test agent::receipt::tests::partial_tiles_are_clipped ... ok
+test agent::receipt::tests::unchanged_image_has_no_changes ... ok
+test agent::tests::parse_key_combinations ... ok
+test animation::clock::tests::frozen_clock ... ok
+test animation::clock::tests::rate_change ... ok
+test animation::drag_physics::tests::fixed_steps_match_across_refresh_rates_and_pause_settles ... ok
+test animation::drag_physics::tests::pins_pointer_and_inverse_remains_stable ... ok
+test animation::spring::tests::overdamped_spring_duration_panic ... ok
+test animation::spring::tests::overdamped_spring_equal_from_to_nan ... ok
+test animation::tests::current_velocity_is_in_real_time ... ok
+test backend::tty::tests::gamma_waits_for_hdr_and_offload ... ok
+test backend::tty::tests::hdr_defaults_to_auto_and_off_disables_it ... ok
+test backend::tty::tests::hdr_metadata_luminance_priorities ... ok
+test backend::tty::tests::hdr_metadata_mastering_primaries ... ok
+test backend::tty::tests::hdr_requires_a_ten_bit_scanout ... ok
+test backend::tty::tests::test_calc_cvt ... ok
+test backend::tty::tests::test_calculate_drmmode_from_modeline ... ok
+test cli::tests::a_bad_action_names_its_position ... ok
+test cli::tests::args_and_stdin_produce_the_same_actions ... ok
+test cli::tests::blank_stdin_lines_are_skipped ... ok
+test cli::tests::no_args_and_no_stdin_is_an_error ... ok
+test cli::tests::quoted_arguments_survive_lexing ... ok
+test dbus::freedesktop_portal::selection_tests::parses_output_and_window_sources ... ok
+test dbus::freedesktop_portal::selection_tests::rejects_empty_unknown_and_bad_window_sources ... ok
+test dbus::freedesktop_portal::tests::match_string_follows_shorinniri_rules ... ok
+test dbus::freedesktop_portal::tests::restore_data_rejects_unknown_vendors_and_windows ... ok
+test dbus::freedesktop_portal::tests::restore_data_roundtrips ... ok
+test dbus::freedesktop_portal::tests::result_dict_signatures_match_the_protocol ... ok
+test dbus::freedesktop_portal::tests::select_options_parse_and_validate ... ok
+test dbus::gnome_shell::tests::converts_many_gnome_modifiers ... ok
+test dbus::gnome_shell::tests::converts_only_gnome_modifiers ... ok
+test dbus::gnome_shell::tests::converts_with_gnome_modifiers ... ok
+test dbus::gnome_shell::tests::converts_without_gnome_modifiers ... ok
+test dbus::gnome_shell::tests::creates_valid_keys ... ok
+test dbus::gnome_shell::tests::err_on_invalid_gnome_modifier ... ok
+test dbus::gnome_shell_screenshot::tests::file_uri_percent_encodes_path_bytes ... ok
+test dbus::kwin_screenshot2::tests::decoded_png_is_raw_rgba ... ok
+test dbus::kwin_screenshot2::tests::interface_exposes_screenshot2_methods ... ok
+test dbus::kwin_screenshot2::tests::metadata_reports_raw_rgba ... ok
+test dbus::kwin_screenshot2::tests::metadata_reports_window_id ... ok
+test dbus::kwin_screenshot2::tests::pixels_are_written_to_the_pipe ... ok
+test dbus::kwin_screenshot2::tests::private_bus_serves_raw_screenshot ... ok
+test dbus::mutter_display_config::tests::test_format_diagonal ... ok
+test dbus::mutter_screen_cast::tests::tokenless_sessions_are_unrestricted_but_token_sessions_are_not ... ok
+test dbus::niri_portal_screen_cast::tests::cancellation_matches_sender_and_handle_exactly_once ... ok
+test dbus::niri_portal_screen_cast::tests::cancellation_wins_over_an_uncommitted_picker_reply ... ok
+test dbus::niri_portal_screen_cast::tests::only_one_picker_request_can_be_pending ... ok
+test dbus::niri_portal_screen_cast::tests::picker_dictionary_signatures_match_the_protocol ... ok
+test dbus::niri_portal_screen_cast::tests::selection_tokens_are_sender_bound_and_one_use ... ok
+test dbus::niri_portal_screen_cast::tests::validates_picker_options ... ok
+test identity::tests::argv0_selects_the_identity ... ok
+test identity::tests::both_identities_keep_the_niri_socket_compatibility ... ok
+test input::axis_direction_tests::horizontal_main_axis_leaves_directions_alone ... ok
+test input::axis_direction_tests::vertical_main_axis_swaps_main_and_cross_families ... ok
+test input::axis_policy::tests::gesture_prefers_view_offset_respects_main_axis ... ok
+test input::axis_policy::tests::overview_wheel_target_respects_main_axis_and_shift ... ok
+test input::axis_policy::tests::split_view_workspace_deltas_respects_main_axis ... ok
+test input::tests::allow_when_locked_allows_the_whole_bind ... ok
+test input::tests::bind_allowed_during_screenshot_always_allows_a_both_bind_release ... ok
+test input::tests::bind_allowed_during_screenshot_requires_both_actions_of_a_both_bind ... ok
+test input::tests::bind_allowed_during_screenshot_requires_only_the_single_action ... ok
+test input::tests::bind_allowed_when_locked_always_allows_a_both_bind_release ... ok
+test input::tests::bind_allowed_when_locked_requires_both_actions_of_a_both_bind ... ok
+test input::tests::bind_allowed_when_locked_requires_only_the_single_action ... ok
+test input::tests::both_bind_release_recorded_while_unlocked_runs_while_locked ... ok
+test input::tests::comp_mod_handling ... ok
+test input::tests::grid_and_overview_hjkl_are_hardcoded_focus_binds ... ok
+test input::tests::grid_empty_click_is_left_for_lock_screen_and_compositor_uis ... ok
+test input::tests::grid_return_confirm_handles_overview_focus ... ok
+test input::tests::grid_without_a_matching_bind_falls_back_to_overview ... ok
+test input::tests::grid_workspace_wheel_is_fallback_only ... ok
+test input::tests::locked_both_bind_does_not_run_its_press_when_its_release_is_not_allowed ... ok
+test input::tests::magnifier_binds_take_precedence_only_while_they_apply ... ok
+test input::tests::middle_click_close_is_limited_to_grid_and_overview ... ok
+test input::tests::release_only_bind_allowed_while_locked_is_recorded_and_runs_while_locked ... ok
+test input::tests::release_only_bind_is_recorded_on_press_and_runs_on_release ... ok
+test input::tests::release_only_bind_not_allowed_while_locked_is_not_recorded_while_locked ... ok
+test ipc::client::tests::test_fmt_rounded ... ok
+test ipc::server::tests::batch_error_names_the_one_based_index_of_the_bad_action ... ok
+test ipc::server::tests::capabilities_report_the_compiled_modules ... ok
+test ipc::server::tests::relative_screenshot_path_is_rejected ... ok
+test ipc::server::tests::valid_action_passes_validation ... ok
+test layer::closing::vulkan_tests::vulkan_closing_layer_fades_and_respects_block_out ... ok
+test layer::tests::fade_is_skipped_when_disabled ... ok
+test layer::tests::fade_progresses_and_finishes ... ok
+test layer::tests::finished_fades_are_removed_from_the_closing_list ... ok
+test layout::axis::tests::main_cross_accessors_respect_axis ... ok
+test layout::axis::tests::main_cross_constructors_respect_axis ... ok
+test layout::axis::tests::map_main_and_cross_select_expected_branch ... ok
+test layout::carousel::tests::beyond_max_depth_is_none ... ok
+test layout::carousel::tests::center_slot_is_flat_and_undimmed ... ok
+test layout::carousel::tests::fractional_rotation_interpolates_between_slots ... ok
+test layout::carousel::tests::placement_is_continuous_across_center_at_partial_reveal ... ok
+test layout::carousel::tests::reveal_slides_side_panels_in_from_their_edge ... ok
+test layout::carousel::tests::ring_orders_by_physical_x_host_zero ... ok
+test layout::carousel::tests::ring_vertical_stack_degrades_by_y ... ok
+test layout::carousel::tests::side_slots_mirror_and_recede ... ok
+test layout::closing_window::vulkan_tests::vulkan_closing_window_draws_snapshot_texture ... ok
+test layout::focus_ring::inside_tests::egl_draw_inside_is_opt_in_and_tracks_focus ... ok
+test layout::focus_ring::tests::egl_decoration_files_reload_independently ... ok
+test layout::focus_ring::tests::egl_decoration_light_spills_onto_window_content ... ok
+test layout::focus_ring::tests::egl_rainbow_ripple_pixels ... ok
+test layout::focus_ring::tests::rainbow_ripple_state_and_damage ... ok
+test layout::scrolling::tests::large_fractional_strut ... ok
+test layout::scrolling::tests::working_area_starts_at_physical_pixel ... ok
+test layout::tab_indicator::tests::group_tabs_reserve_a_title_band_above_the_window ... ok
+test layout::tab_indicator::tests::single_tab_group_can_hide_its_indicator ... ok
+test layout::tab_indicator::tests::tab_count_change_grows_new_tab_in ... ok
+test layout::tab_indicator::tests::tab_count_change_is_instant_without_animation ... ok
+test layout::tests::activating_minimized_window_without_raising_does_nothing ... ok
+test layout::tests::active_output_change_rebases_ring ... ok
+test layout::tests::active_output_change_restores_stranded_pullback_zoom ... ok
+test layout::tests::add_and_remove_output ... ok
+test layout::tests::add_window_next_to_only_interactively_moved_without_outputs ... ok
+test layout::tests::animations::appear_group_indicator ... ok
+test layout::tests::animations::clientside_height_change_doesnt_animate ... ok
+test layout::tests::animations::clientside_height_change_during_another_y_anim ... ok
+test layout::tests::animations::drag_physics_follows_move_release_and_disable ... ok
+test layout::tests::animations::height_resize_and_back ... ok
+test layout::tests::animations::height_resize_and_back_during_another_y_anim ... ok
+test layout::tests::animations::height_resize_and_cancel ... ok
+test layout::tests::animations::height_resize_and_cancel_during_another_y_anim ... ok
+test layout::tests::animations::height_resize_animates_next_y ... ok
+test layout::tests::animations::height_resize_before_another_y_anim_then_back ... ok
+test layout::tests::animations::height_resize_before_another_y_anim_then_cancel ... ok
+test layout::tests::animations::height_resize_cancel_with_stationary_second_window ... ok
+test layout::tests::animations::move_window_into_and_out_of_group_down ... ok
+test layout::tests::animations::move_window_into_and_out_of_group_left ... ok
+test layout::tests::animations::move_window_into_and_out_of_group_right ... ok
+test layout::tests::animations::move_window_into_and_out_of_group_up ... ok
+test layout::tests::animations::move_window_to_new_workspace_above_follows_view ... ok
+test layout::tests::animations::move_window_to_new_workspace_below_follows_view ... ok
+test layout::tests::animations::move_window_to_new_workspace_below_without_focus ... ok
+test layout::tests::animations::unmaximizing_column_restores_screen_position ... ok
+test layout::tests::animations::width_resize_and_cancel ... ok
+test layout::tests::animations::width_resize_and_cancel_of_column_to_the_left ... ok
+test layout::tests::carousel_lens_false_while_rotation_is_zero ... ok
+test layout::tests::carousel_outputs_includes_host_and_reset_centers_on_active ... ok
+test layout::tests::carousel_reveal_tracks_zoom_threshold ... ok
+test layout::tests::change_output_scale_with_proportional_width ... ok
+test layout::tests::close_window_empty_ws_above_first ... ok
+test layout::tests::close_window_while_minimized ... ok
+test layout::tests::config_change_updates_cached_sizes ... ok
+test layout::tests::consolidated_mode_scopes_overview_to_active_output ... ok
+test layout::tests::cross_output_activation_refreshes_overview_state ... ok
+test layout::tests::custom_decoration_redraw_visibility ... ok
+test layout::tests::empty_workspaces_dont_move_back_to_original_output ... ok
+test layout::tests::expel_pending_left_from_fullscreen_tabbed_column ... ok
+test layout::tests::expel_tab_to_new_column ... ok
+test layout::tests::explicit_workspace_move_overrides_output_candidates ... ok
+test layout::tests::fixed_height_takes_max_non_auto_into_account ... ok
+test layout::tests::floating_focus_left_goes_to_the_window_alongside ... ok
+test layout::tests::floating_stays_above_focused_tiled_window_by_default ... ok
+test layout::tests::focus_floating_actions_bring_floating_windows_back_on_top ... ok
+test layout::tests::focus_follows_mouse_does_not_raise_tiled_window_above_floating ... ok
+test layout::tests::focus_jump_activates_window_on_settled_remote_output ... ok
+test layout::tests::focus_jump_is_noop_outside_carousel_lens ... ok
+test layout::tests::focus_jump_to_focused_uses_targets_active_window_skipping_uv ... ok
+test layout::tests::focus_next_and_prev_tab ... ok
+test layout::tests::focus_ring_moves_to_floating_and_back ... ok
+test layout::tests::focus_ring_shrinks_back_on_the_window_that_lost_focus ... ok
+test layout::tests::focused_tiled_window_goes_above_floating ... ok
+test layout::tests::focused_tiled_windows_stay_above_floating_in_focus_order ... ok
+test layout::tests::fullscreen::disable_tabbed_mode_in_fullscreen ... ok
+test layout::tests::fullscreen::fullscreen ... ok
+test layout::tests::fullscreen::fullscreen_to_windowed_fullscreen ... ok
+test layout::tests::fullscreen::interactive_move_restore_to_floating_animates_view_offset ... ok
+test layout::tests::fullscreen::interactive_move_unfullscreen_to_floating_stops_dnd_scroll ... ok
+test layout::tests::fullscreen::interactive_resize_on_pending_unfullscreen_column ... ok
+test layout::tests::fullscreen::move_pending_unfullscreen_window_out_of_active_column ... ok
+test layout::tests::fullscreen::move_unfocused_pending_unfullscreen_window_out_of_active_column ... ok
+test layout::tests::fullscreen::move_without_focus_of_fullscreen_window ... ok
+test layout::tests::fullscreen::one_window_in_column_becomes_weight_1_after_fullscreen ... ok
+test layout::tests::fullscreen::removing_only_fullscreen_tile_updates_view_offset ... ok
+test layout::tests::fullscreen::swap_without_focus_of_fullscreen_window ... ok
+test layout::tests::fullscreen::unfullscreen_of_tabbed_preserves_view_pos ... ok
+test layout::tests::fullscreen::unfullscreen_of_tabbed_via_change_to_normal_preserves_view_pos ... ok
+test layout::tests::fullscreen::unfullscreen_preserves_view_pos ... ok
+test layout::tests::fullscreen::unfullscreen_view_offset_not_reset_during_dnd_gesture ... ok
+test layout::tests::fullscreen::unfullscreen_view_offset_not_reset_during_gesture ... ok
+test layout::tests::fullscreen::unfullscreen_view_offset_not_reset_during_ongoing_gesture ... ok
+test layout::tests::fullscreen::unfullscreen_view_offset_not_reset_on_consume ... ok
+test layout::tests::fullscreen::unfullscreen_view_offset_not_reset_on_gesture ... ok
+test layout::tests::fullscreen::unfullscreen_view_offset_not_reset_on_quick_double_toggle ... ok
+test layout::tests::fullscreen::unfullscreen_view_offset_not_reset_on_removal ... ok
+test layout::tests::fullscreen::unfullscreen_view_offset_set_on_fullscreening_inactive_tile_in_column ... ok
+test layout::tests::fullscreen::unfullscreen_window_in_column ... ok
+test layout::tests::fullscreen::unfullscreen_with_large_border ... ok
+test layout::tests::fullscreen::windowed_fullscreen_to_fullscreen ... ok
+test layout::tests::grid_action_snapshots_visuals_before_activating_grid_focus ... ok
+test layout::tests::grid_action_while_rearranging_restarts_animation ... ok
+test layout::tests::grid_activating_a_window_moves_the_grid_focus ... ok
+test layout::tests::grid_activating_minimized_ignored_window_flies_it_back ... ok
+test layout::tests::grid_activation_of_existing_window_closes_grid ... ok
+test layout::tests::grid_activation_of_newly_added_window_keeps_grid_open ... ok
+test layout::tests::grid_all_monitors_false_cross_output_move_uses_target_monitor_grid_state ... ok
+test layout::tests::grid_all_monitors_false_toggles_only_focused_monitor ... ok
+test layout::tests::grid_all_monitors_turned_on_while_open_opens_everywhere ... ok
+test layout::tests::grid_click_minimized_window_does_not_jump_to_focused_scale ... ok
+test layout::tests::grid_close_after_focused_window_removal_refits_view ... ok
+test layout::tests::grid_close_after_moving_focused_window_to_workspace_refits_render_positions ... ok
+test layout::tests::grid_close_after_moving_focused_window_to_workspace_refits_view ... ok
+test layout::tests::grid_close_top_window_preserves_lower_tile_move_animation ... ok
+test layout::tests::grid_closing_column_left_of_focus_keeps_grid_focus ... ok
+test layout::tests::grid_closing_focused_first_column_focuses_right ... ok
+test layout::tests::grid_closing_focused_last_column_focuses_left ... ok
+test layout::tests::grid_closing_focused_middle_column_focuses_right ... ok
+test layout::tests::grid_closing_focused_minimized_cell_moves_focus_without_restoring ... ok
+test layout::tests::grid_closing_keeps_all_tabbed_items_visible ... ok
+test layout::tests::grid_closing_keeps_ignored_floating_window_active ... ok
+test layout::tests::grid_closing_last_window_keeps_empty_grid_open_for_close_animation ... ok
+test layout::tests::grid_closing_minimized_window_flies_back_while_fading ... ok
+test layout::tests::grid_closing_nonfocused_column_preserves_grid_focus ... ok
+test layout::tests::grid_closing_on_a_minimized_cell_restores_it ... ok
+test layout::tests::grid_closing_renders_fullscreen_tiling_above_other_grid_items ... ok
+test layout::tests::grid_closing_whole_column_uses_entry_rearrange ... ok
+test layout::tests::grid_closing_with_all_windows_minimized_restores_nothing ... ok
+test layout::tests::grid_column_focus_actions_move_the_grid_focus ... ok
+test layout::tests::grid_column_inserted_in_the_middle_doesnt_take_over_its_neighbours_cell ... ok
+test layout::tests::grid_column_tile_choice_follows_its_column ... ok
+test layout::tests::grid_column_to_tabs_starts_windows_from_previous_visual_positions ... ok
+test layout::tests::grid_column_width_targets_grid_focus ... ok
+test layout::tests::grid_confirm_matches_normal_focus_view_offset_at_edges ... ok
+test layout::tests::grid_confirming_column_tile_updates_grid_tile_focus_before_close_finishes ... ok
+test layout::tests::grid_confirming_on_another_workspace_switches_properly ... ok
+test layout::tests::grid_cross_workspace_move_uses_workspace_switch_animation_for_fly_in ... ok
+test layout::tests::grid_dragged_window_keeps_focus ... ok
+test layout::tests::grid_drop_far_from_every_cell_goes_beside_the_nearest_one ... ok
+test layout::tests::grid_drop_onto_minimized_cell_never_merges_into_it ... ok
+test layout::tests::grid_drop_onto_tabbed_minimized_cell_never_merges_into_it ... ok
+test layout::tests::grid_drop_position_uses_visual_cell_edges ... ok
+test layout::tests::grid_dropping_a_floating_window_moves_it_on_from_where_it_was_dropped ... ok
+test layout::tests::grid_expel_from_column_focuses_previous_tile_when_focused_tile_is_expelled ... ok
+test layout::tests::grid_extends_to_a_monitor_connected_while_open ... ok
+test layout::tests::grid_floating_only_windows_stay_in_their_rows ... ok
+test layout::tests::grid_focus_follows_its_window_when_the_grid_reflows ... ok
+test layout::tests::grid_focus_moves_real_focus_during_close_animation ... ok
+test layout::tests::grid_focus_navigation_works_during_close_animation ... ok
+test layout::tests::grid_focus_ring_follows_window_focus_ring_off ... ok
+test layout::tests::grid_focus_ring_grow_shrinks_the_old_ring ... ok
+test layout::tests::grid_focus_ring_slide_and_none_keep_one_ring ... ok
+test layout::tests::grid_focus_window_down_or_output_navigates_focused_column_tile ... ok
+test layout::tests::grid_focus_window_or_workspace_down_prefers_grid_then_workspace ... ok
+test layout::tests::grid_full_width_targets_grid_focus ... ok
+test layout::tests::grid_fullscreen_and_maximize_target_grid_focus ... ok
+test layout::tests::grid_gesture_closes_an_open_grid ... ok
+test layout::tests::grid_gesture_opens_the_grid_as_far_as_the_fingers_go ... ok
+test layout::tests::grid_gesture_stops_at_closed_and_at_open ... ok
+test layout::tests::grid_gesture_that_turns_back_keeps_the_grid_open ... ok
+test layout::tests::grid_gesture_that_turns_back_leaves_the_grid_closed ... ok
+test layout::tests::grid_grab_minimized_window_restores_it ... ok
+test layout::tests::grid_ignores_floating_windows_with_rule ... ok
+test layout::tests::grid_implicit_window_height_targets_grid_focus ... ok
+test layout::tests::grid_implicit_window_width_targets_grid_focus ... ok
+test layout::tests::grid_includes_floating_windows_without_ignore_rule ... ok
+test layout::tests::grid_insert_hint_area_uses_grid_visual_coordinates ... ok
+test layout::tests::grid_interactive_insert_preserves_pushed_tile_move_animation ... ok
+test layout::tests::grid_interactive_move_keeps_visual_scale_and_can_merge ... ok
+test layout::tests::grid_interactive_move_starts_with_small_drag ... ok
+test layout::tests::grid_layout_is_sound_for_many_shapes ... ok
+test layout::tests::grid_layout_keeps_floating_windows_on_their_side_of_the_screen ... ok
+test layout::tests::grid_layout_keeps_its_scale_for_small_changes_while_open ... ok
+test layout::tests::grid_layout_keeps_strip_order_and_tabs_together ... ok
+test layout::tests::grid_layout_puts_floating_windows_into_the_gap_of_a_short_row ... ok
+test layout::tests::grid_merge_insert_computes_final_targets_immediately ... ok
+test layout::tests::grid_merge_starts_windows_from_previous_visual_positions ... ok
+test layout::tests::grid_minimizing_leaves_the_grid_focus_alone ... ok
+test layout::tests::grid_mode_applies_to_workspace_that_gets_first_window ... ok
+test layout::tests::grid_move_column_at_edge_repeat_does_not_jump_midflight ... ok
+test layout::tests::grid_move_column_down_to_occupied_workspace_focuses_moved_window ... ok
+test layout::tests::grid_move_column_left_steps_over_minimized_cell ... ok
+test layout::tests::grid_move_column_moves_tabbed_column_as_group ... ok
+test layout::tests::grid_move_column_reversed_midflight_keeps_visual_continuity ... ok
+test layout::tests::grid_move_column_right_steps_over_minimized_cell ... ok
+test layout::tests::grid_move_column_to_first_and_index_count_minimized_cells ... ok
+test layout::tests::grid_move_column_to_occupied_output_focuses_moved_window ... ok
+test layout::tests::grid_move_column_to_occupied_workspace_by_index_focuses_moved_window ... ok
+test layout::tests::grid_move_column_to_workspace_flies_in_from_source_cells ... ok
+test layout::tests::grid_move_column_triple_reversal_keeps_visual_continuity ... ok
+test layout::tests::grid_move_column_up_to_occupied_workspace_focuses_moved_window ... ok
+test layout::tests::grid_move_to_workspace_by_window_id_moves_it ... ok
+test layout::tests::grid_move_to_workspace_that_goes_nowhere_keeps_minimized_cell ... ok
+test layout::tests::grid_move_window_at_edge_repeat_does_not_jump_midflight ... ok
+test layout::tests::grid_move_window_down_reorders_focused_tab_only ... ok
+test layout::tests::grid_move_window_down_twice_midflight_keeps_visual_continuity ... ok
+test layout::tests::grid_move_window_reversed_midflight_keeps_visual_continuity ... ok
+test layout::tests::grid_move_window_reversed_midflight_keeps_visual_continuity_from_empty_source ... ok
+test layout::tests::grid_move_window_to_workspace_flies_in_from_source_cell ... ok
+test layout::tests::grid_move_window_to_workspace_keeps_source_grid_open ... ok
+test layout::tests::grid_move_window_up_preserves_tile_move_animation ... ok
+test layout::tests::grid_move_window_up_reorders_focused_column_tile ... ok
+test layout::tests::grid_move_window_within_column_does_not_rearrange_unchanged_entries ... ok
+test layout::tests::grid_moves_a_focused_ignored_window_like_without_the_grid ... ok
+test layout::tests::grid_moving_minimized_cell_keeps_it_minimized ... ok
+test layout::tests::grid_navigation_does_not_activate_window_until_confirmed ... ok
+test layout::tests::grid_new_column_insert_hint_does_not_span_wrapped_rows ... ok
+test layout::tests::grid_noop_action_preserves_ongoing_window_transitions ... ok
+test layout::tests::grid_opens_again_the_way_it_closed ... ok
+test layout::tests::grid_or_monitor_focus_actions_cross_to_the_other_monitor_at_the_edge ... ok
+test layout::tests::grid_overview_does_not_upscale_mixed_floating_window ... ok
+test layout::tests::grid_overview_does_not_upscale_single_floating_window ... ok
+test layout::tests::grid_overview_fill_scale_makes_padding_visual ... ok
+test layout::tests::grid_overview_fullscreen_preview_is_larger_than_normal_column ... ok
+test layout::tests::grid_overview_keeps_window_sizes_in_proportion ... ok
+test layout::tests::grid_overview_packs_visual_gap_with_fullscreen ... ok
+test layout::tests::grid_overview_picks_up_config_reloads ... ok
+test layout::tests::grid_overview_preserves_fullscreen ... ok
+test layout::tests::grid_overview_preserves_maximized ... ok
+test layout::tests::grid_passive_recompute_preserves_sources_for_unchanged_targets ... ok
+test layout::tests::grid_passive_recompute_when_idle_does_not_start_rearrange_animation ... ok
+test layout::tests::grid_passive_recompute_while_opening_preserves_visual_position ... ok
+test layout::tests::grid_recompute_while_rearranging_does_not_restart_animation ... ok
+test layout::tests::grid_recomputes_after_window_communicate_while_open ... ok
+test layout::tests::grid_reflows_when_a_window_goes_fullscreen_out_of_its_column ... ok
+test layout::tests::grid_reopen_mid_close_continues_from_current_visual ... ok
+test layout::tests::grid_reopened_while_closing_starts_from_the_current_state ... ok
+test layout::tests::grid_restore_does_not_leave_strip_move_animations ... ok
+test layout::tests::grid_restoring_ignored_window_in_place_keeps_its_cell ... ok
+test layout::tests::grid_retarget_during_spring_overshoot_doesnt_jump ... ok
+test layout::tests::grid_set_column_display_normal_refreshes_grid_items ... ok
+test layout::tests::grid_shows_minimized_ignored_window_as_a_minimized_cell ... ok
+test layout::tests::grid_spreads_floating_windows_that_opened_on_top_of_each_other ... ok
+test layout::tests::grid_state_survives_unplugging_the_monitor ... ok
+test layout::tests::grid_stays_open_on_workspace_switch ... ok
+test layout::tests::grid_stays_open_when_window_is_added ... ok
+test layout::tests::grid_tab_cells_get_tab_indicators ... ok
+test layout::tests::grid_tab_indicator_folds_away_when_tab_leaves ... ok
+test layout::tests::grid_tabs_to_column_starts_windows_from_previous_visual_positions ... ok
+test layout::tests::grid_toggle_applies_to_all_monitors_by_default ... ok
+test layout::tests::grid_toggle_column_tabbed_display_refreshes_grid_items ... ok
+test layout::tests::grid_unfocused_new_window_keeps_grid_selection ... ok
+test layout::tests::grid_unminimize_in_place_keeps_the_grid_open_and_focused ... ok
+test layout::tests::grid_up_from_a_centered_last_row_goes_to_the_cell_above_it ... ok
+test layout::tests::grid_width_actions_during_drag_do_nothing ... ok
+test layout::tests::grid_window_moved_to_another_monitor_gets_a_cell_there ... ok
+test layout::tests::grid_window_scope_is_limited_to_open_grid_workspace ... ok
+test layout::tests::grid_with_a_gap_too_large_keeps_positive_sizes ... ok
+test layout::tests::grid_workspace_moved_between_monitors_takes_their_grid_state ... ok
+test layout::tests::grid_wraps_windows_opened_while_it_was_closed ... ok
+test layout::tests::grid_wraps_windows_opening_while_it_shows ... ok
+test layout::tests::group_and_ungroup_tile ... ok
+test layout::tests::interactive_move_drop_on_other_output_during_animation ... ok
+test layout::tests::interactive_move_from_workspace_with_layout_config ... ok
+test layout::tests::interactive_move_keeps_full_width_column ... ok
+test layout::tests::interactive_move_maximized_into_column_becomes_normal ... ok
+test layout::tests::interactive_move_maximized_into_new_column_stays_maximized ... ok
+test layout::tests::interactive_move_onto_empty_output ... ok
+test layout::tests::interactive_move_onto_empty_output_ewaf ... ok
+test layout::tests::interactive_move_onto_first_empty_workspace ... ok
+test layout::tests::interactive_move_onto_last_workspace ... ok
+test layout::tests::interactive_move_toggle_floating_ends_dnd_gesture ... ok
+test layout::tests::interactive_move_window_proportional_to_output_with_different_size ... ok
+test layout::tests::interactive_resize_to_negative ... ok
+test layout::tests::large_max_size ... ok
+test layout::tests::large_negative_height_change ... ok
+test layout::tests::lens_recenters_when_target_leaves_ring ... ok
+test layout::tests::lens_routes_workspace_switch_to_remote_monitor ... ok
+test layout::tests::lit_decoration_redraw_visibility ... ok
+test layout::tests::minimize_floating_window_roundtrip ... ok
+test layout::tests::minimize_focused_window_moves_focus ... ok
+test layout::tests::minimize_from_tabbed_column_restores_into_it ... ok
+test layout::tests::minimize_fullscreen_window_roundtrip ... ok
+test layout::tests::minimize_restores_to_original_position ... ok
+test layout::tests::minimized_window_moved_away_while_the_grid_closes_shows_at_once ... ok
+test layout::tests::move_column_fixed_to_output_with_different_size ... ok
+test layout::tests::move_column_fixed_to_workspace_with_different_area ... ok
+test layout::tests::move_column_left_skips_minimized_outside_grid ... ok
+test layout::tests::move_column_proportional_to_output_with_different_size ... ok
+test layout::tests::move_column_proportional_to_workspace_with_different_area ... ok
+test layout::tests::move_column_to_new_workspace_below_and_above ... ok
+test layout::tests::move_column_to_workspace_down_focus_false_on_floating_window ... ok
+test layout::tests::move_column_to_workspace_focus_false_on_floating_window ... ok
+test layout::tests::move_column_to_workspace_maximize_and_fullscreen ... ok
+test layout::tests::move_column_to_workspace_unfocused_with_multiple_monitors ... ok
+test layout::tests::move_to_workspace_by_idx_does_not_leave_empty_workspaces ... ok
+test layout::tests::move_window_fixed_to_output_with_different_size ... ok
+test layout::tests::move_window_fixed_to_workspace_with_different_area ... ok
+test layout::tests::move_window_into_and_out_of_group ... ok
+test layout::tests::move_window_proportional_to_output_with_different_size ... ok
+test layout::tests::move_window_proportional_to_workspace_with_different_area ... ok
+test layout::tests::move_window_to_different_output ... ok
+test layout::tests::move_window_to_empty_workspace_above_first ... ok
+test layout::tests::move_window_to_new_workspace_below_and_above ... ok
+test layout::tests::move_window_to_new_workspace_below_reference ... ok
+test layout::tests::move_window_to_new_workspace_on_other_output ... ok
+test layout::tests::move_window_to_new_workspace_with_empty_workspace_above_first ... ok
+test layout::tests::move_window_to_workspace_maximize_and_fullscreen ... ok
+test layout::tests::move_window_to_workspace_with_different_active_output ... ok
+test layout::tests::move_window_without_focus_during_tabbed_anim ... ok
+test layout::tests::move_workspace_to_output ... ok
+test layout::tests::move_workspace_to_output_with_different_size ... ok
+test layout::tests::move_workspace_to_same_monitor_doesnt_reorder ... ok
+test layout::tests::named_workspace_to_output ... ok
+test layout::tests::named_workspace_to_output_ewaf ... ok
+test layout::tests::named_workspaces_dont_update_original_output_on_adding_window ... ok
+test layout::tests::new_window_joins_active_group ... ok
+test layout::tests::one_window_in_column_becomes_weight_1 ... ok
+test layout::tests::open_right_of_on_different_workspace ... ok
+test layout::tests::open_right_of_on_different_workspace_ewaf ... ok
+test layout::tests::operations_dont_panic ... ok
+test layout::tests::operations_from_starting_state_dont_panic ... ok
+test layout::tests::output_active_workspace_is_preserved ... ok
+test layout::tests::output_active_workspace_is_preserved_with_other_outputs ... ok
+test layout::tests::output_removal_recenters_ring ... ok
+test layout::tests::overview_close_preserves_grid_mode ... ok
+test layout::tests::overview_close_snaps_carousel_rotation_home ... ok
+test layout::tests::overview_grid_close_after_moving_focused_window_to_workspace_refits_source_workspace ... ok
+test layout::tests::overview_grid_close_commits_grid_focus_and_keeps_overview_open ... ok
+test layout::tests::overview_grid_confirm_closes_overview_and_grid ... ok
+test layout::tests::preset_column_width_fixed_correct_with_border ... ok
+test layout::tests::preset_column_width_matches_for_new_window ... ok
+test layout::tests::preset_column_width_reset_after_set_width ... ok
+test layout::tests::preset_height_change_removes_preset ... ok
+test layout::tests::primary_active_workspace_idx_not_updated_on_output_add ... ok
+test layout::tests::pullback_cancelled_by_active_monitor_change ... ok
+test layout::tests::pullback_cancelled_by_cross_output_window_activation ... ok
+test layout::tests::pullback_cancelled_by_overview_close ... ok
+test layout::tests::pullback_cancelled_by_user_zoom ... ok
+test layout::tests::pullback_rerequest_during_zoom_in_rotates_again ... ok
+test layout::tests::pullback_runs_three_phases ... ok
+test layout::tests::pullback_skipped_when_assembled ... ok
+test layout::tests::rainbow_ripple_redraw_visibility ... ok
+test layout::tests::random_operations_dont_panic ... ok
+test layout::tests::reconnect_output_after_empty_workspace_placeholder ... ok
+test layout::tests::removing_active_middle_column_focuses_right_refill ... ok
+test layout::tests::removing_active_middle_column_refits_view_to_surviving_columns ... ok
+test layout::tests::removing_active_middle_column_uses_window_movement_for_left_refill ... ok
+test layout::tests::removing_active_output_refreshes_overview_state ... ok
+test layout::tests::removing_all_outputs_preserves_empty_named_workspaces ... ok
+test layout::tests::removing_output_must_keep_empty_focus_on_primary ... ok
+test layout::tests::removing_rightmost_column_preserves_centering_mode ... ok
+test layout::tests::removing_rightmost_column_refills_view_after_focus_change ... ok
+test layout::tests::removing_rightmost_columns_refills_view_repeatedly ... ok
+test layout::tests::removing_window_above_preserves_focused_window ... ok
+test layout::tests::reset_carousel_center_noop_when_active_not_in_set ... ok
+test layout::tests::restore_to_floating_persists_across_fullscreen_maximize ... ok
+test layout::tests::rotate_carousel_single_output_is_noop ... ok
+test layout::tests::rotate_carousel_wraps_over_ring_positions ... ok
+test layout::tests::rotate_noop_single_output ... ok
+test layout::tests::set_first_workspace_name ... ok
+test layout::tests::set_first_workspace_name_ewaf ... ok
+test layout::tests::set_height_fixed_negative ... ok
+test layout::tests::set_last_workspace_name ... ok
+test layout::tests::set_width_fixed_negative ... ok
+test layout::tests::set_window_height_recomputes_to_auto ... ok
+test layout::tests::stacking_activate_brings_up_descendants ... ok
+test layout::tests::stacking_add_parent_brings_up_child ... ok
+test layout::tests::stacking_add_parent_brings_up_descendants ... ok
+test layout::tests::stacking_set_parent_brings_up_child ... ok
+test layout::tests::start_interactive_move_then_remove_window ... ok
+test layout::tests::sticky_center_actions_target_sticky_window ... ok
+test layout::tests::sticky_focus_switches_between_tiling_and_sticky ... ok
+test layout::tests::swap_without_focus_keeps_wide_window_in_view ... ok
+test layout::tests::switch_ewaf_off ... ok
+test layout::tests::switch_ewaf_on ... ok
+test layout::tests::tabbed_column_flattens_groups ... ok
+test layout::tests::tabs_with_different_border ... ok
+test layout::tests::toggle_window_floating_switches_the_focused_cell_in_the_grid ... ok
+test layout::tests::unmaximize_during_fullscreen_does_not_float ... ok
+test layout::tests::unminimize_last_restores_most_recent ... ok
+test layout::tests::updating_config_doesnt_change_proportional_width ... ok
+test layout::tests::vertical_grid_is_the_transpose_of_the_horizontal_grid ... ok
+test layout::tests::vertical_main_axis_places_columns_vertically ... ok
+test layout::tests::vertical_main_axis_stacks_workspaces_along_the_cross_axis ... ok
+test layout::tests::window_closed_on_previous_workspace ... ok
+test layout::tests::window_restored_as_the_grid_closes_doesnt_fade_out ... ok
+test layout::tests::windows_on_other_workspaces_remain_activated ... ok
+test layout::tests::workspace_cleanup_during_switch ... ok
+test layout::tests::workspace_output_fallback_promotes_preferred_in_reverse_connection_order ... ok
+test layout::tests::workspace_output_preferred_removal_uses_fallback ... ok
+test layout::tests::workspace_output_without_match_stays_on_default_output ... ok
+test layout::tests::workspace_render_geo_at_fractional_scale ... ok
+test layout::tests::workspace_transfer_during_switch ... ok
+test layout::tests::workspace_transfer_during_switch_from_last ... ok
+test layout::tests::workspace_transfer_during_switch_gets_cleaned_up ... ok
+test layout::tests::workspace_with_only_minimized_windows_survives ... ok
+test layout::tests::workspaces_update_original_output_on_moving_to_same_monitor ... ok
+test layout::tests::workspaces_update_original_output_on_moving_to_same_output ... ok
+test layout::tests::zoom_target_unclamped_without_consolidated_carousel ... ok
+test layout::tile::vulkan_tests::vulkan_opening_animation_bakes_without_gles ... ok
+test layout::tile::vulkan_tests::vulkan_tile_alpha_fade_bakes_and_draws_with_alpha ... ok
+test layout::tile::vulkan_tests::vulkan_tile_snapshot_bake_reads_back_contents ... ok
+test niri::magnifier_tests::move_step_is_the_same_share_of_the_view_at_any_zoom ... ok
+test niri::screen_cast_picker_preview_tests::picker_is_visible_to_outputs_and_normal_captures_only ... ok
+test niri::screen_cast_picker_preview_tests::preview_bounds_keep_the_source_output_origin_and_scale ... ok
+test niri::shader_throttle_tests::at_or_past_interval_is_due ... ok
+test niri::shader_throttle_tests::clock_going_backwards_does_not_panic ... ok
+test niri::shader_throttle_tests::first_frame_is_due ... ok
+test niri::shader_throttle_tests::within_interval_waits_for_remaining ... ok
+test niri::tearing_tests::content_types_allow_tearing_independently_of_the_bool ... ok
+test niri::tearing_tests::explicit_rules_win_over_content_type ... ok
+test output_shader::tests::clear_stale_preset_clears_and_reports_a_vanished_preset ... ok
+test output_shader::tests::clear_stale_preset_does_not_touch_disabled ... ok
+test output_shader::tests::clear_stale_preset_keeps_a_preset_that_still_exists ... ok
+test output_shader::tests::clear_stale_preset_leaves_none_untouched ... ok
+test output_shader::tests::cycle_reenables_a_disabled_shader ... ok
+test output_shader::tests::cycle_restarts_when_the_selected_preset_vanished ... ok
+test output_shader::tests::cycle_walks_default_then_presets_then_back ... ok
+test output_shader::tests::cycle_with_no_presets_configured_is_a_no_op_on_selection ... ok
+test output_shader::tests::toggle_flips_disabled_and_keeps_preset ... ok
+test render_helpers::blend::tests::content_color_classification ... ok
+test render_helpers::blend::tests::post_blend_linear_transform_drops_encode_and_normalizes ... ok
+test render_helpers::blend::tests::pq_passthrough_follows_reference_luminance ... ok
+test render_helpers::blend::tests::scanout_transforms_mirror_the_shaders ... ok
+test render_helpers::blend::tests::srgb_to_linear_encoder_matches_exact_conversion ... ok
+test render_helpers::blend::tests::srgb_to_pq_encoder_matches_exact_encode ... ok
+test render_helpers::blend::tests::srgb_to_pq_reference_values ... ok
+test render_helpers::blend::tests::tone_mapped_content_is_denied_scanout ... ok
+test render_helpers::blend::tests::tone_mapping_follows_the_scaled_peak ... ok
+test render_helpers::blend::tests::tonemap_curve_hits_the_output_range ... ok
+test render_helpers::blend::vulkan_tests::vulkan_content_override_and_sdr_capture ... ok
+test render_helpers::blend::vulkan_tests::vulkan_hdr_frame_encodes_sdr_content ... ok
+test render_helpers::blur_vulkan::vulkan_tests::vulkan_blur_ladder_mixes_a_hard_edge ... ok
+test render_helpers::capture::vulkan_tests::capture_then_global_shader_pass_reads_back ... ok
+test render_helpers::capture::vulkan_tests::captures_a_framebuffer_region_into_a_vulkan_texture ... ok
+test render_helpers::capture_tests::vulkan_full_output_capture_readback ... ok
+test render_helpers::capture_tests::vulkan_output_capture_into_client_shaped_shm ... ok
+test render_helpers::capture_tests::vulkan_region_and_window_capture_offsets ... ok
+test render_helpers::capture_tests::vulkan_region_capture_readback ... ok
+test render_helpers::capture_tests::vulkan_screencast_frame_generation ... ok
+test render_helpers::colorimetry::tests::round_trip_is_identity ... ok
+test render_helpers::colorimetry::tests::same_primaries_is_identity ... ok
+test render_helpers::colorimetry::tests::srgb_to_bt2020_matches_the_shader_constants ... ok
+test render_helpers::colorimetry::tests::white_maps_to_white ... ok
+test render_helpers::decoration_light::vulkan_tests::vulkan_decoration_light_blurs_emission_and_composites ... ok
+test render_helpers::decoration_light::vulkan_tests::vulkan_decoration_light_renders_focus_ring_emission ... ok
+test render_helpers::drag_physics::tests::egl_drag_physics_renders_padded_live_texture ... ok
+test render_helpers::effect_buffer::vulkan_tests::vulkan_effect_buffer_bakes_and_reads_back ... ok
+test render_helpers::effect_buffer::vulkan_tests::vulkan_effect_buffer_blur_mixes_a_hard_edge ... ok
+test render_helpers::framebuffer_effect::vulkan_tests::vulkan_framebuffer_blur_composites_a_mixed_pixel ... ok
+test render_helpers::framebuffer_effect::vulkan_tests::vulkan_liquid_glass_uniforms_change_the_composite ... ok
+test render_helpers::framebuffer_effect::vulkan_tests::vulkan_popup_background_effect_draws_blur ... ok
+test render_helpers::global_shader_element::vulkan_tests::global_element_vulkan_two_pass_chain_reads_back ... ok
+test render_helpers::offscreen::vulkan_tests::vulkan_offscreen_buffer_renders_and_reads_back ... ok
+test render_helpers::offscreen::vulkan_tests::vulkan_panel_bake_then_draw_samples_baked_texture ... ok
+test render_helpers::overview_rescale::tests::odd_sized_adjacent_rects_share_scaled_endpoints ... ok
+test render_helpers::panel_quad::tests::degenerate_quad_is_none ... ok
+test render_helpers::panel_quad::tests::homography_maps_unit_corners_to_quad ... ok
+test render_helpers::panel_quad::tests::inverse_round_trips ... ok
+test render_helpers::panel_quad::tests::point_in_quad_uv_center_of_flat_quad_is_half_half ... ok
+test render_helpers::panel_quad::tests::point_in_quad_uv_outside_is_none ... ok
+test render_helpers::panel_quad::tests::point_in_quad_uv_tilted_corner_round_trips ... ok
+test render_helpers::panel_quad::tests::positive_yaw_recedes_right_edge ... ok
+test render_helpers::panel_quad::tests::sampling_matrix_maps_bbox_corners_to_uv ... ok
+test render_helpers::panel_quad::tests::zero_yaw_is_flat_rect ... ok
+test render_helpers::resize::vulkan_tests::vulkan_resize_draw_samples_prev_and_next ... ok
+test render_helpers::scoped_shader_element::vulkan_tests::scoped_element_vulkan_pass_reads_back ... ok
+test render_helpers::shader_element::vulkan_tests::vulkan_textured_shader_element_samples_its_texture ... ok
+test render_helpers::shaders::tests::vulkan_border_and_shadow_shaders_compile ... ok
+test render_helpers::shaders::tests::vulkan_offscreen_capture_and_custom_draw ... ok
+test render_helpers::snapshot::vulkan_tests::vulkan_snapshot_bake_reads_back_contents ... ok
+test render_helpers::vulkan::tests::auto_stays_on_gles_and_reports_vulkan_availability ... ok
+test render_helpers::vulkan::tests::auto_without_vulkan_has_no_fallback_noise ... ok
+test render_helpers::vulkan::tests::gles_preference_is_kept_without_fallback ... ok
+test render_helpers::vulkan::tests::parses_renderer_preference ... ok
+test render_helpers::vulkan::tests::plan_serializes_for_check_vulkan ... ok
+test render_helpers::vulkan::tests::probe_never_panics_without_a_gpu ... ok
+test render_helpers::vulkan::tests::requested_vulkan_with_device_selects_vulkan ... ok
+test render_helpers::vulkan::tests::requested_vulkan_with_driver_error_reports_it ... ok
+test render_helpers::vulkan::tests::requested_vulkan_without_device_falls_back_with_reason ... ok
+test render_helpers::xray::vulkan_tests::vulkan_xray_backdrop_blurs_and_applies_the_alpha_mask ... ok
+test screencasting::pw_utils::tests::shm_layout_uses_spa_representable_dimensions ... ok
+test tests::animations::closing_window_stays_in_place_during_left_refill ... ok
+test tests::animations::closing_windows_stay_in_place_during_rightmost_refill ... ok
+test tests::animations::egl_clientside_height_change_doesnt_animate ... ok
+test tests::animations::egl_height_resize_animates_next_y ... ok
+test tests::binds::activating_the_inhibitor_keeps_an_armed_release_bind ... ok
+test tests::binds::armed_modifier_release_runs_after_the_inhibitor_activates ... ok
+test tests::binds::combos ... ok
+test tests::binds::cooldown_applies_to_press_action_only ... ok
+test tests::binds::cooldown_applies_to_release_action_of_release_only_bind ... ok
+test tests::binds::cooldown_only_skips_the_action ... ok
+test tests::binds::cooldown_skips_whole_bind ... ok
+test tests::binds::deactivating_the_inhibitor_does_not_arm_a_release_bind_retroactively ... ok
+test tests::binds::egl_release_action_runs_when_press_opens_screenshot_ui ... ok
+test tests::binds::generic_modifier_press_release ... ok
+test tests::binds::inhibiting ... ok
+test tests::binds::inhibiting_a_modifier_press_still_forwards_it ... ok
+test tests::binds::inhibiting_release_binds ... ok
+test tests::binds::layouts ... ok
+test tests::binds::mod_key_press_and_release_bind ... ok
+test tests::binds::mod_key_press_and_release_bind_focus_change ... ok
+test tests::binds::mod_key_trigger_with_own_modifier ... ok
+test tests::binds::modifier_key_and_keysym_triggers ... ok
+test tests::binds::modifier_key_trigger_binds ... ok
+test tests::binds::mouse_button_press_cancels_release_only_key_bind ... ok
+test tests::binds::mru_close_forwards_key_release_without_bind ... ok
+test tests::binds::mru_ignores_generic_modifier_binds ... ok
+test tests::binds::multiple_actions_in_one_bind_run_in_order ... ok
+test tests::binds::multiple_actions_per_press_and_release_section ... ok
+test tests::binds::other_input_cancels_release_only_mouse_bind ... ok
+test tests::binds::pass_through ... ok
+test tests::binds::press_and_release_binds ... ok
+test tests::binds::redundant_modifier_binds ... ok
+test tests::binds::release_bind_on_modifier_key ... ok
+test tests::binds::release_bind_requires_matching_modifiers_on_press ... ok
+test tests::binds::release_bind_runs_when_mru_closes ... ok
+test tests::binds::release_binds ... ok
+test tests::binds::release_binds_run_after_the_inhibitor_is_gone ... ok
+test tests::binds::scroll_cancels_release_only_key_bind ... ok
+test tests::binds::vt_switch_runs_release_actions_of_held_binds ... ok
+test tests::carousel::carousel_click_moves_pointer_to_selected_output ... ok
+test tests::carousel::carousel_confirmation_moves_pointer_to_selected_output ... ok
+test tests::carousel::carousel_enter_moves_pointer_to_selected_output ... ok
+test tests::carousel::carousel_miss_does_not_move_pointer_or_close_overview ... ok
+test tests::color_management::create_parametric_hdr_description_like_mpv ... ok
+test tests::color_management::custom_primaries_description ... ok
+test tests::color_management::extended_target_volume_roundtrip ... ok
+test tests::color_management::feedback_preferred_defaults_to_srgb ... ok
+test tests::color_management::feedback_preferred_is_pq_with_mode_on ... ok
+test tests::color_management::global_advertised_to_new_clients_after_reload ... ok
+test tests::color_management::global_is_advertised_and_bound ... ok
+test tests::color_management::global_not_advertised_without_hdr_config ... ok
+test tests::color_management::hdr_description_on_subsurface_engages ... ok
+test tests::color_management::hdr_output_description_reports_mastering_volume ... ok
+test tests::color_management::output_description_luminances_satisfy_wine_hdr_check ... ok
+test tests::color_management::preferred_identities_are_stable ... ok
+test tests::color_management::probe_output_image_description_like_wayland_info ... ok
+test tests::color_management::windows_bt2100_engages_hdr ... ok
+test tests::color_management::windows_scrgb_engages_hdr ... ok
+test tests::commit_timing::future_timestamp_holds_commit ... ok
+test tests::commit_timing::global_is_advertised_and_bound ... ok
+test tests::commit_timing::past_timestamp_commit_applies ... ok
+test tests::confine_mouse::focused_floating_window_lets_pointer_leave ... ok
+test tests::confine_mouse::focusing_another_column_lets_pointer_leave ... ok
+test tests::confine_mouse::fullscreen_window_action_confines_too ... ok
+test tests::confine_mouse::grid_overview_lets_pointer_leave ... ok
+test tests::confine_mouse::not_fullscreen_lets_pointer_leave ... ok
+test tests::confine_mouse::overview_lets_pointer_leave ... ok
+test tests::confine_mouse::setting_off_lets_pointer_leave ... ok
+test tests::confine_mouse::stays_on_fullscreen_output ... ok
+test tests::confine_mouse::unfocused_fullscreen_output_lets_pointer_leave ... ok
+test tests::confine_mouse::unfullscreen_lets_pointer_leave ... ok
+test tests::confine_mouse::windowed_fullscreen_lets_pointer_leave ... ok
+test tests::floating::floating_doesnt_store_fullscreen_size ... ok
+test tests::floating::floating_doesnt_store_maximized_size ... ok
+test tests::floating::floating_respects_non_fixed_min_max_rule ... ok
+test tests::floating::interactive_move_keeps_fullscreen_and_restore_to_floating ... ok
+test tests::floating::interactive_move_keeps_maximized_and_restore_to_floating ... ok
+test tests::floating::interactive_move_restores_floating_size_when_set_to_floating ... ok
+test tests::floating::moving_across_workspaces_doesnt_cancel_resize ... ok
+test tests::floating::moving_to_floating_doesnt_cancel_resize ... ok
+test tests::floating::repeated_size_request ... ok
+test tests::floating::resize_during_interactive_move_propagates_to_floating ... ok
+test tests::floating::resize_in_steps ... ok
+test tests::floating::resize_to_different_size ... ok
+test tests::floating::resize_to_different_then_same ... ok
+test tests::floating::resize_to_same_size ... ok
+test tests::floating::restore_floating_size ... ok
+test tests::floating::set_window_height_uses_current_width ... ok
+test tests::floating::set_window_width_uses_current_height ... ok
+test tests::floating::state_change_doesnt_break_use_window_size ... ok
+test tests::floating::unfocus_preserves_current_size ... ok
+test tests::floating::unfullscreen_to_floating_doesnt_send_extra_configure ... ok
+test tests::floating::unfullscreen_to_same_size_floating ... ok
+test tests::floating::unfullscreen_to_same_size_same_bounds_floating ... ok
+test tests::floating::unfullscreen_to_same_size_windowed_fullscreen_floating ... ok
+test tests::floating::unmap_from_floating ... ok
+test tests::floating::unmaximize_to_floating_doesnt_send_extra_configure ... ok
+test tests::floating::unmaximize_to_same_size_floating ... ok
+test tests::floating::unmaximize_to_same_size_same_bounds_floating ... ok
+test tests::floating::unmaximize_to_same_size_windowed_fullscreen_floating ... ok
+test tests::fullscreen::fullscreen_max_size ... ok
+test tests::fullscreen::fullscreen_min_size ... ok
+test tests::fullscreen::interactive_move_keeps_fullscreen ... ok
+test tests::fullscreen::interactive_move_keeps_fullscreen_over_maximized ... ok
+test tests::fullscreen::interactive_move_keeps_maximized ... ok
+test tests::fullscreen::interactive_move_keeps_windowed_fullscreen ... ok
+test tests::fullscreen::maximized_max_size ... ok
+test tests::fullscreen::maximized_min_size ... ok
+test tests::fullscreen::unfullscreen_before_fullscreen_ack_doesnt_prevent_view_offset_save_restore ... ok
+test tests::fullscreen::windowed_fullscreen ... ok
+test tests::fullscreen::windowed_fullscreen_chain ... ok
+test tests::grid_actions::by_id_actions_in_grid_leave_the_grid_alone ... ok
+test tests::grid_actions::expand_column_in_grid_expands_the_selected_column ... ok
+test tests::grid_actions::hovering_grid_cells_does_not_focus_them ... ok
+test tests::grid_activation::focusing_a_minimized_window_in_the_grid_restores_it ... ok
+test tests::grid_activation::focusing_a_window_in_the_grid_closes_it ... ok
+test tests::grid_flow::grid_flow ... ok
+test tests::grid_flow::grid_focus_is_the_active_window_over_ipc ... ok
+test tests::grid_focus_follows_mouse::focus_follows_pointer_into_another_cell ... ok
+test tests::grid_focus_follows_mouse::keyboard_navigation_wins_until_pointer_moves_far_enough ... ok
+test tests::grid_focus_follows_mouse::pointer_does_not_move_focus_by_default ... ok
+test tests::grid_focus_follows_mouse::reopened_grid_needs_pointer_motion_again ... ok
+test tests::grid_focus_follows_mouse::small_motion_does_not_take_focus ... ok
+test tests::grid_input::default_mod_tap_can_be_disabled ... ok
+test tests::grid_input::default_mod_tap_is_cancelled_by_other_keys ... ok
+test tests::grid_input::default_mod_tap_toggles_grid ... ok
+test tests::grid_input::default_mod_tap_yields_to_mod_bind ... ok
+test tests::grid_input::grid_hot_corner_toggles_its_own_monitor ... ok
+test tests::grid_input::ignored_window_gets_its_return_key ... ok
+test tests::grid_input::middle_click_on_grid_cell_still_closes_it ... ok
+test tests::grid_input::middle_click_on_ignored_window_doesnt_close_it ... ok
+test tests::grid_input::middle_click_on_monitor_without_grid_doesnt_close ... ok
+test tests::grid_input::mod_drag_moves_click_through_ignored_window ... ok
+test tests::grid_input::mod_drag_moves_ignored_window ... ok
+test tests::grid_input::mod_right_drag_on_grid_cell_doesnt_resize ... ok
+test tests::grid_input::mod_tap_dismissing_exit_dialog_doesnt_toggle_grid ... ok
+test tests::grid_input::wheel_on_monitor_without_grid_doesnt_switch_workspace ... ok
+test tests::grid_input::wheel_over_ignored_window_doesnt_switch_workspace ... ok
+test tests::grid_scroll::wheel_over_bar_does_not_switch_workspace ... ok
+test tests::grid_scroll::wheel_over_dragged_window_switches_workspace ... ok
+test tests::grid_scroll::wheel_over_grid_switches_workspace ... ok
+test tests::keyboard_config::reverting_to_the_fallback_restores_the_default_layout ... ok
+test tests::keyboard_config::switching_back_to_an_unset_xkb_uses_locale1_settings ... ok
+test tests::keyboard_config::switching_keyboard_config_applies_repeat_settings ... ok
+test tests::keyboard_config::switching_keyboard_config_applies_the_named_layout ... ok
+test tests::keyboard_config::switching_keyboard_config_keeps_num_lock ... ok
+test tests::keyboard_config::switching_the_same_config_twice_keeps_the_layout ... ok
+test tests::layer_shell::focus_on_type_in_overview ... ok
+test tests::layer_shell::keyboard_interactivity_exclusive_to_on_demand ... ok
+test tests::layer_shell::keyboard_interactivity_none_then_on_demand ... ok
+test tests::layer_shell::keyboard_interactivity_on_demand_to_none_then_on_demand ... ok
+test tests::layer_shell::margin_overflow ... ok
+test tests::layer_shell::multiple_commits_before_mapping ... ok
+test tests::layer_shell::simple_top_anchor ... ok
+test tests::layer_shell::unmap_through_null_buffer ... ok
+test tests::remove_output::set_fullscreen_on_removed_output_does_not_panic ... ok
+test tests::renderer_cleanup::egl_cleanup_with_monitors_off ... ok
+test tests::renderer_cleanup::egl_cleanup_without_outputs ... ok
+test tests::shader_runtime::border_draws_gles ... ok
+test tests::shader_runtime::border_draws_vulkan ... ok
+test tests::shader_runtime::framebuffer_effect_draws_gles ... ok
+test tests::shader_runtime::framebuffer_effect_draws_vulkan ... ok
+test tests::shader_runtime::resize_draws_gles ... ok
+test tests::shader_runtime::resize_draws_vulkan ... ok
+test tests::shader_runtime::scene_hdr_content_draws_gles ... ok
+test tests::shader_runtime::scene_overview_draws_gles ... ok
+test tests::shader_runtime::scene_recent_windows_draws_gles ... ok
+test tests::shader_runtime::scene_window_close_draws_gles ... ok
+test tests::shader_runtime::scene_window_open_draws_gles ... ok
+test tests::shader_runtime::scene_window_resize_draws_gles ... ok
+test tests::shader_runtime::scene_with_effects_draws_gles ... ok
+test tests::shader_runtime::scene_xray_layer_surface_draws_gles ... ok
+test tests::shader_runtime::shadow_draws_gles ... ok
+test tests::shader_runtime::shadow_draws_vulkan ... ok
+test tests::shaders::egl_headless_shaders_startup_and_reload ... ok
+test tests::shaders::egl_resource_shader_collection_compiles ... ok
+test tests::suspended::suspended_on_power_off_and_cleared_on_power_on ... ok
+test tests::suspended::window_opening_while_monitors_off_is_suspended_upfront ... ok
+test tests::transactions::column_resize_waits_for_both_windows ... ok
+test tests::transactions::surface_barriers_hold_until_all_participants_commit ... ok
+test tests::virtual_output::config_remove_virtual_output_fails_while_configured ... ok
+test tests::virtual_output::removing_off_virtual_output_does_not_panic ... ok
+test tests::virtual_output::touch_input_targets_virtual_output_when_focused ... ok
+test tests::virtual_output::unnamed_virtual_outputs_do_not_advance_counter_for_named_outputs ... ok
+test tests::virtual_output::virtual_output_custom_mode_does_not_accumulate_modes ... ok
+test tests::virtual_pointer::axis_discrete_overflow ... ok
+test tests::window_opening::dont_ack_initial_configure - should panic ... error in client communication (pid 122772)
+xdg_surface#16: error 3: must ack the initial configure before attaching buffer
+ok
+test tests::window_opening::fullscreen_maximize ... ok
+test tests::window_opening::simple ... ok
+test tests::window_opening::simple_no_workspaces ... ok
+test tests::window_opening::target_output_and_workspaces ... ok
+test tests::window_opening::target_size ... ok
+test tests::xdg_decoration::client_mode_preference_is_honored ... ok
+test tests::xdg_decoration::create_decoration_after_map ... ok
+test tests::xdg_decoration::destroy_reverts_to_client_side ... ok
+test tests::xdg_decoration::global_advertised_at_version_2 ... ok
+test tests::xdg_decoration::negotiate_before_initial_commit ... ok
+test tests::xdg_decoration::recreate_before_commit_retains_mode ... ok
+test tests::xdg_decoration::unset_mode_returns_to_our_preference ... ok
+test ui::hotkey_overlay::tests::bare_mod_bind_is_named_after_the_mod_key ... ok
+test ui::hotkey_overlay::tests::test_collect_actions ... ok
+test ui::hotkey_overlay::tests::test_find_bound_action ... ok
+test ui::hotkey_overlay::tests::test_format_bind ... ok
+test ui::i18n::tests::locale_categories_follow_posix_precedence ... ok
+test ui::i18n::tests::normalizes_posix_locale_names ... ok
+test ui::i18n::tests::resolves_supported_locales_without_crossing_scripts ... ok
+test ui::i18n::tests::unsupported_locales_fall_back_to_english ... ok
+test ui::mru::tests::random_operations_dont_panic ... ok
+test ui::mru::tests::remove_last_window_out_of_two ... ok
+test ui::mru::vulkan_tests::vulkan_mru_text_and_panel_bakes_read_back ... ok
+test ui::pick_color_ui::tests::vulkan_pick_color_magnifier_and_sampling ... ok
+test ui::screen_transition::vulkan_tests::vulkan_screen_transition_composites_captured_texture ... ok
+test ui::screen_transition::vulkan_tests::vulkan_screen_transition_respects_output_transform ... ok
+test ui::screencast_picker::enabled::tests::blocked_window_labels_do_not_expose_metadata ... ok
+test ui::screencast_picker::enabled::tests::default_palette_matches_screenshot_ui_neutrals ... ok
+test ui::screencast_picker::enabled::tests::each_render_target_uses_its_own_picker_render_variant ... ok
+test ui::screencast_picker::enabled::tests::incomplete_rows_are_centered ... ok
+test ui::screencast_picker::enabled::tests::manual_scroll_does_not_snap_back_to_the_selection ... ok
+test ui::screencast_picker::enabled::tests::medium_panels_only_use_rows_that_fit_the_minimum_preview_height ... ok
+test ui::screencast_picker::enabled::tests::narrow_panels_preserve_the_minimum_preview_height ... ok
+test ui::screencast_picker::enabled::tests::narrow_panels_reduce_the_column_count ... ok
+test ui::screencast_picker::enabled::tests::nine_candidates_fit_and_larger_lists_scroll ... ok
+test ui::screencast_picker::enabled::tests::preview_refresh_is_capped_at_thirty_fps ... ok
+test ui::screencast_picker::enabled::tests::short_panels_use_one_visible_row ... ok
+test ui::screencast_picker::enabled::tests::single_candidate_is_centered ... ok
+test ui::screencast_picker::enabled::tests::structural_preview_changes_refresh_immediately ... ok
+test ui::screencast_picker::enabled::tests::unchanged_window_preview_layout_reuses_snapshot ... ok
+test ui::screencast_picker::enabled::vulkan_tests::vulkan_picker_preview_bake_reads_back_contents ... ok
+test ui::screenshot_ui::vulkan_tests::vulkan_output_screenshot_reads_back ... ok
+test ui::screenshot_ui::vulkan_tests::vulkan_screenshot_ui_opens_and_captures ... ok
+test utils::commit_timing::tests::already_due_quantized_wakeup_uses_deadline ... ok
+test utils::commit_timing::tests::deadline_at_target_wakes_at_target ... ok
+test utils::commit_timing::tests::deadline_before_target_uses_target_or_deadline ... ok
+test utils::commit_timing::tests::deadline_just_past_target_quantizes_to_target ... ok
+test utils::commit_timing::tests::deadline_on_a_later_cycle_quantizes_to_that_cycle ... ok
+test utils::commit_timing::tests::large_deadline_saturates_without_panicking ... ok
+test utils::commit_timing::tests::uses_fallback_interval_without_one ... ok
+test utils::region::tests::non_overlapping_output ... ok
+test utils::region::tests::test_extremity_overflow ... ok
+test utils::region::tests::test_region_to_non_overlapping_rects ... ok
+test utils::scale::tests::guess_monitor_scale_unknown_size ... ok
+test utils::scale::tests::test_guess_monitor_scale ... ok
+test utils::scale::tests::test_round_scale ... ok
+test utils::tests::test_clamp_preferring_top_left ... ok
+test utils::watcher::tests::broken_include_still_gets_watched ... ok
+test utils::watcher::tests::change_file ... ok
+test utils::watcher::tests::change_file_in_linked_dir ... ok
+test utils::watcher::tests::change_included_file ... ok
+test utils::watcher::tests::change_linked_file ... ok
+test utils::watcher::tests::create_dir_and_file ... ok
+test utils::watcher::tests::create_file ... ok
+test utils::watcher::tests::decoration_shader_edits_and_missing_file_recovery ... ok
+test utils::watcher::tests::nested_includes ... ok
+test utils::watcher::tests::overwrite_but_dont_change_file ... ok
+test utils::watcher::tests::recreate_dir ... ok
+test utils::watcher::tests::recreate_file ... ok
+test utils::watcher::tests::recreate_file_with_same_props ... ok
+test utils::watcher::tests::remove_dir ... ok
+test utils::watcher::tests::remove_file ... ok
+test utils::watcher::tests::remove_included_file ... ok
+test utils::watcher::tests::swap_dir ... ok
+test utils::watcher::tests::swap_dir_link ... ok
+test utils::watcher::tests::swap_just_link ... ok
+test utils::watcher::tests::swap_many_links_regular_like_nix ... ok
+test utils::watcher::tests::swap_many_regular ... ok
+test utils::watcher::tests::touch_file ... ok
+test window::shader_state_tests::cycle_clears_disabled ... ok
+test window::shader_state_tests::cycle_rotates_through_presets_and_back_to_default ... ok
+test window::shader_state_tests::cycle_with_no_presets_is_a_noop_but_reenables ... ok
+test window::shader_state_tests::cycle_with_stale_preset_restarts_at_first ... ok
+test window::shader_state_tests::preset_chains_are_compiled ... ok
+test window::shader_state_tests::resolve_preset_by_name ... ok
+test window::shader_state_tests::toggle_flips_disabled ... ok
+
+test result: ok. 836 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 30.99s
+
+     Running unittests src/bin/loom.rs (/var/tmp/loom-b-1795985966/target/debug/build/niri/85b6ca6701d21901/out/loom-85b6ca6701d21901)
+
+running 3 tests
+test tests::bare_tool_gets_help ... ok
+test tests::every_visible_tool_resolves_to_its_binary ... ok
+test tests::usage_lists_every_tool ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/loom-audio.rs (/var/tmp/loom-b-1795985966/target/debug/build/niri/e6b4b1f881baa286/out/loom_audio-e6b4b1f881baa286)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/loom-companion.rs (/var/tmp/loom-b-1795985966/target/debug/build/niri/1dcb3930d2781f3d/out/loom_companion-1dcb3930d2781f3d)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/loom-monitor.rs (/var/tmp/loom-b-1795985966/target/debug/build/niri/40ef72731a4a0c32/out/loom_monitor-40ef72731a4a0c32)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (/var/tmp/loom-b-1795985966/target/debug/build/niri/2d91cc2d4096928d/out/loom_niri-2d91cc2d4096928d)
+
+running 1 test
+test config_path_tests::explicit_directory_resolves_to_config_kdl ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/loom-portal.rs (/var/tmp/loom-b-1795985966/target/debug/build/niri/54c4932aae3eba80/out/loom_portal-54c4932aae3eba80)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/loom-portal-picker.rs (/var/tmp/loom-b-1795985966/target/debug/build/niri/74458b167b63179b/out/loom_portal_picker-74458b167b63179b)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/loom-session.rs (/var/tmp/loom-b-1795985966/target/debug/build/niri/d0f34bad23575f4b/out/loom_session-d0f34bad23575f4b)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/loom-settings.rs (/var/tmp/loom-b-1795985966/target/debug/build/niri/9d99dc603742ae4c/out/loom_settings-9d99dc603742ae4c)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/loom-settingsctl.rs (/var/tmp/loom-b-1795985966/target/debug/build/niri/4d12ef1f9fc62fd2/out/loom_settingsctl-4d12ef1f9fc62fd2)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/loom-shot.rs (/var/tmp/loom-b-1795985966/target/debug/build/niri/9229bf517f181b9a/out/loom_shot-9229bf517f181b9a)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/loom-sidepanels.rs (/var/tmp/loom-b-1795985966/target/debug/build/niri/d83cba873ae37e54/out/loom_sidepanels-d83cba873ae37e54)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/loom-wallpaper.rs (/var/tmp/loom-b-1795985966/target/debug/build/niri/64a5e3e2764cdc2a/out/loom_wallpaper-64a5e3e2764cdc2a)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/loomctl.rs (/var/tmp/loom-b-1795985966/target/debug/build/niri/a047cbb88fb1e708/out/loomctl-a047cbb88fb1e708)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (/var/tmp/loom-b-1795985966/target/debug/build/niri/505e845669ad5872/out/niri-505e845669ad5872)
+
+running 1 test
+test config_path_tests::explicit_directory_resolves_to_config_kdl ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (/var/tmp/loom-b-1795985966/target/debug/build/niri-config/00bb195c1af72122/out/niri_config-00bb195c1af72122)
+
+running 129 tests
+test appearance::tests::parse_gradient_interpolation ... ok
+test appearance::tests::parse_liquid_glass ... ok
+test appearance::tests::rainbow_ripple_config_and_rules ... ok
+test appearance::tests::rule_color_can_override_base_gradient ... ok
+test appearance::tests::rule_color_can_override_rule_gradient ... ok
+test appearance::tests::test_border_rule_on_off_merging ... ok
+test binds::tests::allow_when_locked_accepted_on_all_spawn_bind ... ok
+test binds::tests::allow_when_locked_rejected_on_mixed_bind ... ok
+test binds::tests::into_actions_returns_phase_actions_in_order ... ok
+test binds::tests::key_conflicts ... ok
+test binds::tests::null_byte ... ok
+test binds::tests::parse_bad_action_among_several_keeps_the_others ... ok
+test binds::tests::parse_bare_modifier_spellings ... ok
+test binds::tests::parse_bind_with_no_actions_still_errors ... ok
+test binds::tests::parse_group_actions ... ok
+test binds::tests::parse_iso_level_shifts ... ok
+test binds::tests::parse_mod_as_trigger ... ok
+test binds::tests::parse_modifier_trigger_includes_implied_modifier ... ok
+test binds::tests::parse_multi_modifier_triggers ... ok
+test binds::tests::parse_multiple_actions_in_order ... ok
+test binds::tests::parse_multiple_press_release_actions ... ok
+test binds::tests::parse_normalizes_redundant_modifiers ... ok
+test binds::tests::parse_window_shader_actions ... ok
+test binds::tests::parse_xf86_screensaver ... ok
+test binds::tests::toggle_inhibit_anywhere_in_list_forces_allow_inhibiting_false ... ok
+test decoration_shader::tests::light_is_opt_in_and_does_not_recompile_the_shader ... ok
+test decoration_shader::tests::paths_are_config_relative_and_watched_even_when_missing ... ok
+test decoration_shader::tests::rejects_invalid_shader_settings ... ok
+test decoration_shader::tests::shader_rules_replace_and_disable ... ok
+test drag_physics::tests::opt_in_and_bounds ... ok
+test gestures::tests::explicit_hot_corner_disables_implicit_defaults ... ok
+test gestures::tests::hot_corner_can_bind_grid_overview_with_child_action ... ok
+test gestures::tests::hot_corner_can_bind_grid_overview_with_string_argument ... ok
+test gestures::tests::hot_corner_defaults_to_top_left_and_bottom_left ... ok
+test gestures::tests::hot_corner_without_action_defaults_to_overview ... ok
+test global_shader::tests::caps_scan_buffer_function ... ok
+test global_shader::tests::caps_scan_chain_union ... ok
+test global_shader::tests::caps_scan_hyprland_dialect ... ok
+test global_shader::tests::caps_scan_niri_dialect ... ok
+test global_shader::tests::caps_scan_plain_filter_not_buffer ... ok
+test global_shader::tests::caps_scan_screen_prev_is_feedback ... ok
+test global_shader::tests::caps_scan_static_filter ... ok
+test global_shader::tests::caps_scan_time_only_is_animating ... ok
+test global_shader::tests::global_shader_defaults_disabled ... ok
+test global_shader::tests::global_shader_inline_source ... ok
+test global_shader::tests::global_shader_no_passes_back_compat ... ok
+test global_shader::tests::global_shader_pass_list_parses ... ok
+test global_shader::tests::global_shader_pass_mode_inherits_block_mode ... ok
+test global_shader::tests::global_shader_path_and_hyprland_mode ... ok
+test global_shader::tests::global_shader_redraw_and_cursor_radius ... ok
+test global_shader::tests::global_shader_redraw_defaults_to_auto ... ok
+test global_shader::tests::redraw_mode_parse_and_decision ... ok
+test input::tests::mod_key_names_are_consistent ... ok
+test input::tests::parse_scroll_factor_combined ... ok
+test input::tests::parse_scroll_factor_mixed ... ok
+test input::tests::parse_scroll_factor_partial ... ok
+test input::tests::parse_scroll_factor_split ... ok
+test input::tests::scroll_factor_h_v_factors ... ok
+test output::tests::output_shader_child_parses ... ok
+test output::tests::output_shader_resolves_user_preset_and_shadows_builtin ... ok
+test output::tests::parse_mode ... ok
+test output::tests::parses_hdr_modes ... ok
+test output::tests::test_output_name_match ... ok
+test output::tests::test_output_name_sorting ... ok
+test output::tests::user_preset_is_not_reachable_from_inside_a_pass ... ok
+test output_shader::tests::builtin_output_shaders_never_force_continuous_redraws ... ok
+test output_shader::tests::hyprland_mode_is_carried_for_hand_written_sources ... ok
+test output_shader::tests::output_shaders_preset_accepts_inline_source_and_pass_chain ... ok
+test output_shader::tests::output_shaders_presets_parse_and_accumulate ... ok
+test output_shader::tests::source_and_user_preset_together_disables_the_chain ... ok
+test output_shader::tests::unknown_preset_name_disables_the_chain ... ok
+test output_shader::tests::unresolvable_path_disables_the_chain ... ok
+test reference_test_ports::blur_brightness_and_contrast_parse ... ok
+test reference_test_ports::overview_focus_ring_and_shadow_overrides_parse ... ok
+test region_shader::tests::region_pass_sources_resolves ... ok
+test region_shader::tests::region_shader_parses ... ok
+test shader_presets::tests::every_builtin_is_static ... ok
+test shader_presets::tests::every_builtin_resolves ... ok
+test shader_presets::tests::saturation_uses_amount_and_defaults ... ok
+test shader_presets::tests::temperature_6500k_is_identity ... ok
+test shader_presets::tests::temperature_cool_is_blue_dominant_and_unclipped ... ok
+test shader_presets::tests::temperature_uses_kelvin_property ... ok
+test shader_presets::tests::temperature_warm_is_red_dominant_and_unclipped ... ok
+test shader_presets::tests::unknown_name_is_none ... ok
+test tests::can_create_default_config ... ok
+test tests::consolidated_carousel_assembled_zoom_parses ... ok
+test tests::consolidated_carousel_invalid_band_falls_back ... ok
+test tests::consolidated_carousel_parses ... ok
+test tests::default_repeat_params ... ok
+test tests::diff_empty_to_default ... ok
+test tests::grid_overview_focus_ring_transition_parses ... ok
+test tests::grid_overview_focus_settings_parse ... ok
+test tests::grid_overview_grid_all_monitors_parses ... ok
+test tests::grid_overview_minimized_highlight_off_parses ... ok
+test tests::grid_overview_minimized_highlight_on_overrides_earlier_off ... ok
+test tests::grid_overview_minimized_highlight_parses ... ok
+test tests::grid_overview_padding_parses_per_edge_values ... ok
+test tests::grid_overview_padding_parses_uniform_value ... ok
+test tests::included_input_section_replaces_all_keyboard_blocks ... ok
+test tests::keyboard_named_falls_back_to_unnamed_block_for_unknown_devices ... ok
+test tests::keyboard_named_matches_device_names_case_insensitively ... ok
+test tests::layer_open_close_animations_parse ... ok
+test tests::magnifier_binds_parse ... ok
+test tests::magnifier_binds_reject_other_actions_and_keys ... ok
+test tests::magnifier_move_step_parses ... ok
+test tests::named_keyboard_inherits_unset_fields_from_unnamed_block ... ok
+test tests::named_keyboard_without_unnamed_sibling_falls_back_to_defaults ... ok
+test tests::named_keyboard_xkb_block_replaces_the_unnamed_one_wholesale ... ok
+test tests::parse ... ok
+test tests::parse_bare_modifier_keys ... ok
+test tests::parse_bind_bound_action ... ok
+test tests::parse_bind_conflicting_modifier_keys ... ok
+test tests::parse_bind_pass_through ... ok
+test tests::parse_bind_pass_through_on_pointer_binds ... ok
+test tests::parse_bind_redundant_modifiers_are_the_same_bind ... ok
+test tests::parse_bind_repeat_on_release_only ... ok
+test tests::parse_bind_section_errors ... ok
+test tests::parse_on_xdg_activate ... ok
+test tests::parse_recent_windows_bind_modifier ... ok
+test tests::parse_release_binds_for_supported_triggers ... ok
+test tests::parse_release_binds_for_unsupported_triggers ... ok
+test tests::screen_cast_picker_animation_parses ... ok
+test tests::screen_cast_picker_colors_parse ... ok
+test tests::shader_animation_max_fps_parses ... ok
+test tests::shaders_in_capture_parses ... ok
+test window_rule::shader_rule_tests::window_rule_shader_parses ... ok
+test window_rule::tests::allow_tearing_parses_alongside_content_types ... ok
+test window_shaders::tests::window_shaders_blocks_accumulate ... ok
+test window_shaders::tests::window_shaders_presets_parse ... ok
+
+test result: ok. 129 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.62s
+
+     Running tests/wiki-parses.rs (/var/tmp/loom-b-1795985966/target/debug/build/niri-config/ed4882f9e5ff143e/out/wiki_parses-ed4882f9e5ff143e)
+
+running 1 test
+test wiki_docs_parses ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.39s
+
+     Running unittests src/lib.rs (/var/tmp/loom-b-1795985966/target/debug/build/niri-ipc/3d055e7ed9455ff9/out/niri_ipc-3d055e7ed9455ff9)
+
+running 7 tests
+test tests::actions_request_round_trips ... ok
+test tests::capabilities_default_when_fields_are_missing ... ok
+test tests::capabilities_request_and_response_round_trip ... ok
+test tests::hdr_output_action_parses_validates_and_round_trips ... ok
+test tests::parse_position_change ... ok
+test tests::parse_size_change ... ok
+test tests::screenshot_stdout_defaults_to_false ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (/var/tmp/loom-b-1795985966/target/debug/build/niri-visual-tests/0b2681b2ad1263d8/out/niri_visual_tests-0b2681b2ad1263d8)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/floating_raise_headless.rs (/var/tmp/loom-b-1795985966/target/debug/build/niri-visual-tests/cb1abbd9c3a5564e/out/floating_raise_headless-cb1abbd9c3a5564e)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/grid_focus_ring_headless.rs (/var/tmp/loom-b-1795985966/target/debug/build/niri-visual-tests/ef81773a36f87601/out/grid_focus_ring_headless-ef81773a36f87601)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/grid_issues_headless.rs (/var/tmp/loom-b-1795985966/target/debug/build/niri-visual-tests/1ef1b6e3615848d5/out/grid_issues_headless-1ef1b6e3615848d5)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/grid_layout_headless.rs (/var/tmp/loom-b-1795985966/target/debug/build/niri-visual-tests/e25bcc1020f9744b/out/grid_layout_headless-e25bcc1020f9744b)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/grid_minimized_headless.rs (/var/tmp/loom-b-1795985966/target/debug/build/niri-visual-tests/04f3cd2a8d910746/out/grid_minimized_headless-04f3cd2a8d910746)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/grid_move_headless.rs (/var/tmp/loom-b-1795985966/target/debug/build/niri-visual-tests/85269a342281d7f3/out/grid_move_headless-85269a342281d7f3)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/grid_tabs_headless.rs (/var/tmp/loom-b-1795985966/target/debug/build/niri-visual-tests/041ca782b7039c10/out/grid_tabs_headless-041ca782b7039c10)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/grid_timing_headless.rs (/var/tmp/loom-b-1795985966/target/debug/build/niri-visual-tests/5a253668e885cac5/out/grid_timing_headless-5a253668e885cac5)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (/var/tmp/loom-b-1795985966/target/debug/build/niri-visual-tests/172b05071ba5dcf1/out/niri_visual_tests-172b05071ba5dcf1)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests loom_state
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests niri
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests niri_config
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests niri_ipc
+
+running 1 test
+test niri-ipc/src/socket.rs - socket::Socket::read_events (line 79) - compile ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+all doctests ran in 0.23s; merged doctests compilation took 0.23s
+   Doc-tests niri_visual_tests
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

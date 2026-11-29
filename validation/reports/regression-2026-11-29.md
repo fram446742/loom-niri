@@ -36,6 +36,29 @@ Tool binaries were the Phase 3 build (`0f5a9909`) while the compositor is
 regression signal for the change, but the tool/compositor version skew is
 recorded here.
 
+## Tool gate after the four Loom-name fixes
+
+`./scripts/test-all.sh --quick` with a clean environment and
+`CARGO_TARGET_DIR=/var/tmp/loom-testall-target`:
+
+**PASS=32 FAIL=0 SKIP=0** (suite matrix, every tool workspace, packaging,
+completions, Noctalia plugins, nsticky). Logs:
+`/tmp/loom-test-run-20261129-clean/`.
+
+The first run of this gate failed six checks; all were environment problems:
+
+- `root-tests`, `minimal-tests`, `niri-ipc-clap`, `visual-tests-build`: the
+  checkout's `target/` directory gives `Stale file handle` on this filesystem;
+  a `CARGO_TARGET_DIR` outside the checkout fixes it.
+- `loom-companion-tests`: the shell still exported the live
+  `NIRI_SOCKET`/`WAYLAND_DISPLAY`, so `dpms` really reached a compositor and
+  returned `Ok`. Cleared environment → passes.
+- `loom-session-tests` (`optional_profile_failures_mark_partial_but_do_not_abort`):
+  the `Auto` monitor path falls back to a host-installed `loom-monitor`; the
+  installed AUR binary returns a different status. The test now points
+  `PATH` at an empty directory so it deterministically exercises the
+  "not installed → missing" branch (test isolation fix, assertions unchanged).
+
 ## Failure encountered and classified
 
 First workspace run failed one test:

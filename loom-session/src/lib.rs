@@ -3139,13 +3139,15 @@ mod tests {
             },
             ..Context::default()
         };
-        let outcome = restore_context(
-            &fake.path,
-            "work",
-            &context,
-            &empty_options(test_profile_env(None, &dir)),
-        )
-        .unwrap();
+        // The Auto path falls back to a `loom-monitor` on PATH. Point PATH at an
+        // empty directory so the host's installed binary cannot change the
+        // result; the test asserts the "not installed" branch.
+        let shim = dir.join("empty-bin");
+        std::fs::create_dir_all(&shim).unwrap();
+        let mut profile_env = test_profile_env(None, &dir);
+        profile_env.path_dirs = Some(vec![shim]);
+        let outcome =
+            restore_context(&fake.path, "work", &context, &empty_options(profile_env)).unwrap();
         assert!(outcome.report.ok);
         assert!(outcome.report.partial);
         assert!(!outcome.report.aborted);

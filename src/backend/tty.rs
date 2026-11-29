@@ -2484,7 +2484,9 @@ impl Tty {
         // compositor has committed a frame resetting the gamma LUT.
         let gamma_deferred = surface.pending_gamma_change.is_some();
         let hdr = matches!(surface.last_blend, Some(Some(_)));
-        if gamma_deferred && !hdr && !surface.compositor.post_blend_encode_owns_gamma() {
+        if gamma_deferred
+            && !gamma_must_wait(true, hdr, surface.compositor.post_blend_encode_owns_gamma())
+        {
             let ramp = surface.pending_gamma_change.take().unwrap();
             match surface.gamma_props.as_mut() {
                 Some(gamma_props) => {
@@ -3324,7 +3326,11 @@ impl Tty {
         // shortcut: night-light/calibration ramps do not work while HDR is active; re-encode
         // them in the PQ blend space if that becomes a requirement.
         let hdr = matches!(surface.last_blend, Some(Some(_)));
-        if !self.session.is_active() || hdr || surface.compositor.post_blend_encode_owns_gamma() {
+        if gamma_must_wait(
+            self.session.is_active(),
+            hdr,
+            surface.compositor.post_blend_encode_owns_gamma(),
+        ) {
             surface.pending_gamma_change = Some(ramp);
             return Ok(());
         }
@@ -5001,6 +5007,12 @@ fn is_hdr_enabled(output: &niri_config::Output, hdr_supported: bool) -> bool {
     hdr_supported && output_hdr_mode(output) != HdrMode::Off
 }
 
+/// Whether a client gamma ramp must wait: the session is inactive, the output carries an HDR
+/// (PQ) signal, or the compositor owns the CRTC gamma LUT for its own PQ encode.
+fn gamma_must_wait(session_active: bool, hdr: bool, offload_owns_gamma: bool) -> bool {
+    !session_active || hdr || offload_owns_gamma
+}
+
 /// Whether a requested `max bpc` can carry PQ. No property means the driver decides.
 fn hdr_can_scanout(max_bpc: Option<u32>) -> bool {
     max_bpc.map_or(true, |bpc| bpc >= 10)
@@ -5104,7 +5116,7 @@ mod tests {
 
     use crate::backend::tty::{
         EdidHdrInfo, build_hdr_metadata, calculate_drm_mode_from_modeline, calculate_mode_cvt,
-        effective_max_bpc, hdr_can_scanout, is_hdr_enabled,
+        effective_max_bpc, gamma_must_wait, hdr_can_scanout, is_hdr_enabled,
     };
 
     #[test]
@@ -5129,6 +5141,26 @@ mod tests {
             peak_luminance: None,
         });
         assert!(is_hdr_enabled(&output, true));
+    }
+
+    #[test]
+    fn gamma_waits_for_hdr_and_offload() {
+        assert!(
+            !gamma_must_wait(true, false, false),
+            "SDR applies immediately"
+        );
+        assert!(
+            gamma_must_wait(true, true, false),
+            "PQ must not take an SDR ramp"
+        );
+        assert!(
+            gamma_must_wait(true, false, true),
+            "compositor owns the LUT"
+        );
+        assert!(gamma_must_wait(false, false, false), "inactive session");
+        assert!(gamma_must_wait(false, false, true));
+        assert!(gamma_must_wait(false, true, false));
+        assert!(gamma_must_wait(true, true, true));
     }
 
     #[test]

@@ -52,7 +52,7 @@ LUT; HDR did not.
 ## Verification
 
 - `cargo check -p niri --lib`: pass.
-- `cargo test -p niri --lib`: **835 passed, 0 failed**.
+- `cargo test -p niri --lib`: **836 passed, 0 failed**.
 - Live verification is **pending**: the installed AUR binary predates the fix
   and replacing/restarting the session needs user authorization. Manual check:
   play the HDR clip fullscreen, confirm the desktop/video colours are no longer

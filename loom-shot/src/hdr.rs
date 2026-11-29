@@ -12,7 +12,7 @@
 //! no HDR flag, so an output configured with `hdr mode="auto"` only says HDR
 //! *may* engage; niri does not expose whether it is currently engaged.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use image::{DynamicImage, Rgba, RgbaImage};
 use serde_json::{Value, json};
@@ -103,10 +103,10 @@ impl HdrDetection {
         let Some(path) = existing_config_path() else {
             return detection;
         };
-        let text = match std::fs::read_to_string(&path) {
+        let text = match load_config_text(&path) {
             Ok(text) => text,
             Err(err) => {
-                detection.config_error = Some(format!("cannot read {}: {err}", path.display()));
+                detection.config_error = Some(err);
                 return detection;
             }
         };
@@ -180,12 +180,60 @@ fn existing_config_path() -> Option<PathBuf> {
     config_paths().into_iter().find(|path| path.is_file())
 }
 
+/// Reads a config and splices in `include`d files (literal paths, recursive,
+/// relative to the including file). Glob includes are left unexpanded, matching
+/// the documented limitation; niri still applies them for the compositor.
+fn load_config_text(path: &Path) -> Result<String, String> {
+    fn visit(
+        path: &Path,
+        seen: &mut Vec<PathBuf>,
+        depth: usize,
+        out: &mut String,
+    ) -> Result<(), String> {
+        if depth > 8 {
+            return Err("include nesting is too deep".to_owned());
+        }
+        let key = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+        if seen.contains(&key) {
+            return Ok(());
+        }
+        seen.push(key);
+        let text = std::fs::read_to_string(path)
+            .map_err(|err| format!("cannot read {}: {err}", path.display()))?;
+        let nodes = parse_document(&text)
+            .map_err(|err| format!("cannot parse {}: {err}", path.display()))?;
+        for node in &nodes {
+            if node.name != "include" {
+                continue;
+            }
+            for arg in &node.args {
+                if arg.contains(['*', '?', '[']) {
+                    continue;
+                }
+                let include = if Path::new(arg).is_absolute() {
+                    PathBuf::from(arg)
+                } else {
+                    path.parent().unwrap_or(Path::new(".")).join(arg)
+                };
+                visit(&include, seen, depth + 1, out)?;
+            }
+        }
+        out.push_str(&text);
+        out.push('\n');
+        Ok(())
+    }
+
+    let mut out = String::new();
+    visit(path, &mut Vec::new(), 0, &mut out)?;
+    Ok(out)
+}
+
 /// Extracts the `hdr` block for one output from a niri KDL config.
 ///
 /// This is a deliberately small KDL reader: it understands nodes, children,
 /// quoted/bare values, properties and comments, which is everything niri's
-/// output/HDR syntax uses. `include` files are not followed (documented
-/// limitation).
+/// output/HDR syntax uses. [`load_config_text`] splices literal `include`s
+/// beforehand; glob includes are not expanded.
 pub fn parse_output_hdr(text: &str, output_name: &str) -> Result<Option<HdrConfig>, String> {
     let nodes = parse_document(text)?;
     let Some(output) = nodes
@@ -635,6 +683,33 @@ mod tests {
                 "user config candidates out of order: {paths:?}"
             );
         }
+    }
+
+    #[test]
+    fn includes_are_followed_for_hdr_detection() {
+        let unique = format!(
+            "loom-shot-hdr-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let dir = std::env::temp_dir().join(unique);
+        std::fs::create_dir_all(dir.join("cfg")).unwrap();
+        std::fs::write(dir.join("config.kdl"), "include \"./cfg/display.kdl\"\n").unwrap();
+        std::fs::write(
+            dir.join("cfg/display.kdl"),
+            "output \"DP-1\" {\n    hdr mode=\"on\" {\n        reference-luminance 300\n    }\n}\n",
+        )
+        .unwrap();
+
+        let text = load_config_text(&dir.join("config.kdl")).unwrap();
+        let config = parse_output_hdr(&text, "DP-1").unwrap().unwrap();
+        assert_eq!(config.mode, ConfiguredHdrMode::On);
+        assert_eq!(config.reference_luminance, Some(300.0));
+
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     const CONFIG: &str = r#"

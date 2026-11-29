@@ -140,13 +140,30 @@ fn line_indent_only(s: &str) -> String {
     s.rsplit('\n').next().unwrap_or(s).to_string()
 }
 
-/// Locate the user's niri config file. Honors `XDG_CONFIG_HOME`, falls back to
-/// `~/.config/niri/config.kdl`.
+/// Locate the compositor config file, Loom naming first. Honors
+/// `LOOM_NIRI_CONFIG`/`NIRI_CONFIG`, then the first existing of
+/// `<config>/loom-niri/config.kdl` and `<config>/niri/config.kdl`; defaults to
+/// the Loom path so struts are not written into the upstream niri config.
 pub fn locate_niri_config() -> Result<PathBuf> {
-    let mut path = dirs::config_dir().context("could not resolve XDG config dir")?;
-    path.push("niri");
-    path.push("config.kdl");
-    Ok(path)
+    if let Some(path) =
+        std::env::var_os("LOOM_NIRI_CONFIG").or_else(|| std::env::var_os("NIRI_CONFIG"))
+    {
+        return Ok(PathBuf::from(path));
+    }
+    let base = dirs::config_dir().context("could not resolve XDG config dir")?;
+    Ok(locate_in(&base))
+}
+
+fn locate_in(base: &Path) -> PathBuf {
+    let loom = base.join("loom-niri/config.kdl");
+    if loom.exists() {
+        return loom;
+    }
+    let niri = base.join("niri/config.kdl");
+    if niri.exists() {
+        return niri;
+    }
+    loom
 }
 
 /// Make a single one-time backup of `path` at `path + BACKUP_SUFFIX` if no
@@ -261,6 +278,21 @@ mod tests {
     use tempfile::tempdir;
 
     use super::*;
+
+    #[test]
+    fn locate_in_prefers_the_loom_config() {
+        let dir = tempdir().unwrap();
+        let base = dir.path();
+        assert_eq!(locate_in(base), base.join("loom-niri/config.kdl"));
+
+        std::fs::create_dir_all(base.join("niri")).unwrap();
+        std::fs::write(base.join("niri/config.kdl"), "").unwrap();
+        assert_eq!(locate_in(base), base.join("niri/config.kdl"));
+
+        std::fs::create_dir_all(base.join("loom-niri")).unwrap();
+        std::fs::write(base.join("loom-niri/config.kdl"), "").unwrap();
+        assert_eq!(locate_in(base), base.join("loom-niri/config.kdl"));
+    }
 
     fn assert_left_right(kdl: &str, expected_left: i32, expected_right: i32) {
         let doc: KdlDocument = kdl.parse().expect("output must reparse cleanly");

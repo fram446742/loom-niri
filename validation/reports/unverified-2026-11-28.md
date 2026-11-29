@@ -12,6 +12,7 @@ these may be reported as passing without new evidence.
 | Physical HDR/PQ accuracy | **Blocked: hardware** | Colorimeter; EDID/CRC and metadata are only capability evidence. Level 3 must stay unverified. |
 | Replace/restart the live Loom session | **Blocked: authorization** | No restart/replacement was performed. Mutating IPC used: `set-window-fullscreen` on the mpv window only, under the user's earlier request to show the HDR clip; everything else was read-only queries. |
 | Hotplug / suspend / resume | **Blocked: physical action** | Requires physical cable/device action or suspend authorization; no automated fixture. |
+| Repackage the fixed `loom-shot` and `loom-settings` | **Blocked: packaging** | The checkout fixes the Loom config resolution (and loom-shot include following), but `/usr/bin` still runs the old builds. Rebuild/install the AUR packages after review; do not overwrite the package-managed binaries by hand. |
 | Second-GPU scanout, Machine A | **Frozen** | Radeon 610M has no connected display; do not work around. |
 | Portal/PipeWire against the real headless compositor | **Blocked: session/D-Bus boundary** | Built-in Loom portal only owns its bus name when started as a session instance (`--session`), which imports environment globally. Existing `loom-portal` tests use a private bus + fake niri backend (42 pass); a real capture E2E needs an authorized isolated session manager/private D-Bus setup. |
 | KDE Screenshot/ScreenShot2 with Spectacle | **Pending** | Needs a Plasma/client environment and a live portal broker. |

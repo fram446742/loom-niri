@@ -72,6 +72,7 @@ Acceptance after the fix and a session restart: while the connector reports
 
 - `cargo check -p niri --lib`: pass.
 - `cargo test -p niri --lib`: **836 passed, 0 failed**.
+- `cargo test --workspace`: pass, 0 failed.
 - `cargo clippy -p niri --lib --all-features`: clean (no errors).
 - `cargo fmt --check`: clean.
 - Headless E2E at this commit: **14/14 passed**; candidate evidence under

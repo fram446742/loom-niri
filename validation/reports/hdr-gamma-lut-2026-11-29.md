@@ -55,6 +55,8 @@ LUT; HDR did not.
 - `cargo test -p niri --lib`: **836 passed, 0 failed**.
 - `cargo clippy -p niri --lib --all-features`: clean (no errors).
 - `cargo fmt --check`: clean.
+- Headless E2E at this commit: **14/14 passed**; candidate evidence under
+  `validation/baselines/A/<commit>/` (not promoted).
 - Live verification is **pending**: the installed AUR binary predates the fix
   and replacing/restarting the session needs user authorization. Manual check:
   play the HDR clip fullscreen, confirm the desktop/video colours are no longer

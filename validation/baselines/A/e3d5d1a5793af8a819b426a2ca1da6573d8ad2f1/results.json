@@ -1,0 +1,1166 @@
+[
+  {
+    "artifacts": [
+      "/tmp/loom-e2e-gamma/artifacts/HEADLESS-AGENT-INPUT/stdout.txt",
+      "/tmp/loom-e2e-gamma/artifacts/HEADLESS-AGENT-INPUT/stderr.txt"
+    ],
+    "assertions": [
+      {
+        "details": "exit_code=0, expected 0",
+        "name": "exit_code",
+        "passed": true
+      },
+      {
+        "details": "status='passed', expected 'passed'",
+        "name": "json_path_equals",
+        "passed": true
+      },
+      {
+        "details": "scenario='agent', expected 'agent'",
+        "name": "json_path_equals",
+        "passed": true
+      },
+      {
+        "details": "observations.marker='hello-loom', expected 'hello-loom'",
+        "name": "json_path_equals",
+        "passed": true
+      }
+    ],
+    "binary": {
+      "commit": "e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1",
+      "dirty": false,
+      "features": [],
+      "features_source": "unknown",
+      "identity": "loom-niri",
+      "path": "/var/tmp/loom-cm-target/debug/loom-niri",
+      "profile": "debug",
+      "realpath": "/var/tmp/loom-cm-target/debug/loom-niri",
+      "sha256": "a54e8a7c818675f39fbe39e7fa6fa50a09d65babf32d5e6fd813417a1cd63b07",
+      "version": "loom-niri 26.4.0+loom.1 (e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1)"
+    },
+    "binary_sha256": "a54e8a7c818675f39fbe39e7fa6fa50a09d65babf32d5e6fd813417a1cd63b07",
+    "case_path": "validation/cases/headless/headless-agent-input.toml",
+    "command": [
+      "/usr/bin/python3",
+      "validation/probes/headless_session.py",
+      "agent",
+      "--binary",
+      "/var/tmp/loom-cm-target/debug/loom-niri",
+      "--work",
+      "/tmp/loom-validation-HEADLESS-AGENT-INPUT-hqvtw5a6"
+    ],
+    "commit": "e3d5d1a5793a",
+    "config_sha256": null,
+    "duration_seconds": 1.622,
+    "environment": {
+      "gpus": [],
+      "hostname": "cachyos-9950X3D",
+      "kernel": "7.4.0-rc4-1-cachyos-rc",
+      "machine": "A",
+      "session": {
+        "LOOM_NIRI_SOCKET": null,
+        "NIRI_SOCKET": null,
+        "WAYLAND_DISPLAY": null,
+        "XDG_CURRENT_DESKTOP": "niri:GNOME",
+        "XDG_SESSION_DESKTOP": "loom-niri",
+        "XDG_SESSION_TYPE": "wayland"
+      },
+      "vulkan_devices": []
+    },
+    "exit_code": 0,
+    "feature": "ux.agent-seat",
+    "finished_at": "2026-11-29T20:38:49.006971+00:00",
+    "id": "HEADLESS-AGENT-INPUT",
+    "layer": "e2e",
+    "machine": "A",
+    "message": "all assertions passed",
+    "requires": {},
+    "schema_version": 1,
+    "started_at": "2026-11-29T20:38:47.385457+00:00",
+    "status": "passed",
+    "stderr_tail": "",
+    "stdout_tail": "{\n  \"binary\": {\n    \"path\": \"/var/tmp/loom-cm-target/debug/loom-niri\",\n    \"sha256\": \"a54e8a7c818675f39fbe39e7fa6fa50a09d65babf32d5e6fd813417a1cd63b07\",\n    \"version\": \"loom-niri 26.4.0+loom.1 (e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1)\"\n  },\n  \"observations\": {\n    \"capture_sha256\": \"c367aafe08d64c27435344745a6bf7dce0f897e14c19d1b085c2ec25044b6477\",\n    \"info\": \"{\\\"id\\\":2,\\\"pid\\\":805432,\\\"surface_offset\\\":[0.0,-26.0],\\\"size\\\":[936.0,1034.0],\\\"scale\\\":1.0,\\\"popup_surfaces\\\":[]}\",\n    \"launch\": \"{\\\"id\\\":2,\\\"app_id\\\":\\\"foot\\\",\\\"title\\\":\\\"agent-probe\\\",\\\"parent_id\\\":null}\",\n    \"marker\": \"hello-loom\",\n    \"window\": {\n      \"app_id\": \"foot\",\n      \"content_type\": null,\n      \"focus_timestamp\": {\n        \"nanos\": 108321281,\n        \"secs\": 14316\n      },\n      \"id\": 2,\n      \"is_agent\": true,\n      \"is_floating\": false,\n      \"is_focused\": true,\n      \"is_minimized\": false,\n      \"is_sticky\": false,\n      \"is_urgent\": false,\n      \"layout\": {\n        \"pos_in_scrolling_layout\": [\n          1,\n          1\n        ],\n        \"tile_pos_in_workspace_view\": null,\n        \"tile_size\": [\n          936.0,\n          1034.0\n        ],\n        \"window_offset_in_tile\": [\n          0.0,\n          0.0\n        ],\n        \"window_size\": [\n          936,\n          1034\n        ]\n      },\n      \"pid\": 805432,\n      \"tearing_allowed\": false,\n      \"title\": \"agent-probe\",\n      \"workspace_id\": 1\n    }\n  },\n  \"scenario\": \"agent\",\n  \"status\": \"passed\"\n}\n",
+    "temp_dir": "/tmp/loom-validation-HEADLESS-AGENT-INPUT-hqvtw5a6"
+  },
+  {
+    "artifacts": [
+      "/tmp/loom-e2e-gamma/artifacts/HEADLESS-ANIMATION/stdout.txt",
+      "/tmp/loom-e2e-gamma/artifacts/HEADLESS-ANIMATION/stderr.txt",
+      "/tmp/loom-e2e-gamma/artifacts/HEADLESS-ANIMATION/animation-first.png",
+      "/tmp/loom-e2e-gamma/artifacts/HEADLESS-ANIMATION/animation-second.png"
+    ],
+    "assertions": [
+      {
+        "details": "exit_code=0, expected 0",
+        "name": "exit_code",
+        "passed": true
+      },
+      {
+        "details": "status='passed', expected 'passed'",
+        "name": "json_path_equals",
+        "passed": true
+      },
+      {
+        "details": "scenario='animation', expected 'animation'",
+        "name": "json_path_equals",
+        "passed": true
+      }
+    ],
+    "binary": {
+      "commit": "e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1",
+      "dirty": false,
+      "features": [],
+      "features_source": "unknown",
+      "identity": "loom-niri",
+      "path": "/var/tmp/loom-cm-target/debug/loom-niri",
+      "profile": "debug",
+      "realpath": "/var/tmp/loom-cm-target/debug/loom-niri",
+      "sha256": "a54e8a7c818675f39fbe39e7fa6fa50a09d65babf32d5e6fd813417a1cd63b07",
+      "version": "loom-niri 26.4.0+loom.1 (e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1)"
+    },
+    "binary_sha256": "a54e8a7c818675f39fbe39e7fa6fa50a09d65babf32d5e6fd813417a1cd63b07",
+    "case_path": "validation/cases/headless/headless-animation.toml",
+    "command": [
+      "/usr/bin/python3",
+      "validation/probes/headless_session.py",
+      "animation",
+      "--binary",
+      "/var/tmp/loom-cm-target/debug/loom-niri",
+      "--work",
+      "/tmp/loom-validation-HEADLESS-ANIMATION-m2gms5jy"
+    ],
+    "commit": "e3d5d1a5793a",
+    "config_sha256": null,
+    "duration_seconds": 1.514,
+    "environment": {
+      "gpus": [],
+      "hostname": "cachyos-9950X3D",
+      "kernel": "7.4.0-rc4-1-cachyos-rc",
+      "machine": "A",
+      "session": {
+        "LOOM_NIRI_SOCKET": null,
+        "NIRI_SOCKET": null,
+        "WAYLAND_DISPLAY": null,
+        "XDG_CURRENT_DESKTOP": "niri:GNOME",
+        "XDG_SESSION_DESKTOP": "loom-niri",
+        "XDG_SESSION_TYPE": "wayland"
+      },
+      "vulkan_devices": []
+    },
+    "exit_code": 0,
+    "feature": "ux.animations",
+    "finished_at": "2026-11-29T20:38:50.521271+00:00",
+    "id": "HEADLESS-ANIMATION",
+    "layer": "e2e",
+    "machine": "A",
+    "message": "all assertions passed",
+    "requires": {},
+    "schema_version": 1,
+    "started_at": "2026-11-29T20:38:49.007573+00:00",
+    "status": "passed",
+    "stderr_tail": "",
+    "stdout_tail": "{\n  \"binary\": {\n    \"path\": \"/var/tmp/loom-cm-target/debug/loom-niri\",\n    \"sha256\": \"a54e8a7c818675f39fbe39e7fa6fa50a09d65babf32d5e6fd813417a1cd63b07\",\n    \"version\": \"loom-niri 26.4.0+loom.1 (e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1)\"\n  },\n  \"observations\": {\n    \"first_sha256\": \"6bcdce9fb8a9e463fb1d6a6cce643f944c26a270b1f6c3c6256043a16cf6b391\",\n    \"second_sha256\": \"62b8cdf4d6fd0ab033e94434b8f8505b77039cde8042b478a5ef2fd8047eceb3\",\n    \"window\": {\n      \"app_id\": \"foot\",\n      \"content_type\": null,\n      \"focus_timestamp\": {\n        \"nanos\": 600435110,\n        \"secs\": 14317\n      },\n      \"id\": 2,\n      \"is_agent\": false,\n      \"is_floating\": false,\n      \"is_focused\": true,\n      \"is_minimized\": false,\n      \"is_sticky\": false,\n      \"is_urgent\": false,\n      \"layout\": {\n        \"pos_in_scrolling_layout\": [\n          1,\n          1\n        ],\n        \"tile_pos_in_workspace_view\": null,\n        \"tile_size\": [\n          936.0,\n          1034.0\n        ],\n        \"window_offset_in_tile\": [\n          0.0,\n          0.0\n        ],\n        \"window_size\": [\n          936,\n          1034\n        ]\n      },\n      \"pid\": 805556,\n      \"tearing_allowed\": false,\n      \"title\": \"animation-probe\",\n      \"workspace_id\": 1\n    }\n  },\n  \"scenario\": \"animation\",\n  \"status\": \"passed\"\n}\n",
+    "temp_dir": "/tmp/loom-validation-HEADLESS-ANIMATION-m2gms5jy"
+  },
+  {
+    "artifacts": [
+      "/tmp/loom-e2e-gamma/artifacts/HEADLESS-COMPANION/stdout.txt",
+      "/tmp/loom-e2e-gamma/artifacts/HEADLESS-COMPANION/stderr.txt",
+      "/tmp/loom-e2e-gamma/artifacts/HEADLESS-COMPANION/companion.log"
+    ],
+    "assertions": [
+      {
+        "details": "exit_code=0, expected 0",
+        "name": "exit_code",
+        "passed": true
+      },
+      {
+        "details": "status='passed', expected 'passed'",
+        "name": "json_path_equals",
+        "passed": true
+      },
+      {
+        "details": "scenario='companion', expected 'companion'",
+        "name": "json_path_equals",
+        "passed": true
+      },
+      {
+        "details": "observations.toggle.sticky=True, expected True",
+        "name": "json_path_equals",
+        "passed": true
+      }
+    ],
+    "binary": {
+      "commit": "e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1",
+      "dirty": false,
+      "features": [],
+      "features_source": "unknown",
+      "identity": "loom-niri",
+      "path": "/var/tmp/loom-cm-target/debug/loom-niri",
+      "profile": "debug",
+      "realpath": "/var/tmp/loom-cm-target/debug/loom-niri",
+      "sha256": "a54e8a7c818675f39fbe39e7fa6fa50a09d65babf32d5e6fd813417a1cd63b07",
+      "version": "loom-niri 26.4.0+loom.1 (e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1)"
+    },
+    "binary_sha256": "a54e8a7c818675f39fbe39e7fa6fa50a09d65babf32d5e6fd813417a1cd63b07",
+    "case_path": "validation/cases/headless/headless-companion.toml",
+    "command": [
+      "/usr/bin/python3",
+      "validation/probes/headless_session.py",
+      "companion",
+      "--binary",
+      "/var/tmp/loom-cm-target/debug/loom-niri",
+      "--work",
+      "/tmp/loom-validation-HEADLESS-COMPANION-2n3xxbij"
+    ],
+    "commit": "e3d5d1a5793a",
+    "config_sha256": null,
+    "duration_seconds": 1.343,
+    "environment": {
+      "gpus": [],
+      "hostname": "cachyos-9950X3D",
+      "kernel": "7.4.0-rc4-1-cachyos-rc",
+      "machine": "A",
+      "session": {
+        "LOOM_NIRI_SOCKET": null,
+        "NIRI_SOCKET": null,
+        "WAYLAND_DISPLAY": null,
+        "XDG_CURRENT_DESKTOP": "niri:GNOME",
+        "XDG_SESSION_DESKTOP": "loom-niri",
+        "XDG_SESSION_TYPE": "wayland"
+      },
+      "vulkan_devices": []
+    },
+    "exit_code": 0,
+    "feature": "tools.loom-companion",
+    "finished_at": "2026-11-29T20:38:51.865146+00:00",
+    "id": "HEADLESS-COMPANION",
+    "layer": "integration",
+    "machine": "A",
+    "message": "all assertions passed",
+    "requires": {},
+    "schema_version": 1,
+    "started_at": "2026-11-29T20:38:50.521730+00:00",
+    "status": "passed",
+    "stderr_tail": "",
+    "stdout_tail": "{\n  \"binary\": {\n    \"path\": \"/var/tmp/loom-cm-target/debug/loom-niri\",\n    \"sha256\": \"a54e8a7c818675f39fbe39e7fa6fa50a09d65babf32d5e6fd813417a1cd63b07\",\n    \"version\": \"loom-niri 26.4.0+loom.1 (e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1)\"\n  },\n  \"observations\": {\n    \"companion_sha256\": \"dfc4441d95aed400719b51bd31a42b48469da49945970d822d5fad2346318c8a\",\n    \"find\": {\n      \"count\": 1,\n      \"windows\": [\n        {\n          \"app_id\": \"foot\",\n          \"id\": 2,\n          \"is_focused\": true,\n          \"is_sticky\": false,\n          \"mark\": null,\n          \"title\": \"companion-probe\",\n          \"workspace_id\": 1\n        }\n      ]\n    },\n    \"loomctl_sha256\": \"328f2877efdad23f6a488aa97607cf745f832c830a3ee2c069e114f7ed66e60b\",\n    \"status\": {\n      \"contexts\": [\n        \"adapters\",\n        \"audio\",\n        \"automation\",\n        \"compositor\",\n        \"config\",\n        \"history\",\n        \"hooks\",\n        \"idle\",\n        \"marks\",\n        \"monitor\",\n        \"nsticky\",\n        \"parker\",\n        \"parking\",\n        \"rotate\",\n        \"rules\",\n        \"scratchpad\",\n        \"screentime\",\n        \"session\",\n        \"stage\",\n        \"swallow\",\n        \"system\",\n        \"wallpaper\",\n        \"windows\"\n      ],\n      \"kind\": \"status\",\n      \"pid\": 806451,\n      \"socket\": \"/tmp/loom-validation-HEADLESS-COMPANION-2n3xxbij/companion.sock\",\n      \"uptime_secs\": 0,\n      \"version\": \"0.1.0\"\n    },\n    \"toggle\": {\n      \"action\": \"toggled\",\n      \"previous\": false,\n      \"sticky\": true,\n      \"window\": 2\n    },\n    \"windows\": [\n      {\n        \"app_id\": \"foot\",\n        \"content_type\": null,\n        \"focus_timestamp\": {\n          \"nanos\": 230904712,\n          \"secs\": 14319\n        },\n        \"id\": 2,\n        \"is_agent\": false,\n        \"is_floating\": false,\n        \"is_focused\": true,\n        \"is_minimized\": false,\n        \"is_sticky\": false,\n        \"is_urgent\": false,\n        \"layout\": {\n          \"pos_in_scrolling_layout\": [\n            1,\n            1\n          ],\n          \"tile_pos_in_workspace_view\": null,\n          \"tile_size\": [\n            936.0,\n            1034.0\n          ],\n          \"window_offset_in_tile\": [\n            0.0,\n            0.0\n          ],\n          \"window_size\": [\n            936,\n            1034\n          ]\n        },\n        \"pid\": 806410,\n        \"tearing_allowed\": false,\n        \"title\": \"companion-probe\",\n        \"workspace_id\": 1\n      }\n    ]\n  },\n  \"scenario\": \"companion\",\n  \"status\": \"passed\"\n}\n",
+    "temp_dir": "/tmp/loom-validation-HEADLESS-COMPANION-2n3xxbij"
+  },
+  {
+    "artifacts": [
+      "/tmp/loom-e2e-gamma/artifacts/HEADLESS-HIDDEN-WORKSPACES/stdout.txt",
+      "/tmp/loom-e2e-gamma/artifacts/HEADLESS-HIDDEN-WORKSPACES/stderr.txt"
+    ],
+    "assertions": [
+      {
+        "details": "exit_code=0, expected 0",
+        "name": "exit_code",
+        "passed": true
+      },
+      {
+        "details": "status='passed', expected 'passed'",
+        "name": "json_path_equals",
+        "passed": true
+      },
+      {
+        "details": "scenario='hidden', expected 'hidden'",
+        "name": "json_path_equals",
+        "passed": true
+      },
+      {
+        "details": "observations.hidden.0.is_hidden=True, expected True",
+        "name": "json_path_equals",
+        "passed": true
+      }
+    ],
+    "binary": {
+      "commit": "e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1",
+      "dirty": false,
+      "features": [],
+      "features_source": "unknown",
+      "identity": "loom-niri",
+      "path": "/var/tmp/loom-cm-target/debug/loom-niri",
+      "profile": "debug",
+      "realpath": "/var/tmp/loom-cm-target/debug/loom-niri",
+      "sha256": "a54e8a7c818675f39fbe39e7fa6fa50a09d65babf32d5e6fd813417a1cd63b07",
+      "version": "loom-niri 26.4.0+loom.1 (e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1)"
+    },
+    "binary_sha256": "a54e8a7c818675f39fbe39e7fa6fa50a09d65babf32d5e6fd813417a1cd63b07",
+    "case_path": "validation/cases/headless/headless-hidden-workspaces.toml",
+    "command": [
+      "/usr/bin/python3",
+      "validation/probes/headless_session.py",
+      "hidden",
+      "--binary",
+      "/var/tmp/loom-cm-target/debug/loom-niri",
+      "--work",
+      "/tmp/loom-validation-HEADLESS-HIDDEN-WORKSPACES-2k94dh25"
+    ],
+    "commit": "e3d5d1a5793a",
+    "config_sha256": null,
+    "duration_seconds": 0.97,
+    "environment": {
+      "gpus": [],
+      "hostname": "cachyos-9950X3D",
+      "kernel": "7.4.0-rc4-1-cachyos-rc",
+      "machine": "A",
+      "session": {
+        "LOOM_NIRI_SOCKET": null,
+        "NIRI_SOCKET": null,
+        "WAYLAND_DISPLAY": null,
+        "XDG_CURRENT_DESKTOP": "niri:GNOME",
+        "XDG_SESSION_DESKTOP": "loom-niri",
+        "XDG_SESSION_TYPE": "wayland"
+      },
+      "vulkan_devices": []
+    },
+    "exit_code": 0,
+    "feature": "outputs.hidden-workspaces",
+    "finished_at": "2026-11-29T20:38:52.835580+00:00",
+    "id": "HEADLESS-HIDDEN-WORKSPACES",
+    "layer": "e2e",
+    "machine": "A",
+    "message": "all assertions passed",
+    "requires": {},
+    "schema_version": 1,
+    "started_at": "2026-11-29T20:38:51.865598+00:00",
+    "status": "passed",
+    "stderr_tail": "",
+    "stdout_tail": "{\n  \"binary\": {\n    \"path\": \"/var/tmp/loom-cm-target/debug/loom-niri\",\n    \"sha256\": \"a54e8a7c818675f39fbe39e7fa6fa50a09d65babf32d5e6fd813417a1cd63b07\",\n    \"version\": \"loom-niri 26.4.0+loom.1 (e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1)\"\n  },\n  \"observations\": {\n    \"all\": [\n      {\n        \"active_window_id\": null,\n        \"id\": 2,\n        \"idx\": 3,\n        \"is_active\": false,\n        \"is_focused\": false,\n        \"is_hidden\": true,\n        \"is_urgent\": false,\n        \"name\": \"hidden\",\n        \"output\": \"HEADLESS-1\"\n      },\n      {\n        \"active_window_id\": null,\n        \"id\": 1,\n        \"idx\": 1,\n        \"is_active\": true,\n        \"is_focused\": true,\n        \"is_hidden\": false,\n        \"is_urgent\": false,\n        \"name\": \"visible\",\n        \"output\": \"HEADLESS-1\"\n      },\n      {\n        \"active_window_id\": null,\n        \"id\": 3,\n        \"idx\": 2,\n        \"is_active\": false,\n        \"is_focused\": false,\n        \"is_hidden\": false,\n        \"is_urgent\": false,\n        \"name\": null,\n        \"output\": \"HEADLESS-1\"\n      }\n    ],\n    \"hidden\": [\n      {\n        \"active_window_id\": null,\n        \"id\": 2,\n        \"idx\": 3,\n        \"is_active\": false,\n        \"is_focused\": false,\n        \"is_hidden\": true,\n        \"is_urgent\": false,\n        \"name\": \"hidden\",\n        \"output\": \"HEADLESS-1\"\n      }\n    ],\n    \"normal\": [\n      {\n        \"active_window_id\": null,\n        \"id\": 1,\n        \"idx\": 1,\n        \"is_active\": true,\n        \"is_focused\": true,\n        \"is_hidden\": false,\n        \"is_urgent\": false,\n        \"name\": \"visible\",\n        \"output\": \"HEADLESS-1\"\n      },\n      {\n        \"active_window_id\": null,\n        \"id\": 3,\n        \"idx\": 2,\n        \"is_active\": false,\n        \"is_focused\": false,\n        \"is_hidden\": false,\n        \"is_urgent\": false,\n        \"name\": null,\n        \"output\": \"HEADLESS-1\"\n      }\n    ]\n  },\n  \"scenario\": \"hidden\",\n  \"status\": \"passed\"\n}\n",
+    "temp_dir": "/tmp/loom-validation-HEADLESS-HIDDEN-WORKSPACES-2k94dh25"
+  },
+  {
+    "artifacts": [
+      "/tmp/loom-e2e-gamma/artifacts/HEADLESS-INPUT-LAYOUTS/stdout.txt",
+      "/tmp/loom-e2e-gamma/artifacts/HEADLESS-INPUT-LAYOUTS/stderr.txt"
+    ],
+    "assertions": [
+      {
+        "details": "exit_code=0, expected 0",
+        "name": "exit_code",
+        "passed": true
+      },
+      {
+        "details": "status='passed', expected 'passed'",
+        "name": "json_path_equals",
+        "passed": true
+      },
+      {
+        "details": "scenario='input', expected 'input'",
+        "name": "json_path_equals",
+        "passed": true
+      },
+      {
+        "details": "observations.layouts.current_idx=0, expected 0",
+        "name": "json_path_equals",
+        "passed": true
+      }
+    ],
+    "binary": {
+      "commit": "e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1",
+      "dirty": false,
+      "features": [],
+      "features_source": "unknown",
+      "identity": "loom-niri",
+      "path": "/var/tmp/loom-cm-target/debug/loom-niri",
+      "profile": "debug",
+      "realpath": "/var/tmp/loom-cm-target/debug/loom-niri",
+      "sha256": "a54e8a7c818675f39fbe39e7fa6fa50a09d65babf32d5e6fd813417a1cd63b07",
+      "version": "loom-niri 26.4.0+loom.1 (e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1)"
+    },
+    "binary_sha256": "a54e8a7c818675f39fbe39e7fa6fa50a09d65babf32d5e6fd813417a1cd63b07",
+    "case_path": "validation/cases/headless/headless-input-layouts.toml",
+    "command": [
+      "/usr/bin/python3",
+      "validation/probes/headless_session.py",
+      "input",
+      "--binary",
+      "/var/tmp/loom-cm-target/debug/loom-niri",
+      "--work",
+      "/tmp/loom-validation-HEADLESS-INPUT-LAYOUTS-_qnt0oka"
+    ],
+    "commit": "e3d5d1a5793a",
+    "config_sha256": null,
+    "duration_seconds": 0.97,
+    "environment": {
+      "gpus": [],
+      "hostname": "cachyos-9950X3D",
+      "kernel": "7.4.0-rc4-1-cachyos-rc",
+      "machine": "A",
+      "session": {
+        "LOOM_NIRI_SOCKET": null,
+        "NIRI_SOCKET": null,
+        "WAYLAND_DISPLAY": null,
+        "XDG_CURRENT_DESKTOP": "niri:GNOME",
+        "XDG_SESSION_DESKTOP": "loom-niri",
+        "XDG_SESSION_TYPE": "wayland"
+      },
+      "vulkan_devices": []
+    },
+    "exit_code": 0,
+    "feature": "input.per-keyboard",
+    "finished_at": "2026-11-29T20:38:53.806014+00:00",
+    "id": "HEADLESS-INPUT-LAYOUTS",
+    "layer": "e2e",
+    "machine": "A",
+    "message": "all assertions passed",
+    "requires": {},
+    "schema_version": 1,
+    "started_at": "2026-11-29T20:38:52.836092+00:00",
+    "status": "passed",
+    "stderr_tail": "",
+    "stdout_tail": "{\n  \"binary\": {\n    \"path\": \"/var/tmp/loom-cm-target/debug/loom-niri\",\n    \"sha256\": \"a54e8a7c818675f39fbe39e7fa6fa50a09d65babf32d5e6fd813417a1cd63b07\",\n    \"version\": \"loom-niri 26.4.0+loom.1 (e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1)\"\n  },\n  \"observations\": {\n    \"capabilities\": {\n      \"agent_seat\": true,\n      \"async_flips\": true,\n      \"carousel\": true,\n      \"commit_timing\": true,\n      \"decoration_light\": true,\n      \"explicit_sync\": true,\n      \"ext_image_copy_capture\": true,\n      \"fifo\": true,\n      \"float_above_fullscreen\": true,\n      \"grid_overview\": true,\n      \"hdr\": true,\n      \"hidden_workspaces\": true,\n      \"isolated_outputs\": true,\n      \"kde_blur\": true,\n      \"kde_output_order\": true,\n      \"kde_screenshot\": true,\n      \"liquid_glass\": true,\n      \"magnifier\": true,\n      \"multi_action_binds\": true,\n      \"per_keyboard_config\": true,\n      \"pick_color\": true,\n      \"pointer_warp\": true,\n      \"portal_screencast_selection\": true,\n      \"screencast\": true,\n      \"screencopy\": true,\n      \"screenshot\": true,\n      \"shaders\": true,\n      \"shake_to_enlarge\": true,\n      \"sticky\": true,\n      \"surface_barrier\": true,\n      \"svg_cursors\": true,\n      \"tearing\": true,\n      \"vertical_axis\": true,\n      \"virtual_outputs\": true,\n      \"vulkan\": true,\n      \"window_minimize\": true,\n      \"xdp_gnome_screencast\": true\n    },\n    \"layouts\": {\n      \"current_idx\": 0,\n      \"names\": [\n        \"English (US)\",\n        \"German\"\n      ]\n    }\n  },\n  \"scenario\": \"input\",\n  \"status\": \"passed\"\n}\n",
+    "temp_dir": "/tmp/loom-validation-HEADLESS-INPUT-LAYOUTS-_qnt0oka"
+  },
+  {
+    "artifacts": [
+      "/tmp/loom-e2e-gamma/artifacts/HEADLESS-LAYOUT/stdout.txt",
+      "/tmp/loom-e2e-gamma/artifacts/HEADLESS-LAYOUT/stderr.txt"
+    ],
+    "assertions": [
+      {
+        "details": "exit_code=0, expected 0",
+        "name": "exit_code",
+        "passed": true
+      },
+      {
+        "details": "status='passed', expected 'passed'",
+        "name": "json_path_equals",
+        "passed": true
+      },
+      {
+        "details": "scenario='layout', expected 'layout'",
+        "name": "json_path_equals",
+        "passed": true
+      },
+      {
+        "details": "observations.windows_final.0.title='loom-b', expected 'loom-b'",
+        "name": "json_path_equals",
+        "passed": true
+      }
+    ],
+    "binary": {
+      "commit": "e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1",
+      "dirty": false,
+      "features": [],
+      "features_source": "unknown",
+      "identity": "loom-niri",
+      "path": "/var/tmp/loom-cm-target/debug/loom-niri",
+      "profile": "debug",
+      "realpath": "/var/tmp/loom-cm-target/debug/loom-niri",
+      "sha256": "a54e8a7c818675f39fbe39e7fa6fa50a09d65babf32d5e6fd813417a1cd63b07",
+      "version": "loom-niri 26.4.0+loom.1 (e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1)"
+    },
+    "binary_sha256": "a54e8a7c818675f39fbe39e7fa6fa50a09d65babf32d5e6fd813417a1cd63b07",
+    "case_path": "validation/cases/headless/headless-layout.toml",
+    "command": [
+      "/usr/bin/python3",
+      "validation/probes/headless_session.py",
+      "layout",
+      "--binary",
+      "/var/tmp/loom-cm-target/debug/loom-niri",
+      "--work",
+      "/tmp/loom-validation-HEADLESS-LAYOUT-ivp8pte0"
+    ],
+    "commit": "e3d5d1a5793a",
+    "config_sha256": null,
+    "duration_seconds": 1.486,
+    "environment": {
+      "gpus": [],
+      "hostname": "cachyos-9950X3D",
+      "kernel": "7.4.0-rc4-1-cachyos-rc",
+      "machine": "A",
+      "session": {
+        "LOOM_NIRI_SOCKET": null,
+        "NIRI_SOCKET": null,
+        "WAYLAND_DISPLAY": null,
+        "XDG_CURRENT_DESKTOP": "niri:GNOME",
+        "XDG_SESSION_DESKTOP": "loom-niri",
+        "XDG_SESSION_TYPE": "wayland"
+      },
+      "vulkan_devices": []
+    },
+    "exit_code": 0,
+    "feature": "layout.window-management",
+    "finished_at": "2026-11-29T20:38:55.292372+00:00",
+    "id": "HEADLESS-LAYOUT",
+    "layer": "e2e",
+    "machine": "A",
+    "message": "all assertions passed",
+    "requires": {},
+    "schema_version": 1,
+    "started_at": "2026-11-29T20:38:53.806543+00:00",
+    "status": "passed",
+    "stderr_tail": "",
+    "stdout_tail": "{\n  \"binary\": {\n    \"path\": \"/var/tmp/loom-cm-target/debug/loom-niri\",\n    \"sha256\": \"a54e8a7c818675f39fbe39e7fa6fa50a09d65babf32d5e6fd813417a1cd63b07\",\n    \"version\": \"loom-niri 26.4.0+loom.1 (e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1)\"\n  },\n  \"observations\": {\n    \"capabilities\": {\n      \"agent_seat\": true,\n      \"async_flips\": true,\n      \"carousel\": true,\n      \"commit_timing\": true,\n      \"decoration_light\": true,\n      \"explicit_sync\": true,\n      \"ext_image_copy_capture\": true,\n      \"fifo\": true,\n      \"float_above_fullscreen\": true,\n      \"grid_overview\": true,\n      \"hdr\": true,\n      \"hidden_workspaces\": true,\n      \"isolated_outputs\": true,\n      \"kde_blur\": true,\n      \"kde_output_order\": true,\n      \"kde_screenshot\": true,\n      \"liquid_glass\": true,\n      \"magnifier\": true,\n      \"multi_action_binds\": true,\n      \"per_keyboard_config\": true,\n      \"pick_color\": true,\n      \"pointer_warp\": true,\n      \"portal_screencast_selection\": true,\n      \"screencast\": true,\n      \"screencopy\": true,\n      \"screenshot\": true,\n      \"shaders\": true,\n      \"shake_to_enlarge\": true,\n      \"sticky\": true,\n      \"surface_barrier\": true,\n      \"svg_cursors\": true,\n      \"tearing\": true,\n      \"vertical_axis\": true,\n      \"virtual_outputs\": true,\n      \"vulkan\": true,\n      \"window_minimize\": true,\n      \"xdp_gnome_screencast\": true\n    },\n    \"outputs\": {\n      \"HEADLESS-1\": {\n        \"current_mode\": 0,\n        \"hdr_active\": false,\n        \"hdr_enabled\": false,\n        \"hdr_mode\": \"auto\",\n        \"hdr_supported\": false,\n        \"is_custom_mode\": true,\n        \"logical\": {\n          \"height\": 1080,\n          \"scale\": 1.0,\n          \"transform\": \"Normal\",\n          \"width\": 1920,\n          \"x\": 0,\n          \"y\": 0\n        },\n        \"make\": \"niri\",\n        \"max_bpc\": null,\n        \"model\": \"HEADLESS-1\",\n        \"modes\": [\n          {\n            \"height\": 1080,\n            \"is_preferred\": true,\n            \"refresh_rate\": 60000,\n            \"width\": 1920\n          }\n        ],\n        \"name\": \"HEADLESS-1\",\n        \"physical_size\": null,\n        \"serial\": null,\n        \"vrr_enabled\": false,\n        \"vrr_supported\": false\n      }\n    },\n    \"version\": \"Compositor version: 26.4.0+loom.1 (e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1)\\nCLI version:        26.4.0+loom.1 (e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1)\",\n    \"windows_final\": [\n      {\n        \"app_id\": \"foot\",\n        \"content_type\": null,\n        \"focus_timestamp\": {\n          \"nanos\": 648128406,\n          \"secs\": 14322\n        },\n        \"id\": 3,\n        \"is_agent\": false,\n        \"is_floating\": false,\n        \"is_focused\": true,\n        \"is_minimized\": false,\n        \"is_sticky\": false,\n        \"is_urgent\": false,\n        \"layout\": {\n          \"pos_in_scrolling_layout\": [\n            1,\n            1\n          ],\n          \"tile_pos_in_workspace_view\": null,\n          \"tile_size\": [\n            936.0,\n            1034.0\n          ],\n          \"window_offset_in_tile\": [\n            0.0,\n            0.0\n          ],\n          \"window_size\": [\n            936,\n            1034\n          ]\n        },\n        \"pid\": 806727,\n        \"tearing_allowed\": false,\n        \"title\": \"loom-b\",\n        \"workspace_id\": 1\n      }\n    ],\n    \"workspaces_final\": [\n      {\n        \"active_window_id\": null,\n        \"id\": 2,\n        \"idx\": 2,\n        \"is_active\": false,\n        \"is_focused\": false,\n        \"is_hidden\": false,\n        \"is_urgent\": false,\n        \"name\": null,\n        \"output\": \"HEADLESS-1\"\n      },\n      {\n        \"active_window_id\": 3,\n        \"id\": 1,\n        \"idx\": 1,\n        \"is_active\": true,\n        \"is_focused\": true,\n        \"is_hidden\": false,\n        \"is_urgent\": false,\n        \"name\": null,\n        \"output\": \"HEADLESS-1\"\n      }\n    ],\n    \"workspaces_initial\": [\n      {\n        \"active_window_id\": null,\n        \"id\": 1,\n        \"idx\": 1,\n        \"is_active\": true,\n        \"is_focused\": true,\n        \"is_hidden\": false,\n        \"is_urgent\": false,\n        \"name\": null,\n        \"output\": \"HEADLESS-1\"\n      }\n    ]\n  },\n  \"scenario\": \"layout\",\n  \"status\": \"passed\"\n}\n",
+    "temp_dir": "/tmp/loom-validation-HEADLESS-LAYOUT-ivp8pte0"
+  },
+  {
+    "artifacts": [
+      "/tmp/loom-e2e-gamma/artifacts/HEADLESS-MAXIMIZE-ANIMATION/stdout.txt",
+      "/tmp/loom-e2e-gamma/artifacts/HEADLESS-MAXIMIZE-ANIMATION/stderr.txt",
+      "/tmp/loom-e2e-gamma/artifacts/HEADLESS-MAXIMIZE-ANIMATION/maximize-050.png",
+      "/tmp/loom-e2e-gamma/artifacts/HEADLESS-MAXIMIZE-ANIMATION/maximize-300.png"
+    ],
+    "assertions": [
+      {
+        "details": "exit_code=0, expected 0",
+        "name": "exit_code",
+        "passed": true
+      },
+      {
+        "details": "status='passed', expected 'passed'",
+        "name": "json_path_equals",
+        "passed": true
+      },
+      {
+        "details": "scenario='maximize', expected 'maximize'",
+        "name": "json_path_equals",
+        "passed": true
+      },
+      {
+        "details": "observations.animated=True, expected True",
+        "name": "json_path_equals",
+        "passed": true
+      }
+    ],
+    "binary": {
+      "commit": "e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1",
+      "dirty": false,
+      "features": [],
+      "features_source": "unknown",
+      "identity": "loom-niri",
+      "path": "/var/tmp/loom-cm-target/debug/loom-niri",
+      "profile": "debug",
+      "realpath": "/var/tmp/loom-cm-target/debug/loom-niri",
+      "sha256": "a54e8a7c818675f39fbe39e7fa6fa50a09d65babf32d5e6fd813417a1cd63b07",
+      "version": "loom-niri 26.4.0+loom.1 (e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1)"
+    },
+    "binary_sha256": "a54e8a7c818675f39fbe39e7fa6fa50a09d65babf32d5e6fd813417a1cd63b07",
+    "case_path": "validation/cases/headless/headless-maximize-animation.toml",
+    "command": [
+      "/usr/bin/python3",
+      "validation/probes/headless_session.py",
+      "maximize",
+      "--binary",
+      "/var/tmp/loom-cm-target/debug/loom-niri",
+      "--work",
+      "/tmp/loom-validation-HEADLESS-MAXIMIZE-ANIMATION-sajqxj84"
+    ],
+    "commit": "e3d5d1a5793a",
+    "config_sha256": null,
+    "duration_seconds": 1.63,
+    "environment": {
+      "gpus": [],
+      "hostname": "cachyos-9950X3D",
+      "kernel": "7.4.0-rc4-1-cachyos-rc",
+      "machine": "A",
+      "session": {
+        "LOOM_NIRI_SOCKET": null,
+        "NIRI_SOCKET": null,
+        "WAYLAND_DISPLAY": null,
+        "XDG_CURRENT_DESKTOP": "niri:GNOME",
+        "XDG_SESSION_DESKTOP": "loom-niri",
+        "XDG_SESSION_TYPE": "wayland"
+      },
+      "vulkan_devices": []
+    },
+    "exit_code": 0,
+    "feature": "ux.animations",
+    "finished_at": "2026-11-29T20:38:56.923157+00:00",
+    "id": "HEADLESS-MAXIMIZE-ANIMATION",
+    "layer": "e2e",
+    "machine": "A",
+    "message": "all assertions passed",
+    "requires": {},
+    "schema_version": 1,
+    "started_at": "2026-11-29T20:38:55.292812+00:00",
+    "status": "passed",
+    "stderr_tail": "",
+    "stdout_tail": "{\n  \"binary\": {\n    \"path\": \"/var/tmp/loom-cm-target/debug/loom-niri\",\n    \"sha256\": \"a54e8a7c818675f39fbe39e7fa6fa50a09d65babf32d5e6fd813417a1cd63b07\",\n    \"version\": \"loom-niri 26.4.0+loom.1 (e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1)\"\n  },\n  \"observations\": {\n    \"animated\": true,\n    \"first_sha256\": \"1b8c565b762ccee8ec4abfe8a96b3f2f7c40138d831a58a9398773f1683d8e5b\",\n    \"second_sha256\": \"256d4a07a04857149da8afc299e8e39f0d7b94a6babf28d29c994f4908cc155a\",\n    \"window\": {\n      \"app_id\": \"foot\",\n      \"content_type\": null,\n      \"focus_timestamp\": {\n        \"nanos\": 891839634,\n        \"secs\": 14323\n      },\n      \"id\": 2,\n      \"is_agent\": false,\n      \"is_floating\": false,\n      \"is_focused\": true,\n      \"is_minimized\": false,\n      \"is_sticky\": false,\n      \"is_urgent\": false,\n      \"layout\": {\n        \"pos_in_scrolling_layout\": [\n          1,\n          1\n        ],\n        \"tile_pos_in_workspace_view\": null,\n        \"tile_size\": [\n          936.0,\n          1034.0\n        ],\n        \"window_offset_in_tile\": [\n          0.0,\n          0.0\n        ],\n        \"window_size\": [\n          936,\n          1034\n        ]\n      },\n      \"pid\": 806833,\n      \"tearing_allowed\": false,\n      \"title\": \"maximize-probe\",\n      \"workspace_id\": 1\n    }\n  },\n  \"scenario\": \"maximize\",\n  \"status\": \"passed\"\n}\n",
+    "temp_dir": "/tmp/loom-validation-HEADLESS-MAXIMIZE-ANIMATION-sajqxj84"
+  },
+  {
+    "artifacts": [
+      "/tmp/loom-e2e-gamma/artifacts/HEADLESS-OVERVIEW-GRID/stdout.txt",
+      "/tmp/loom-e2e-gamma/artifacts/HEADLESS-OVERVIEW-GRID/stderr.txt",
+      "/tmp/loom-e2e-gamma/artifacts/HEADLESS-OVERVIEW-GRID/overview-base.png",
+      "/tmp/loom-e2e-gamma/artifacts/HEADLESS-OVERVIEW-GRID/overview-grid.png"
+    ],
+    "assertions": [
+      {
+        "details": "exit_code=0, expected 0",
+        "name": "exit_code",
+        "passed": true
+      },
+      {
+        "details": "status='passed', expected 'passed'",
+        "name": "json_path_equals",
+        "passed": true
+      },
+      {
+        "details": "scenario='overview', expected 'overview'",
+        "name": "json_path_equals",
+        "passed": true
+      },
+      {
+        "details": "observations.opened.is_open=True, expected True",
+        "name": "json_path_equals",
+        "passed": true
+      }
+    ],
+    "binary": {
+      "commit": "e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1",
+      "dirty": false,
+      "features": [],
+      "features_source": "unknown",
+      "identity": "loom-niri",
+      "path": "/var/tmp/loom-cm-target/debug/loom-niri",
+      "profile": "debug",
+      "realpath": "/var/tmp/loom-cm-target/debug/loom-niri",
+      "sha256": "a54e8a7c818675f39fbe39e7fa6fa50a09d65babf32d5e6fd813417a1cd63b07",
+      "version": "loom-niri 26.4.0+loom.1 (e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1)"
+    },
+    "binary_sha256": "a54e8a7c818675f39fbe39e7fa6fa50a09d65babf32d5e6fd813417a1cd63b07",
+    "case_path": "validation/cases/headless/headless-overview-grid.toml",
+    "command": [
+      "/usr/bin/python3",
+      "validation/probes/headless_session.py",
+      "overview",
+      "--binary",
+      "/var/tmp/loom-cm-target/debug/loom-niri",
+      "--work",
+      "/tmp/loom-validation-HEADLESS-OVERVIEW-GRID-gks8l6rs"
+    ],
+    "commit": "e3d5d1a5793a",
+    "config_sha256": null,
+    "duration_seconds": 1.643,
+    "environment": {
+      "gpus": [],
+      "hostname": "cachyos-9950X3D",
+      "kernel": "7.4.0-rc4-1-cachyos-rc",
+      "machine": "A",
+      "session": {
+        "LOOM_NIRI_SOCKET": null,
+        "NIRI_SOCKET": null,
+        "WAYLAND_DISPLAY": null,
+        "XDG_CURRENT_DESKTOP": "niri:GNOME",
+        "XDG_SESSION_DESKTOP": "loom-niri",
+        "XDG_SESSION_TYPE": "wayland"
+      },
+      "vulkan_devices": []
+    },
+    "exit_code": 0,
+    "feature": "ux.grid-overview",
+    "finished_at": "2026-11-29T20:38:58.566851+00:00",
+    "id": "HEADLESS-OVERVIEW-GRID",
+    "layer": "e2e",
+    "machine": "A",
+    "message": "all assertions passed",
+    "requires": {},
+    "schema_version": 1,
+    "started_at": "2026-11-29T20:38:56.923613+00:00",
+    "status": "passed",
+    "stderr_tail": "",
+    "stdout_tail": "{\n  \"binary\": {\n    \"path\": \"/var/tmp/loom-cm-target/debug/loom-niri\",\n    \"sha256\": \"a54e8a7c818675f39fbe39e7fa6fa50a09d65babf32d5e6fd813417a1cd63b07\",\n    \"version\": \"loom-niri 26.4.0+loom.1 (e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1)\"\n  },\n  \"observations\": {\n    \"base_sha256\": \"f5447604563bc5101d5a0299058d63383e87cedb54c39ab8bf3cd339d8f5834f\",\n    \"before\": {\n      \"is_open\": false\n    },\n    \"grid_sha256\": \"d31048b03e09f86782cf3fb107582b46d177b536ce3b43815ba0c0e6bd701223\",\n    \"opened\": {\n      \"is_open\": true\n    },\n    \"windows\": [\n      {\n        \"app_id\": \"foot\",\n        \"content_type\": null,\n        \"focus_timestamp\": {\n          \"nanos\": 755903938,\n          \"secs\": 14325\n        },\n        \"id\": 3,\n        \"is_agent\": false,\n        \"is_floating\": false,\n        \"is_focused\": true,\n        \"is_minimized\": false,\n        \"is_sticky\": false,\n        \"is_urgent\": false,\n        \"layout\": {\n          \"pos_in_scrolling_layout\": [\n            2,\n            1\n          ],\n          \"tile_pos_in_workspace_view\": null,\n          \"tile_size\": [\n            936.0,\n            1034.0\n          ],\n          \"window_offset_in_tile\": [\n            0.0,\n            0.0\n          ],\n          \"window_size\": [\n            936,\n            1034\n          ]\n        },\n        \"pid\": 807049,\n        \"tearing_allowed\": false,\n        \"title\": \"overview-b\",\n        \"workspace_id\": 1\n      },\n      {\n        \"app_id\": \"foot\",\n        \"content_type\": null,\n        \"focus_timestamp\": {\n          \"nanos\": 637486694,\n          \"secs\": 14325\n        },\n        \"id\": 2,\n        \"is_agent\": false,\n        \"is_floating\": false,\n        \"is_focused\": false,\n        \"is_minimized\": false,\n        \"is_sticky\": false,\n        \"is_urgent\": false,\n        \"layout\": {\n          \"pos_in_scrolling_layout\": [\n            1,\n            1\n          ],\n          \"tile_pos_in_workspace_view\": null,\n          \"tile_size\": [\n            936.0,\n            1034.0\n          ],\n          \"window_offset_in_tile\": [\n            0.0,\n            0.0\n          ],\n          \"window_size\": [\n            936,\n            1034\n          ]\n        },\n        \"pid\": 807006,\n        \"tearing_allowed\": false,\n        \"title\": \"overview-a\",\n        \"workspace_id\": 1\n      }\n    ]\n  },\n  \"scenario\": \"overview\",\n  \"status\": \"passed\"\n}\n",
+    "temp_dir": "/tmp/loom-validation-HEADLESS-OVERVIEW-GRID-gks8l6rs"
+  },
+  {
+    "artifacts": [
+      "/tmp/loom-e2e-gamma/artifacts/HEADLESS-PORTAL-PICKER/stdout.txt",
+      "/tmp/loom-e2e-gamma/artifacts/HEADLESS-PORTAL-PICKER/stderr.txt",
+      "/tmp/loom-e2e-gamma/artifacts/HEADLESS-PORTAL-PICKER/picker-base.png",
+      "/tmp/loom-e2e-gamma/artifacts/HEADLESS-PORTAL-PICKER/picker-overlay.png"
+    ],
+    "assertions": [
+      {
+        "details": "exit_code=0, expected 0",
+        "name": "exit_code",
+        "passed": true
+      },
+      {
+        "details": "status='passed', expected 'passed'",
+        "name": "json_path_equals",
+        "passed": true
+      },
+      {
+        "details": "scenario='picker', expected 'picker'",
+        "name": "json_path_equals",
+        "passed": true
+      },
+      {
+        "details": "observations.layer.layer='Overlay', expected 'Overlay'",
+        "name": "json_path_equals",
+        "passed": true
+      }
+    ],
+    "binary": {
+      "commit": "e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1",
+      "dirty": false,
+      "features": [],
+      "features_source": "unknown",
+      "identity": "loom-niri",
+      "path": "/var/tmp/loom-cm-target/debug/loom-niri",
+      "profile": "debug",
+      "realpath": "/var/tmp/loom-cm-target/debug/loom-niri",
+      "sha256": "a54e8a7c818675f39fbe39e7fa6fa50a09d65babf32d5e6fd813417a1cd63b07",
+      "version": "loom-niri 26.4.0+loom.1 (e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1)"
+    },
+    "binary_sha256": "a54e8a7c818675f39fbe39e7fa6fa50a09d65babf32d5e6fd813417a1cd63b07",
+    "case_path": "validation/cases/headless/headless-portal-picker.toml",
+    "command": [
+      "/usr/bin/python3",
+      "validation/probes/headless_session.py",
+      "picker",
+      "--binary",
+      "/var/tmp/loom-cm-target/debug/loom-niri",
+      "--work",
+      "/tmp/loom-validation-HEADLESS-PORTAL-PICKER-p450o8rj"
+    ],
+    "commit": "e3d5d1a5793a",
+    "config_sha256": null,
+    "duration_seconds": 1.372,
+    "environment": {
+      "gpus": [],
+      "hostname": "cachyos-9950X3D",
+      "kernel": "7.4.0-rc4-1-cachyos-rc",
+      "machine": "A",
+      "session": {
+        "LOOM_NIRI_SOCKET": null,
+        "NIRI_SOCKET": null,
+        "WAYLAND_DISPLAY": null,
+        "XDG_CURRENT_DESKTOP": "niri:GNOME",
+        "XDG_SESSION_DESKTOP": "loom-niri",
+        "XDG_SESSION_TYPE": "wayland"
+      },
+      "vulkan_devices": []
+    },
+    "exit_code": 0,
+    "feature": "portal.screenshot",
+    "finished_at": "2026-11-29T20:38:59.939425+00:00",
+    "id": "HEADLESS-PORTAL-PICKER",
+    "layer": "e2e",
+    "machine": "A",
+    "message": "all assertions passed",
+    "requires": {},
+    "schema_version": 1,
+    "started_at": "2026-11-29T20:38:58.567311+00:00",
+    "status": "passed",
+    "stderr_tail": "",
+    "stdout_tail": "{\n  \"binary\": {\n    \"path\": \"/var/tmp/loom-cm-target/debug/loom-niri\",\n    \"sha256\": \"a54e8a7c818675f39fbe39e7fa6fa50a09d65babf32d5e6fd813417a1cd63b07\",\n    \"version\": \"loom-niri 26.4.0+loom.1 (e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1)\"\n  },\n  \"observations\": {\n    \"base_sha256\": \"3191e2604d7eda90b17183e780328b2319a153892c6b06b76d578f50a3e05415\",\n    \"layer\": {\n      \"keyboard_interactivity\": \"Exclusive\",\n      \"layer\": \"Overlay\",\n      \"namespace\": \"loom-portal-picker\",\n      \"output\": \"HEADLESS-1\"\n    },\n    \"overlay_sha256\": \"fae63d5881a1eca904f267c7518055bbc1b69447d19d62204cc20f4e67b72c42\",\n    \"picker_sha256\": \"14ec0d5a73fbd3d40c517ee974d81b4736e933431cfb002941ba7dba8d68d0f2\"\n  },\n  \"scenario\": \"picker\",\n  \"status\": \"passed\"\n}\n",
+    "temp_dir": "/tmp/loom-validation-HEADLESS-PORTAL-PICKER-p450o8rj"
+  },
+  {
+    "artifacts": [
+      "/tmp/loom-e2e-gamma/artifacts/HEADLESS-SHADER-RELOAD/stdout.txt",
+      "/tmp/loom-e2e-gamma/artifacts/HEADLESS-SHADER-RELOAD/stderr.txt",
+      "/tmp/loom-e2e-gamma/artifacts/HEADLESS-SHADER-RELOAD/shader-before.png",
+      "/tmp/loom-e2e-gamma/artifacts/HEADLESS-SHADER-RELOAD/shader-after.png"
+    ],
+    "assertions": [
+      {
+        "details": "exit_code=0, expected 0",
+        "name": "exit_code",
+        "passed": true
+      },
+      {
+        "details": "status='passed', expected 'passed'",
+        "name": "json_path_equals",
+        "passed": true
+      },
+      {
+        "details": "scenario='shader', expected 'shader'",
+        "name": "json_path_equals",
+        "passed": true
+      }
+    ],
+    "binary": {
+      "commit": "e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1",
+      "dirty": false,
+      "features": [],
+      "features_source": "unknown",
+      "identity": "loom-niri",
+      "path": "/var/tmp/loom-cm-target/debug/loom-niri",
+      "profile": "debug",
+      "realpath": "/var/tmp/loom-cm-target/debug/loom-niri",
+      "sha256": "a54e8a7c818675f39fbe39e7fa6fa50a09d65babf32d5e6fd813417a1cd63b07",
+      "version": "loom-niri 26.4.0+loom.1 (e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1)"
+    },
+    "binary_sha256": "a54e8a7c818675f39fbe39e7fa6fa50a09d65babf32d5e6fd813417a1cd63b07",
+    "case_path": "validation/cases/headless/headless-shader-reload.toml",
+    "command": [
+      "/usr/bin/python3",
+      "validation/probes/headless_session.py",
+      "shader",
+      "--binary",
+      "/var/tmp/loom-cm-target/debug/loom-niri",
+      "--work",
+      "/tmp/loom-validation-HEADLESS-SHADER-RELOAD-2_mhny61"
+    ],
+    "commit": "e3d5d1a5793a",
+    "config_sha256": null,
+    "duration_seconds": 1.737,
+    "environment": {
+      "gpus": [],
+      "hostname": "cachyos-9950X3D",
+      "kernel": "7.4.0-rc4-1-cachyos-rc",
+      "machine": "A",
+      "session": {
+        "LOOM_NIRI_SOCKET": null,
+        "NIRI_SOCKET": null,
+        "WAYLAND_DISPLAY": null,
+        "XDG_CURRENT_DESKTOP": "niri:GNOME",
+        "XDG_SESSION_DESKTOP": "loom-niri",
+        "XDG_SESSION_TYPE": "wayland"
+      },
+      "vulkan_devices": []
+    },
+    "exit_code": 0,
+    "feature": "render.shaders",
+    "finished_at": "2026-11-29T20:39:01.677016+00:00",
+    "id": "HEADLESS-SHADER-RELOAD",
+    "layer": "e2e",
+    "machine": "A",
+    "message": "all assertions passed",
+    "requires": {},
+    "schema_version": 1,
+    "started_at": "2026-11-29T20:38:59.939932+00:00",
+    "status": "passed",
+    "stderr_tail": "",
+    "stdout_tail": "{\n  \"binary\": {\n    \"path\": \"/var/tmp/loom-cm-target/debug/loom-niri\",\n    \"sha256\": \"a54e8a7c818675f39fbe39e7fa6fa50a09d65babf32d5e6fd813417a1cd63b07\",\n    \"version\": \"loom-niri 26.4.0+loom.1 (e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1)\"\n  },\n  \"observations\": {\n    \"after_sha256\": \"30cf1a83e23be30ec5090ec073b8dd108c19836795fc52e505167bdc9570c4c7\",\n    \"before_sha256\": \"8aa5f47504c9d1118ea447a2478c29f0d5781fa73b4830696a71bb175c76a384\",\n    \"config_sha256\": \"fa79ebfbc188e2cbe332257ee7f15930a56dc0ca54ce51c401ac2525c8433b8c\",\n    \"shader_sha256\": \"26d8eb3a60c644d6b3557facea254da02d2c92cf5b77124f006d024ea061268f\",\n    \"window_id\": 2\n  },\n  \"scenario\": \"shader\",\n  \"status\": \"passed\"\n}\n",
+    "temp_dir": "/tmp/loom-validation-HEADLESS-SHADER-RELOAD-2_mhny61"
+  },
+  {
+    "artifacts": [
+      "/tmp/loom-e2e-gamma/artifacts/HEADLESS-SIDEPANELS/stdout.txt",
+      "/tmp/loom-e2e-gamma/artifacts/HEADLESS-SIDEPANELS/stderr.txt",
+      "/tmp/loom-e2e-gamma/artifacts/HEADLESS-SIDEPANELS/sidepanels.png"
+    ],
+    "assertions": [
+      {
+        "details": "exit_code=0, expected 0",
+        "name": "exit_code",
+        "passed": true
+      },
+      {
+        "details": "status='passed', expected 'passed'",
+        "name": "json_path_equals",
+        "passed": true
+      },
+      {
+        "details": "scenario='sidepanels', expected 'sidepanels'",
+        "name": "json_path_equals",
+        "passed": true
+      },
+      {
+        "details": "observations.layer.namespace='loom-sidepanels', expected 'loom-sidepanels'",
+        "name": "json_path_equals",
+        "passed": true
+      }
+    ],
+    "binary": {
+      "commit": "e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1",
+      "dirty": false,
+      "features": [],
+      "features_source": "unknown",
+      "identity": "loom-niri",
+      "path": "/var/tmp/loom-cm-target/debug/loom-niri",
+      "profile": "debug",
+      "realpath": "/var/tmp/loom-cm-target/debug/loom-niri",
+      "sha256": "a54e8a7c818675f39fbe39e7fa6fa50a09d65babf32d5e6fd813417a1cd63b07",
+      "version": "loom-niri 26.4.0+loom.1 (e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1)"
+    },
+    "binary_sha256": "a54e8a7c818675f39fbe39e7fa6fa50a09d65babf32d5e6fd813417a1cd63b07",
+    "case_path": "validation/cases/headless/headless-sidepanels.toml",
+    "command": [
+      "/usr/bin/python3",
+      "validation/probes/headless_session.py",
+      "sidepanels",
+      "--binary",
+      "/var/tmp/loom-cm-target/debug/loom-niri",
+      "--work",
+      "/tmp/loom-validation-HEADLESS-SIDEPANELS-zuw2r89c"
+    ],
+    "commit": "e3d5d1a5793a",
+    "config_sha256": null,
+    "duration_seconds": 1.375,
+    "environment": {
+      "gpus": [],
+      "hostname": "cachyos-9950X3D",
+      "kernel": "7.4.0-rc4-1-cachyos-rc",
+      "machine": "A",
+      "session": {
+        "LOOM_NIRI_SOCKET": null,
+        "NIRI_SOCKET": null,
+        "WAYLAND_DISPLAY": null,
+        "XDG_CURRENT_DESKTOP": "niri:GNOME",
+        "XDG_SESSION_DESKTOP": "loom-niri",
+        "XDG_SESSION_TYPE": "wayland"
+      },
+      "vulkan_devices": []
+    },
+    "exit_code": 0,
+    "feature": "tools.loom-sidepanels",
+    "finished_at": "2026-11-29T20:39:03.052515+00:00",
+    "id": "HEADLESS-SIDEPANELS",
+    "layer": "e2e",
+    "machine": "A",
+    "message": "all assertions passed",
+    "requires": {},
+    "schema_version": 1,
+    "started_at": "2026-11-29T20:39:01.677471+00:00",
+    "status": "passed",
+    "stderr_tail": "",
+    "stdout_tail": "{\n  \"binary\": {\n    \"path\": \"/var/tmp/loom-cm-target/debug/loom-niri\",\n    \"sha256\": \"a54e8a7c818675f39fbe39e7fa6fa50a09d65babf32d5e6fd813417a1cd63b07\",\n    \"version\": \"loom-niri 26.4.0+loom.1 (e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1)\"\n  },\n  \"observations\": {\n    \"capture_sha256\": \"5aabfe218dcdfb35a71e0a254ad9aa0795e6a560805f08dede8ecbf8555edb98\",\n    \"config\": {\n      \"outputs\": {},\n      \"panels\": [\n        {\n          \"auto_hide\": false,\n          \"floating\": false,\n          \"margin\": 8,\n          \"padding\": 12,\n          \"reveal\": 6,\n          \"row_height\": 34,\n          \"rows\": [\n            {\n              \"label\": \"Workspaces\",\n              \"module\": {\n                \"interval_secs\": 1,\n                \"kind\": \"workspaces\"\n              }\n            },\n            {\n              \"label\": \"Window\",\n              \"module\": {\n                \"interval_secs\": 1,\n                \"kind\": \"window-title\"\n              }\n            },\n            {\n              \"label\": \"\",\n              \"separator\": true\n            },\n            {\n              \"label\": \"Media\",\n              \"module\": {\n                \"interval_secs\": 2,\n                \"kind\": \"media\"\n              }\n            },\n            {\n              \"label\": \"\",\n              \"separator\": true\n            },\n            {\n              \"label\": \"CPU\",\n              \"module\": {\n                \"interval_secs\": 2,\n                \"kind\": \"cpu\"\n              }\n            },\n            {\n              \"label\": \"Memory\",\n              \"module\": {\n                \"interval_secs\": 5,\n                \"kind\": \"memory\"\n              }\n            },\n            {\n              \"label\": \"Battery\",\n              \"module\": {\n                \"interval_secs\": 30,\n                \"kind\": \"battery\"\n              }\n            },\n            {\n              \"label\": \"Network\",\n              \"module\": {\n                \"interval_secs\": 2,\n                \"kind\": \"network\"\n              }\n            },\n            {\n              \"label\": \"Volume\",\n              \"module\": {\n                \"interval_secs\": 5,\n                \"kind\": \"volume\"\n              }\n            },\n            {\n              \"label\": \"\",\n              \"separator\": true\n            },\n            {\n              \"label\": \"Clock\",\n              \"module\": {\n                \"interval_secs\": 1,\n                \"kind\": \"clock\"\n              }\n            }\n          ],\n          \"side\": \"left\",\n          \"theme\": {\n            \"accent\": \"#4f9cf9\",\n            \"bg\": \"#14161b\",\n            \"dim\": \"#9aa0a6\",\n            \"fg\": \"#e6e6e6\",\n            \"font\": \"Sans\",\n            \"opacity\": 1.0,\n            \"row\": \"#1d2027\"\n          },\n          \"title\": \"LOOM\",\n          \"width\": 260\n        }\n      ],\n      \"profiles\": {},\n      \"rules\": [],\n      \"version\": 2\n    },\n    \"init\": \"wrote /tmp/loom-validation-HEADLESS-SIDEPANELS-zuw2r89c/config/loom-sidepanels/config.json\",\n    \"layer\": {\n      \"keyboard_interactivity\": \"None\",\n      \"layer\": \"Top\",\n      \"namespace\": \"loom-sidepanels\",\n      \"output\": \"HEADLESS-1\"\n    },\n    \"sidepanels_sha256\": \"870549457c657cc35ff3ba049c855658bb2846d0602b8e8a6ac461a56c5e9559\"\n  },\n  \"scenario\": \"sidepanels\",\n  \"status\": \"passed\"\n}\n",
+    "temp_dir": "/tmp/loom-validation-HEADLESS-SIDEPANELS-zuw2r89c"
+  },
+  {
+    "artifacts": [
+      "/tmp/loom-e2e-gamma/artifacts/HEADLESS-STICKY/stdout.txt",
+      "/tmp/loom-e2e-gamma/artifacts/HEADLESS-STICKY/stderr.txt"
+    ],
+    "assertions": [
+      {
+        "details": "exit_code=0, expected 0",
+        "name": "exit_code",
+        "passed": true
+      },
+      {
+        "details": "status='passed', expected 'passed'",
+        "name": "json_path_equals",
+        "passed": true
+      },
+      {
+        "details": "scenario='sticky', expected 'sticky'",
+        "name": "json_path_equals",
+        "passed": true
+      },
+      {
+        "details": "observations.sticky.is_sticky=True, expected True",
+        "name": "json_path_equals",
+        "passed": true
+      }
+    ],
+    "binary": {
+      "commit": "e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1",
+      "dirty": false,
+      "features": [],
+      "features_source": "unknown",
+      "identity": "loom-niri",
+      "path": "/var/tmp/loom-cm-target/debug/loom-niri",
+      "profile": "debug",
+      "realpath": "/var/tmp/loom-cm-target/debug/loom-niri",
+      "sha256": "a54e8a7c818675f39fbe39e7fa6fa50a09d65babf32d5e6fd813417a1cd63b07",
+      "version": "loom-niri 26.4.0+loom.1 (e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1)"
+    },
+    "binary_sha256": "a54e8a7c818675f39fbe39e7fa6fa50a09d65babf32d5e6fd813417a1cd63b07",
+    "case_path": "validation/cases/headless/headless-sticky.toml",
+    "command": [
+      "/usr/bin/python3",
+      "validation/probes/headless_session.py",
+      "sticky",
+      "--binary",
+      "/var/tmp/loom-cm-target/debug/loom-niri",
+      "--work",
+      "/tmp/loom-validation-HEADLESS-STICKY-019vztsf"
+    ],
+    "commit": "e3d5d1a5793a",
+    "config_sha256": null,
+    "duration_seconds": 1.369,
+    "environment": {
+      "gpus": [],
+      "hostname": "cachyos-9950X3D",
+      "kernel": "7.4.0-rc4-1-cachyos-rc",
+      "machine": "A",
+      "session": {
+        "LOOM_NIRI_SOCKET": null,
+        "NIRI_SOCKET": null,
+        "WAYLAND_DISPLAY": null,
+        "XDG_CURRENT_DESKTOP": "niri:GNOME",
+        "XDG_SESSION_DESKTOP": "loom-niri",
+        "XDG_SESSION_TYPE": "wayland"
+      },
+      "vulkan_devices": []
+    },
+    "exit_code": 0,
+    "feature": "outputs.sticky",
+    "finished_at": "2026-11-29T20:39:04.422327+00:00",
+    "id": "HEADLESS-STICKY",
+    "layer": "e2e",
+    "machine": "A",
+    "message": "all assertions passed",
+    "requires": {},
+    "schema_version": 1,
+    "started_at": "2026-11-29T20:39:03.053000+00:00",
+    "status": "passed",
+    "stderr_tail": "",
+    "stdout_tail": "{\n  \"binary\": {\n    \"path\": \"/var/tmp/loom-cm-target/debug/loom-niri\",\n    \"sha256\": \"a54e8a7c818675f39fbe39e7fa6fa50a09d65babf32d5e6fd813417a1cd63b07\",\n    \"version\": \"loom-niri 26.4.0+loom.1 (e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1)\"\n  },\n  \"observations\": {\n    \"focused\": {\n      \"app_id\": \"foot\",\n      \"content_type\": null,\n      \"focus_timestamp\": {\n        \"nanos\": 874982807,\n        \"secs\": 14331\n      },\n      \"id\": 3,\n      \"is_agent\": false,\n      \"is_floating\": false,\n      \"is_focused\": true,\n      \"is_minimized\": false,\n      \"is_sticky\": false,\n      \"is_urgent\": false,\n      \"layout\": {\n        \"pos_in_scrolling_layout\": [\n          2,\n          1\n        ],\n        \"tile_pos_in_workspace_view\": null,\n        \"tile_size\": [\n          936.0,\n          1034.0\n        ],\n        \"window_offset_in_tile\": [\n          0.0,\n          0.0\n        ],\n        \"window_size\": [\n          936,\n          1034\n        ]\n      },\n      \"pid\": 807520,\n      \"tearing_allowed\": false,\n      \"title\": \"sticky-b\",\n      \"workspace_id\": 1\n    },\n    \"sticky\": {\n      \"app_id\": \"foot\",\n      \"content_type\": null,\n      \"focus_timestamp\": {\n        \"nanos\": 874982807,\n        \"secs\": 14331\n      },\n      \"id\": 3,\n      \"is_agent\": false,\n      \"is_floating\": true,\n      \"is_focused\": true,\n      \"is_minimized\": false,\n      \"is_sticky\": true,\n      \"is_urgent\": false,\n      \"layout\": {\n        \"pos_in_scrolling_layout\": null,\n        \"tile_pos_in_workspace_view\": [\n          984.0,\n          46.0\n        ],\n        \"tile_size\": [\n          936.0,\n          1034.0\n        ],\n        \"window_offset_in_tile\": [\n          0.0,\n          0.0\n        ],\n        \"window_size\": [\n          936,\n          1034\n        ]\n      },\n      \"pid\": 807520,\n      \"tearing_allowed\": false,\n      \"title\": \"sticky-b\",\n      \"workspace_id\": null\n    },\n    \"windows\": [\n      {\n        \"app_id\": \"foot\",\n        \"content_type\": null,\n        \"focus_timestamp\": {\n          \"nanos\": 874982807,\n          \"secs\": 14331\n        },\n        \"id\": 3,\n        \"is_agent\": false,\n        \"is_floating\": false,\n        \"is_focused\": true,\n        \"is_minimized\": false,\n        \"is_sticky\": false,\n        \"is_urgent\": false,\n        \"layout\": {\n          \"pos_in_scrolling_layout\": [\n            2,\n            1\n          ],\n          \"tile_pos_in_workspace_view\": null,\n          \"tile_size\": [\n            936.0,\n            1034.0\n          ],\n          \"window_offset_in_tile\": [\n            0.0,\n            0.0\n          ],\n          \"window_size\": [\n            936,\n            1034\n          ]\n        },\n        \"pid\": 807520,\n        \"tearing_allowed\": false,\n        \"title\": \"sticky-b\",\n        \"workspace_id\": 1\n      },\n      {\n        \"app_id\": \"foot\",\n        \"content_type\": null,\n        \"focus_timestamp\": {\n          \"nanos\": 757104617,\n          \"secs\": 14331\n        },\n        \"id\": 2,\n        \"is_agent\": false,\n        \"is_floating\": false,\n        \"is_focused\": false,\n        \"is_minimized\": false,\n        \"is_sticky\": false,\n        \"is_urgent\": false,\n        \"layout\": {\n          \"pos_in_scrolling_layout\": [\n            1,\n            1\n          ],\n          \"tile_pos_in_workspace_view\": null,\n          \"tile_size\": [\n            936.0,\n            1034.0\n          ],\n          \"window_offset_in_tile\": [\n            0.0,\n            0.0\n          ],\n          \"window_size\": [\n            936,\n            1034\n          ]\n        },\n        \"pid\": 807479,\n        \"tearing_allowed\": false,\n        \"title\": \"sticky-a\",\n        \"workspace_id\": 1\n      }\n    ]\n  },\n  \"scenario\": \"sticky\",\n  \"status\": \"passed\"\n}\n",
+    "temp_dir": "/tmp/loom-validation-HEADLESS-STICKY-019vztsf"
+  },
+  {
+    "artifacts": [
+      "/tmp/loom-e2e-gamma/artifacts/HEADLESS-TOOLS/stdout.txt",
+      "/tmp/loom-e2e-gamma/artifacts/HEADLESS-TOOLS/stderr.txt"
+    ],
+    "assertions": [
+      {
+        "details": "exit_code=0, expected 0",
+        "name": "exit_code",
+        "passed": true
+      },
+      {
+        "details": "status='passed', expected 'passed'",
+        "name": "json_path_equals",
+        "passed": true
+      },
+      {
+        "details": "scenario='tools', expected 'tools'",
+        "name": "json_path_equals",
+        "passed": true
+      },
+      {
+        "details": "observations.position.data.positions.0.width=1920, expected 1920",
+        "name": "json_path_equals",
+        "passed": true
+      }
+    ],
+    "binary": {
+      "commit": "e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1",
+      "dirty": false,
+      "features": [],
+      "features_source": "unknown",
+      "identity": "loom-niri",
+      "path": "/var/tmp/loom-cm-target/debug/loom-niri",
+      "profile": "debug",
+      "realpath": "/var/tmp/loom-cm-target/debug/loom-niri",
+      "sha256": "a54e8a7c818675f39fbe39e7fa6fa50a09d65babf32d5e6fd813417a1cd63b07",
+      "version": "loom-niri 26.4.0+loom.1 (e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1)"
+    },
+    "binary_sha256": "a54e8a7c818675f39fbe39e7fa6fa50a09d65babf32d5e6fd813417a1cd63b07",
+    "case_path": "validation/cases/headless/headless-tools.toml",
+    "command": [
+      "/usr/bin/python3",
+      "validation/probes/headless_session.py",
+      "tools",
+      "--binary",
+      "/var/tmp/loom-cm-target/debug/loom-niri",
+      "--work",
+      "/tmp/loom-validation-HEADLESS-TOOLS-l9941172"
+    ],
+    "commit": "e3d5d1a5793a",
+    "config_sha256": null,
+    "duration_seconds": 1.246,
+    "environment": {
+      "gpus": [],
+      "hostname": "cachyos-9950X3D",
+      "kernel": "7.4.0-rc4-1-cachyos-rc",
+      "machine": "A",
+      "session": {
+        "LOOM_NIRI_SOCKET": null,
+        "NIRI_SOCKET": null,
+        "WAYLAND_DISPLAY": null,
+        "XDG_CURRENT_DESKTOP": "niri:GNOME",
+        "XDG_SESSION_DESKTOP": "loom-niri",
+        "XDG_SESSION_TYPE": "wayland"
+      },
+      "vulkan_devices": []
+    },
+    "exit_code": 0,
+    "feature": "tools.loom-monitor",
+    "finished_at": "2026-11-29T20:39:05.668875+00:00",
+    "id": "HEADLESS-TOOLS",
+    "layer": "integration",
+    "machine": "A",
+    "message": "all assertions passed",
+    "requires": {},
+    "schema_version": 1,
+    "started_at": "2026-11-29T20:39:04.422781+00:00",
+    "status": "passed",
+    "stderr_tail": "",
+    "stdout_tail": "{\n  \"binary\": {\n    \"path\": \"/var/tmp/loom-cm-target/debug/loom-niri\",\n    \"sha256\": \"a54e8a7c818675f39fbe39e7fa6fa50a09d65babf32d5e6fd813417a1cd63b07\",\n    \"version\": \"loom-niri 26.4.0+loom.1 (e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1)\"\n  },\n  \"observations\": {\n    \"monitor_applied_dry_run\": {\n      \"command\": \"apply\",\n      \"data\": {\n        \"actions\": [\n          {\n            \"action\": \"On\",\n            \"output\": \"HEADLESS-1\",\n            \"phase\": \"on\"\n          },\n          {\n            \"action\": {\n              \"Mode\": {\n                \"mode\": {\n                  \"Specific\": {\n                    \"height\": 1080,\n                    \"refresh\": 60.0,\n                    \"width\": 1920\n                  }\n                }\n              }\n            },\n            \"output\": \"HEADLESS-1\",\n            \"phase\": \"mode\"\n          },\n          {\n            \"action\": {\n              \"Scale\": {\n                \"scale\": {\n                  \"Specific\": 1.0\n                }\n              }\n            },\n            \"output\": \"HEADLESS-1\",\n            \"phase\": \"scale\"\n          },\n          {\n            \"action\": {\n              \"Transform\": {\n                \"transform\": \"Normal\"\n              }\n            },\n            \"output\": \"HEADLESS-1\",\n            \"phase\": \"transform\"\n          },\n          {\n            \"action\": {\n              \"Position\": {\n                \"position\": {\n                  \"Specific\": {\n                    \"x\": 0,\n                    \"y\": 0\n                  }\n                }\n              }\n            },\n            \"output\": \"HEADLESS-1\",\n            \"phase\": \"position\"\n          },\n          {\n            \"action\": {\n              \"Vrr\": {\n                \"vrr\": {\n                  \"on_demand\": false,\n                  \"vrr\": false\n                }\n              }\n            },\n            \"output\": \"HEADLESS-1\",\n            \"phase\": \"vrr\"\n          }\n        ],\n        \"applied\": [],\n        \"config_only\": [],\n        \"dry_run\": true,\n        \"errors\": [],\n        \"failed_action\": null,\n        \"mirrors\": [],\n        \"previous_saved\": false,\n        \"profile\": \"phase3\",\n        \"resolved\": {\n          \"HEADLESS-1\": \"HEADLESS-1\"\n        },\n        \"rollback_actions\": [],\n        \"rollback_errors\": [],\n        \"status\": \"planned\",\n        \"warnings\": []\n      },\n      \"ok\": true\n    },\n    \"monitor_saved\": {\n      \"command\": \"save\",\n      \"data\": {\n        \"name\": \"phase3\",\n        \"profile\": {\n          \"outputs\": {\n            \"HEADLESS-1\": {\n              \"mode\": [\n                1920,\n                1080,\n                60000\n              ],\n              \"off\": false,\n              \"position\": [\n                0,\n                0\n              ],\n              \"scale\": 1.0,\n              \"transform\": \"Normal\",\n              \"vrr\": false\n            }\n          },\n          \"version\": 2\n        }\n      },\n      \"ok\": true\n    },\n    \"monitor_sha256\": \"9f48584704f4d315e3da0dc3ccb3c0554d30cf0468b3eca127600c3dad7c574f\",\n    \"position\": {\n      \"command\": \"position\",\n      \"data\": {\n        \"positions\": [\n          {\n            \"enabled\": true,\n            \"height\": 1080,\n            \"output\": \"HEADLESS-1\",\n            \"scale\": 1.0,\n            \"transform\": \"Normal\",\n            \"width\": 1920,\n            \"x\": 0,\n            \"y\": 0\n          }\n        ]\n      },\n      \"ok\": true\n    },\n    \"session_captured\": {\n      \"created_at\": 1795984745,\n      \"outputs\": {\n        \"HEADLESS-1\": {\n          \"mode\": [\n            1920,\n            1080,\n            60000\n          ],\n          \"off\": false,\n          \"position\": [\n            0,\n            0\n          ],\n          \"scale\": 1.0,\n          \"transform\": \"Normal\",\n          \"vrr\": false\n        }\n      },\n      \"updated_at\": 1795984745,\n      \"windows\": [\n        {\n          \"app_id\": \"foot\",\n          \"is_floating\": false,\n          \"is_focused\": true,\n          \"title\": \"tools-probe\",\n          \"workspace_id\": 1,\n          \"workspace_idx\": 1,\n          \"workspace_output\": \"HEADLESS-1\"\n        }\n      ],\n      \"workspaces\": [\n        {\n          \"id\": 1,\n          \"idx\": 1,\n          \"is_active\": true,\n          \"is_focused\": true,\n          \"output\": \"HEADLESS-1\"\n        },\n        {\n          \"id\": 2,\n          \"idx\": 2,\n          \"is_active\": false,\n          \"is_focused\": false,\n          \"output\": \"HEADLESS-1\"\n        }\n      ]\n    },\n    \"session_explained\": {\n      \"aborted\": false,\n      \"applied\": [],\n      \"context\": \"phase3\",\n      \"dry_run\": true,\n      \"explain\": false,\n      \"extra\": [],\n      \"hooks\": {\n        \"activate\": {\n          \"commands\": [],\n          \"error\": \"dry-run\",\n          \"status\": \"skipped\"\n        },\n        \"post\": {\n          \"commands\": [],\n          \"error\": \"dry-run\",\n          \"status\": \"skipped\"\n        },\n        \"pre\": {\n          \"commands\": [],\n          \"error\": \"dry-run\",\n          \"status\": \"skipped\"\n        }\n      },\n      \"ok\": true,\n      \"partial\": false,\n      \"profiles\": [],\n      \"skipped\": [\n        {\n          \"phase\": \"output\",\n          \"reason\": \"already applied\",\n          \"target\": \"HEADLESS-1\"\n        },\n        {\n          \"phase\": \"workspace\",\n          \"reason\": \"already active\",\n          \"target\": \"index 1\"\n        },\n        {\n          \"phase\": \"workspace\",\n          \"reason\": \"already focused\",\n          \"target\": \"index 1\"\n        },\n        {\n          \"phase\": \"window\",\n          \"reason\": \"already focused\",\n          \"target\": \"foot\"\n        }\n      ],\n      \"unmatched\": [],\n      \"wait_ms\": 2000\n    },\n    \"session_sha256\": \"2a070951b2e02a494ca1cd5fcf283d4c0d9f07f3a5fc3f4f3af47b8af313a944\",\n    \"tui_sha256\": \"488270ec204cebc0cd5d8d24180d11ed2ac72882aae24ab45fa1370825f923de\",\n    \"tui_version\": \"loom-tui 0.1.0\"\n  },\n  \"scenario\": \"tools\",\n  \"status\": \"passed\"\n}\n",
+    "temp_dir": "/tmp/loom-validation-HEADLESS-TOOLS-l9941172"
+  },
+  {
+    "artifacts": [
+      "/tmp/loom-e2e-gamma/artifacts/HEADLESS-VIRTUAL-OUTPUT/stdout.txt",
+      "/tmp/loom-e2e-gamma/artifacts/HEADLESS-VIRTUAL-OUTPUT/stderr.txt"
+    ],
+    "assertions": [
+      {
+        "details": "exit_code=0, expected 0",
+        "name": "exit_code",
+        "passed": true
+      },
+      {
+        "details": "status='passed', expected 'passed'",
+        "name": "json_path_equals",
+        "passed": true
+      },
+      {
+        "details": "scenario='virtual', expected 'virtual'",
+        "name": "json_path_equals",
+        "passed": true
+      },
+      {
+        "details": "observations.virtual.logical.width=800, expected 800",
+        "name": "json_path_equals",
+        "passed": true
+      }
+    ],
+    "binary": {
+      "commit": "e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1",
+      "dirty": false,
+      "features": [],
+      "features_source": "unknown",
+      "identity": "loom-niri",
+      "path": "/var/tmp/loom-cm-target/debug/loom-niri",
+      "profile": "debug",
+      "realpath": "/var/tmp/loom-cm-target/debug/loom-niri",
+      "sha256": "a54e8a7c818675f39fbe39e7fa6fa50a09d65babf32d5e6fd813417a1cd63b07",
+      "version": "loom-niri 26.4.0+loom.1 (e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1)"
+    },
+    "binary_sha256": "a54e8a7c818675f39fbe39e7fa6fa50a09d65babf32d5e6fd813417a1cd63b07",
+    "case_path": "validation/cases/headless/headless-virtual-output.toml",
+    "command": [
+      "/usr/bin/python3",
+      "validation/probes/headless_session.py",
+      "virtual",
+      "--binary",
+      "/var/tmp/loom-cm-target/debug/loom-niri",
+      "--work",
+      "/tmp/loom-validation-HEADLESS-VIRTUAL-OUTPUT-5kzr5m_z"
+    ],
+    "commit": "e3d5d1a5793a",
+    "config_sha256": null,
+    "duration_seconds": 1.141,
+    "environment": {
+      "gpus": [],
+      "hostname": "cachyos-9950X3D",
+      "kernel": "7.4.0-rc4-1-cachyos-rc",
+      "machine": "A",
+      "session": {
+        "LOOM_NIRI_SOCKET": null,
+        "NIRI_SOCKET": null,
+        "WAYLAND_DISPLAY": null,
+        "XDG_CURRENT_DESKTOP": "niri:GNOME",
+        "XDG_SESSION_DESKTOP": "loom-niri",
+        "XDG_SESSION_TYPE": "wayland"
+      },
+      "vulkan_devices": []
+    },
+    "exit_code": 0,
+    "feature": "outputs.virtual",
+    "finished_at": "2026-11-29T20:39:06.810515+00:00",
+    "id": "HEADLESS-VIRTUAL-OUTPUT",
+    "layer": "e2e",
+    "machine": "A",
+    "message": "all assertions passed",
+    "requires": {},
+    "schema_version": 1,
+    "started_at": "2026-11-29T20:39:05.669350+00:00",
+    "status": "passed",
+    "stderr_tail": "",
+    "stdout_tail": "{\n  \"binary\": {\n    \"path\": \"/var/tmp/loom-cm-target/debug/loom-niri\",\n    \"sha256\": \"a54e8a7c818675f39fbe39e7fa6fa50a09d65babf32d5e6fd813417a1cd63b07\",\n    \"version\": \"loom-niri 26.4.0+loom.1 (e3d5d1a5793af8a819b426a2ca1da6573d8ad2f1)\"\n  },\n  \"observations\": {\n    \"final_outputs\": [\n      \"HEADLESS-1\"\n    ],\n    \"focused_right\": {\n      \"active_window_id\": null,\n      \"id\": 2,\n      \"idx\": 1,\n      \"is_active\": true,\n      \"is_focused\": true,\n      \"is_hidden\": false,\n      \"is_urgent\": false,\n      \"name\": null,\n      \"output\": \"PROBE-V\"\n    },\n    \"initial_outputs\": [\n      \"HEADLESS-1\"\n    ],\n    \"virtual\": {\n      \"current_mode\": 0,\n      \"hdr_active\": false,\n      \"hdr_enabled\": false,\n      \"hdr_mode\": \"auto\",\n      \"hdr_supported\": false,\n      \"is_custom_mode\": true,\n      \"logical\": {\n        \"height\": 600,\n        \"scale\": 1.0,\n        \"transform\": \"Normal\",\n        \"width\": 800,\n        \"x\": 1920,\n        \"y\": 0\n      },\n      \"make\": \"niri\",\n      \"max_bpc\": null,\n      \"model\": \"PROBE-V\",\n      \"modes\": [\n        {\n          \"height\": 600,\n          \"is_preferred\": true,\n          \"refresh_rate\": 60000,\n          \"width\": 800\n        }\n      ],\n      \"name\": \"PROBE-V\",\n      \"physical_size\": null,\n      \"serial\": null,\n      \"vrr_enabled\": false,\n      \"vrr_supported\": false\n    }\n  },\n  \"scenario\": \"virtual\",\n  \"status\": \"passed\"\n}\n",
+    "temp_dir": "/tmp/loom-validation-HEADLESS-VIRTUAL-OUTPUT-5kzr5m_z"
+  }
+]

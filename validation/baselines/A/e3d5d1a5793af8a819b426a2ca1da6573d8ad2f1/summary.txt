@@ -1,0 +1,16 @@
+PASSED  HEADLESS-AGENT-INPUT            1.62s  all assertions passed
+PASSED  HEADLESS-ANIMATION              1.51s  all assertions passed
+PASSED  HEADLESS-COMPANION              1.34s  all assertions passed
+PASSED  HEADLESS-HIDDEN-WORKSPACES      0.97s  all assertions passed
+PASSED  HEADLESS-INPUT-LAYOUTS          0.97s  all assertions passed
+PASSED  HEADLESS-LAYOUT                 1.49s  all assertions passed
+PASSED  HEADLESS-MAXIMIZE-ANIMATION     1.63s  all assertions passed
+PASSED  HEADLESS-OVERVIEW-GRID          1.64s  all assertions passed
+PASSED  HEADLESS-PORTAL-PICKER          1.37s  all assertions passed
+PASSED  HEADLESS-SHADER-RELOAD          1.74s  all assertions passed
+PASSED  HEADLESS-SIDEPANELS             1.38s  all assertions passed
+PASSED  HEADLESS-STICKY                 1.37s  all assertions passed
+PASSED  HEADLESS-TOOLS                  1.25s  all assertions passed
+PASSED  HEADLESS-VIRTUAL-OUTPUT         1.14s  all assertions passed
+
+passed=14

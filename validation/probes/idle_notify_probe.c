@@ -45,7 +45,8 @@ static void on_global(void *data, struct wl_registry *registry, uint32_t name,
     (void)data; (void)version;
     if (!strcmp(interface, "ext_idle_notifier_v1"))
         notifier = wl_registry_bind(registry, name, &ext_idle_notifier_v1_interface, 1);
-    else if (!strcmp(interface, "wl_seat"))
+    else if (!strcmp(interface, "wl_seat") && !seat)
+        // The first wl_seat is the user's main seat; the second one is the agent seat.
         seat = wl_registry_bind(registry, name, &wl_seat_interface, 1);
 }
 

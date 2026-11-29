@@ -21,6 +21,21 @@ The workspace total grew from the documented 942 because Phases 2–3 added
 tests; this pass is the current known-good baseline candidate at `dd2b57f8`
 (not promoted over the reviewed `ad753b89` baseline, which is suite-level).
 
+## Headless E2E regression at the changed commit
+
+`run-suite --case-dir validation/cases/headless` against the verified
+`/var/tmp/loom-cm-target/debug/loom-niri` (commit `718a5cd2`, debug) with the
+Phase 3 tool binaries on `PATH`:
+
+**14 passed, 0 failed, 0 skipped**; JUnit `tests=14 failures=0 errors=0`.
+Artifacts: `/tmp/loom-e2e-20261129.sj2CKd/` (`results.json`, `junit.xml`,
+`summary.txt`, per-case artifacts).
+
+Tool binaries were the Phase 3 build (`0f5a9909`) while the compositor is
+`718a5cd2`; the compositor is the changed component, so this is a valid
+regression signal for the change, but the tool/compositor version skew is
+recorded here.
+
 ## Failure encountered and classified
 
 First workspace run failed one test:

@@ -171,12 +171,16 @@ Statuses are independent verification levels, never a single PASS: COMPILED,
 STATICALLY VALIDATED, UNIT TESTED, INTEGRATION VERIFIED, END-TO-END VERIFIED,
 HARDWARE VERIFIED, PERFORMANCE VERIFIED, REGRESSION VERIFIED, FULLY VERIFIED.
 
-## Phase 0 scope
+## Scope and current state
 
 Implemented: manifest, acceptance structure, upstream revision map, JSON schema
 + JUnit, fingerprint, binary guard, production socket/config/DRM guards, minimal
-fixture, case runner, self-tests, smoke cases, maintenance docs.
+fixture, case runner, self-tests, smoke cases and maintenance docs. Phases 1–3
+added the full automated baseline, the ported upstream tests and the 14-case
+headless E2E suite; Phase 5 added a headless performance baseline and Phase 6
+ran the eight-case NVIDIA core on Machine B. Evidence lives under `reports/`.
 
-Not implemented in Phase 0: the full baseline run, upstream test ports, headless
-compositor E2E, KMS/HDR/VRR, performance, NVIDIA execution. Those are Phases 1–7
-and require the approvals described in the campaign plan.
+Still blocked, and never reported as passing: live KMS/HDR/VRR/BPC runs that
+need VT/DRM authorization, physical HDR colorimetry, controlled hotplug and
+suspend/resume, Spectacle's own flow, a real portal/PipeWire session, and the
+NVIDIA scanout/presentation checks. See `reports/unverified-2026-11-28.md`.

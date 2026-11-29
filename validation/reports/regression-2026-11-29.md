@@ -45,6 +45,14 @@ recorded here.
 completions, Noctalia plugins, nsticky). Logs:
 `/tmp/loom-test-run-20261129-clean/`.
 
+The full gate (no `--quick`) also ran: **PASS=54 FAIL=0 SKIP=0**, including
+`root-clippy`, every feature matrix check and per-tool clippy. Logs:
+`/tmp/loom-test-run-20261129-full/`.
+
+The built `loom-settingsctl` with the real `HOME` also reports
+`~/.config/loom-niri/config.kdl` as the target of a `--dry-run set`, confirming
+the fix outside the isolated-HOME matrix.
+
 The first run of this gate failed six checks; all were environment problems:
 
 - `root-tests`, `minimal-tests`, `niri-ipc-clap`, `visual-tests-build`: the

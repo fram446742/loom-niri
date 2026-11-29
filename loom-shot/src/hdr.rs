@@ -712,6 +712,32 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    #[test]
+    fn include_cycles_and_globs_do_not_recurse() {
+        let unique = format!(
+            "loom-shot-hdr-cycle-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let dir = std::env::temp_dir().join(unique);
+        std::fs::create_dir_all(dir.join("cfg")).unwrap();
+        std::fs::write(
+            dir.join("config.kdl"),
+            "include \"./config.kdl\"\ninclude \"./cfg/*.kdl\"\noutput \"DP-1\" { hdr mode=\"on\" }\n",
+        )
+        .unwrap();
+
+        // A self-include must terminate and the glob include must be skipped.
+        let text = load_config_text(&dir.join("config.kdl")).unwrap();
+        let config = parse_output_hdr(&text, "DP-1").unwrap().unwrap();
+        assert_eq!(config.mode, ConfiguredHdrMode::On);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     const CONFIG: &str = r#"
 // A comment
 input {

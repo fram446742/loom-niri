@@ -615,7 +615,11 @@ struct Surface {
     post_blend_unsupported_logged: bool,
     dmabuf_feedback: Option<SurfaceDmabufFeedback>,
     gamma_props: Option<GammaProps>,
-    /// Gamma change to apply upon session resume.
+    /// The gamma ramp requested by gamma-control clients (None = identity), regardless of
+    /// whether it is currently applied.
+    desired_gamma: Option<Vec<u16>>,
+    /// Gamma change to apply once the gamma LUT is free: after session resume, or after an
+    /// HDR/post-blend frame released it.
     pending_gamma_change: Option<Option<Vec<u16>>>,
     /// Tracy frame that goes from vblank to vblank.
     vblank_frame: Option<tracy_client::Frame>,
@@ -1028,7 +1032,17 @@ impl Tty {
                         surface.failed_color_state = None;
 
                         if let Some(gamma_props) = &mut surface.gamma_props {
-                            if let Some(ramp) = surface.pending_gamma_change.take() {
+                            // An HDR output carries PQ code values; an SDR gamma ramp on the
+                            // CRTC would distort them, so keep it pending until HDR turns off.
+                            let hdr = matches!(surface.last_blend, Some(Some(_)));
+                            if hdr {
+                                if !surface.compositor.post_blend_encode_owns_gamma()
+                                    && let Err(err) = gamma_props.set_gamma(&device.drm, None)
+                                {
+                                    warn!("error resetting gamma for HDR: {err:?}");
+                                }
+                                surface.pending_gamma_change = Some(surface.desired_gamma.clone());
+                            } else if let Some(ramp) = surface.pending_gamma_change.take() {
                                 if let Err(err) = gamma_props.set_gamma(&device.drm, ramp) {
                                     warn!("error applying pending gamma change: {err:?}");
                                 }
@@ -2186,6 +2200,7 @@ impl Tty {
             compositor,
             dmabuf_feedback,
             gamma_props,
+            desired_gamma: None,
             pending_gamma_change: None,
             vblank_frame: None,
             vblank_frame_name,
@@ -2468,7 +2483,8 @@ impl Tty {
         // A gamma change deferred by the post-blend encode offload can go through once the
         // compositor has committed a frame resetting the gamma LUT.
         let gamma_deferred = surface.pending_gamma_change.is_some();
-        if gamma_deferred && !surface.compositor.post_blend_encode_owns_gamma() {
+        let hdr = matches!(surface.last_blend, Some(Some(_)));
+        if gamma_deferred && !hdr && !surface.compositor.post_blend_encode_owns_gamma() {
             let ramp = surface.pending_gamma_change.take().unwrap();
             match surface.gamma_props.as_mut() {
                 Some(gamma_props) => {
@@ -2784,6 +2800,21 @@ impl Tty {
         let blend = blend_hdr.then_some((reference_luminance, peak_luminance));
         if surface.last_blend != Some(blend) {
             surface.last_blend = Some(blend);
+            // Reconcile the CRTC gamma with the new blend space. HDR signals PQ code values, so
+            // an SDR gamma ramp must not be applied on top of them; going back to SDR restores
+            // the client's ramp.
+            if let Some(gamma_props) = surface.gamma_props.as_mut() {
+                if blend.is_some() {
+                    if !surface.compositor.post_blend_encode_owns_gamma()
+                        && let Err(err) = gamma_props.set_gamma(&device.drm, None)
+                    {
+                        warn!("error resetting gamma for HDR: {err:?}");
+                    }
+                    surface.pending_gamma_change = Some(surface.desired_gamma.clone());
+                } else if !surface.compositor.post_blend_encode_owns_gamma() {
+                    surface.pending_gamma_change = Some(surface.desired_gamma.clone());
+                }
+            }
             surface.compositor.reset_buffers();
             surface
                 .compositor
@@ -3285,7 +3316,15 @@ impl Tty {
         // owns the gamma LUT for the post-blend encode offload. In the latter case the pending
         // change disables the offload on the next frame, and is applied on the vblank after the
         // gamma LUT was reset (see on_vblank).
-        if !self.session.is_active() || surface.compositor.post_blend_encode_owns_gamma() {
+        surface.desired_gamma = ramp.clone();
+
+        // An HDR output carries PQ code values, so an SDR gamma ramp would distort the signal
+        // (it is also invisible to captures, which read the pre-CRTC framebuffer). Keep it
+        // pending until the blend space returns to SDR.
+        // shortcut: night-light/calibration ramps do not work while HDR is active; re-encode
+        // them in the PQ blend space if that becomes a requirement.
+        let hdr = matches!(surface.last_blend, Some(Some(_)));
+        if !self.session.is_active() || hdr || surface.compositor.post_blend_encode_owns_gamma() {
             surface.pending_gamma_change = Some(ramp);
             return Ok(());
         }

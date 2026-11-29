@@ -815,7 +815,9 @@ pub fn patch_many(text: &str, edits: &[Edit]) -> Result<String, PatchError> {
 /// `~/.config`). With neither present the Loom path is returned, so a Loom tool
 /// never creates a niri config by accident.
 pub fn config_path() -> PathBuf {
-    if let Some(path) = std::env::var_os("NIRI_CONFIG") {
+    if let Some(path) =
+        std::env::var_os("LOOM_NIRI_CONFIG").or_else(|| std::env::var_os("NIRI_CONFIG"))
+    {
         return PathBuf::from(path);
     }
     let base = std::env::var_os("XDG_CONFIG_HOME")

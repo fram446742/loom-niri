@@ -42,6 +42,8 @@ Start with [`reports/`](reports/):
 | `phase5-2026-11-28.md` | Headless performance baseline |
 | `phase6-2026-11-28.md` | Machine B NVIDIA core |
 | `regression-2026-11-29.md` | Full workspace/tool regression |
+| `source-verification-2026-11-30.md` | Sidepanels HiDPI and grid key handling at HEAD: unit tests, headless cases, binary fingerprint |
+| `baseline-deviations-2026-11-30.md` | User-config and install deviations, binary/package alignment and blocked operations |
 | `unverified-2026-11-28.md` | Everything still blocked or pending |
 
 Every manifest feature carries a `report` path in `inventory/features.toml`; the harness refuses entries whose report file is missing.

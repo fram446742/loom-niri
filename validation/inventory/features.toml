@@ -435,11 +435,12 @@ id = "ux.grid-overview"
 name = "Grid overview"
 source = "niri-elite 31458c94"
 implementation = ["src/layout/grid_overview.rs", "src/ui", "niri-ipc"]
-local_tests = ["src/tests/grid_*.rs (30)", "niri-visual-tests grid bins (6)", "validation/cases/headless/headless-overview-grid.toml"]
+local_tests = ["src/tests/grid_*.rs (30)", "src/input grid key routing (6)", "niri-visual-tests grid bins (6)", "validation/cases/headless/headless-overview-grid.toml"]
 upstream_tests = ["niri-elite grid tests (30)"]
 layers = ["unit", "graphics", "e2e"]
 machines = ["A", "B"]
 acceptance = ["A10"]
+reports = ["source-verification-2026-11-30.md"]
 status = "TESTS_IDENTIFIED"
 verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED", "END-TO-END VERIFIED"]
 
@@ -823,11 +824,11 @@ id = "tools.loom-sidepanels"
 name = "loom-sidepanels panels, modules, tray and minimap"
 source = "Loom ecosystem"
 implementation = ["loom-sidepanels", "loom-sidepanels/stack"]
-local_tests = ["175 tests + 105 stack tests", "validation/cases/headless/headless-sidepanels.toml"]
+local_tests = ["71 lib tests (incl. 2x buffer-scale render) + 105 stack tests", "validation/cases/headless/headless-sidepanels.toml"]
 layers = ["unit", "integration", "e2e", "graphics"]
 machines = ["A", "B"]
 acceptance = ["A14"]
-reports = ["loom-sidepanels-struts-2026-11-29.md", "tool-loom-paths-audit-2026-11-29.md"]
+reports = ["loom-sidepanels-struts-2026-11-29.md", "tool-loom-paths-audit-2026-11-29.md", "source-verification-2026-11-30.md", "baseline-deviations-2026-11-30.md"]
 status = "TESTS_IDENTIFIED"
 verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIFIED", "INTEGRATION VERIFIED", "END-TO-END VERIFIED"]
 

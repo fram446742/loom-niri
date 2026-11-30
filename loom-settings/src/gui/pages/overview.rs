@@ -27,7 +27,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
 
     let summary = widgets::group(
         "Compositor",
-        Some("Live state from `niri msg` and the companion CLIs. Nothing is changed here."),
+        Some("Live state from `niri msg` and the companion CLIs; actions below are explicit."),
     );
     summary.add(&widgets::info_row(
         "Version",
@@ -67,7 +67,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     }
     summary.add(&widgets::info_row(
         "Config",
-        &format!("{} ({} bytes)", app.path.display(), text.len()),
+        &format!("{} ({} bytes)", app.active_path().display(), text.len()),
     ));
     page.append(&summary);
 
@@ -115,6 +115,19 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             move || match integrations::reload_config(app.runner.as_ref()) {
                 Ok(()) => app.toast("niri reloaded the config"),
                 Err(err) => app.report("Reload failed", &err.to_string()),
+            },
+        ));
+    }
+    {
+        let app = app.clone();
+        actions.add(&widgets::button_row(
+            "Run doctor",
+            "Check compositor IPC, config, tools, services, HDR, PipeWire and portals.",
+            "Run",
+            false,
+            move || match integrations::doctor_report(app.runner.as_ref()) {
+                Ok(text) => app.report("Loom doctor", &text),
+                Err(err) => app.report("Doctor failed", &err.to_string()),
             },
         ));
     }

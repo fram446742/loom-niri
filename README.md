@@ -157,7 +157,23 @@ cargo run --bin loom -- companion status
 `loom` is the global entrypoint; it discovers installed `loom-*` tools instead
 of advertising commands whose binary is missing. Shell completions are
 available with `loom completions bash|zsh|fish`. A complete HDR and per-app
-Auto HDR example lives in [`docs/EXAMPLE-CONFIG.md`](docs/EXAMPLE-CONFIG.md). Installed packages put the
+Auto HDR example lives in [`docs/EXAMPLE-CONFIG.md`](docs/EXAMPLE-CONFIG.md).
+
+The TUI auto-discovers the live compositor socket and can focus, close and
+fullscreen windows, cycle HDR modes, adjust software HDR brightness and reload
+the config:
+
+```sh
+loom tui
+# q quit, Tab switch, j/k move, Enter focus, x close, f fullscreen,
+# h HDR, b/B brightness, r reload, ? help
+```
+
+The GTK settings window edits included config files through the file selector
+in its header, and the Compositor page now adds/removes binds, rules and startup
+commands directly. Displays has runtime HDR brightness and peak-luminance
+controls. Use `loom settings` (GUI) or `loom config` (settingsctl) for the same
+model from the terminal. Installed packages put the
 same command in `/usr/bin/loom`; each tool remains usable on its own. The
 direct shims are still available:
 

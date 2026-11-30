@@ -407,7 +407,12 @@ pub fn active_workspaces(workspaces: &[Workspace]) -> BTreeMap<String, String> {
     workspaces
         .iter()
         .filter(|ws| ws.is_active)
-        .filter_map(|ws| Some((ws.output.clone()?, ws.name.clone()?)))
+        .filter_map(|ws| {
+            Some((
+                ws.output.clone()?,
+                ws.name.clone().unwrap_or_else(|| "default".to_owned()),
+            ))
+        })
         .collect()
 }
 
@@ -909,10 +914,10 @@ mod tests {
             workspace(5, Some("ghost"), None, true),
         ];
         let active = active_workspaces(&workspaces);
-        assert_eq!(active.len(), 2);
+        assert_eq!(active.len(), 3);
         assert_eq!(active["eDP-1"], "main");
         assert_eq!(active["HDMI-1"], "scratch");
-        assert!(!active.contains_key("DP-1"));
+        assert_eq!(active["DP-1"], "default");
         assert!(!active.contains_key(""));
     }
 

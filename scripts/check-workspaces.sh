@@ -48,20 +48,21 @@ system_dependencies() {
         loom-wallpaper) printf '%s\n' wayland-client xkbcommon ;;
         loom-portal) printf '%s\n' wayland-client xkbcommon ;;
         loom-sidepanels) printf '%s\n' wayland-client cairo xkbcommon ;;
-        *) printf '%s\n' ;;
+        *) ;;
     esac
 }
 
 missing_modules() {
-    local workspace=$1 module missing=()
+    local workspace=$1 module
+    local missing_modules_list=()
     while IFS= read -r module; do
         [ -n "$module" ] || continue
         if ! pkg-config --exists "$module" 2>/dev/null; then
-            missing+=("$module")
+            missing_modules_list+=("$module")
         fi
     done < <(system_dependencies "$workspace")
-    if [ "${#missing[@]}" -gt 0 ]; then
-        printf '%s\n' "${missing[*]}"
+    if [ "${#missing_modules_list[@]}" -gt 0 ]; then
+        printf '%s\n' "${missing_modules_list[@]}"
     fi
 }
 

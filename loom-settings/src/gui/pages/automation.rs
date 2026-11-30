@@ -19,6 +19,11 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     let view = integrations::companion_view(app.runner.as_ref());
     app.view_group(&daemon, &view);
     page.add(&daemon);
+    page.add(&app.json_editor(
+        &integrations::companion_config_path(),
+        "Companion config JSON",
+        "Optional daemon config. The file is read at startup; restart loom-companion to apply changes.",
+    ));
 
     let registry = widgets::group(
         "Action registry",

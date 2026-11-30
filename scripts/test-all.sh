@@ -50,6 +50,7 @@ run_in() {
     local dir=$1 name=$2
     shift 2
     case $dir in /*) ;; *) dir="$ROOT/$dir" ;; esac
+    # shellcheck disable=SC2016 # $1/$@ are expanded by the inner bash.
     run "$name" bash -c 'cd "$1" && shift && exec "$@"' bash "$dir" "$@"
 }
 

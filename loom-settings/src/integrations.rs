@@ -1502,6 +1502,71 @@ pub struct SidepanelsConfig {
     pub panels: Vec<SidepanelSummary>,
 }
 
+fn xdg_config_home() -> PathBuf {
+    std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            std::env::var_os("HOME")
+                .map(PathBuf::from)
+                .unwrap_or_default()
+                .join(".config")
+        })
+}
+
+fn xdg_state_home() -> PathBuf {
+    std::env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            std::env::var_os("HOME")
+                .map(PathBuf::from)
+                .unwrap_or_default()
+                .join(".local/state")
+        })
+}
+
+/// `loom-companion` optional config (`--config`).
+pub fn companion_config_path() -> PathBuf {
+    xdg_config_home().join("loom-companion/config.json")
+}
+
+/// `loom-audio` routing rules (`--config`).
+pub fn audio_config_path() -> PathBuf {
+    std::env::var_os("LOOM_AUDIO_CONFIG")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| xdg_config_home().join("loom-audio/rules.json"))
+}
+
+/// `loom-monitor` profile store.
+pub fn monitor_profiles_path() -> PathBuf {
+    xdg_state_home().join("loom-monitor/profiles.json")
+}
+
+/// `loom-monitor` matching rules.
+pub fn monitor_rules_path() -> PathBuf {
+    xdg_state_home().join("loom-monitor/rules.json")
+}
+
+/// `loom-session` saved contexts.
+pub fn session_state_path() -> PathBuf {
+    std::env::var_os("LOOM_SESSION_STATE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| xdg_state_home().join("loom-session/contexts.json"))
+}
+
+/// `loom-wallpaper` scenes and workspace overrides.
+pub fn wallpaper_state_path() -> PathBuf {
+    std::env::var_os("LOOM_WALLPAPER_STATE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| xdg_state_home().join("loom-wallpaper/scenes.json"))
+}
+
+/// Sidepanels runtime session (`profile` and auto-hide visibility).
+pub fn sidepanels_state_path() -> PathBuf {
+    std::env::var_os("LOOM_SIDEPANELS_STATE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| xdg_state_home().join("loom-sidepanels/state.json"))
+}
+
 /// Resolves the sidepanels config path exactly like the app does.
 pub fn sidepanels_path(explicit: Option<&Path>) -> PathBuf {
     if let Some(path) = explicit {
@@ -1665,6 +1730,94 @@ pub fn sidepanels_open_command(path: &Path) -> (String, Vec<String>) {
         }
     }
     ("xdg-open".to_owned(), vec![path_text])
+}
+
+/// Switches the running sidepanels daemon to a named layout.
+///
+/// The daemon reads `profile` from its session state on SIGHUP, which also
+/// works when it is not running yet: the next start picks the layout up.
+pub fn apply_sidepanels_layout(
+    runner: &dyn CommandRunner,
+    config: &Path,
+    layout: &str,
+) -> Result<String, IntegrationError> {
+    apply_sidepanels_layout_at(runner, config, layout, &sidepanels_state_path())
+}
+
+fn apply_sidepanels_layout_at(
+    runner: &dyn CommandRunner,
+    config: &Path,
+    layout: &str,
+    path: &Path,
+) -> Result<String, IntegrationError> {
+    check_sidepanels_layout(runner, config, layout)?;
+    let mut state = match std::fs::read(path) {
+        Ok(bytes) => serde_json::from_slice::<Value>(&bytes).map_err(|err| {
+            IntegrationError::new(
+                Tool::Sidepanels,
+                format!("cannot parse {}: {err}", path.display()),
+            )
+        })?,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => serde_json::json!({}),
+        Err(err) => {
+            return Err(IntegrationError::new(
+                Tool::Sidepanels,
+                format!("cannot read {}: {err}", path.display()),
+            ));
+        }
+    };
+    let object = state.as_object_mut().ok_or_else(|| {
+        IntegrationError::new(
+            Tool::Sidepanels,
+            format!("{} must contain a JSON object", path.display()),
+        )
+    })?;
+    object.insert("profile".to_owned(), Value::String(layout.to_owned()));
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|err| {
+            IntegrationError::new(
+                Tool::Sidepanels,
+                format!("cannot create {}: {err}", parent.display()),
+            )
+        })?;
+    }
+    let bytes = serde_json::to_vec_pretty(&state).map_err(|err| {
+        IntegrationError::new(Tool::Sidepanels, format!("cannot encode state: {err}"))
+    })?;
+    std::fs::write(path, bytes).map_err(|err| {
+        IntegrationError::new(
+            Tool::Sidepanels,
+            format!("cannot write {}: {err}", path.display()),
+        )
+    })?;
+
+    let running = std::process::Command::new("pgrep")
+        .args(["-x", "loom-sidepanels"])
+        .output()
+        .map(|output| output.status.success())
+        .unwrap_or(false);
+    if !running {
+        return Ok(format!(
+            "Layout `{layout}` saved to {}; the daemon is not running, so it will apply on next start.",
+            path.display()
+        ));
+    }
+    let signal = std::process::Command::new("pkill")
+        .args(["-HUP", "-x", "loom-sidepanels"])
+        .status()
+        .map_err(|err| {
+            IntegrationError::new(Tool::Sidepanels, format!("cannot signal the daemon: {err}"))
+        })?;
+    if !signal.success() {
+        return Err(IntegrationError::new(
+            Tool::Sidepanels,
+            format!("cannot send SIGHUP to loom-sidepanels ({signal})"),
+        ));
+    }
+    Ok(format!(
+        "Layout `{layout}` applied; session state saved to {}.",
+        path.display()
+    ))
 }
 
 /// Opens the config for editing; never rewrites the file.
@@ -4194,6 +4347,32 @@ mod tests {
         );
         let text = check_sidepanels_layout(&runner, path, "work").unwrap();
         assert!(text.contains("2 panels"));
+    }
+
+    #[test]
+    fn sidepanels_apply_persists_profile_and_keeps_visibility() {
+        let dir = temp_dir("sidepanels-apply");
+        let config = dir.join("config.json");
+        let state = dir.join("state.json");
+        std::fs::write(&state, r#"{"visible":{"DP-1":true}}"#).unwrap();
+        let path_text = config.display().to_string();
+        let runner = ScriptedRunner::new().on(
+            "loom-sidepanels",
+            &["--check", "--profile", "media", "--config", &path_text],
+            CommandResult::output(
+                "loom-sidepanels",
+                ["--check", "--profile", "media"],
+                0,
+                "layout media: 1 panel\n",
+                "",
+            ),
+        );
+        let text = apply_sidepanels_layout_at(&runner, &config, "media", &state).unwrap();
+        assert!(text.contains("daemon is not running"));
+        let saved: Value = serde_json::from_slice(&std::fs::read(&state).unwrap()).unwrap();
+        assert_eq!(saved["profile"], "media");
+        assert_eq!(saved["visible"]["DP-1"], true);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

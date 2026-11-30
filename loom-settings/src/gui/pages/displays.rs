@@ -29,6 +29,16 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     );
     page.add(&editing);
     page.add(&profiles_group(app));
+    page.add(&app.json_editor(
+        &integrations::monitor_profiles_path(),
+        "Profiles JSON",
+        "Saved loom-monitor profiles. Preview/Apply above reads this file; saving does not change the compositor.",
+    ));
+    page.add(&app.json_editor(
+        &integrations::monitor_rules_path(),
+        "Rules JSON",
+        "Output matching rules for loom-monitor. Validate the schema with `loom-monitor rules explain`.",
+    ));
     page.add(&arrangement_group(app));
     let (runtime, permanent) = hdr_groups(app);
     page.add(&runtime);

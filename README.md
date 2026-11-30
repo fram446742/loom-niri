@@ -172,8 +172,12 @@ loom tui
 The GTK settings window edits included config files through the file selector
 in its header, and the Compositor page now adds/removes binds, rules and startup
 commands directly. Displays has runtime HDR brightness and peak-luminance
-controls. Use `loom settings` (GUI) or `loom config` (settingsctl) for the same
-model from the terminal. Installed packages put the
+controls. External JSON state is editable in place with syntax checks,
+timestamped backups and atomic writes: sidepanels config and layouts, monitor
+profiles/rules, audio rules, session contexts, wallpaper scenes and companion
+config. The sidepanels Apply button switches the running daemon (SIGHUP) and
+falls back to the next start. Use `loom settings` (GUI) or `loom config`
+(settingsctl) for the same model from the terminal. Installed packages put the
 same command in `/usr/bin/loom`; each tool remains usable on its own. The
 direct shims are still available:
 

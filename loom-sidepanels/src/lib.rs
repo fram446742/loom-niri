@@ -755,6 +755,7 @@ impl Default for Config {
             outputs: BTreeMap::new(),
             panels: vec![utility_panel()],
             profiles: BTreeMap::from([
+                ("compact".to_owned(), vec![utility_panel()]),
                 (
                     "bar".to_owned(),
                     vec![PanelConfig {
@@ -2378,6 +2379,7 @@ mod tests {
                 .as_deref()
                 .is_some_and(|command| command.contains("loom-sidepanels-stack"))
         }));
+        assert!(config.profiles.contains_key("compact"));
         let bar = &config.profiles["bar"][0];
         assert_eq!(bar.side, Side::Top);
         let hidden = &config.profiles["hidden"][0];

@@ -49,7 +49,7 @@ pub fn group(title: &str, description: Option<&str>) -> adw::PreferencesGroup {
 pub fn info_row(title: &str, subtitle: &str) -> adw::ActionRow {
     let row = adw::ActionRow::new();
     row.set_title(title);
-    row.set_subtitle(subtitle);
+    row.set_subtitle(&gtk::glib::markup_escape_text(subtitle));
     row.set_subtitle_lines(3);
     row.set_activatable(false);
     row

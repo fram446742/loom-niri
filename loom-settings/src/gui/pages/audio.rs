@@ -66,6 +66,11 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         }
     }
     page.add(&status_group);
+    page.add(&app.json_editor(
+        &integrations::audio_config_path(),
+        "Rules JSON",
+        "Routing rules, default sink/source and profiles. Save then Preview/Apply to use the new rules.",
+    ));
 
     let devices = match integrations::audio_devices(app.runner.as_ref()) {
         Ok(devices) => devices,

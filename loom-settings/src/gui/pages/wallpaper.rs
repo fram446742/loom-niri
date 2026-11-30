@@ -165,6 +165,11 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         Err(err) => bindings.add(&widgets::info_row("Bindings unavailable", &err.to_string())),
     }
     page.add(&bindings);
+    page.add(&app.json_editor(
+        &integrations::wallpaper_state_path(),
+        "Scenes JSON",
+        "Scenes, per-workspace images and session selections. Save then choose Apply to start the backend.",
+    ));
 
     page.upcast()
 }

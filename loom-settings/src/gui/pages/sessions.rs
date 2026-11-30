@@ -163,6 +163,11 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         }
     }
     page.add(&history);
+    page.add(&app.json_editor(
+        &integrations::session_state_path(),
+        "Contexts JSON",
+        "Saved session contexts. Capture still writes through loom-session; edits here are read on the next Restore.",
+    ));
 
     page.upcast()
 }

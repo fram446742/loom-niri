@@ -287,6 +287,124 @@ impl App {
         );
     }
 
+    /// Builds an editable, syntactically validated JSON file group.
+    ///
+    /// External tool state is not part of the KDL config model, so it gets its
+    /// own editor. Saving keeps a timestamped backup and replaces the file
+    /// atomically; the owning tool still validates its schema.
+    pub fn json_editor(
+        self: &Rc<Self>,
+        path: &Path,
+        title: &str,
+        description: &str,
+    ) -> adw::PreferencesGroup {
+        let group = widgets::group(title, Some(description));
+        group.add(&widgets::info_row("File", &path.display().to_string()));
+        let initial = read(path).unwrap_or_else(|_| "{}".to_owned());
+        let initial = if initial.trim().is_empty() {
+            "{}".to_owned()
+        } else {
+            initial
+        };
+        let buffer = gtk::TextBuffer::new(None);
+        buffer.set_text(&initial);
+        let view = gtk::TextView::with_buffer(&buffer);
+        view.set_monospace(true);
+        view.set_editable(true);
+        view.set_wrap_mode(gtk::WrapMode::None);
+        view.set_left_margin(12);
+        view.set_right_margin(12);
+        view.set_top_margin(12);
+        view.set_bottom_margin(12);
+        let scrolled = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Automatic)
+            .vscrollbar_policy(gtk::PolicyType::Automatic)
+            .min_content_height(260)
+            .child(&view)
+            .build();
+        group.add(&scrolled);
+
+        let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        actions.set_margin_top(8);
+        actions.set_margin_bottom(8);
+        actions.set_margin_start(6);
+        actions.set_margin_end(6);
+        group.add(&actions);
+
+        let buffer_text = {
+            let buffer = buffer.clone();
+            move || {
+                buffer
+                    .text(&buffer.start_iter(), &buffer.end_iter(), true)
+                    .to_string()
+            }
+        };
+
+        {
+            let button = gtk::Button::with_label("Validate");
+            let app = self.clone();
+            let read = buffer_text.clone();
+            button.connect_clicked(move |_| {
+                match serde_json::from_str::<serde_json::Value>(&read()) {
+                    Ok(_) => app.toast("JSON is valid"),
+                    Err(err) => app.report("Invalid JSON", &err.to_string()),
+                }
+            });
+            actions.append(&button);
+        }
+        {
+            let button = gtk::Button::with_label("Format");
+            let app = self.clone();
+            let buffer = buffer.clone();
+            let read = buffer_text.clone();
+            button.connect_clicked(move |_| {
+                match serde_json::from_str::<serde_json::Value>(&read()) {
+                    Ok(value) => match serde_json::to_string_pretty(&value) {
+                        Ok(text) => buffer.set_text(&text),
+                        Err(err) => app.report("Cannot format JSON", &err.to_string()),
+                    },
+                    Err(err) => app.report("Invalid JSON", &err.to_string()),
+                }
+            });
+            actions.append(&button);
+        }
+        {
+            let button = gtk::Button::with_label("Reload");
+            let app = self.clone();
+            let buffer = buffer.clone();
+            let path = path.to_path_buf();
+            button.connect_clicked(move |_| match read(&path) {
+                Ok(text) => {
+                    buffer.set_text(if text.trim().is_empty() { "{}" } else { &text });
+                    app.toast(format!("Reloaded {}", path.display()));
+                }
+                Err(err) => app.report("Cannot reload", &err),
+            });
+            actions.append(&button);
+        }
+        {
+            let button = gtk::Button::with_label("Save");
+            button.add_css_class("suggested-action");
+            let app = self.clone();
+            let path = path.to_path_buf();
+            let read = buffer_text.clone();
+            button.connect_clicked(move |_| match save_json_text(&path, &read()) {
+                Ok(backup) => {
+                    let summary = match backup {
+                        Some(backup) => {
+                            format!("Saved {}; backup at {}", path.display(), backup.display())
+                        }
+                        None => format!("Saved {}", path.display()),
+                    };
+                    app.toast(summary);
+                }
+                Err(err) => app.report("Cannot save JSON", &format!("{}: {err}", path.display())),
+            });
+            actions.append(&button);
+        }
+        group
+    }
+
     /// Selects a sidebar page and, on narrow layouts, reveals the content.
     pub fn select_page(self: &Rc<Self>, page: Page) {
         let mut child = self.sidebar.first_child();
@@ -352,6 +470,35 @@ pub(crate) fn validation_message(text: &str) -> String {
             report.errors.join("\n")
         )
     }
+}
+
+/// Validates JSON syntax, backs up an existing file, and replaces it atomically.
+fn save_json_text(path: &Path, text: &str) -> Result<Option<PathBuf>, String> {
+    serde_json::from_str::<serde_json::Value>(text)
+        .map_err(|err| format!("invalid JSON: {err}"))?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|err| format!("cannot create {}: {err}", parent.display()))?;
+    }
+    let backup = if path.exists() {
+        let millis = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis();
+        let backup = path.with_extension(format!("json.bak-{millis}"));
+        std::fs::copy(path, &backup)
+            .map_err(|err| format!("cannot back up to {}: {err}", backup.display()))?;
+        Some(backup)
+    } else {
+        None
+    };
+    let tmp = path.with_extension(format!("json.tmp-{}", std::process::id()));
+    std::fs::write(&tmp, text).map_err(|err| format!("cannot write {}: {err}", tmp.display()))?;
+    if let Err(err) = std::fs::rename(&tmp, path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("cannot replace {}: {err}", path.display()));
+    }
+    Ok(backup)
 }
 
 fn sidebar_row(page: Page) -> gtk::ListBoxRow {
@@ -1004,5 +1151,33 @@ mod tests {
         app.rebuild();
         assert_eq!(page_count(&app), Page::ALL.len());
         assert_eq!(app.rows.borrow().len(), rows_before);
+    }
+
+    #[test]
+    fn json_save_rejects_invalid_input_and_keeps_a_backup() {
+        let dir = std::env::temp_dir().join(format!("loom-settings-json-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.json");
+        std::fs::write(&path, r#"{"profile":"work"}"#).unwrap();
+
+        let backup = save_json_text(&path, r#"{"profile":"media"}"#)
+            .unwrap()
+            .expect("existing file must be backed up");
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            r#"{"profile":"media"}"#
+        );
+        assert_eq!(
+            std::fs::read_to_string(&backup).unwrap(),
+            r#"{"profile":"work"}"#
+        );
+
+        assert!(save_json_text(&path, "{not json").is_err());
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            r#"{"profile":"media"}"#
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

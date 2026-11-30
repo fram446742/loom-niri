@@ -16,7 +16,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     let status_group = widgets::group(
         "Configuration",
         Some(
-            "loom-sidepanels owns this JSON file; loom-settings only reads, validates and opens it.",
+            "loom-sidepanels owns this JSON file; edit it below with syntax checks, or validate with the tool.",
         ),
     );
     let view = integrations::sidepanels_view(app.runner.as_ref(), &path);
@@ -54,6 +54,11 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         ));
     }
     page.add(&status_group);
+    page.add(&app.json_editor(
+        &path,
+        "Config JSON",
+        "Saved atomically with a timestamped backup. Use Validate above for the loom-sidepanels schema.",
+    ));
 
     let config = integrations::read_sidepanels(&path).ok();
     let layouts = config
@@ -63,7 +68,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     let layouts_group = widgets::group(
         "Named layouts",
         Some(
-            "Preview a layout with `loom-sidepanels --check --profile NAME`; the daemon is not started.",
+            "Preview validates a layout; Apply saves it to the daemon session and sends SIGHUP (or applies it on next start).",
         ),
     );
     if layouts.is_empty() {
@@ -92,6 +97,25 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                 match integrations::check_sidepanels_layout(app.runner.as_ref(), &path, &layout) {
                     Ok(text) => app.report(&format!("Layout `{layout}`"), &text),
                     Err(err) => app.report("Layout check failed", &err.to_string()),
+                }
+            });
+            combo.add_suffix(&button);
+        }
+        {
+            let app = app.clone();
+            let selected_combo = combo.clone();
+            let items = items.clone();
+            let path = path.clone();
+            let button = gtk::Button::with_label("Apply");
+            button.add_css_class("suggested-action");
+            button.set_valign(gtk::Align::Center);
+            button.connect_clicked(move |_| {
+                let Some(layout) = widgets::selected(&selected_combo, &items) else {
+                    return;
+                };
+                match integrations::apply_sidepanels_layout(app.runner.as_ref(), &path, &layout) {
+                    Ok(text) => app.report(&format!("Layout `{layout}`"), &text),
+                    Err(err) => app.report("Layout apply failed", &err.to_string()),
                 }
             });
             combo.add_suffix(&button);

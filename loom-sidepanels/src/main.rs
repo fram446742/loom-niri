@@ -358,8 +358,14 @@ impl Sidepanels {
         self.session.save(&self.session_path)
     }
 
-    /// Re-reads the config file, keeping the active layout if it still exists.
+    /// Re-reads session state and the config file, keeping the active layout
+    /// if it still exists. SIGHUP is also the control path used by
+    /// loom-settings to switch layouts.
     fn reload_config(&mut self, qh: &QueueHandle<Self>) {
+        match SessionState::load(&self.session_path) {
+            Ok(session) => self.session = session,
+            Err(err) => eprintln!("loom-sidepanels: keeping session state: {err}"),
+        }
         let path = self.watcher.path().to_path_buf();
         match Config::load(&path) {
             Ok(mut config) => {

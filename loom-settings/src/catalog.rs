@@ -1173,8 +1173,8 @@ pub const OUTPUT_TEMPLATES: &[OutputTemplate] = &[
     OutputTemplate {
         suffix: "hdr.mode",
         label: "HDR mode",
-        help: "auto: HDR only with fullscreen HDR content; on: always HDR; off: never HDR.",
-        kind: Kind::Choice(&["auto", "on", "off"]),
+        help: "auto: HDR only with fullscreen HDR content; hybrid: while any visible HDR window; on: always HDR; off: never HDR.",
+        kind: Kind::Choice(&["auto", "hybrid", "on", "off"]),
         section: "Outputs",
     },
     OutputTemplate {

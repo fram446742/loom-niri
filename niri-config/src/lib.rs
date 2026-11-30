@@ -704,6 +704,24 @@ mod tests {
     }
 
     #[test]
+    fn debug_renderer_parses() {
+        let config = Config::parse_mem(
+            r#"
+            debug {
+                renderer "vulkan"
+            }
+            "#,
+        )
+        .unwrap();
+        assert_eq!(config.debug.renderer, Some(debug::Renderer::Vulkan));
+
+        assert!(
+            Config::parse_mem(r#"debug { renderer "sometimes" }"#).is_err(),
+            "unknown renderer values must be rejected"
+        );
+    }
+
+    #[test]
     fn default_repeat_params() {
         let config = Config::parse_mem("").unwrap();
         assert_eq!(config.input.fallback_keyboard().repeat_delay, 600);

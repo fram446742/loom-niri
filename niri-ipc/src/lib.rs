@@ -1732,6 +1732,8 @@ pub enum HdrModeArg {
     Auto,
     /// Always keep the output in HDR.
     On,
+    /// Enable HDR while any visible window shows HDR content, SDR otherwise.
+    Hybrid,
     /// Never signal HDR on this output.
     Off,
 }
@@ -1741,7 +1743,7 @@ pub enum HdrModeArg {
 #[cfg_attr(feature = "clap", derive(clap::Args))]
 pub struct HdrToSet {
     /// HDR mode to set.
-    #[cfg_attr(feature = "clap", arg(value_name = "AUTO|ON|OFF"))]
+    #[cfg_attr(feature = "clap", arg(value_name = "AUTO|ON|HYBRID|OFF"))]
     pub mode: HdrModeArg,
     /// Reference luminance in cd/m² (nits); defaults to the configured/BT.2408 value.
     #[serde(default)]
@@ -1812,9 +1814,12 @@ pub struct Output {
     /// Whether the connector is currently signalling HDR.
     #[serde(default)]
     pub hdr_active: bool,
-    /// Configured HDR mode: auto, on or off.
+    /// Configured HDR mode: auto, hybrid, on or off.
     #[serde(default)]
     pub hdr_mode: HdrModeArg,
+    /// Effective SDR reference luminance while HDR is active, in cd/m².
+    #[serde(default)]
+    pub hdr_reference_luminance: Option<f64>,
 }
 
 /// Output mode.
@@ -2850,6 +2855,12 @@ mod tests {
         assert_eq!(hdr.mode, HdrModeArg::Auto);
         assert_eq!(hdr.reference_luminance, None);
         action_validate(&OutputAction::Hdr { hdr });
+
+        let action = OutputAction::try_parse_from(["niri-output", "hdr", "hybrid"]).unwrap();
+        let OutputAction::Hdr { hdr } = action else {
+            panic!("expected Hdr, got {action:?}");
+        };
+        assert_eq!(hdr.mode, HdrModeArg::Hybrid);
 
         let action = OutputAction::try_parse_from([
             "niri-output",

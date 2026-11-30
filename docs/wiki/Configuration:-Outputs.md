@@ -384,9 +384,9 @@ output "HDMI-A-1" {
 <sup>Since: next release</sup>
 
 > [!CAUTION]
-> HDR support is experimental and currently limited to a **single fullscreen application**.
-> There is no color-managed compositing yet, so HDR will only look correct when one HDR
-> application is fullscreen and alone on the output.
+> HDR support is experimental. Auto mode follows fullscreen HDR content; hybrid mode follows HDR
+> content anywhere on the output, so showing an HDR window switches the whole output and SDR
+> windows are composited into PQ while it is engaged.
 
 HDR is enabled by default in `auto` mode on outputs whose driver and display expose the HDR
 connector properties (amdgpu, recent Intel, and nvidia do). No `hdr` node is required: niri:
@@ -394,9 +394,9 @@ connector properties (amdgpu, recent Intel, and nvidia do). No `hdr` node is req
 - advertises the `wp-color-management-v1` protocol to clients (so an HDR app, e.g. `mpv --vo=gpu-next`
   or gamescope, can tell niri its content is HDR);
 - requests a 10-bit (or wider) scanout buffer, and at least 10 `max-bpc`;
-- while a fullscreen application is showing HDR (PQ / BT.2020) content, switches the output into HDR
-  mode (sets the connector to BT.2020 and attaches a PQ `HDR_OUTPUT_METADATA` infoframe), and reverts
-  to SDR when it stops.
+- switches the output into HDR mode (sets the connector to BT.2020 and attaches a PQ
+  `HDR_OUTPUT_METADATA` infoframe) while the configured mode's content is showing, and reverts to
+  SDR when it stops: fullscreen HDR in `auto`, any visible HDR in `hybrid`.
 
 HDR signalling only works on the TTY backend. Use the optional `hdr` node to override the default
 permanently; `mode="off"` disables HDR on that output, `mode="on"` keeps it always on.
@@ -404,9 +404,10 @@ permanently; `mode="off"` disables HDR on that output, `mode="on"` keeps it alwa
 The runtime override is temporary and is not written to the config:
 
 ```sh
-niri msg output DP-1 hdr auto   # default: HDR only while fullscreen HDR content plays
-niri msg output DP-1 hdr on     # always HDR
-niri msg output DP-1 hdr off    # never signal HDR
+niri msg output DP-1 hdr auto    # default: HDR only while fullscreen HDR content plays
+niri msg output DP-1 hdr hybrid  # HDR while any visible window shows HDR content
+niri msg output DP-1 hdr on      # always HDR
+niri msg output DP-1 hdr off     # never signal HDR
 niri msg output DP-1 hdr auto --reference-luminance 203
 ```
 
@@ -414,21 +415,33 @@ loom-settings exposes the same selector in its Displays section.
 
 The optional `mode` property controls when the output is in HDR:
 
-- `mode="auto"` (the default, also used when the `hdr` node is absent): the output stays SDR and switches into HDR while a fullscreen
-  application shows HDR content (passthrough). Applications are told to prefer HDR (PQ / BT.2020)
-  once they are the active fullscreen window, so clients that listen for preference changes (SDL3
-  games, mpv with `--target-colorspace-hint`) switch to HDR when they go fullscreen. Entering and
+- `mode="auto"` (the default, also used when the `hdr` node is absent): the output stays SDR and
+  switches into HDR while an active fullscreen application shows HDR content (passthrough). Only
+  the active fullscreen window is told to prefer HDR, so clients that listen for preference changes
+  (SDL3 games, mpv with `--target-colorspace-hint`) switch when they go fullscreen. Entering and
   leaving HDR is a modeset (expect a brief blank).
+- `mode="hybrid"`: like auto, but any visible window with HDR content engages HDR, windowed or
+  fullscreen. Every window is told to prefer HDR, so HDR-capable clients can opt in while windowed;
+  the connector switches once a client actually tags HDR content. SDR windows are composited into
+  PQ while it is engaged, and an HDR-tagged subsurface (an HDR photo or video inside an SDR window)
+  keeps its HDR values while the surrounding SDR content is encoded into PQ. Per-region HDR is
+  surface-granular: the client must put the HDR content on its own `wl_surface`/subsurface and
+  attach an image description there. Mixed transfer functions inside one surface are not
+  representable by `wp_color_manager_v1`, so a browser that composites an HDR image into its
+  single SDR surface reaches the compositor as SDR. Costs: a modeset when the first/last HDR window
+  appears or disappears, and SDR-only fullscreen applications lose direct scanout.
 - `mode="on"`: the output is always in HDR. SDR content (the desktop, windowed applications) is
   composited into the HDR blend space, windowed HDR content displays correctly alongside it, and
   applications are told to prefer HDR upfront — use this for games that only probe HDR support once
-  at startup. There is no modeset when entering or leaving fullscreen. Costs: SDR-only fullscreen
-  applications lose direct scanout on this output, and the cursor is rendered without the cursor
-  plane.
+  at startup. There is no modeset when entering or leaving fullscreen. Cost: SDR-only fullscreen
+  applications lose direct scanout on this output.
 
 The optional `reference-luminance` child (in cd/m²) is the luminance that SDR white (full white in
 an SDR application) is displayed at while the output is in HDR. Defaults to 203 (the BT.2408
-reference); raise it if the SDR desktop looks too dim next to HDR content.
+reference); raise it if the SDR desktop looks too dim next to HDR content. It is also a software
+brightness control over HDR PQ content: the compositor rescales HDR linear light from the
+content's reference white to this value, so dimming or brightening the output does not need the
+monitor's DDC brightness (which most panels lock while in HDR).
 
 Screenshots and screencasts of HDR outputs are rendered in SDR; HDR application content appears
 washed out in them.
@@ -437,6 +450,13 @@ washed out in them.
 // Keep the default auto mode on the internal display.
 output "eDP-1" {
     hdr
+}
+
+// Follow HDR content in windowed and fullscreen applications.
+output "DP-1" {
+    hdr mode="hybrid" {
+        reference-luminance 203
+    }
 }
 
 // Games that only probe HDR at startup: advertise HDR upfront.

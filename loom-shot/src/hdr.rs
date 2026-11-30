@@ -59,6 +59,8 @@ pub enum ConfiguredHdrMode {
     /// HDR only while an HDR fullscreen surface is shown.
     #[default]
     Auto,
+    /// HDR while any visible window shows HDR content.
+    Hybrid,
     /// HDR is always signalled on the output.
     On,
 }
@@ -67,6 +69,7 @@ impl ConfiguredHdrMode {
     pub fn name(self) -> &'static str {
         match self {
             Self::Auto => "auto",
+            Self::Hybrid => "hybrid",
             Self::On => "on",
         }
     }
@@ -278,9 +281,10 @@ pub fn parse_output_hdr(text: &str, output_name: &str) -> Result<Option<HdrConfi
 fn parse_mode(value: &str) -> Result<ConfiguredHdrMode, String> {
     match value {
         "auto" => Ok(ConfiguredHdrMode::Auto),
+        "hybrid" => Ok(ConfiguredHdrMode::Hybrid),
         "on" => Ok(ConfiguredHdrMode::On),
         other => Err(format!(
-            "invalid hdr mode `{other}` in niri config (expected `auto` or `on`)"
+            "invalid hdr mode `{other}` in niri config (expected `auto`, `hybrid` or `on`)"
         )),
     }
 }
@@ -790,6 +794,11 @@ output "DP-1" {
         let hdr = parse_output_hdr(text, "DP-2").unwrap().unwrap();
         assert_eq!(hdr.mode, ConfiguredHdrMode::On);
         assert_eq!(hdr.reference_luminance, Some(400.0));
+
+        let hybrid = parse_output_hdr(r#"output "DP-3" { hdr mode="hybrid" }"#, "DP-3")
+            .unwrap()
+            .unwrap();
+        assert_eq!(hybrid.mode, ConfiguredHdrMode::Hybrid);
     }
 
     #[test]

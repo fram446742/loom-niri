@@ -82,6 +82,7 @@ pub fn action_description(action: &OutputAction) -> String {
         OutputAction::Hdr { hdr } => {
             let mode = match hdr.mode {
                 niri_ipc::HdrModeArg::Auto => "auto",
+                niri_ipc::HdrModeArg::Hybrid => "hybrid",
                 niri_ipc::HdrModeArg::On => "on",
                 niri_ipc::HdrModeArg::Off => "off",
             };

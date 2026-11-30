@@ -4,6 +4,7 @@ use crate::utils::{Flag, MergeWith};
 
 #[derive(Debug, Default, PartialEq)]
 pub struct Debug {
+    pub renderer: Option<Renderer>,
     pub preview_render: Option<PreviewRender>,
     pub dbus_interfaces_in_non_session_instances: bool,
     pub wait_for_frame_completion_before_queueing: bool,
@@ -34,6 +35,8 @@ pub struct Debug {
 
 #[derive(knuffel::Decode, Debug, Default, PartialEq)]
 pub struct DebugPart {
+    #[knuffel(child, unwrap(argument))]
+    pub renderer: Option<Renderer>,
     #[knuffel(child, unwrap(argument))]
     pub preview_render: Option<PreviewRender>,
     #[knuffel(child)]
@@ -117,11 +120,20 @@ impl MergeWith<DebugPart> for Debug {
             force_tearing,
         );
 
-        merge_clone_opt!((self, part), preview_render, render_drm_device);
+        merge_clone_opt!((self, part), renderer, preview_render, render_drm_device);
 
         self.ignored_drm_devices
             .extend(part.ignored_drm_devices.iter().cloned());
     }
+}
+
+/// Renderer preference for the TTY backend.
+#[derive(knuffel::DecodeScalar, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Renderer {
+    /// Use `NIRI_RENDERER` when set, otherwise let the backend choose.
+    Auto,
+    Gles,
+    Vulkan,
 }
 
 #[derive(knuffel::DecodeScalar, Debug, Clone, Copy, PartialEq, Eq)]

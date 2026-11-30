@@ -131,16 +131,14 @@ fn create_parametric_hdr_description_like_mpv() {
     f.double_roundtrip(id);
 }
 
-/// Fixture whose output is `hdr mode="on"` with backend HDR capabilities injected, simulating an
+/// Fixture whose output has the given HDR mode and backend capabilities injected, simulating an
 /// HDR-capable monitor on the TTY backend.
-fn fixture_with_hdr_mode_on() -> Fixture {
-    use niri_config::output::HdrMode;
-
+fn fixture_with_hdr_mode(mode: niri_config::output::HdrMode) -> Fixture {
     let mut config = Config::default();
     config.outputs.0.push(Output {
         name: "headless-1".to_owned(),
         hdr: Some(Hdr {
-            mode: HdrMode::On,
+            mode,
             ..Default::default()
         }),
         ..Default::default()
@@ -160,10 +158,22 @@ fn fixture_with_hdr_mode_on() -> Fixture {
     f
 }
 
+fn fixture_with_hdr_mode_auto() -> Fixture {
+    fixture_with_hdr_mode(niri_config::output::HdrMode::Auto)
+}
+
+fn fixture_with_hdr_mode_hybrid() -> Fixture {
+    fixture_with_hdr_mode(niri_config::output::HdrMode::Hybrid)
+}
+
+fn fixture_with_hdr_mode_on() -> Fixture {
+    fixture_with_hdr_mode(niri_config::output::HdrMode::On)
+}
+
 #[test]
-fn feedback_preferred_defaults_to_srgb() {
-    let mut f = fixture_with_hdr();
-    f.add_output(1, (1920, 1080));
+fn feedback_preferred_is_srgb_in_auto_for_windowed() {
+    // Auto mode only advertises PQ to the active fullscreen window.
+    let mut f = fixture_with_hdr_mode_auto();
 
     let id = f.add_client();
     let window = f.client(id).create_window();
@@ -177,6 +187,162 @@ fn feedback_preferred_defaults_to_srgb() {
     let client = f.client(id);
     assert_eq!(client.state.info_tf, Some(TransferFunction::Srgb));
     assert_eq!(client.state.info_primaries, Some(Primaries::Srgb));
+}
+
+#[test]
+fn feedback_preferred_is_pq_in_hybrid_for_windowed() {
+    // Hybrid mode advertises PQ to every window so an HDR-capable client can opt in while
+    // windowed; the connector itself stays SDR until the client actually tags HDR content.
+    let mut f = fixture_with_hdr_mode_hybrid();
+
+    let id = f.add_client();
+    let window = f.client(id).create_window();
+    let surface = window.surface.clone();
+    window.commit();
+    f.roundtrip(id);
+    let window = f.client(id).window(&surface);
+    window.attach_new_buffer();
+    window.ack_last_and_commit();
+    f.double_roundtrip(id);
+
+    f.client(id).probe_surface_preferred(&surface);
+    f.double_roundtrip(id);
+
+    let client = f.client(id);
+    assert_eq!(client.state.info_tf, Some(TransferFunction::St2084Pq));
+    assert_eq!(client.state.info_primaries, Some(Primaries::Bt2020));
+}
+
+#[test]
+fn auto_does_not_engage_for_a_windowed_hdr_window() {
+    let mut f = fixture_with_hdr_mode_auto();
+
+    let id = f.add_client();
+    let window = f.client(id).create_window();
+    let surface = window.surface.clone();
+    window.commit();
+    f.roundtrip(id);
+    let window = f.client(id).window(&surface);
+    window.attach_new_buffer();
+    window.ack_last_and_commit();
+    f.double_roundtrip(id);
+
+    f.client(id).create_and_attach_hdr_description(
+        &surface,
+        TransferFunction::St2084Pq,
+        Primaries::Bt2020,
+        RenderIntent::Perceptual,
+    );
+    f.roundtrip(id);
+    f.client(id).window(&surface).surface.commit();
+    f.double_roundtrip(id);
+
+    let output = f.niri_output(1);
+    assert!(
+        !f.niri().output_blend_description(&output).is_hdr(),
+        "auto must ignore windowed HDR content"
+    );
+}
+
+#[test]
+fn hybrid_engages_for_an_hdr_subsurface_in_a_windowed_window() {
+    // Android-style per-region HDR: the parent window stays SDR, while a subsurface carries the
+    // HDR description (for example an HDR photo inside an SDR application).
+    let mut f = fixture_with_hdr_mode_hybrid();
+
+    let id = f.add_client();
+    let window = f.client(id).create_window();
+    let surface = window.surface.clone();
+    window.commit();
+    f.roundtrip(id);
+    let window = f.client(id).window(&surface);
+    window.attach_new_buffer();
+    window.ack_last_and_commit();
+    f.double_roundtrip(id);
+
+    let subsurface = f.client(id).create_committed_subsurface(&surface);
+    f.roundtrip(id);
+    f.client(id).create_and_attach_hdr_description(
+        &subsurface,
+        TransferFunction::St2084Pq,
+        Primaries::Bt2020,
+        RenderIntent::Perceptual,
+    );
+    f.roundtrip(id);
+    subsurface.commit();
+    f.client(id).window(&surface).surface.commit();
+    f.double_roundtrip(id);
+
+    let output = f.niri_output(1);
+    assert!(
+        f.niri().output_blend_description(&output).is_hdr(),
+        "an HDR subsurface must engage hybrid HDR for the whole output"
+    );
+}
+
+#[test]
+fn auto_engages_hdr_for_a_fullscreen_window() {
+    let mut f = fixture_with_hdr_mode_auto();
+
+    let id = f.add_client();
+    let surface = fullscreen_window(&mut f, id);
+    f.client(id).create_and_attach_hdr_description(
+        &surface,
+        TransferFunction::St2084Pq,
+        Primaries::Bt2020,
+        RenderIntent::Perceptual,
+    );
+    f.roundtrip(id);
+    f.client(id).window(&surface).surface.commit();
+    f.double_roundtrip(id);
+
+    let output = f.niri_output(1);
+    assert!(
+        f.niri().output_blend_description(&output).is_hdr(),
+        "auto must follow fullscreen HDR content"
+    );
+}
+
+#[test]
+fn hybrid_engages_hdr_for_a_windowed_window() {
+    let mut f = fixture_with_hdr_mode_hybrid();
+
+    let id = f.add_client();
+    let window = f.client(id).create_window();
+    let surface = window.surface.clone();
+    window.commit();
+    f.roundtrip(id);
+    let window = f.client(id).window(&surface);
+    window.attach_new_buffer();
+    window.ack_last_and_commit();
+    f.double_roundtrip(id);
+
+    let output = f.niri_output(1);
+    assert!(
+        !f.niri().output_blend_description(&output).is_hdr(),
+        "the output must start SDR without HDR content"
+    );
+
+    f.client(id).create_and_attach_hdr_description(
+        &surface,
+        TransferFunction::St2084Pq,
+        Primaries::Bt2020,
+        RenderIntent::Perceptual,
+    );
+    f.roundtrip(id);
+    f.client(id).window(&surface).surface.commit();
+    f.double_roundtrip(id);
+
+    assert!(
+        f.niri()
+            .output_hdr_image_description(&output)
+            .is_some_and(|d| d.is_hdr()),
+        "a windowed HDR description must engage HDR"
+    );
+    assert!(
+        f.niri().output_blend_description(&output).is_hdr(),
+        "the output blend space must follow the windowed HDR content"
+    );
 }
 
 #[test]

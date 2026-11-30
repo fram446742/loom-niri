@@ -259,8 +259,8 @@ pub struct Hdr {
 /// When HDR engages on an `hdr`-enabled output.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum HdrMode {
-    /// HDR is signalled while a fullscreen surface with an HDR image description is shown, and the
-    /// output stays SDR otherwise.
+    /// HDR is signalled while an active fullscreen surface with an HDR image description is
+    /// shown, and the output stays SDR otherwise.
     #[default]
     Auto,
     /// The output is always in HDR: the connector stays in BT.2020 + PQ, SDR content is
@@ -268,6 +268,10 @@ pub enum HdrMode {
     /// PQ/BT.2020 content — so applications that only probe HDR support once at startup (e.g.
     /// many SDL games) detect it.
     On,
+    /// HDR is signalled while any visible surface with an HDR image description is shown,
+    /// windowed or fullscreen. SDR windows are composited into PQ while it is engaged, so HDR
+    /// content can sit next to SDR content without keeping the output in HDR permanently.
+    Hybrid,
     /// Never advertise or signal HDR on this output, even when it supports it. This is the
     /// permanent override for a display whose HDR mode is undesirable.
     Off,
@@ -280,9 +284,10 @@ impl std::str::FromStr for HdrMode {
         match s {
             "auto" => Ok(Self::Auto),
             "on" => Ok(Self::On),
+            "hybrid" => Ok(Self::Hybrid),
             "off" => Ok(Self::Off),
             _ => Err(miette::miette!(
-                r#"invalid HDR mode, can be "auto", "on" or "off""#
+                r#"invalid HDR mode, can be "auto", "on", "hybrid" or "off""#
             )),
         }
     }
@@ -693,6 +698,7 @@ mod tests {
     fn parses_hdr_modes() {
         assert_eq!("auto".parse::<HdrMode>().unwrap(), HdrMode::Auto);
         assert_eq!("on".parse::<HdrMode>().unwrap(), HdrMode::On);
+        assert_eq!("hybrid".parse::<HdrMode>().unwrap(), HdrMode::Hybrid);
         assert_eq!("off".parse::<HdrMode>().unwrap(), HdrMode::Off);
         assert!("sometimes".parse::<HdrMode>().is_err());
     }

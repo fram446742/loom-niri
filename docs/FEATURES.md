@@ -22,7 +22,7 @@ state.
 
 | Feature | Upstream | Best source | Decision | loom-niri | Notes |
 | --- | --- | --- | --- | --- | --- |
-| HDR output signalling (`HDR_OUTPUT_METADATA`, BT.2020, 10-bit) | Absent | niri-spicy | Integrate niri-spicy | Integrated | Default auto on HDR-capable outputs; `off`/`on` and runtime `niri msg output <out> hdr …` overrides; hardware pass entered/left HDR on DP-1. |
+| HDR output signalling (`HDR_OUTPUT_METADATA`, BT.2020, 10-bit) | Absent | niri-spicy | Integrate niri-spicy | Integrated | Default auto on HDR-capable outputs; `auto` follows fullscreen HDR, `hybrid` any visible HDR window, `on` always, `off` never; runtime `niri msg output <out> hdr …` overrides; hardware pass entered/left HDR on DP-1. |
 | `wp_color_management_v1` | Absent | niri-spicy | niri-spicy | Integrated | Windows scRGB, BT.2100, extended target volume, custom primaries. |
 | Tone mapping | Absent | niri-spicy | niri-spicy | Integrated | `hdr { peak-luminance N }` overrides EDID peak in metadata/tone map/advertised luminance; cursor-plane/LUT acceleration on the HDR path. |
 | scRGB / Windows HDR | Absent | niri-spicy | niri-spicy | Integrated | Wine/Proton detection fixes included. |

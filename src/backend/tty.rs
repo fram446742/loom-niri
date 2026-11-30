@@ -37,6 +37,7 @@ use smithay::backend::input::InputTime;
 use smithay::backend::libinput::{LibinputInputBackend, LibinputSessionInterface};
 #[cfg(not(feature = "vulkan"))]
 use smithay::backend::renderer::RendererSuper;
+use smithay::backend::renderer::element::RenderElementPresentationState;
 use smithay::backend::renderer::element::solid::SolidColorRenderElement;
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::backend::renderer::multigpu::GpuManager;
@@ -611,6 +612,9 @@ struct Surface {
     /// `None` = SDR. Blend changes alter shader output without damaging anything, so a change
     /// forces a full redraw.
     last_blend: Option<Option<(f64, f64)>>,
+    /// Whether the last rendered frame did direct scan-out on the primary plane. `None` until
+    /// the first frame. Used to log scan-out transitions.
+    was_direct_scanout: Option<bool>,
     /// Whether we already logged that the post-blend encode offload is unsupported.
     post_blend_unsupported_logged: bool,
     dmabuf_feedback: Option<SurfaceDmabufFeedback>,
@@ -774,7 +778,10 @@ impl Tty {
 
         #[cfg(feature = "vulkan")]
         let use_vulkan = {
-            let plan = crate::render_helpers::vulkan::startup_plan();
+            let preference = crate::render_helpers::vulkan::preference_from_config(
+                config.borrow().debug.renderer,
+            );
+            let plan = crate::render_helpers::vulkan::startup_plan_with(preference);
             use crate::render_helpers::vulkan::Path;
             if plan.path == Path::Vulkan {
                 info!("using the Vulkan renderer");
@@ -2196,6 +2203,7 @@ impl Tty {
             max_bpc_range,
             failed_color_state: None,
             last_blend: None,
+            was_direct_scanout: None,
             post_blend_unsupported_logged: false,
             compositor,
             dmabuf_feedback,
@@ -2685,13 +2693,17 @@ impl Tty {
             drop(config);
 
             let hdr_desc = hdr_allowed
-                .then(|| niri.output_hdr_image_description(output))
+                .then(|| niri.output_hdr_description_for_mode(output, hdr_mode))
                 .flatten();
             let blend_hdr = hdr_allowed && (always_on || hdr_desc.is_some());
 
             let desired = if blend_hdr {
-                // Without fullscreen HDR content, the metadata comes from the sink's EDID.
-                let desc = hdr_desc.unwrap_or(ImageDescription {
+                // Keep the metadata fixed for as long as the output stays in HDR: an infoframe
+                // change is a full modeset on nvidia with a non-HDMI connector and blanks the
+                // screen through the fullscreen animation. With mode="on" it comes from the
+                // sink's EDID; in auto mode, entering HDR is a modeset anyway, so take it from
+                // the content that engaged HDR and keep it until HDR is left.
+                let edid_desc = ImageDescription {
                     transfer: CmTransferFunction::St2084Pq,
                     primaries: CmPrimariesOption {
                         named: Some(CmPrimaries::Bt2020),
@@ -2704,10 +2716,18 @@ impl Tty {
                     luminances: None,
                     windows_scrgb: false,
                     windows_bt2100: false,
-                });
+                };
+                let pending = surface.compositor.pending_color_state();
+                let hdr_metadata = match pending.hdr_metadata {
+                    Some(metadata) if !always_on && pending.colorspace == Colorspace::Bt2020Rgb => {
+                        metadata
+                    }
+                    _ if always_on => build_hdr_metadata(&edid_desc, &edid_hdr),
+                    _ => build_hdr_metadata(hdr_desc.as_ref().unwrap_or(&edid_desc), &edid_hdr),
+                };
                 ConnectorColorState {
                     colorspace: Colorspace::Bt2020Rgb,
-                    hdr_metadata: Some(build_hdr_metadata(&desc, &edid_hdr)),
+                    hdr_metadata: Some(hdr_metadata),
                     max_bpc,
                 }
             } else {
@@ -2817,6 +2837,9 @@ impl Tty {
                     surface.pending_gamma_change = Some(surface.desired_gamma.clone());
                 }
             }
+            // Keep the IPC "HDR active" state in sync with the blend space; otherwise it only
+            // refreshes on config/connector events and can report stale SDR.
+            niri.ipc_outputs_changed = true;
             surface.compositor.reset_buffers();
             surface
                 .compositor
@@ -2946,6 +2969,37 @@ impl Tty {
         }
         match render_frame_result {
             Ok(res) => {
+                // Log primary-plane scan-out transitions with the per-element denial reasons:
+                // this makes the difference between direct scanout and composition visible.
+                let is_direct_scanout =
+                    !matches!(res.primary_element, PrimaryPlaneElement::Swapchain(_));
+                if surface.was_direct_scanout != Some(is_direct_scanout) {
+                    if is_direct_scanout {
+                        debug!(
+                            connector = surface.name.connector,
+                            "direct scan-out engaged on primary plane"
+                        );
+                    } else {
+                        let denied: Vec<_> = res
+                            .states
+                            .states
+                            .values()
+                            .filter_map(|state| match state.presentation_state {
+                                RenderElementPresentationState::Rendering {
+                                    reason: Some(reason),
+                                } => Some(reason),
+                                _ => None,
+                            })
+                            .collect();
+                        debug!(
+                            connector = surface.name.connector,
+                            ?denied,
+                            "compositing on primary plane"
+                        );
+                    }
+                    surface.was_direct_scanout = Some(is_direct_scanout);
+                }
+
                 // Global post-process shader ping-pong: the element wrote each pass's captured
                 // result into the shared handles during render_frame; move them into prev for the
                 // next frame. Per-pass for the chain; the screen capture is frame-level.
@@ -3429,6 +3483,11 @@ impl Tty {
                 let hdr_active = surface
                     .and_then(|surface| surface.last_blend)
                     .is_some_and(|blend| blend.is_some());
+                let hdr_reference_luminance = hdr_config
+                    .as_ref()
+                    .and_then(|hdr| hdr.reference_luminance)
+                    .map(|v| v.0)
+                    .or(Some(203.));
 
                 let logical = niri
                     .global_space
@@ -3473,10 +3532,12 @@ impl Tty {
                     hdr_supported,
                     hdr_enabled,
                     hdr_active,
+                    hdr_reference_luminance,
                     hdr_mode: match hdr_mode {
                         HdrMode::Auto => niri_ipc::HdrModeArg::Auto,
                         HdrMode::On => niri_ipc::HdrModeArg::On,
                         HdrMode::Off => niri_ipc::HdrModeArg::Off,
+                        HdrMode::Hybrid => niri_ipc::HdrModeArg::Hybrid,
                     },
                 };
 
@@ -4904,23 +4965,29 @@ fn build_hdr_metadata(desc: &ImageDescription, edid: &EdidHdrInfo) -> HdrOutputM
     // Clamps a client-provided value to the sink's EDID capability, when the EDID has one.
     let clamp_to = |v: u16, edid_cap: u16| if edid_cap > 0 { v.min(edid_cap) } else { v };
 
+    // CTA-861.3 defines 0 as "unknown"; clients send explicit zeros. Treat them as absent so
+    // one bad fullscreen client cannot force a connector commit with a meaningless infoframe.
     let max_luminance = desc
         .mastering_luminance
+        .filter(|(_, max)| *max > 0)
         .map(|(_, max)| clamp_to(to_u16(max), edid.max_luminance))
         .or((edid.max_luminance > 0).then_some(edid.max_luminance))
         .unwrap_or(500);
     let min_luminance = desc
         .mastering_luminance
+        .filter(|(_, max)| *max > 0)
         .map(|(min, _)| to_u16(min).max(edid.min_luminance))
         .or((edid.min_luminance > 0).then_some(edid.min_luminance))
         .unwrap_or(50);
     let max_cll = desc
         .max_cll
+        .filter(|v| *v > 0)
         .map(|v| clamp_to(to_u16(v), edid.max_luminance))
         .or((edid.max_luminance > 0).then_some(edid.max_luminance))
         .unwrap_or(500);
     let max_fall = desc
         .max_fall
+        .filter(|v| *v > 0)
         .map(|v| clamp_to(to_u16(v), edid.max_frame_avg_luminance))
         .or((edid.max_frame_avg_luminance > 0).then_some(edid.max_frame_avg_luminance))
         // The frame-average luminance can't exceed the content's max luminance, which matters
@@ -5236,6 +5303,19 @@ mod tests {
             mastering_luminance: Some((1, 4000)),
             max_cll: Some(4000),
             max_fall: Some(2000),
+            ..pq_desc
+        };
+        let meta = build_hdr_metadata(&desc, &edid);
+        assert_eq!(meta.max_display_mastering_luminance, 800);
+        assert_eq!(meta.min_display_mastering_luminance, 100);
+        assert_eq!(meta.max_cll, 800);
+        assert_eq!(meta.max_fall, 600);
+
+        // CTA-861.3 zero means unknown: fall back to the EDID instead of forwarding zeros.
+        let desc = ImageDescription {
+            mastering_luminance: Some((0, 0)),
+            max_cll: Some(0),
+            max_fall: Some(0),
             ..pq_desc
         };
         let meta = build_hdr_metadata(&desc, &edid);

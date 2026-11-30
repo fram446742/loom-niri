@@ -799,7 +799,7 @@ pub fn display_hdr_set(
     output: &str,
     mode: &str,
 ) -> Result<(), IntegrationError> {
-    if !matches!(mode, "auto" | "on" | "off") {
+    if !matches!(mode, "auto" | "hybrid" | "on" | "off") {
         return Err(IntegrationError::new(
             Tool::Monitor,
             format!("invalid HDR mode `{mode}`"),

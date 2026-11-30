@@ -79,7 +79,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     #[cfg(feature = "vulkan")]
     if cli.check_vulkan {
-        let plan = niri::render_helpers::vulkan::startup_plan();
+        let config = config_path(cli.config.clone())
+            .load()
+            .config
+            .unwrap_or_else(|_| Config::load_default());
+        let preference =
+            niri::render_helpers::vulkan::preference_from_config(config.debug.renderer);
+        let plan = niri::render_helpers::vulkan::startup_plan_with(preference);
         println!("{}", serde_json::to_string_pretty(&plan)?);
         return Ok(());
     }
@@ -155,10 +161,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    // Resolve and log the renderer plan once, before any backend starts.
-    #[cfg(feature = "vulkan")]
-    niri::render_helpers::vulkan::log_startup_plan();
-
     // Needs to be done before starting Tracy, so that it applies to Tracy's threads.
     niri::utils::signals::block_early().unwrap();
 
@@ -186,6 +188,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Config::load_default()
     });
     let config_includes = config_load_result.includes;
+
+    // Resolve and log the renderer plan once, before any backend starts. The config's
+    // `debug { renderer ... }` wins over NIRI_RENDERER.
+    #[cfg(feature = "vulkan")]
+    {
+        let preference =
+            niri::render_helpers::vulkan::preference_from_config(config.debug.renderer);
+        niri::render_helpers::vulkan::log_startup_plan_with(preference);
+    }
 
     let spawn_at_startup = mem::take(&mut config.spawn_at_startup);
     let spawn_sh_at_startup = mem::take(&mut config.spawn_sh_at_startup);

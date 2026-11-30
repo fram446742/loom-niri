@@ -11,6 +11,9 @@ Here are all the options at a glance:
 
 ```kdl
 debug {
+    renderer "auto"
+    // renderer "gles"
+    // renderer "vulkan"
     preview-render "screencast"
     // preview-render "screen-capture"
     enable-overlay-planes
@@ -114,6 +117,18 @@ gamma LUT, so a gamma-control ramp disables it for the next frame.
 ```kdl
 debug {
     scanout-post-blend-encode
+}
+```
+
+### `renderer`
+
+Select the TTY renderer. `auto` keeps the `NIRI_RENDERER` environment override and the default
+choice; `gles` forces EGL/GLES; `vulkan` requests the Vulkan renderer and logs the fallback reason
+if the device cannot use it. The non-TTY backends (winit, headless) remain GLES.
+
+```kdl
+debug {
+    renderer "vulkan"
 }
 ```
 

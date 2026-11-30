@@ -620,10 +620,17 @@ fn hdr_groups(app: &Rc<App>) -> (libadwaita::PreferencesGroup, libadwaita::Prefe
             gtk::StringList::new(&names.iter().map(String::as_str).collect::<Vec<_>>());
         output_combo.set_model(Some(&output_model));
 
-        let modes = ["auto".to_owned(), "on".to_owned(), "off".to_owned()];
+        let modes = [
+            "auto".to_owned(),
+            "hybrid".to_owned(),
+            "on".to_owned(),
+            "off".to_owned(),
+        ];
         let mode_combo = libadwaita::ComboRow::new();
         mode_combo.set_title("Mode");
-        mode_combo.set_subtitle("auto follows HDR content, on forces HDR, off disables it.");
+        mode_combo.set_subtitle(
+            "auto follows fullscreen HDR, hybrid follows any visible HDR window, on forces HDR, off disables it.",
+        );
         let mode_model =
             gtk::StringList::new(&modes.iter().map(String::as_str).collect::<Vec<_>>());
         mode_combo.set_model(Some(&mode_model));
@@ -637,16 +644,18 @@ fn hdr_groups(app: &Rc<App>) -> (libadwaita::PreferencesGroup, libadwaita::Prefe
                     return;
                 };
                 mode_combo.set_selected(match output.mode.as_str() {
-                    "on" => 1,
-                    "off" => 2,
+                    "hybrid" => 1,
+                    "on" => 2,
+                    "off" => 3,
                     _ => 0,
                 });
             });
         }
         if let Some(first) = outputs.first() {
             mode_combo.set_selected(match first.mode.as_str() {
-                "on" => 1,
-                "off" => 2,
+                "hybrid" => 1,
+                "on" => 2,
+                "off" => 3,
                 _ => 0,
             });
         }
@@ -669,8 +678,9 @@ fn hdr_groups(app: &Rc<App>) -> (libadwaita::PreferencesGroup, libadwaita::Prefe
                     return;
                 };
                 let mode = match mode_combo.selected() {
-                    1 => "on",
-                    2 => "off",
+                    1 => "hybrid",
+                    2 => "on",
+                    3 => "off",
                     _ => "auto",
                 };
                 match integrations::display_hdr_set(app.runner.as_ref(), &output.name, mode) {

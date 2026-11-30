@@ -223,9 +223,24 @@ pub fn decide(preference: Preference, probe: &Probe) -> Plan {
     }
 }
 
+/// Resolves a configured renderer preference. An explicit `debug { renderer ... }` wins over
+/// `NIRI_RENDERER`; `auto` keeps the environment override.
+pub fn preference_from_config(renderer: Option<niri_config::debug::Renderer>) -> Preference {
+    match renderer {
+        Some(niri_config::debug::Renderer::Gles) => Preference::Egl,
+        Some(niri_config::debug::Renderer::Vulkan) => Preference::Vulkan,
+        Some(niri_config::debug::Renderer::Auto) | None => Preference::from_env(),
+    }
+}
+
 /// Probes the system and resolves the plan from the environment.
 pub fn startup_plan() -> Plan {
-    decide(Preference::from_env(), &probe())
+    startup_plan_with(Preference::from_env())
+}
+
+/// Probes the system and resolves the plan from an explicit preference.
+pub fn startup_plan_with(preference: Preference) -> Plan {
+    decide(preference, &probe())
 }
 
 /// Warns that a non-TTY backend cannot use the Vulkan renderer.
@@ -244,6 +259,11 @@ pub fn note_backend(backend: &str) {
 
 /// Logs the startup plan once.
 pub fn log_startup_plan() {
+    log_startup_plan_with(Preference::from_env());
+}
+
+/// Logs the startup plan for an explicit preference.
+pub fn log_startup_plan_with(preference: Preference) {
     if let Ok(raw) = std::env::var(ENV_RENDERER) {
         let trimmed = raw.trim();
         let known = matches!(
@@ -257,7 +277,7 @@ pub fn log_startup_plan() {
         }
     }
 
-    let plan = startup_plan();
+    let plan = startup_plan_with(preference);
 
     if let Some(fallback) = &plan.fallback {
         if plan.preference == Preference::Vulkan {
@@ -398,6 +418,19 @@ mod tests {
         assert_eq!(plan.path, Path::Vulkan);
         assert!(plan.vulkan_available);
         assert_eq!(plan.fallback, None);
+    }
+
+    #[test]
+    fn config_preference_maps_to_renderer() {
+        use niri_config::debug::Renderer;
+        assert_eq!(
+            preference_from_config(Some(Renderer::Gles)),
+            Preference::Egl
+        );
+        assert_eq!(
+            preference_from_config(Some(Renderer::Vulkan)),
+            Preference::Vulkan
+        );
     }
 
     #[test]

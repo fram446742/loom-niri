@@ -6,7 +6,7 @@ hardware.
 
 ## Implemented
 
-- Per-output `hdr mode="auto|on|off"` with EDID capability checks, reference
+- Per-output `hdr mode="auto|hybrid|on|off"` with EDID capability checks, reference
   white, peak-luminance override and connector metadata.
 - `wp_color_manager_v1` exposure gated on an HDR-configured output.
 - Per-surface content classification from `wp_color_management_surface_v1`:
@@ -23,6 +23,41 @@ hardware.
   saturation (and is invisible to captures). The ramp is re-applied when the
   output returns to SDR. Re-encoding it into the blend space is still open.
 
+## Per-application Auto HDR
+
+`scripts/loom-auto-hdr-pick` picks a window, resolves its `app-id`, and writes a
+`window-rule { shader { path ... } }` plus a per-application copy of
+`scripts/auto-hdr.glsl`. The shader decodes the PQ capture to linear light,
+expands luminance with a reference-white-anchored gain, and re-encodes; the
+matched application's `reference-luminance` is the target SDR white. It is
+launcher-independent because it matches the window, not the command line.
+
+Use it with an always-HDR output (`hdr mode="on"`) so the shader always has PQ
+input and the monitor never re-syncs. It is a heuristic inverse tone map, not
+Windows Auto HDR's trained model.
+
+## SDR-to-HDR (Windows Auto HDR equivalent)
+
+Loom does not synthesize HDR from SDR windows. The tested implementation for games is
+gamescope's inverse tone mapping, nested under Loom:
+
+```sh
+# Repository helper: scripts/loom-auto-hdr COMMAND [ARGS...]
+loom-auto-hdr %command%
+```
+
+Equivalent explicit invocation:
+
+```sh
+gamescope --hdr-enabled --hdr-itm-enabled \
+  --hdr-itm-sdr-nits 100 --hdr-itm-target-nits 1000 -- %command%
+```
+
+It needs the host output in HDR (`hybrid` or `on`) and a gamescope WSI-aware client. This is a
+heuristic inverse tone map, not Windows Auto HDR's trained model; it is opt-in per game and
+disables direct scanout. A native-app equivalent would need a window shader and an explicit
+per-app rule; it is not part of this HDR path.
+
 ## Compared with COSMIC's HDR fork
 
 The experimental COSMIC fork (`Liquidmasl/cosmic-comp`, branch `hdr`) was read
@@ -30,7 +65,7 @@ as a second implementation. The useful parity points:
 
 | Area | COSMIC | loom-niri |
 | --- | --- | --- |
-| Output policy | HDR enabled by config/env; desktop stays HDR | `auto` engages only for fullscreen HDR content; `on` keeps the desktop HDR |
+| Output policy | HDR enabled by config/env; desktop stays HDR | `auto` follows fullscreen HDR; `hybrid` follows any visible HDR window; `on` keeps the desktop HDR |
 | Surface descriptions | PQ + scRGB | broader: wide-gamut SDR, HLG, ext-linear, BT.2100 |
 | Composition | SDR intermediate + full-frame HDR postprocess | per-draw blend-space composition, preserving scanout classification |
 | Cursor | composited through the HDR postprocess | CPU PQ transform and post-blend cursor transform |

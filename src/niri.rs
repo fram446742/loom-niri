@@ -3131,10 +3131,14 @@ impl State {
                     niri_ipc::HdrModeArg::Auto => HdrMode::Auto,
                     niri_ipc::HdrModeArg::On => HdrMode::On,
                     niri_ipc::HdrModeArg::Off => HdrMode::Off,
+                    niri_ipc::HdrModeArg::Hybrid => HdrMode::Hybrid,
                 };
                 config.hdr = Some(niri_config::output::Hdr {
                     mode,
-                    reference_luminance: hdr.reference_luminance.map(FloatOrInt),
+                    reference_luminance: hdr
+                        .reference_luminance
+                        .map(FloatOrInt)
+                        .or_else(|| config.hdr.as_ref().and_then(|h| h.reference_luminance)),
                     peak_luminance: config
                         .hdr
                         .as_ref()
@@ -4644,20 +4648,44 @@ impl Niri {
         }
     }
 
-    /// For fullscreen HDR passthrough: if `output` is showing a fullscreen window whose surface
-    /// carries an HDR (PQ / BT.2020) image description, returns that description. The TTY backend
-    /// uses this to decide whether to signal HDR on the connector in auto mode, and which metadata
-    /// to attach.
-    ///
-    /// The whole surface tree is searched, not just the toplevel surface: winewayland (Proton)
-    /// presents Vulkan content on a subsurface of the toplevel and attaches the HDR image
-    /// description there.
-    pub fn output_hdr_image_description(&self, output: &Output) -> Option<ImageDescription> {
+    /// For fullscreen HDR passthrough: if `output` is showing an active fullscreen window whose
+    /// surface tree carries an HDR (PQ / BT.2020) image description, returns that description.
+    pub fn output_fullscreen_hdr_image_description(
+        &self,
+        output: &Output,
+    ) -> Option<ImageDescription> {
         let window = self.layout.monitor_for_output(output)?.active_window()?;
         if !window.sizing_mode().is_fullscreen() {
             return None;
         }
         surface_tree_hdr_description(window.toplevel().wl_surface())
+    }
+
+    /// Returns the HDR image description of the first visible window on `output` whose surface
+    /// tree carries one, whether windowed or fullscreen. Hybrid mode uses this to follow HDR
+    /// content anywhere; inactive workspaces and windows scrolled out of view do not keep the
+    /// output in HDR.
+    ///
+    /// The whole surface tree is searched, not just the toplevel surface: winewayland (Proton)
+    /// presents Vulkan content on a subsurface of the toplevel and attaches the HDR image
+    /// description there.
+    pub fn output_hdr_image_description(&self, output: &Output) -> Option<ImageDescription> {
+        self.layout
+            .visible_windows_for_output(output)
+            .find_map(|window| surface_tree_hdr_description(window.toplevel().wl_surface()))
+    }
+
+    /// The HDR description that engages the connector for the given mode.
+    pub fn output_hdr_description_for_mode(
+        &self,
+        output: &Output,
+        mode: HdrMode,
+    ) -> Option<ImageDescription> {
+        match mode {
+            HdrMode::Auto => self.output_fullscreen_hdr_image_description(output),
+            HdrMode::Hybrid | HdrMode::On => self.output_hdr_image_description(output),
+            HdrMode::Off => None,
+        }
     }
 
     /// Whether the current cursor image is plain sRGB SDR content, i.e. safe to place on the
@@ -4798,8 +4826,9 @@ impl Niri {
     /// The image description describing how this output is presented (its blend space).
     ///
     /// With `hdr mode="on"`, an HDR-capable output always reports its PQ/BT.2020 description.
-    /// In auto mode it reports PQ only while HDR is actually engaged (fullscreen HDR content),
-    /// so clients are never told the output is in HDR before the connector is.
+    /// Auto reports PQ only while fullscreen HDR content is engaged; hybrid only while any
+    /// visible HDR content is engaged, so clients are never told the output is in HDR before the
+    /// connector is.
     pub fn output_blend_description(&self, output: &Output) -> ImageDescription {
         let Some((hdr, caps)) = self.output_hdr_config(output) else {
             return ImageDescription::SRGB;
@@ -4807,6 +4836,16 @@ impl Niri {
         match hdr.mode {
             HdrMode::On => Self::hdr_blend_description(&hdr, caps),
             HdrMode::Auto => {
+                if self
+                    .output_fullscreen_hdr_image_description(output)
+                    .is_some()
+                {
+                    Self::hdr_blend_description(&hdr, caps)
+                } else {
+                    ImageDescription::SRGB
+                }
+            }
+            HdrMode::Hybrid => {
                 if self.output_hdr_image_description(output).is_some() {
                     Self::hdr_blend_description(&hdr, caps)
                 } else {
@@ -4853,6 +4892,12 @@ impl Niri {
                 } else {
                     ImageDescription::SRGB
                 }
+            }
+            HdrMode::Hybrid => {
+                // Tell every window that the output prefers PQ so HDR-capable clients can opt
+                // in while windowed. The connector only switches once a client actually tags
+                // its surface as HDR, so SDR clients that ignore the hint keep the output SDR.
+                Self::hdr_blend_description(&hdr, caps)
             }
             HdrMode::Off => ImageDescription::SRGB,
         }

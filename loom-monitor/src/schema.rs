@@ -142,15 +142,19 @@ fn wildcard_match(pattern: &str, value: &str) -> bool {
     p == pattern.len()
 }
 
-/// HDR mode from the niri config (`hdr { mode auto|on; }`).
+/// HDR mode from the niri config (`hdr { mode auto|hybrid|on|off; }`).
 #[derive(Debug, Default, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum HdrMode {
     /// HDR is signalled only while HDR content is fullscreen.
     #[default]
     Auto,
+    /// HDR is signalled while any visible window shows HDR content.
+    Hybrid,
     /// The output always stays in HDR.
     On,
+    /// HDR is never signalled.
+    Off,
 }
 
 /// HDR settings. These are config-only: niri does not expose HDR over IPC.

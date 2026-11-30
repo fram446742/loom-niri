@@ -626,7 +626,7 @@ impl State {
         // events for modifier keys. This lets us do things like bind Control_L to an
         // action without confusing applications about its state.
         let keyboard = self.niri.seat.get_keyboard().unwrap();
-        let Some((result, mods_changed)) = keyboard.input_intercept(
+        let Some((mut result, mods_changed)) = keyboard.input_intercept(
             source,
             self,
             event.key_code(),
@@ -977,6 +977,27 @@ impl State {
         ) else {
             return;
         };
+
+        let focus_inside_grid = self.niri.layout.focus().is_none_or(|mapped| {
+            self.niri
+                .layout
+                .window_is_in_open_grid_overview(&mapped.window)
+        });
+        if matches!(result, ShouldInterceptResult::Forward)
+            && (pressed || self.niri.suppressed_keys.contains(&event.key_code()))
+            && grid_should_block_window_input(
+                self.niri.layout.is_grid_overview_open(),
+                &self.niri.keyboard_focus,
+                focus_inside_grid,
+            )
+            && !self.niri.screenshot_ui.is_open()
+            && !self.niri.is_locked()
+        {
+            if pressed {
+                self.niri.suppressed_keys.insert(event.key_code());
+            }
+            result = ShouldInterceptResult::InterceptOnly;
+        }
 
         if result.should_forward() {
             // Forward the key to client.
@@ -6841,6 +6862,16 @@ fn allowed_during_screenshot(action: &Action) -> bool {
     )
 }
 
+/// Whether an unbound key belongs to the grid overview instead of the focused
+/// window. An `ignore-grid-overview` window keeps its own input.
+fn grid_should_block_window_input(
+    is_grid_overview_open: bool,
+    keyboard_focus: &KeyboardFocus,
+    focus_inside_grid: bool,
+) -> bool {
+    is_grid_overview_open && keyboard_focus.is_layout() && focus_inside_grid
+}
+
 fn grid_should_close_on_escape(
     is_grid_overview_open: bool,
     keyboard_focus: &KeyboardFocus,
@@ -7856,6 +7887,24 @@ mod tests {
             hardcoded_grid_or_overview_bind(Keysym::k, no_mods, true, &overview_focus)
                 .and_then(|bind| bind.press_action().cloned()),
             Some(Action::FocusWindowOrWorkspaceUp)
+        ));
+    }
+
+    #[test]
+    fn grid_takes_unbound_keys_from_windows_inside_it() {
+        let layout_focus = KeyboardFocus::Layout { surface: None };
+        assert!(grid_should_block_window_input(true, &layout_focus, true));
+        assert!(!grid_should_block_window_input(true, &layout_focus, false));
+        assert!(!grid_should_block_window_input(false, &layout_focus, true));
+        assert!(!grid_should_block_window_input(
+            true,
+            &KeyboardFocus::Overview,
+            true
+        ));
+        assert!(!grid_should_block_window_input(
+            true,
+            &KeyboardFocus::LockScreen { surface: None },
+            true
         ));
     }
 

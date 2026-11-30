@@ -34,7 +34,9 @@ launcher-independent because it matches the window, not the command line.
 
 Use it with an always-HDR output (`hdr mode="on"`) so the shader always has PQ
 input and the monitor never re-syncs. It is a heuristic inverse tone map, not
-Windows Auto HDR's trained model.
+Windows Auto HDR's trained model. Remove an application with
+`jq 'del(."APP_ID")' ~/.local/state/loom/auto-hdr.json` and rerun the picker for
+another app (the KDL include is regenerated from that state).
 
 ## SDR-to-HDR (Windows Auto HDR equivalent)
 

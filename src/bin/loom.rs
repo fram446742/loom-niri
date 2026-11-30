@@ -2,141 +2,298 @@
 //!
 //! Each companion keeps its own crate and binary; this command only selects one
 //! by name, so the individual CLIs can still be installed and used on their own.
+//! It also exposes the small shell helpers that are not Cargo binaries.
 
 use std::ffi::OsString;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, exit};
 
 struct Tool {
     name: &'static str,
+    aliases: &'static [&'static str],
     binary: &'static str,
-    manifest: &'static str,
+    /// Cargo manifest for source checkouts; `None` for script helpers.
+    manifest: Option<&'static str>,
+    /// Repository-relative script used when the installed helper is not on PATH.
+    script: Option<&'static str>,
     summary: &'static str,
-    /// Whether a bare `loom <tool>` should show the tool's help. Daemons and
-    /// GUI/TUI launchers must still start with no arguments.
-    bare_help: bool,
+    category: &'static str,
 }
 
 const TOOLS: &[Tool] = &[
     Tool {
         name: "companion",
+        aliases: &["automation"],
         binary: "loomctl",
-        manifest: "loom-companion/Cargo.toml",
+        manifest: Some("loom-companion/Cargo.toml"),
+        script: None,
         summary: "Automation, staging, scratchpads, rules and window marks",
-        bare_help: true,
+        category: "Windows & automation",
     },
     Tool {
         name: "companion-daemon",
+        aliases: &[],
         binary: "loom-companion",
-        manifest: "loom-companion/Cargo.toml",
+        manifest: Some("loom-companion/Cargo.toml"),
+        script: None,
         summary: "Run the companion automation daemon in the foreground",
-        bare_help: false,
-    },
-    Tool {
-        name: "portal",
-        binary: "loom-portal",
-        manifest: "loom-portal/Cargo.toml",
-        summary: "Desktop portal backend",
-        bare_help: false,
-    },
-    Tool {
-        name: "portal-picker",
-        binary: "loom-portal-picker",
-        manifest: "loom-portal/Cargo.toml",
-        summary: "Portal selection UI",
-        bare_help: false,
+        category: "Windows & automation",
     },
     Tool {
         name: "monitor",
+        aliases: &["outputs", "displays"],
         binary: "loom-monitor",
-        manifest: "loom-monitor/Cargo.toml",
+        manifest: Some("loom-monitor/Cargo.toml"),
+        script: None,
         summary: "Output profiles, rules and safe apply/rollback",
-        bare_help: true,
+        category: "Display & HDR",
     },
     Tool {
-        name: "session",
-        binary: "loom-session",
-        manifest: "loom-session/Cargo.toml",
-        summary: "Save and restore work contexts",
-        bare_help: true,
+        name: "brightness",
+        aliases: &[],
+        binary: "loom-brightness",
+        manifest: None,
+        script: Some("scripts/loom-brightness"),
+        summary: "Brightness keys: DDC in SDR, software reference luminance in HDR",
+        category: "Display & HDR",
+    },
+    Tool {
+        name: "auto-hdr",
+        aliases: &["gamescope-hdr"],
+        binary: "loom-auto-hdr",
+        manifest: None,
+        script: Some("scripts/loom-auto-hdr"),
+        summary: "Run a command under gamescope SDR->HDR inverse tone mapping",
+        category: "Display & HDR",
+    },
+    Tool {
+        name: "auto-hdr-pick",
+        aliases: &["pick-hdr"],
+        binary: "loom-auto-hdr-pick",
+        manifest: None,
+        script: Some("scripts/loom-auto-hdr-pick"),
+        summary: "Pick a window and add its app-id to per-application Auto HDR",
+        category: "Display & HDR",
     },
     Tool {
         name: "shot",
+        aliases: &["screenshot", "capture"],
         binary: "loom-shot",
-        manifest: "loom-shot/Cargo.toml",
+        manifest: Some("loom-shot/Cargo.toml"),
+        script: None,
         summary: "Capture, recording, annotations, OCR and pins",
-        bare_help: true,
+        category: "Capture",
+    },
+    Tool {
+        name: "session",
+        aliases: &["sessions"],
+        binary: "loom-session",
+        manifest: Some("loom-session/Cargo.toml"),
+        script: None,
+        summary: "Save and restore work contexts",
+        category: "Sessions",
     },
     Tool {
         name: "wallpaper",
+        aliases: &[],
         binary: "loom-wallpaper",
-        manifest: "loom-wallpaper/Cargo.toml",
+        manifest: Some("loom-wallpaper/Cargo.toml"),
+        script: None,
         summary: "Scenes and per-workspace wallpapers",
-        bare_help: true,
-    },
-    Tool {
-        name: "settings",
-        binary: "loom-settings",
-        manifest: "loom-settings/Cargo.toml",
-        summary: "Graphical settings",
-        bare_help: false,
-    },
-    Tool {
-        name: "settingsctl",
-        binary: "loom-settingsctl",
-        manifest: "loom-settings/Cargo.toml",
-        summary: "Settings inspection and KDL edits",
-        bare_help: true,
-    },
-    Tool {
-        name: "audio",
-        binary: "loom-audio",
-        manifest: "loom-audio/Cargo.toml",
-        summary: "PipeWire routing by application and window",
-        bare_help: true,
+        category: "Desktop",
     },
     Tool {
         name: "sidepanels",
+        aliases: &["panels"],
         binary: "loom-sidepanels",
-        manifest: "loom-sidepanels/Cargo.toml",
+        manifest: Some("loom-sidepanels/Cargo.toml"),
+        script: None,
         summary: "Layer-shell panels and floating side stacks",
-        bare_help: false,
+        category: "Desktop",
+    },
+    Tool {
+        name: "audio",
+        aliases: &["sound"],
+        binary: "loom-audio",
+        manifest: Some("loom-audio/Cargo.toml"),
+        script: None,
+        summary: "PipeWire routing by application and window",
+        category: "Desktop",
+    },
+    Tool {
+        name: "settings",
+        aliases: &["gui", "config-gui"],
+        binary: "loom-settings",
+        manifest: Some("loom-settings/Cargo.toml"),
+        script: None,
+        summary: "Graphical settings",
+        category: "Configuration",
+    },
+    Tool {
+        name: "settingsctl",
+        aliases: &["config", "settings-cli"],
+        binary: "loom-settingsctl",
+        manifest: Some("loom-settings/Cargo.toml"),
+        script: None,
+        summary: "Read, validate and patch the Loom config from the terminal",
+        category: "Configuration",
+    },
+    Tool {
+        name: "portal",
+        aliases: &[],
+        binary: "loom-portal",
+        manifest: Some("loom-portal/Cargo.toml"),
+        script: None,
+        summary: "Desktop portal backend",
+        category: "Portal",
+    },
+    Tool {
+        name: "portal-picker",
+        aliases: &[],
+        binary: "loom-portal-picker",
+        manifest: Some("loom-portal/Cargo.toml"),
+        script: None,
+        summary: "Portal selection UI",
+        category: "Portal",
+    },
+    Tool {
+        name: "doctor",
+        aliases: &["health", "check"],
+        binary: "loom-doctor",
+        manifest: None,
+        script: Some("scripts/loom-doctor"),
+        summary: "Check compositor, config, tools, HDR, services and portal health",
+        category: "Diagnostics",
     },
     Tool {
         name: "tui",
+        aliases: &["dashboard"],
         binary: "loom-tui",
-        manifest: "loom-tui/Cargo.toml",
+        manifest: Some("loom-tui/Cargo.toml"),
+        script: None,
         summary: "Dashboard for outputs, workspaces and windows",
-        bare_help: false,
+        category: "Dashboard",
     },
 ];
 
 fn find_tool(name: &str) -> Option<&'static Tool> {
-    TOOLS.iter().find(|tool| tool.name == name)
+    TOOLS
+        .iter()
+        .find(|tool| tool.name == name || tool.aliases.contains(&name))
+}
+
+fn binary_on_path(name: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path) {
+        let candidate = dir.join(name);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+/// A tool is available when its installed binary is on PATH, its script fallback
+/// exists in the source checkout, or its Cargo manifest is present in a checkout.
+/// Installed packages have only the first case for Rust tools.
+fn tool_available(tool: &Tool) -> bool {
+    binary_on_path(tool.binary).is_some()
+        || tool
+            .script
+            .is_some_and(|script| script_path(script).is_file())
+        || tool
+            .manifest
+            .is_some_and(|manifest| script_path(manifest).is_file())
 }
 
 fn usage() -> String {
     let mut text = String::from(
         "Loom tools\n\n\
          Usage: loom <tool> [args...]\n\
-         \x20      loom --list\n\
-         \x20      loom --version\n\n\
-         Tools:\n",
+         \x20      loom help [tool]\n\
+         \x20      loom search <term>\n\
+         \x20      loom completions <bash|zsh|fish>\n\
+         \x20      loom --list [--all]\n\
+         \x20      loom --version\n\n",
     );
-    let width = TOOLS.iter().map(|tool| tool.name.len()).max().unwrap_or(0);
-    for tool in TOOLS {
-        text.push_str(&format!(
-            "  {:<width$}  {}\n",
-            tool.name,
-            tool.summary,
-            width = width
-        ));
+    let installed: Vec<&Tool> = TOOLS.iter().filter(|tool| tool_available(tool)).collect();
+    if installed.is_empty() {
+        return String::from(
+            "Loom tools\n\nNo Loom tool binaries were found on PATH.\n\
+             Install a loom-* package or run this from a source checkout.\n",
+        );
     }
-    text.push_str("\nRun `loom <tool> --help` for that tool's own options.\n");
+    let mut categories: Vec<&str> = installed.iter().map(|tool| tool.category).collect();
+    categories.sort_unstable();
+    categories.dedup();
+    for category in categories {
+        text.push_str(category);
+        text.push_str(":\n");
+        let width = installed
+            .iter()
+            .filter(|tool| tool.category == category)
+            .map(|tool| tool.name.len())
+            .max()
+            .unwrap_or(0);
+        for tool in installed.iter().filter(|tool| tool.category == category) {
+            text.push_str(&format!(
+                "  {:<width$}  {}\n",
+                tool.name,
+                tool.summary,
+                width = width
+            ));
+        }
+        text.push('\n');
+    }
+    text.push_str("Run `loom <tool> --help` for that tool's own options.\n");
     text
 }
 
+fn search(term: &str) -> i32 {
+    let term = term.to_ascii_lowercase();
+    let mut found = false;
+    for tool in TOOLS.iter().filter(|tool| tool_available(tool)) {
+        let haystack = format!(
+            "{} {} {} {}",
+            tool.name,
+            tool.aliases.join(" "),
+            tool.summary,
+            tool.category
+        )
+        .to_ascii_lowercase();
+        if haystack.contains(&term) {
+            found = true;
+            println!("{:<18} {}", tool.name, tool.summary);
+        }
+    }
+    if found { 0 } else { 1 }
+}
+
+fn script_path(relative: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join(relative)
+}
+
+fn bare_help(tool: &Tool) -> bool {
+    matches!(
+        tool.name,
+        "companion"
+            | "monitor"
+            | "shot"
+            | "session"
+            | "wallpaper"
+            | "settingsctl"
+            | "audio"
+            | "sidepanels"
+            | "doctor"
+    )
+}
+
 fn run(tool: &Tool, args: &[OsString]) -> ! {
+    let mut args = args.to_vec();
+    if args.is_empty() && bare_help(tool) {
+        args.push(OsString::from("--help"));
+    }
+    let args = &args[..];
     match Command::new(tool.binary).args(args).status() {
         Ok(status) => exit(status.code().unwrap_or(1)),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
@@ -146,14 +303,32 @@ fn run(tool: &Tool, args: &[OsString]) -> ! {
         }
     }
 
+    if let Some(script) = tool.script {
+        let path = script_path(script);
+        if path.is_file() {
+            match Command::new(&path).args(args).status() {
+                Ok(status) => exit(status.code().unwrap_or(1)),
+                Err(err) => {
+                    eprintln!("loom: cannot run {}: {err}", path.display());
+                    exit(1);
+                }
+            }
+        }
+    }
+
+    let Some(manifest) = tool.manifest else {
+        eprintln!(
+            "loom: {} is not installed and has no source fallback",
+            tool.binary
+        );
+        exit(127);
+    };
+
     // Source checkouts do not put the companion workspaces on PATH, so fall
     // back to their manifests. Installed packages always take the branch above.
-    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join(tool.manifest);
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join(manifest);
     if !manifest.is_file() {
-        eprintln!(
-            "loom: {} is not installed and {} is unavailable",
-            tool.binary, tool.manifest
-        );
+        eprintln!("loom: {} is not installed", tool.binary);
         exit(127);
     }
 
@@ -175,13 +350,49 @@ fn run(tool: &Tool, args: &[OsString]) -> ! {
     }
 }
 
-fn with_default_help(tool: &Tool, mut args: Vec<OsString>) -> Vec<OsString> {
-    if args.is_empty() && tool.bare_help {
-        // Bare `loom <tool>` is a discovery command, not a zero-argument
-        // invocation of a tool that requires a subcommand.
-        args.push("--help".into());
+fn command_names() -> Vec<String> {
+    let mut names = Vec::new();
+    for tool in TOOLS.iter().filter(|tool| tool_available(tool)) {
+        names.push(tool.name.to_owned());
+        names.extend(tool.aliases.iter().map(|alias| (*alias).to_owned()));
     }
-    args
+    names.push("help".to_owned());
+    names.push("search".to_owned());
+    names.push("completions".to_owned());
+    names
+}
+
+fn completions(shell: &str) -> i32 {
+    let names = command_names().join(" ");
+    match shell {
+        "bash" => {
+            println!(
+                r#"_loom() {{
+    local cur="${{COMP_WORDS[COMP_CWORD]}}"
+    if [ "$COMP_CWORD" -eq 1 ]; then
+        COMPREPLY=($(compgen -W "{names}" -- "$cur"))
+    fi
+}}
+complete -F _loom loom"#
+            );
+            0
+        }
+        "fish" => {
+            println!("complete -c loom -f -a \"{names} help search completions\"");
+            0
+        }
+        "zsh" => {
+            println!(
+                r#"#compdef loom
+_arguments '1:tool:({names} help search completions)' '*::arg:->args'"#
+            );
+            0
+        }
+        other => {
+            eprintln!("loom: unsupported shell `{other}` (use bash, zsh or fish)");
+            2
+        }
+    }
 }
 
 fn main() {
@@ -192,7 +403,18 @@ fn main() {
         return;
     };
 
+    let command = command.to_string_lossy();
     if command == "--help" || command == "-h" || command == "help" {
+        if let Some(tool) = args.next() {
+            let name = tool.to_string_lossy();
+            let Some(tool) = find_tool(&name) else {
+                eprintln!("loom: unknown tool `{name}`");
+                exit(2);
+            };
+            let mut help_args: Vec<OsString> = args.collect();
+            help_args.insert(0, OsString::from("--help"));
+            run(tool, &help_args);
+        }
         print!("{}", usage());
         return;
     }
@@ -200,22 +422,52 @@ fn main() {
         println!("loom {}", env!("CARGO_PKG_VERSION"));
         return;
     }
-    if command == "--list" || command == "list" {
+    if command == "--list" || command == "list" || command == "--list-all" {
+        let all =
+            command == "--list-all" || args.next().is_some_and(|arg| arg == "--all" || arg == "-a");
         for tool in TOOLS {
-            println!("{}", tool.name);
+            if all {
+                if tool_available(tool) {
+                    println!("{}", tool.name);
+                } else {
+                    println!("{} [not installed]", tool.name);
+                }
+            } else if tool_available(tool) {
+                println!("{}", tool.name);
+            }
         }
         return;
     }
+    if command == "search" {
+        let Some(term) = args.next() else {
+            eprintln!("loom: search needs a term");
+            exit(2);
+        };
+        exit(search(&term.to_string_lossy()));
+    }
+    if command == "completions" {
+        let Some(shell) = args.next() else {
+            eprintln!("loom: completions needs a shell (bash, zsh or fish)");
+            exit(2);
+        };
+        exit(completions(&shell.to_string_lossy()));
+    }
 
-    let name = command.to_string_lossy();
-    let Some(tool) = find_tool(&name) else {
-        eprintln!("loom: unknown tool `{name}`\n");
+    let Some(tool) = find_tool(&command) else {
+        eprintln!("loom: unknown tool `{command}`\n");
         eprint!("{}", usage());
         exit(2);
     };
+    if !tool_available(tool) {
+        eprintln!(
+            "loom: {} is not installed (no `{}` on PATH)",
+            tool.name, tool.binary
+        );
+        exit(127);
+    }
 
     let rest: Vec<OsString> = args.collect();
-    run(tool, &with_default_help(tool, rest));
+    run(tool, &rest);
 }
 
 #[cfg(test)]
@@ -227,31 +479,34 @@ mod tests {
         assert_eq!(find_tool("shot").unwrap().binary, "loom-shot");
         assert_eq!(find_tool("companion").unwrap().binary, "loomctl");
         assert_eq!(find_tool("monitor").unwrap().binary, "loom-monitor");
+        assert_eq!(
+            find_tool("auto-hdr-pick").unwrap().binary,
+            "loom-auto-hdr-pick"
+        );
+        assert_eq!(
+            find_tool("auto-hdr-pick").unwrap().script,
+            Some("scripts/loom-auto-hdr-pick")
+        );
         assert!(find_tool("niri").is_none());
     }
 
     #[test]
-    fn bare_tool_gets_help() {
-        assert_eq!(
-            with_default_help(find_tool("wallpaper").unwrap(), Vec::new()),
-            vec![OsString::from("--help")]
-        );
-        assert_eq!(
-            with_default_help(
-                find_tool("wallpaper").unwrap(),
-                vec![OsString::from("scene")]
-            ),
-            vec![OsString::from("scene")]
-        );
-        assert!(with_default_help(find_tool("portal").unwrap(), Vec::new()).is_empty());
-        assert!(with_default_help(find_tool("tui").unwrap(), Vec::new()).is_empty());
+    fn aliases_resolve() {
+        assert_eq!(find_tool("config").unwrap().binary, "loom-settingsctl");
+        assert_eq!(find_tool("outputs").unwrap().binary, "loom-monitor");
+        assert_eq!(find_tool("pick-hdr").unwrap().binary, "loom-auto-hdr-pick");
     }
 
     #[test]
-    fn usage_lists_every_tool() {
+    fn usage_lists_every_tool_and_category() {
         let text = usage();
         for tool in TOOLS {
             assert!(text.contains(tool.name), "missing {}", tool.name);
+            assert!(
+                text.contains(tool.category),
+                "missing category {}",
+                tool.category
+            );
         }
     }
 }

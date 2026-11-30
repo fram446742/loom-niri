@@ -144,14 +144,20 @@ run every tool through the `loom` command, which selects the right binary and
 falls back to the tool's own workspace:
 
 ```sh
-cargo run --bin loom -- --list
+cargo run --bin loom -- --list             # installed tools only
+cargo run --bin loom -- --list --all       # mark missing tools
+cargo run --bin loom -- search hdr
+cargo run --bin loom -- help doctor
+cargo run --bin loom -- doctor --all
 cargo run --bin loom -- shot screen --copy
 cargo run --bin loom -- monitor list
 cargo run --bin loom -- companion status
 ```
 
-Installed packages put the same command in `/usr/bin/loom`; it runs the
-individual `loom-*` binaries, so each tool remains usable on its own. The
+`loom` is the global entrypoint; it discovers installed `loom-*` tools instead
+of advertising commands whose binary is missing. Shell completions are
+available with `loom completions bash|zsh|fish`. Installed packages put the
+same command in `/usr/bin/loom`; each tool remains usable on its own. The
 direct shims are still available:
 
 ```sh

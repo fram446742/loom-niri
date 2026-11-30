@@ -1391,21 +1391,39 @@ impl Panel {
 
     /// Renders a thin reveal strip shown while an auto-hidden panel is hidden.
     pub fn render_strip(&self, width: u32, height: u32) -> Result<PanelImage, String> {
-        if width == 0 || height == 0 {
+        self.render_strip_scaled(width, height, 1)
+    }
+
+    /// Renders the reveal strip at a buffer scale. Layout stays in logical
+    /// units; the returned image is in physical pixels.
+    pub fn render_strip_scaled(
+        &self,
+        width: u32,
+        height: u32,
+        scale: u32,
+    ) -> Result<PanelImage, String> {
+        if width == 0 || height == 0 || scale == 0 {
             return Err("cannot render an empty strip".to_owned());
         }
         let colors = self.config.theme.colors()?;
-        let stride = width as i32 * 4;
+        let pixel_width = width
+            .checked_mul(scale)
+            .ok_or_else(|| "strip width overflow".to_owned())?;
+        let pixel_height = height
+            .checked_mul(scale)
+            .ok_or_else(|| "strip height overflow".to_owned())?;
+        let stride = pixel_width as i32 * 4;
         let surface = ImageSurface::create_for_data(
-            vec![0u8; (width * height * 4) as usize],
+            vec![0u8; (pixel_width * pixel_height * 4) as usize],
             Format::ARgb32,
-            width as i32,
-            height as i32,
+            pixel_width as i32,
+            pixel_height as i32,
             stride,
         )
         .map_err(|err| format!("cannot create surface: {err}"))?;
         {
             let ctx = Context::new(&surface).map_err(|err| format!("cairo: {err}"))?;
+            ctx.scale(scale as f64, scale as f64);
             let (r, g, b, a) = colors.accent.with_alpha(colors.opacity.max(0.5));
             ctx.set_source_rgba(r, g, b, a);
             ctx.paint().map_err(|err| format!("cairo: {err}"))?;
@@ -1414,8 +1432,8 @@ impl Panel {
             .take_data()
             .map_err(|_| "cannot take surface data".to_owned())?;
         Ok(PanelImage {
-            width,
-            height,
+            width: pixel_width,
+            height: pixel_height,
             stride: stride as usize,
             data: data.as_ref().to_vec(),
         })
@@ -1432,22 +1450,41 @@ impl Panel {
         height: u32,
         hovered: Option<usize>,
     ) -> Result<PanelImage, String> {
-        if width == 0 || height == 0 {
+        self.render_with_scale(width, height, hovered, 1)
+    }
+
+    /// Renders the panel at a buffer scale. Layout and font metrics stay in
+    /// logical units; Cairo scales the drawing to physical pixels.
+    pub fn render_with_scale(
+        &self,
+        width: u32,
+        height: u32,
+        hovered: Option<usize>,
+        scale: u32,
+    ) -> Result<PanelImage, String> {
+        if width == 0 || height == 0 || scale == 0 {
             return Err("cannot render an empty panel".to_owned());
         }
         let colors = self.config.theme.colors()?;
-        let stride = width as i32 * 4;
+        let pixel_width = width
+            .checked_mul(scale)
+            .ok_or_else(|| "panel width overflow".to_owned())?;
+        let pixel_height = height
+            .checked_mul(scale)
+            .ok_or_else(|| "panel height overflow".to_owned())?;
+        let stride = pixel_width as i32 * 4;
         let surface = ImageSurface::create_for_data(
-            vec![0u8; (width * height * 4) as usize],
+            vec![0u8; (pixel_width * pixel_height * 4) as usize],
             Format::ARgb32,
-            width as i32,
-            height as i32,
+            pixel_width as i32,
+            pixel_height as i32,
             stride,
         )
         .map_err(|err| format!("cannot create surface: {err}"))?;
 
         {
             let ctx = Context::new(&surface).map_err(|err| format!("cairo: {err}"))?;
+            ctx.scale(scale as f64, scale as f64);
             let (r, g, b, a) = colors.bg.with_alpha(colors.opacity);
             ctx.set_source_rgba(r, g, b, a);
             ctx.paint().map_err(|err| format!("cairo: {err}"))?;
@@ -1553,8 +1590,8 @@ impl Panel {
             .take_data()
             .map_err(|_| "cannot take surface data".to_owned())?;
         Ok(PanelImage {
-            width,
-            height,
+            width: pixel_width,
+            height: pixel_height,
             stride: stride as usize,
             data: data.as_ref().to_vec(),
         })
@@ -2256,6 +2293,14 @@ mod tests {
         assert_eq!(image.width, 260);
         assert_eq!(image.height, 200);
         assert_eq!(image.data.len(), 260 * 200 * 4);
+
+        let scaled = panel.render_with_scale(260, 200, None, 2).unwrap();
+        assert_eq!(scaled.width, 520);
+        assert_eq!(scaled.height, 400);
+        assert_eq!(scaled.stride, 520 * 4);
+        assert_eq!(scaled.data.len(), 520 * 400 * 4);
+        let strip = panel.render_strip_scaled(10, 100, 2).unwrap();
+        assert_eq!((strip.width, strip.height), (20, 200));
         // Background pixel matches the theme.
         assert_eq!(image.rgba(250, 190), [0x14, 0x16, 0x1b, 0xff]);
         // Row background matches the row colour.

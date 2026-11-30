@@ -99,6 +99,9 @@ const HIDE_SEAT_FROM: &[&str] = &[
     // anyway.
     "fcitx5",
     "ibus-wayland",
+    // It keeps one data device for the last seat it sees (through 0.8.3), so it would own and
+    // watch the clipboard on the agent seat, leaving Wayland <-> X11 copy/paste dead both ways.
+    "xwayland-satellite",
 ];
 
 pub struct AgentState {

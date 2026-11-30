@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, RwLock};
-use std::thread;
 use std::time::Duration;
+use std::{fs, thread};
 
 use niri_ipc::socket::Socket;
 use niri_ipc::{Event, Output, Request, Response, Window, Workspace};
@@ -67,15 +67,57 @@ pub struct StateClient {
     state: Arc<RwLock<State>>,
     changes: Receiver<()>,
     connected: Arc<AtomicBool>,
+    path: PathBuf,
+}
+
+/// The compositor socket selected by the environment, or the newest
+/// `/run/user/<uid>/loom-niri.wayland-*.sock` / `niri.wayland-*.sock`.
+///
+/// TUI and CLI tools are often launched from a shell that did not inherit
+/// `NIRI_SOCKET`; discovering the socket makes them work without manual setup.
+pub fn default_socket_path() -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os(niri_ipc::socket::SOCKET_PATH_ENV) {
+        return Some(PathBuf::from(path));
+    }
+    if let Some(path) = std::env::var_os(niri_ipc::socket::LOOM_SOCKET_PATH_ENV) {
+        return Some(PathBuf::from(path));
+    }
+
+    let uid = std::process::Command::new("id")
+        .arg("-u")
+        .output()
+        .ok()
+        .and_then(|out| String::from_utf8(out.stdout).ok())
+        .map(|s| s.trim().to_owned())?;
+    let dir = format!("/run/user/{uid}");
+    let mut best: Option<(std::time::SystemTime, PathBuf)> = None;
+    for entry in fs::read_dir(&dir).ok()? {
+        let entry = entry.ok()?;
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if !(name.starts_with("loom-niri.wayland-") || name.starts_with("niri.wayland-"))
+            || !name.ends_with(".sock")
+        {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else { continue };
+        let Ok(modified) = meta.modified() else {
+            continue;
+        };
+        if best.as_ref().is_none_or(|(time, _)| &modified > time) {
+            best = Some((modified, entry.path()));
+        }
+    }
+    best.map(|(_, path)| path)
 }
 
 impl StateClient {
     /// Connects to the socket selected by `NIRI_SOCKET` / `LOOM_NIRI_SOCKET`.
     pub fn connect() -> Result<Self, String> {
-        let socket = std::env::var_os(niri_ipc::socket::SOCKET_PATH_ENV)
-            .or_else(|| std::env::var_os(niri_ipc::socket::LOOM_SOCKET_PATH_ENV))
-            .ok_or_else(|| "neither NIRI_SOCKET nor LOOM_NIRI_SOCKET is set".to_owned())?;
-        Ok(Self::connect_to(PathBuf::from(socket)))
+        let socket = default_socket_path().ok_or_else(|| {
+            "no niri socket found (NIRI_SOCKET or /run/user/*/loom-niri.wayland-*.sock)".to_owned()
+        })?;
+        Ok(Self::connect_to(socket))
     }
 
     /// Connects to an explicit socket path and starts the reader thread.
@@ -86,15 +128,22 @@ impl StateClient {
         let thread_state = Arc::clone(&state);
         let thread_connected = Arc::clone(&connected);
         let name = path.clone();
+        let thread_path = path.clone();
         thread::Builder::new()
             .name("loom-state".to_owned())
-            .spawn(move || run(path, thread_state, thread_connected, sender))
+            .spawn(move || run(thread_path, thread_state, thread_connected, sender))
             .unwrap_or_else(|err| panic!("cannot start loom-state reader for {name:?}: {err}"));
         Self {
             state,
             changes,
             connected,
+            path,
         }
+    }
+
+    /// Compositor socket this client is reading.
+    pub fn socket_path(&self) -> &Path {
+        &self.path
     }
 
     /// Current snapshot.

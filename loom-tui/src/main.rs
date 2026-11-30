@@ -4,6 +4,7 @@
 //! shared `loom-state` event cache, so it does not poll the compositor.
 
 use std::io::{self, stdout};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyModifiers};
@@ -12,7 +13,7 @@ use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
 use loom_state::{State, StateClient};
-use niri_ipc::Request;
+use niri_ipc::{HdrModeArg, HdrToSet, OutputAction, Request};
 use ratatui::backend::CrosstermBackend;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -24,22 +25,29 @@ const TABS: [&str; 3] = ["Overview", "Windows", "Outputs"];
 
 struct App {
     state: Option<StateClient>,
+    socket: Option<PathBuf>,
     tab: usize,
     selected: usize,
+    selected_output: usize,
     message: String,
+    help: bool,
 }
 
 impl App {
     fn new() -> Self {
+        let socket = loom_state::default_socket_path();
         let (state, message) = match StateClient::connect() {
             Ok(state) => (Some(state), String::new()),
             Err(err) => (None, err),
         };
         Self {
             state,
+            socket,
             tab: 0,
             selected: 0,
+            selected_output: 0,
             message,
+            help: false,
         }
     }
 
@@ -74,17 +82,157 @@ impl App {
         let Some(window) = windows.get(self.selected) else {
             return;
         };
-        match focus_window(window.id) {
+        let Some(path) = self.socket.clone() else {
+            self.message = "no compositor socket discovered".to_owned();
+            return;
+        };
+        match send_request(
+            &path,
+            Request::Action(niri_ipc::Action::FocusWindow { id: window.id }),
+        ) {
             Ok(()) => self.message = format!("focused window {}", window.id),
+            Err(err) => self.message = err,
+        }
+    }
+
+    fn selected_output_name(&self) -> Option<String> {
+        let snapshot = self.snapshot();
+        let names: Vec<&String> = snapshot.outputs.keys().collect();
+        names
+            .get(self.selected_output.min(names.len().saturating_sub(1)))
+            .map(|name| (*name).clone())
+    }
+
+    fn close_selected(&mut self, state: &State) {
+        let windows = state.windows.iter().collect::<Vec<_>>();
+        let Some(window) = windows.get(self.selected) else {
+            return;
+        };
+        let Some(path) = self.socket.clone() else {
+            self.message = "no compositor socket discovered".to_owned();
+            return;
+        };
+        match send_request(
+            &path,
+            Request::Action(niri_ipc::Action::CloseWindow {
+                id: Some(window.id),
+            }),
+        ) {
+            Ok(()) => self.message = format!("closed window {}", window.id),
+            Err(err) => self.message = err,
+        }
+    }
+
+    fn fullscreen_selected(&mut self, state: &State) {
+        let windows = state.windows.iter().collect::<Vec<_>>();
+        let Some(window) = windows.get(self.selected) else {
+            return;
+        };
+        let Some(path) = self.socket.clone() else {
+            self.message = "no compositor socket discovered".to_owned();
+            return;
+        };
+        match send_request(
+            &path,
+            Request::Action(niri_ipc::Action::FullscreenWindow {
+                id: Some(window.id),
+            }),
+        ) {
+            Ok(()) => self.message = format!("toggled fullscreen on {}", window.id),
+            Err(err) => self.message = err,
+        }
+    }
+
+    fn cycle_hdr(&mut self) {
+        let Some(name) = self.selected_output_name() else {
+            return;
+        };
+        let state = self.snapshot();
+        let Some(output) = state.outputs.get(&name) else {
+            return;
+        };
+        let next = match output.hdr_mode {
+            HdrModeArg::Auto => HdrModeArg::Hybrid,
+            HdrModeArg::Hybrid => HdrModeArg::On,
+            HdrModeArg::On => HdrModeArg::Off,
+            HdrModeArg::Off => HdrModeArg::Auto,
+        };
+        let Some(path) = self.socket.clone() else {
+            return;
+        };
+        let action = OutputAction::Hdr {
+            hdr: HdrToSet {
+                mode: next,
+                reference_luminance: output.hdr_reference_luminance,
+            },
+        };
+        match send_request(
+            &path,
+            Request::Output {
+                output: name.clone(),
+                action,
+            },
+        ) {
+            Ok(()) => self.message = format!("{name}: HDR {next:?}"),
+            Err(err) => self.message = err,
+        }
+    }
+
+    fn step_brightness(&mut self, up: bool) {
+        let Some(name) = self.selected_output_name() else {
+            return;
+        };
+        let state = self.snapshot();
+        let Some(output) = state.outputs.get(&name) else {
+            return;
+        };
+        if !output.hdr_active && output.hdr_mode != HdrModeArg::On {
+            self.message = format!("{name}: software brightness needs HDR");
+            return;
+        }
+        let current = output.hdr_reference_luminance.unwrap_or(203.0);
+        let next = if up { current + 10.0 } else { current - 10.0 };
+        let Some(path) = self.socket.clone() else {
+            return;
+        };
+        let action = OutputAction::Hdr {
+            hdr: HdrToSet {
+                mode: output.hdr_mode,
+                reference_luminance: Some(next.clamp(50.0, 1000.0)),
+            },
+        };
+        match send_request(
+            &path,
+            Request::Output {
+                output: name.clone(),
+                action,
+            },
+        ) {
+            Ok(()) => {
+                self.message = format!("{name}: reference luminance {}", next.clamp(50.0, 1000.0))
+            }
+            Err(err) => self.message = err,
+        }
+    }
+
+    fn reload_config(&mut self) {
+        let Some(path) = self.socket.clone() else {
+            return;
+        };
+        match send_request(
+            &path,
+            Request::Action(niri_ipc::Action::LoadConfigFile { path: None }),
+        ) {
+            Ok(()) => self.message = "config reloaded".to_owned(),
             Err(err) => self.message = err,
         }
     }
 }
 
-fn focus_window(id: u64) -> Result<(), String> {
+fn send_request(path: &std::path::Path, request: Request) -> Result<(), String> {
     let mut socket =
-        niri_ipc::socket::Socket::connect().map_err(|err| format!("niri IPC: {err}"))?;
-    match socket.send(Request::Action(niri_ipc::Action::FocusWindow { id })) {
+        niri_ipc::socket::Socket::connect_to(path).map_err(|err| format!("niri IPC: {err}"))?;
+    match socket.send(request) {
         Ok(Ok(_)) => Ok(()),
         Ok(Err(message)) => Err(message),
         Err(err) => Err(format!("niri IPC: {err}")),
@@ -150,16 +298,53 @@ fn run(
                 app.selected = 0;
             }
             KeyCode::Char('j') | KeyCode::Down => {
-                let len = app.snapshot().windows.len();
-                app.move_selection(1, len);
+                let state = app.snapshot();
+                let len = if app.tab == 2 {
+                    state.outputs.len()
+                } else {
+                    state.windows.len()
+                };
+                if app.tab == 2 {
+                    app.selected_output = (app.selected_output + 1).min(len.saturating_sub(1));
+                } else {
+                    app.move_selection(1, len);
+                }
             }
-            KeyCode::Char('k') | KeyCode::Up => app.move_selection(-1, 1),
+            KeyCode::Char('k') | KeyCode::Up => {
+                if app.tab == 2 {
+                    app.selected_output = app.selected_output.saturating_sub(1);
+                } else {
+                    app.move_selection(-1, 1);
+                }
+            }
+            KeyCode::Char('?') => app.help = !app.help,
             KeyCode::Enter if app.tab == 1 => {
                 let state = app.snapshot();
                 app.focus_selected(&state);
             }
+            KeyCode::Char('x') if app.tab == 1 => {
+                let state = app.snapshot();
+                app.close_selected(&state);
+            }
+            KeyCode::Char('f') if app.tab == 1 => {
+                let state = app.snapshot();
+                app.fullscreen_selected(&state);
+            }
+            KeyCode::Char('h') if app.tab == 2 => app.cycle_hdr(),
+            KeyCode::Char('b') if app.tab == 2 => app.step_brightness(true),
+            KeyCode::Char('B') if app.tab == 2 => app.step_brightness(false),
+            KeyCode::Char('r') => app.reload_config(),
             _ => {}
         }
+    }
+}
+
+fn hdr_mode_name(mode: HdrModeArg) -> &'static str {
+    match mode {
+        HdrModeArg::Auto => "auto",
+        HdrModeArg::Hybrid => "hybrid",
+        HdrModeArg::On => "on",
+        HdrModeArg::Off => "off",
     }
 }
 
@@ -183,7 +368,7 @@ fn ui(frame: &mut Frame, app: &App) {
                 .bg(Color::Cyan)
                 .add_modifier(Modifier::BOLD),
         ),
-        Span::raw("  a connected desktop"),
+        Span::raw("  HDR dashboard"),
     ]);
     frame.render_widget(Paragraph::new(title), chunks[0]);
 
@@ -198,21 +383,43 @@ fn ui(frame: &mut Frame, app: &App) {
     frame.render_widget(tabs, chunks[1]);
 
     let state = app.snapshot();
-    match app.tab {
-        0 => overview(frame, chunks[2], &state),
-        1 => windows(frame, chunks[2], &state, app.selected),
-        2 => outputs(frame, chunks[2], &state),
-        _ => {}
+    if app.help {
+        let help = "q/Esc quit   Tab/←/→ switch   j/k move   Enter focus\n\
+                    x close window   f fullscreen   h cycle HDR   b/B brightness\n\
+                    r reload config   ? close help";
+        frame.render_widget(
+            Paragraph::new(help).block(Block::default().title("Help").borders(Borders::ALL)),
+            chunks[2],
+        );
+    } else {
+        match app.tab {
+            0 => overview(frame, chunks[2], &state),
+            1 => windows(frame, chunks[2], &state, app.selected),
+            2 => outputs(frame, chunks[2], &state, app.selected_output),
+            _ => {}
+        }
     }
 
     let status = if app.connected() {
-        format!(
-            "{}  ·  {} windows  ·  q quit  Tab switch  j/k move  Enter focus",
-            app.message,
-            state.windows.len()
-        )
+        match app.tab {
+            1 => format!(
+                "{}  ·  {} windows  ·  Enter focus  x close  f fullscreen  ? help",
+                app.message,
+                state.windows.len()
+            ),
+            2 => format!(
+                "{}  ·  {} outputs  ·  h HDR  b/B brightness  r reload  ? help",
+                app.message,
+                state.outputs.len()
+            ),
+            _ => format!(
+                "{}  ·  {} windows  ·  q quit  Tab switch  ? help",
+                app.message,
+                state.windows.len()
+            ),
+        }
     } else {
-        format!("disconnected: {}", app.message)
+        format!("disconnected: {}  ·  ? help", app.message)
     };
     frame.render_widget(
         Paragraph::new(status).style(Style::default().fg(if app.connected() {
@@ -239,7 +446,11 @@ fn overview(frame: &mut Frame, area: Rect, state: &State) {
             .unwrap_or_else(|| "off".to_owned());
         lines.push(Line::from(vec![
             Span::styled(name.clone(), Style::default().add_modifier(Modifier::BOLD)),
-            Span::raw(format!("  {active}")),
+            Span::raw(format!(
+                "  {active}  HDR {} / ref {}",
+                hdr_mode_name(output.hdr_mode),
+                output.hdr_reference_luminance.unwrap_or(203.0)
+            )),
         ]));
         for workspace in state.workspaces_on(name) {
             let marker = if workspace.is_focused {
@@ -320,14 +531,18 @@ fn windows(frame: &mut Frame, area: Rect, state: &State, selected: usize) {
     frame.render_stateful_widget(list, area, &mut list_state);
 }
 
-fn outputs(frame: &mut Frame, area: Rect, state: &State) {
+fn outputs(frame: &mut Frame, area: Rect, state: &State, selected: usize) {
     let mut lines = Vec::new();
-    for (name, output) in &state.outputs {
+    for (index, (name, output)) in state.outputs.iter().enumerate() {
         lines.push(Line::from(vec![
+            Span::raw(if index == selected { "» " } else { "  " }),
             Span::styled(name.clone(), Style::default().add_modifier(Modifier::BOLD)),
             Span::raw(format!(
-                "  {}  hdr_supported={} hdr_active={}",
-                output.make, output.hdr_supported, output.hdr_active
+                "  {}  HDR {}  active={}  ref={}",
+                output.make,
+                hdr_mode_name(output.hdr_mode),
+                output.hdr_active,
+                output.hdr_reference_luminance.unwrap_or(203.0)
             )),
         ]));
         if let Some(logical) = &output.logical {
@@ -385,9 +600,12 @@ mod tests {
     fn tabs_cycle_and_selection_is_clamped() {
         let mut app = App {
             state: None,
+            socket: None,
             tab: 0,
             selected: 0,
+            selected_output: 0,
             message: String::new(),
+            help: false,
         };
         app.next_tab();
         assert_eq!(app.tab, 1);
@@ -403,9 +621,12 @@ mod tests {
     fn disconnected_dashboard_still_renders() {
         let app = App {
             state: None,
+            socket: None,
             tab: 0,
             selected: 0,
+            selected_output: 0,
             message: "test".to_owned(),
+            help: false,
         };
         let text = render_text(&app, 80, 20);
         assert!(text.contains("Loom"));

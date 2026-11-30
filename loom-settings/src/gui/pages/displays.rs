@@ -20,6 +20,14 @@ struct ArrangementState {
 
 pub fn build(app: &Rc<App>) -> gtk::Widget {
     let page = widgets::preferences_page();
+    let editing = widgets::group(
+        "Editing included files",
+        Some(&format!(
+            "Editing {}. Use the file selector in the header to switch to cfg/display.kdl or another include.",
+            app.active_path().display()
+        )),
+    );
+    page.add(&editing);
     page.add(&profiles_group(app));
     page.add(&arrangement_group(app));
     let (runtime, permanent) = hdr_groups(app);
@@ -635,10 +643,18 @@ fn hdr_groups(app: &Rc<App>) -> (libadwaita::PreferencesGroup, libadwaita::Prefe
             gtk::StringList::new(&modes.iter().map(String::as_str).collect::<Vec<_>>());
         mode_combo.set_model(Some(&mode_model));
 
+        let brightness = gtk::SpinButton::with_range(50.0, 1000.0, 10.0);
+        brightness.set_digits(0);
+        brightness.set_valign(gtk::Align::Center);
+        if let Some(first) = outputs.first() {
+            brightness.set_value(first.reference_luminance.unwrap_or(203.0));
+        }
+
         let outputs = Rc::new(outputs);
         {
             let outputs = outputs.clone();
             let mode_combo = mode_combo.clone();
+            let brightness = brightness.clone();
             output_combo.connect_selected_notify(move |combo| {
                 let Some(output) = outputs.get(combo.selected() as usize) else {
                     return;
@@ -649,6 +665,7 @@ fn hdr_groups(app: &Rc<App>) -> (libadwaita::PreferencesGroup, libadwaita::Prefe
                     "off" => 3,
                     _ => 0,
                 });
+                brightness.set_value(output.reference_luminance.unwrap_or(203.0));
             });
         }
         if let Some(first) = outputs.first() {
@@ -691,21 +708,64 @@ fn hdr_groups(app: &Rc<App>) -> (libadwaita::PreferencesGroup, libadwaita::Prefe
         }
         apply.add_suffix(&button);
 
+        let brightness_row = libadwaita::ActionRow::new();
+        brightness_row.set_title("Software HDR brightness");
+        brightness_row.set_subtitle(
+            "SDR reference luminance; scales SDR and HDR in composition without monitor DDC.",
+        );
+        let brightness_widget = brightness.clone();
+        {
+            let app = app.clone();
+            let outputs = outputs.clone();
+            let output_combo = output_combo.clone();
+            let mode_combo = mode_combo.clone();
+            let brightness = brightness.clone();
+            let apply_button = gtk::Button::with_label("Apply");
+            apply_button.set_valign(gtk::Align::Center);
+            apply_button.connect_clicked(move |_| {
+                let Some(output) = outputs.get(output_combo.selected() as usize) else {
+                    return;
+                };
+                let mode = match mode_combo.selected() {
+                    1 => "hybrid",
+                    2 => "on",
+                    3 => "off",
+                    _ => "auto",
+                };
+                let nits = brightness.value();
+                match integrations::display_hdr_reference_set(
+                    app.runner.as_ref(),
+                    &output.name,
+                    mode,
+                    nits,
+                ) {
+                    Ok(()) => app.toast(format!("{}: reference luminance {nits:.0}", output.name)),
+                    Err(err) => app.report("HDR brightness failed", &err.to_string()),
+                }
+            });
+            brightness_row.add_suffix(&brightness_widget);
+            brightness_row.add_suffix(&apply_button);
+        }
+
         runtime.add(&output_combo);
         runtime.add(&mode_combo);
         runtime.add(&apply);
+        runtime.add(&brightness_row);
     }
 
     let permanent = widgets::group(
-        "HDR (permanent, config.kdl)",
+        "HDR (permanent, selected file)",
         Some(
-            "Writes `output \"NAME\" { hdr { ... } }` through the text-preserving patcher. Save applies it to the file.",
+            "Writes `output \"NAME\" { hdr { ... } }` to the selected config file through the text-preserving patcher. Save applies it to that file.",
         ),
     );
     let text = app.config_text();
     let mut count = 0;
     for spec in loom_settings::catalog_for(&text) {
-        if !(spec.path.ends_with(".hdr.mode") || spec.path.ends_with(".hdr.reference-luminance")) {
+        if !(spec.path.ends_with(".hdr.mode")
+            || spec.path.ends_with(".hdr.reference-luminance")
+            || spec.path.ends_with(".hdr.peak-luminance"))
+        {
             continue;
         }
         if !matches!(spec.kind, Kind::Choice(_) | Kind::Int { .. }) {
@@ -718,8 +778,8 @@ fn hdr_groups(app: &Rc<App>) -> (libadwaita::PreferencesGroup, libadwaita::Prefe
     }
     if count == 0 {
         permanent.add(&widgets::info_row(
-            "No output blocks in the config",
-            "Add an `output \"NAME\" { }` block first; HDR settings are generated from it.",
+            "No output blocks in this file",
+            "Select the include that owns this output (for example cfg/display.kdl) in the header, or add an output block first.",
         ));
     }
     (runtime, permanent)

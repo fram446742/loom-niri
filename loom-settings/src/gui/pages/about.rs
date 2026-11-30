@@ -18,7 +18,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     about.add(&widgets::info_row("Version", env!("CARGO_PKG_VERSION")));
     about.add(&widgets::info_row(
         "Config",
-        &app.path.display().to_string(),
+        &app.active_path().display().to_string(),
     ));
     about.add(&widgets::info_row(
         "Editing model",

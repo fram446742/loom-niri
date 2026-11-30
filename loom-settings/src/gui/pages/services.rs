@@ -86,6 +86,19 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             move || app.report("Diagnostics", &diagnostics_text(&app, &portals_conf)),
         ));
     }
+    {
+        let app = app.clone();
+        diagnostics.add(&widgets::button_row(
+            "Run loom doctor",
+            "Basic and full desktop checks: IPC, config, tools, services, HDR, audio and portals.",
+            "Run doctor",
+            false,
+            move || match integrations::doctor_report(app.runner.as_ref()) {
+                Ok(text) => app.report("Loom doctor", &text),
+                Err(err) => app.report("Doctor failed", &err.to_string()),
+            },
+        ));
+    }
     page.add(&diagnostics);
 
     page.upcast()
@@ -94,7 +107,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
 fn diagnostics_text(app: &Rc<App>, portals_conf: &std::path::Path) -> String {
     let mut lines = Vec::new();
     lines.push(format!("loom-settings {}", env!("CARGO_PKG_VERSION")));
-    lines.push(format!("config: {}", app.path.display()));
+    lines.push(format!("config: {}", app.active_path().display()));
     lines.push(format!("portals.conf: {}", portals_conf.display()));
     lines.push(String::new());
     lines.push("== compositor ==".to_owned());

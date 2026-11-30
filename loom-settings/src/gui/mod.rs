@@ -35,7 +35,8 @@ pub(crate) struct App {
     pub stack: gtk::Stack,
     pub sidebar: gtk::ListBox,
     pub content_title: gtk::Label,
-    pub path: PathBuf,
+    pub config_files: Vec<PathBuf>,
+    pub active: RefCell<PathBuf>,
     pub text: RefCell<String>,
     pub rows: RefCell<Vec<CatalogRow>>,
     pub runner: Rc<dyn CommandRunner>,
@@ -45,6 +46,17 @@ impl App {
     /// The current config text.
     pub fn config_text(&self) -> String {
         self.text.borrow().clone()
+    }
+
+    /// The config file currently being viewed and edited.
+    pub fn active_path(&self) -> PathBuf {
+        self.active.borrow().clone()
+    }
+
+    /// Switches the editor to another include file and reloads its contents.
+    pub fn set_active_path(self: &Rc<Self>, path: PathBuf) {
+        *self.active.borrow_mut() = path;
+        self.reload();
     }
 
     /// Shows a short toast.
@@ -117,7 +129,7 @@ impl App {
 
     /// Re-reads the config file and rebuilds every page.
     pub fn reload(self: &Rc<Self>) {
-        match read(&self.path) {
+        match read(&self.active_path()) {
             Ok(text) => {
                 *self.text.borrow_mut() = text;
                 self.rebuild();
@@ -203,7 +215,7 @@ impl App {
             );
             return;
         }
-        match save_config(&self.path, &patched, false) {
+        match save_config(&self.active_path(), &patched, false) {
             Ok(backup) => {
                 *self.text.borrow_mut() = patched;
                 self.rebuild();
@@ -219,23 +231,51 @@ impl App {
             }
             Err(err) => self.report(
                 "Cannot write config",
-                &format!("{}: {err}", self.path.display()),
+                &format!("{}: {err}", self.active_path().display()),
             ),
         }
     }
 
     /// Opens the config in `$VISUAL`/`$EDITOR` (or the desktop opener).
     pub fn open_config(&self) {
-        let (program, args) = sidepanels_open_command(&self.path);
+        let (program, args) = sidepanels_open_command(&self.active_path());
         match std::process::Command::new(&program).args(&args).status() {
             Ok(status) if status.success() => {
-                self.toast(format!("Opened {}", self.path.display()));
+                self.toast(format!("Opened {}", self.active_path().display()));
             }
             Ok(status) => self.report(
                 "Cannot open config",
                 &format!("{program} exited with {status}"),
             ),
             Err(err) => self.report("Cannot open config", &format!("{program}: {err}")),
+        }
+    }
+
+    /// Validates and saves a config produced by a structured form (binds,
+    /// rules, startup commands), not by a catalog row.
+    pub fn commit_text(self: &Rc<Self>, patched: String, what: &str) {
+        let report = validate(&patched);
+        if !report.ok() {
+            self.report(
+                "Refusing to save an invalid config",
+                &report.errors.join("\n"),
+            );
+            return;
+        }
+        match save_config(&self.active_path(), &patched, false) {
+            Ok(backup) => {
+                *self.text.borrow_mut() = patched;
+                self.rebuild();
+                let summary = match backup {
+                    Some(backup) => format!("{what}; backup at {}", backup.display()),
+                    None => what.to_owned(),
+                };
+                self.toast(summary);
+            }
+            Err(err) => self.report(
+                "Cannot write config",
+                &format!("{}: {err}", self.active_path().display()),
+            ),
         }
     }
 
@@ -338,6 +378,43 @@ fn sidebar_row(page: Page) -> gtk::ListBoxRow {
     row
 }
 
+/// Main config plus `include` files, resolved relative to the including file.
+fn config_files(path: &Path, _text: &str) -> Vec<PathBuf> {
+    let mut files = vec![path.to_path_buf()];
+    let mut seen = std::collections::BTreeSet::new();
+    seen.insert(path.to_path_buf());
+    let mut index = 0;
+    while index < files.len() {
+        let current = files[index].clone();
+        index += 1;
+        let Ok(body) = std::fs::read_to_string(&current) else {
+            continue;
+        };
+        let base = current.parent().unwrap_or_else(|| Path::new("."));
+        for line in body.lines() {
+            let line = line.trim();
+            let Some(rest) = line.strip_prefix("include") else {
+                continue;
+            };
+            let rest = rest.trim();
+            let rest = rest
+                .strip_prefix("optional=true")
+                .map(str::trim)
+                .unwrap_or(rest);
+            let token = rest.split_whitespace().next().unwrap_or("");
+            let token = token.trim_matches('"');
+            if token.is_empty() {
+                continue;
+            }
+            let candidate = base.join(token);
+            if candidate.is_file() && seen.insert(candidate.clone()) {
+                files.push(candidate);
+            }
+        }
+    }
+    files
+}
+
 fn build_application(
     application: &adw::Application,
     path: PathBuf,
@@ -358,11 +435,26 @@ fn build_application(
     stack.set_vexpand(true);
     stack.set_transition_type(gtk::StackTransitionType::Crossfade);
 
+    let config_files = config_files(&path, &text);
+
     let content_title = gtk::Label::new(Some("Overview"));
     content_title.add_css_class("title-4");
 
     let content_header = adw::HeaderBar::new();
     content_header.set_title_widget(Some(&content_title));
+    let file_names: Vec<String> = config_files
+        .iter()
+        .map(|file| {
+            file.strip_prefix(path.parent().unwrap_or_else(|| Path::new(".")))
+                .unwrap_or(file)
+                .display()
+                .to_string()
+        })
+        .collect();
+    let file_names_ref = file_names.iter().map(String::as_str).collect::<Vec<_>>();
+    let file_dropdown = gtk::DropDown::from_strings(&file_names_ref);
+    file_dropdown.set_tooltip_text(Some("Config file (main and includes)"));
+    content_header.pack_start(&file_dropdown);
 
     let preview_button = gtk::Button::with_label("Preview");
     preview_button.set_tooltip_text(Some("Preview changes (dry run)"));
@@ -469,6 +561,7 @@ fn build_application(
     toasts.set_child(Some(&split));
     window.set_content(Some(&toasts));
 
+    let active = RefCell::new(path.clone());
     let app = Rc::new(App {
         window: window.clone(),
         toasts,
@@ -476,7 +569,8 @@ fn build_application(
         stack,
         sidebar: sidebar.clone(),
         content_title: content_title.clone(),
-        path,
+        config_files,
+        active,
         text: RefCell::new(text),
         rows: RefCell::new(Vec::new()),
         runner,
@@ -572,8 +666,25 @@ fn build_application(
         application.set_accels_for_action("win.about", &["F1"]);
     }
 
+    {
+        let weak = Rc::downgrade(&app);
+        let files = app.config_files.clone();
+        file_dropdown.connect_selected_notify(move |dropdown| {
+            let Some(app) = weak.upgrade() else { return };
+            let Some(file) = files.get(dropdown.selected() as usize) else {
+                return;
+            };
+            if *app.active.borrow() != *file {
+                app.set_active_path(file.clone());
+            }
+        });
+    }
     app.rebuild();
-    app.select_page(Page::Overview);
+    let initial = std::env::var("LOOM_SETTINGS_PAGE")
+        .ok()
+        .and_then(|name| Page::from_name(&name))
+        .unwrap_or(Page::Overview);
+    app.select_page(initial);
     app
 }
 

@@ -394,7 +394,7 @@ fn required_string(value: &Value, key: &str, tool: Tool) -> Result<String, Integ
 // ---------------------------------------------------------------------------
 
 /// What `--version`/`--help` say about one tool.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ToolStatus {
     pub tool: Tool,
     pub program: String,
@@ -456,7 +456,7 @@ pub fn tool_statuses(runner: &dyn CommandRunner) -> Vec<ToolStatus> {
 // ---------------------------------------------------------------------------
 
 /// A never-failing summary of the running compositor.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct CompositorStatus {
     /// Version reported by the compositor (`niri msg --json version`).
     pub compositor_version: Option<String>,
@@ -578,13 +578,13 @@ pub fn reload_config(runner: &dyn CommandRunner) -> Result<(), IntegrationError>
 // Displays: loom-monitor
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct DisplayProfile {
     pub name: String,
     pub outputs: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct DisplayPlan {
     pub command: String,
     pub ok: bool,
@@ -731,14 +731,23 @@ pub fn display_positions(runner: &dyn CommandRunner) -> Result<Arrangement, Inte
 }
 
 /// One output's HDR state, read from `niri msg --json outputs`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct HdrOutput {
     pub name: String,
     pub supported: bool,
     pub enabled: bool,
     pub active: bool,
-    /// Configured mode: `auto`, `on` or `off`.
+    /// Configured mode: `auto`, `hybrid`, `on` or `off`.
     pub mode: String,
+    /// Effective SDR reference luminance while HDR is active, in cd/m².
+    pub reference_luminance: Option<f64>,
+}
+
+/// Runs the global `loom doctor` entrypoint and returns its report.
+pub fn doctor_report(runner: &dyn CommandRunner) -> Result<String, IntegrationError> {
+    let result = runner.run("loom", &["doctor", "--all"]);
+    ensure_success(&result, Tool::Monitor)?;
+    Ok(format!("{}\n{}", result.stdout, result.stderr))
 }
 
 fn niri_program() -> String {
@@ -787,6 +796,9 @@ pub fn display_hdr_outputs(runner: &dyn CommandRunner) -> Result<Vec<HdrOutput>,
                 .and_then(Value::as_str)
                 .unwrap_or("auto")
                 .to_owned(),
+            reference_luminance: output
+                .get("hdr_reference_luminance")
+                .and_then(Value::as_f64),
         });
     }
     result.sort_by(|a, b| a.name.cmp(&b.name));
@@ -807,6 +819,30 @@ pub fn display_hdr_set(
     }
     let program = niri_program();
     let result = runner.run(&program, &["msg", "output", output, "hdr", mode]);
+    ensure_success(&result, Tool::Monitor)
+}
+
+/// Changes the software HDR reference luminance for an output at runtime.
+pub fn display_hdr_reference_set(
+    runner: &dyn CommandRunner,
+    output: &str,
+    mode: &str,
+    nits: f64,
+) -> Result<(), IntegrationError> {
+    let program = niri_program();
+    let nits = format!("{nits:.1}");
+    let result = runner.run(
+        &program,
+        &[
+            "msg",
+            "output",
+            output,
+            "hdr",
+            mode,
+            "--reference-luminance",
+            &nits,
+        ],
+    );
     ensure_success(&result, Tool::Monitor)
 }
 
@@ -843,7 +879,7 @@ pub fn display_arrange(
 // Sessions: loom-session
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SessionContext {
     pub name: String,
     pub workspaces: usize,
@@ -853,7 +889,7 @@ pub struct SessionContext {
     pub template: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SessionOutcome {
     pub context: String,
     pub ok: bool,
@@ -917,7 +953,7 @@ pub fn session_capture(
 }
 
 /// One snapshot in `loom-session history list`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SessionHistoryEntry {
     pub id: String,
     pub name: String,
@@ -1004,14 +1040,14 @@ pub fn session_activate(
 // Wallpaper: loom-wallpaper
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct WallpaperScene {
     pub name: String,
     pub default: Option<String>,
     pub workspaces: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct WallpaperStatus {
     pub active: Option<String>,
     pub scenes: Vec<WallpaperScene>,
@@ -1021,7 +1057,7 @@ pub struct WallpaperStatus {
     pub template: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct WallpaperPlan {
     pub dry_run: bool,
     pub backend: String,
@@ -1141,7 +1177,7 @@ pub fn wallpaper_apply_detached() -> Result<String, IntegrationError> {
 // Audio: loom-audio
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct AudioStatus {
     pub requested_backend: String,
     pub active_backend: Option<String>,
@@ -1446,7 +1482,7 @@ pub fn audio_restore(runner: &dyn CommandRunner) -> Result<Value, IntegrationErr
 // Side panels: loom-sidepanels/config.json
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SidepanelSummary {
     pub output: Option<String>,
     pub side: String,
@@ -1455,7 +1491,7 @@ pub struct SidepanelSummary {
     pub rows: usize,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SidepanelsConfig {
     pub path: String,
     pub exists: bool,
@@ -1673,7 +1709,7 @@ pub fn portal_config_path(explicit: Option<&Path>) -> PathBuf {
 }
 
 /// Portal backend/unit status. Read-only.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PortalStatus {
     pub unit: String,
     pub active: Option<String>,
@@ -1722,7 +1758,7 @@ pub fn noctalia_source(explicit: Option<&Path>) -> PathBuf {
 }
 
 /// Read-only status of a Noctalia plugin source tree.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct NoctaliaSource {
     pub path: String,
     pub exists: bool,
@@ -1756,7 +1792,7 @@ pub fn read_noctalia_source(path: &Path) -> NoctaliaSource {
 // Automation: loom-companion / loomctl
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct CompanionAction {
     pub name: String,
     pub description: String,
@@ -1766,20 +1802,20 @@ pub struct CompanionAction {
     pub permissions: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct CompanionNamespace {
     pub namespace: String,
     pub actions: Vec<CompanionAction>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct CompanionDescription {
     pub protocol: String,
     pub version: u64,
     pub namespaces: Vec<CompanionNamespace>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct CompanionStatus {
     pub version: String,
     pub pid: u64,
@@ -1907,7 +1943,7 @@ pub fn companion_run(
 }
 
 /// One completed rule/automation run from `loomctl history`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct CompanionHistoryEntry {
     pub timestamp_ms: u64,
     pub source: String,
@@ -2119,7 +2155,7 @@ pub fn companion_adapters(
 
 /// A display-ready section: a status line, detail lines and an optional error.
 /// Building a view never fails because a tool is absent.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct IntegrationView {
     pub status: String,
     pub lines: Vec<String>,
@@ -2486,7 +2522,7 @@ pub fn noctalia_view(path: &Path) -> IntegrationView {
 }
 
 /// The small, never-failing aggregate the Overview page renders.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct OverviewStatus {
     pub compositor: CompositorStatus,
     pub tools: IntegrationView,
@@ -2514,7 +2550,7 @@ pub fn overview_status(runner: &dyn CommandRunner, portals_conf: &Path) -> Overv
 }
 
 /// Every section, in the order the GTK window shows them.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct IntegrationOverview {
     pub tools: IntegrationView,
     pub displays: IntegrationView,

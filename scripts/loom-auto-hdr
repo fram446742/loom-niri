@@ -1,0 +1,22 @@
+#!/bin/sh
+# Launch an SDR game or application under gamescope's inverse tone mapping.
+#
+# Loom itself does not synthesize HDR from SDR content. gamescope implements the
+# SDR->HDR inverse tone mapping; run the client inside it so the host sees an
+# HDR-tagged surface, which Loom's hybrid/on mode can present.
+set -eu
+
+sdr_nits=${LOOM_ITM_SDR_NITS:-100}
+target_nits=${LOOM_ITM_TARGET_NITS:-1000}
+
+if [ "$#" -eq 0 ]; then
+    echo "usage: loom-auto-hdr COMMAND [ARGS...]" >&2
+    exit 2
+fi
+
+exec gamescope \
+    --hdr-enabled \
+    --hdr-itm-enabled \
+    --hdr-itm-sdr-nits "$sdr_nits" \
+    --hdr-itm-target-nits "$target_nits" \
+    -- "$@"

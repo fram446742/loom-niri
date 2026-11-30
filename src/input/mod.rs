@@ -7026,10 +7026,10 @@ fn hardcoded_grid_overview_bind(raw: Keysym, mods: ModifiersState) -> Option<Bin
         }
 
         let action = match raw {
-            Keysym::h => Action::FocusColumnLeft,
-            Keysym::l => Action::FocusColumnRight,
-            Keysym::k => Action::FocusWindowOrWorkspaceUp,
-            Keysym::j => Action::FocusWindowOrWorkspaceDown,
+            Keysym::Left | Keysym::h => Action::FocusColumnLeft,
+            Keysym::Right | Keysym::l => Action::FocusColumnRight,
+            Keysym::Up | Keysym::k => Action::FocusWindowOrWorkspaceUp,
+            Keysym::Down | Keysym::j => Action::FocusWindowOrWorkspaceDown,
             _ => return None,
         };
 
@@ -7811,6 +7811,18 @@ mod tests {
                 .and_then(|bind| bind.press_action().cloned()),
             Some(Action::FocusColumnRight)
         ));
+        for (key, expected) in [
+            (Keysym::Left, Action::FocusColumnLeft),
+            (Keysym::Right, Action::FocusColumnRight),
+            (Keysym::Up, Action::FocusWindowOrWorkspaceUp),
+            (Keysym::Down, Action::FocusWindowOrWorkspaceDown),
+        ] {
+            assert!(matches!(
+                hardcoded_grid_overview_bind(key, no_mods)
+                    .and_then(|bind| bind.press_action().cloned()),
+                Some(action) if action == expected
+            ));
+        }
         assert!(hardcoded_grid_overview_bind(Keysym::h, with_mod).is_none());
 
         assert!(matches!(

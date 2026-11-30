@@ -48,6 +48,7 @@ struct PanelSurface {
     pool: SlotPool,
     panel: Panel,
     size: (u32, u32),
+    scale: u32,
     configured: bool,
     hovered: Option<usize>,
     peek: PeekState,
@@ -426,6 +427,12 @@ impl Sidepanels {
             .is_some_and(|name| self.session.is_visible(name));
         let hidden = config.auto_hide && !visible;
         configure_layer(&layer, &config, hidden);
+        let scale = self
+            .output_state
+            .info(&output)
+            .map(|info| info.scale_factor.clamp(1, 4) as u32)
+            .unwrap_or(1);
+        layer.wl_surface().set_buffer_scale(scale as i32);
         layer.commit();
 
         let pool_size = (config.width as usize * 64).max(4096);
@@ -447,6 +454,7 @@ impl Sidepanels {
             pool,
             panel,
             size: (0, 0),
+            scale,
             configured: false,
             hovered: None,
             peek: PeekState::new(hidden),
@@ -545,10 +553,13 @@ impl Sidepanels {
         if width == 0 || height == 0 {
             return;
         }
+        let scale = surface.scale.max(1);
         let image = if surface.peek.hidden() {
-            surface.panel.render_strip(width, height)
+            surface.panel.render_strip_scaled(width, height, scale)
         } else {
-            surface.panel.render_with(width, height, surface.hovered)
+            surface
+                .panel
+                .render_with_scale(width, height, surface.hovered, scale)
         };
         let image = match image {
             Ok(image) => image,
@@ -557,10 +568,10 @@ impl Sidepanels {
                 return;
             }
         };
-        let stride = width as i32 * 4;
+        let stride = image.stride as i32;
         let (buffer, canvas) = match surface.pool.create_buffer(
-            width as i32,
-            height as i32,
+            image.width as i32,
+            image.height as i32,
             stride,
             wl_shm::Format::Argb8888,
         ) {
@@ -574,7 +585,7 @@ impl Sidepanels {
         canvas[..len].copy_from_slice(&image.data[..len]);
 
         let wl_surface = surface.layer.wl_surface();
-        wl_surface.damage_buffer(0, 0, width as i32, height as i32);
+        wl_surface.damage_buffer(0, 0, image.width as i32, image.height as i32);
         if buffer.attach_to(wl_surface).is_ok() {
             surface.layer.commit();
         }
@@ -689,10 +700,23 @@ impl CompositorHandler for Sidepanels {
     fn scale_factor_changed(
         &mut self,
         _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &wl_surface::WlSurface,
-        _: i32,
+        qh: &QueueHandle<Self>,
+        surface: &wl_surface::WlSurface,
+        scale: i32,
     ) {
+        let Some(index) = self.index_of(surface) else {
+            return;
+        };
+        let scale = scale.clamp(1, 4) as u32;
+        if self.surfaces[index].scale == scale {
+            return;
+        }
+        self.surfaces[index].scale = scale;
+        self.surfaces[index]
+            .layer
+            .wl_surface()
+            .set_buffer_scale(scale as i32);
+        self.draw(qh, index);
     }
 
     fn transform_changed(

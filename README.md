@@ -156,7 +156,8 @@ cargo run --bin loom -- companion status
 
 `loom` is the global entrypoint; it discovers installed `loom-*` tools instead
 of advertising commands whose binary is missing. Shell completions are
-available with `loom completions bash|zsh|fish`. Installed packages put the
+available with `loom completions bash|zsh|fish`. A complete HDR and per-app
+Auto HDR example lives in [`docs/EXAMPLE-CONFIG.md`](docs/EXAMPLE-CONFIG.md). Installed packages put the
 same command in `/usr/bin/loom`; each tool remains usable on its own. The
 direct shims are still available:
 

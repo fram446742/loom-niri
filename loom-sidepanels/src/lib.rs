@@ -443,6 +443,60 @@ pub fn default_interval() -> u64 {
     30
 }
 
+fn utility_rows() -> Vec<Row> {
+    vec![
+        Row::label("Workspaces").with_kind(ModuleKind::Workspaces, 1),
+        Row::label("Window").with_kind(ModuleKind::WindowTitle, 1),
+        Row::separator(),
+        Row::label("Stack right").with_command("loom-sidepanels-stack toggle-window right"),
+        Row::label("Stack left").with_command("loom-sidepanels-stack toggle-window left"),
+        Row::label("Restore center").with_command("loom-sidepanels-stack send center"),
+        Row::separator(),
+        Row::label("Terminal").with_command("foot"),
+        Row::label("Files").with_command("nautilus"),
+        Row::label("Settings").with_command("loom-settings"),
+        Row::separator(),
+        Row::label("Volume").with_kind(ModuleKind::Volume, 5),
+        Row::label("Clock").with_kind(ModuleKind::Clock, 1),
+    ]
+}
+
+fn info_rows() -> Vec<Row> {
+    vec![
+        Row::label("Workspaces").with_kind(ModuleKind::Workspaces, 1),
+        Row::label("Window").with_kind(ModuleKind::WindowTitle, 1),
+        Row::separator(),
+        Row::label("Media").with_kind(ModuleKind::Media, 2),
+        Row::separator(),
+        Row::label("CPU").with_kind(ModuleKind::Cpu, 2),
+        Row::label("Memory").with_kind(ModuleKind::Memory, 5),
+        Row::label("Battery").with_kind(ModuleKind::Battery, 30),
+        Row::label("Network").with_kind(ModuleKind::Network, 2),
+        Row::label("Volume").with_kind(ModuleKind::Volume, 5),
+        Row::separator(),
+        Row::label("Clock").with_kind(ModuleKind::Clock, 1),
+    ]
+}
+
+fn utility_panel() -> PanelConfig {
+    PanelConfig {
+        title: "LOOM".to_owned(),
+        width: 240,
+        height: Some(560),
+        floating: true,
+        margin: 12,
+        padding: 10,
+        row_height: 34,
+        theme: Theme {
+            font: "Adwaita Sans".to_owned(),
+            opacity: 0.92,
+            ..Theme::default()
+        },
+        rows: utility_rows(),
+        ..PanelConfig::default()
+    }
+}
+
 impl Default for PanelConfig {
     fn default() -> Self {
         Self {
@@ -699,25 +753,52 @@ impl Default for Config {
         Self {
             version: CONFIG_VERSION,
             outputs: BTreeMap::new(),
-            panels: vec![PanelConfig {
-                title: "LOOM".to_owned(),
-                rows: vec![
-                    Row::label("Workspaces").with_kind(ModuleKind::Workspaces, 1),
-                    Row::label("Window").with_kind(ModuleKind::WindowTitle, 1),
-                    Row::separator(),
-                    Row::label("Media").with_kind(ModuleKind::Media, 2),
-                    Row::separator(),
-                    Row::label("CPU").with_kind(ModuleKind::Cpu, 2),
-                    Row::label("Memory").with_kind(ModuleKind::Memory, 5),
-                    Row::label("Battery").with_kind(ModuleKind::Battery, 30),
-                    Row::label("Network").with_kind(ModuleKind::Network, 2),
-                    Row::label("Volume").with_kind(ModuleKind::Volume, 5),
-                    Row::separator(),
-                    Row::label("Clock").with_kind(ModuleKind::Clock, 1),
-                ],
-                ..PanelConfig::default()
-            }],
-            profiles: BTreeMap::new(),
+            panels: vec![utility_panel()],
+            profiles: BTreeMap::from([
+                (
+                    "bar".to_owned(),
+                    vec![PanelConfig {
+                        side: Side::Top,
+                        floating: false,
+                        height: Some(48),
+                        margin: 8,
+                        padding: 8,
+                        row_height: 28,
+                        theme: Theme {
+                            font: "Adwaita Sans".to_owned(),
+                            opacity: 0.92,
+                            ..Theme::default()
+                        },
+                        rows: vec![
+                            Row::label("Workspaces").with_kind(ModuleKind::Workspaces, 1),
+                            Row::label("Window").with_kind(ModuleKind::WindowTitle, 1),
+                            Row::label("Stack R")
+                                .with_command("loom-sidepanels-stack toggle-window right"),
+                            Row::label("Stack L")
+                                .with_command("loom-sidepanels-stack toggle-window left"),
+                            Row::label("Terminal").with_command("foot"),
+                            Row::label("Volume").with_kind(ModuleKind::Volume, 5),
+                            Row::label("Clock").with_kind(ModuleKind::Clock, 1),
+                        ],
+                        ..PanelConfig::default()
+                    }],
+                ),
+                (
+                    "hidden".to_owned(),
+                    vec![PanelConfig {
+                        auto_hide: true,
+                        reveal: 4,
+                        ..utility_panel()
+                    }],
+                ),
+                (
+                    "info".to_owned(),
+                    vec![PanelConfig {
+                        rows: info_rows(),
+                        ..utility_panel()
+                    }],
+                ),
+            ]),
             active_profile: None,
             rules: Vec::new(),
         }
@@ -2284,6 +2365,24 @@ mod tests {
         }
         assert!(marker.exists());
         assert!(panel.activate(9).is_err());
+    }
+
+    #[test]
+    fn default_config_has_useful_profiles() {
+        let config = Config::default();
+        config.validate().unwrap();
+        assert_eq!(config.panels[0].height, Some(560));
+        assert!(config.panels[0].floating);
+        assert!(config.panels[0].rows.iter().any(|row| {
+            row.command
+                .as_deref()
+                .is_some_and(|command| command.contains("loom-sidepanels-stack"))
+        }));
+        let bar = &config.profiles["bar"][0];
+        assert_eq!(bar.side, Side::Top);
+        let hidden = &config.profiles["hidden"][0];
+        assert!(hidden.auto_hide);
+        assert_eq!(hidden.reveal, 4);
     }
 
     #[test]

@@ -108,7 +108,16 @@ const TOOLS: &[Tool] = &[
         binary: "loom-sidepanels",
         manifest: Some("loom-sidepanels/Cargo.toml"),
         script: None,
-        summary: "Layer-shell panels and floating side stacks",
+        summary: "Layer-shell utility panel with workspaces and quick actions",
+        category: "Desktop",
+    },
+    Tool {
+        name: "sidepanels-stack",
+        aliases: &["stack"],
+        binary: "loom-sidepanels-stack",
+        manifest: Some("loom-sidepanels/stack/Cargo.toml"),
+        script: None,
+        summary: "Floating left/right window stacks (the niri-sidepanels workflow)",
         category: "Desktop",
     },
     Tool {

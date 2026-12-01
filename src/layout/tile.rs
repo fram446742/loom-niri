@@ -1929,22 +1929,29 @@ impl<W: LayoutElement> Tile<W> {
     pub fn min_size_nonfullscreen(&self) -> Size<f64, Logical> {
         let mut size = self.window.focused_window().min_size().to_f64();
 
+        // The window itself never shrinks below one logical pixel, including when its minimum is
+        // unset. The column enforces that when it requests sizes, so the tile minimum must count it
+        // too; otherwise a grouped tile's tab band looks like the whole minimum.
+        size.w = f64::max(1., size.w);
+        size.h = f64::max(1., size.h);
+
         // Can't go through effective_border_width() because we might be fullscreen.
         if !self.border.is_off() {
             let width = self.border.width();
 
-            size.w = f64::max(1., size.w);
-            size.h = f64::max(1., size.h);
-
             size.w += width * 2.;
             size.h += width * 2.;
         }
+
+        // A grouped tile can't shrink below the band its tab indicator takes.
+        size += self.tab_indicator_extra_size();
 
         size
     }
 
     pub fn max_size_nonfullscreen(&self) -> Size<f64, Logical> {
         let mut size = self.window.focused_window().max_size().to_f64();
+        let extra_size = self.tab_indicator_extra_size();
 
         // Can't go through effective_border_width() because we might be fullscreen.
         if !self.border.is_off() {
@@ -1956,6 +1963,14 @@ impl<W: LayoutElement> Tile<W> {
             if size.h > 0. {
                 size.h += width * 2.;
             }
+        }
+
+        // A zero max size means unbounded, so it must stay zero.
+        if size.w > 0. {
+            size.w += extra_size.w;
+        }
+        if size.h > 0. {
+            size.h += extra_size.h;
         }
 
         size

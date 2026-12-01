@@ -852,9 +852,12 @@ impl<W: LayoutElement> ScrollingSpace<W> {
     pub fn add_window_to_active_group(&mut self, window: W) {
         let col = &mut self.columns[self.active_column_idx];
         let tile = &mut col.tiles[col.active_tile_idx];
+        let id = window.id().clone();
         tile.add_window(window);
         tile.start_tab_indicator_open_animation();
         col.update_tile_sizes(false);
+        // Refresh the cached tile data, like toggle_group does after mutating a tile in place.
+        self.update_window(&id, None);
     }
 
     pub fn deactivate_fullscreen(&mut self) {
@@ -2438,6 +2441,16 @@ impl<W: LayoutElement> ScrollingSpace<W> {
             .clone();
 
         let src_grouped = self.columns[src_col].tiles[src_tile].is_grouped_tile();
+
+        // A group of one has no other tab to move between; ungroup it in place. Detaching here
+        // would remove its column and leave the caller re-adding into a stale index.
+        if src_grouped && self.columns[src_col].tiles[src_tile].windows().count() == 1 {
+            self.columns[src_col].tiles[src_tile].ungroup_all();
+            self.columns[src_col].update_tile_sizes(true);
+            self.update_window(&id, None);
+            return;
+        }
+
         let source_pos = self.tile_render_pos(src_col, src_tile);
 
         // Pick the neighbouring tile, treating left/right as "the other column".

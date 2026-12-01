@@ -3320,7 +3320,7 @@ impl<W: LayoutElement> Workspace<W> {
             if col.is_pending_fullscreen() && !col.is_pending_maximized() {
                 let (tile, _) = col
                     .tiles()
-                    .find(|(tile, _)| tile.window().id() == window)
+                    .find(|(tile, _)| tile.has_window(window))
                     .unwrap();
                 if tile.restore_to_floating {
                     // Unfullscreen and float in one call so it has a chance to notice and request a
@@ -3334,7 +3334,7 @@ impl<W: LayoutElement> Workspace<W> {
         let tile = self
             .scrolling
             .tiles()
-            .find(|tile| tile.window().id() == window)
+            .find(|tile| tile.has_window(window))
             .unwrap();
         let was_normal = tile.window().pending_sizing_mode().is_normal();
 
@@ -3344,7 +3344,7 @@ impl<W: LayoutElement> Workspace<W> {
         let tile = self
             .scrolling
             .tiles_mut()
-            .find(|tile| tile.window().id() == window)
+            .find(|tile| tile.has_window(window))
             .unwrap();
         if was_normal && !tile.window().pending_sizing_mode().is_normal() {
             tile.restore_to_floating = restore_to_floating;
@@ -3352,10 +3352,7 @@ impl<W: LayoutElement> Workspace<W> {
     }
 
     pub fn toggle_fullscreen(&mut self, window: &W::Id) {
-        let tile = self
-            .tiles()
-            .find(|tile| tile.window().id() == window)
-            .unwrap();
+        let tile = self.tiles().find(|tile| tile.has_window(window)).unwrap();
         let current = tile.window().pending_sizing_mode().is_fullscreen();
         self.set_fullscreen(window, !current);
     }
@@ -3378,7 +3375,7 @@ impl<W: LayoutElement> Workspace<W> {
             let tile = self
                 .scrolling
                 .tiles()
-                .find(|tile| tile.window().id() == window)
+                .find(|tile| tile.has_window(window))
                 .unwrap();
             // The tile cannot unmaximize into fullscreen (pending_sizing_mode() will be fullscreen
             // in that case and not maximized), so this check works.
@@ -3393,7 +3390,7 @@ impl<W: LayoutElement> Workspace<W> {
         let tile = self
             .scrolling
             .tiles()
-            .find(|tile| tile.window().id() == window)
+            .find(|tile| tile.has_window(window))
             .unwrap();
         let was_normal = tile.window().pending_sizing_mode().is_normal();
 
@@ -3403,7 +3400,7 @@ impl<W: LayoutElement> Workspace<W> {
         let tile = self
             .scrolling
             .tiles_mut()
-            .find(|tile| tile.window().id() == window)
+            .find(|tile| tile.has_window(window))
             .unwrap();
         if was_normal && !tile.window().pending_sizing_mode().is_normal() {
             tile.restore_to_floating = restore_to_floating;

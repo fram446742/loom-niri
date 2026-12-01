@@ -6194,6 +6194,13 @@ impl<W: LayoutElement> Column<W> {
         let idx = self.position(window).unwrap();
         // Activate the window's tab before showing the tile.
         let _ = self.tiles[idx].focus_window(window);
+        // A tab switch requests the old tab's last committed size from the new one. That size
+        // can be a frame behind the tile's target (for example, a freshly added tab still has
+        // its initial bbox), so re-run sizing to request the size that actually fits the tile's
+        // content area.
+        if self.tiles[idx].is_grouped_tile() {
+            self.update_tile_sizes(false);
+        }
         self.activate_idx(idx);
     }
 

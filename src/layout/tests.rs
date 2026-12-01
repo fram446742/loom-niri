@@ -14406,6 +14406,52 @@ fn grouped_two_window_layout() -> Layout<TestWindow> {
 }
 
 #[test]
+fn grouped_tab_with_border_stays_within_the_working_area() {
+    // Randomized CI case: a grouped tile (window 3) gains a tall bordered window as a second
+    // tab, and the resulting tile is sized one pixel past the working area height.
+    let mut rules = ResolvedWindowRules::default();
+    rules.border = niri_config::BorderRule {
+        off: false,
+        on: true,
+        ..Default::default()
+    };
+    rules.focus_ring = niri_config::BorderRule {
+        off: false,
+        on: true,
+        ..Default::default()
+    };
+
+    let mut tall = TestWindowParams::new(1);
+    tall.bbox = Rectangle::from_size(Size::from((1, 658)));
+    tall.rules = Some(rules);
+
+    // The invariant check after every op is the assertion.
+    check_ops([
+        Op::AddOutput(1),
+        Op::AddWindowWithDefaultWidth {
+            params: TestWindowParams::new(3),
+        },
+        Op::ToggleGroup,
+        Op::AddWindowWithDefaultWidth { params: tall },
+        Op::ActivateWindowFromActivation(3),
+    ]);
+}
+
+#[test]
+fn fullscreen_and_maximize_accept_a_background_tab() {
+    let mut layout = grouped_two_window_layout();
+
+    // Window 1 is the background tab; window 2 is focused. Acting on window 1 by id must target
+    // its tile instead of unwrapping a lookup that only matches the focused tab.
+    layout.set_fullscreen(&1, true);
+    layout.set_fullscreen(&1, false);
+    layout.set_maximized(&1, true);
+    layout.set_maximized(&1, false);
+    layout.toggle_fullscreen(&1);
+    layout.toggle_fullscreen(&1);
+}
+
+#[test]
 fn group_and_ungroup_tile() {
     let mut layout = grouped_two_window_layout();
 

@@ -74,6 +74,14 @@ impl Identity {
     pub const fn socket_envs(self) -> [&'static str; 2] {
         [self.socket_env, "NIRI_SOCKET"]
     }
+
+    /// The config override variable to try first, then the compatibility name.
+    ///
+    /// A user migrating from niri can keep `NIRI_CONFIG` exported and still
+    /// have `loom-niri` load that file.
+    pub const fn config_envs(self) -> [&'static str; 2] {
+        [self.config_env, "NIRI_CONFIG"]
+    }
 }
 
 /// Identity selected by the executable name.
@@ -122,5 +130,11 @@ mod tests {
     fn both_identities_keep_the_niri_socket_compatibility() {
         assert_eq!(LOOM.socket_envs(), ["LOOM_NIRI_SOCKET", "NIRI_SOCKET"]);
         assert_eq!(NIRI.socket_envs(), ["NIRI_SOCKET", "NIRI_SOCKET"]);
+    }
+
+    #[test]
+    fn both_identities_read_the_niri_config_override() {
+        assert_eq!(LOOM.config_envs(), ["LOOM_NIRI_CONFIG", "NIRI_CONFIG"]);
+        assert_eq!(NIRI.config_envs(), ["NIRI_CONFIG", "NIRI_CONFIG"]);
     }
 }

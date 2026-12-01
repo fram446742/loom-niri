@@ -344,11 +344,9 @@ impl App {
             let button = gtk::Button::with_label("Validate");
             let app = self.clone();
             let read = buffer_text.clone();
-            button.connect_clicked(move |_| {
-                match serde_json::from_str::<serde_json::Value>(&read()) {
-                    Ok(_) => app.toast("JSON is valid"),
-                    Err(err) => app.report("Invalid JSON", &err.to_string()),
-                }
+            button.connect_clicked(move |_| match parse_json_text(&read()) {
+                Ok(_) => app.toast("JSON is valid"),
+                Err(err) => app.report("Invalid JSON", &err.to_string()),
             });
             actions.append(&button);
         }
@@ -357,14 +355,12 @@ impl App {
             let app = self.clone();
             let buffer = buffer.clone();
             let read = buffer_text.clone();
-            button.connect_clicked(move |_| {
-                match serde_json::from_str::<serde_json::Value>(&read()) {
-                    Ok(value) => match serde_json::to_string_pretty(&value) {
-                        Ok(text) => buffer.set_text(&text),
-                        Err(err) => app.report("Cannot format JSON", &err.to_string()),
-                    },
-                    Err(err) => app.report("Invalid JSON", &err.to_string()),
-                }
+            button.connect_clicked(move |_| match parse_json_text(&read()) {
+                Ok(value) => match serde_json::to_string_pretty(&value) {
+                    Ok(text) => buffer.set_text(&text),
+                    Err(err) => app.report("Cannot format JSON", &err.to_string()),
+                },
+                Err(err) => app.report("Invalid JSON", &err.to_string()),
             });
             actions.append(&button);
         }
@@ -445,9 +441,11 @@ impl App {
 
 /// Which page a config path came from.
 fn configured_path() -> PathBuf {
+    // `config_path` already tries LOOM_NIRI_CONFIG, NIRI_CONFIG and the
+    // existing loom-niri/niri configs, so the GUI edits what the compositor
+    // loads.
     std::env::var_os("LOOM_SETTINGS_CONFIG")
         .map(PathBuf::from)
-        .or_else(|| std::env::var_os("NIRI_CONFIG").map(PathBuf::from))
         .unwrap_or_else(config_path)
 }
 
@@ -472,10 +470,21 @@ pub(crate) fn validation_message(text: &str) -> String {
     }
 }
 
+/// Parses an editor document; an empty one is the empty object.
+fn parse_json_text(text: &str) -> Result<serde_json::Value, serde_json::Error> {
+    if text.trim().is_empty() {
+        Ok(serde_json::json!({}))
+    } else {
+        serde_json::from_str(text)
+    }
+}
+
 /// Validates JSON syntax, backs up an existing file, and replaces it atomically.
 fn save_json_text(path: &Path, text: &str) -> Result<Option<PathBuf>, String> {
-    serde_json::from_str::<serde_json::Value>(text)
-        .map_err(|err| format!("invalid JSON: {err}"))?;
+    // An empty editor means "no entries"; store `{}` so the owning tool always
+    // reads valid JSON.
+    let text = if text.trim().is_empty() { "{}" } else { text };
+    parse_json_text(text).map_err(|err| format!("invalid JSON: {err}"))?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
             .map_err(|err| format!("cannot create {}: {err}", parent.display()))?;
@@ -944,6 +953,15 @@ mod tests {
                 response("niri", &["msg", "--json", "version"], "niri-version.json"),
             )
             .on(
+                "loom-niri",
+                &["msg", "--json", "version"],
+                response(
+                    "loom-niri",
+                    &["msg", "--json", "version"],
+                    "niri-version.json",
+                ),
+            )
+            .on(
                 "niri",
                 &["msg", "--json", "capabilities"],
                 response(
@@ -953,9 +971,27 @@ mod tests {
                 ),
             )
             .on(
+                "loom-niri",
+                &["msg", "--json", "capabilities"],
+                response(
+                    "loom-niri",
+                    &["msg", "--json", "capabilities"],
+                    "niri-capabilities.json",
+                ),
+            )
+            .on(
                 "niri",
                 &["msg", "--json", "outputs"],
                 response("niri", &["msg", "--json", "outputs"], "niri-outputs.json"),
+            )
+            .on(
+                "loom-niri",
+                &["msg", "--json", "outputs"],
+                response(
+                    "loom-niri",
+                    &["msg", "--json", "outputs"],
+                    "niri-outputs.json",
+                ),
             )
             .on(
                 "loom-monitor",
@@ -1177,6 +1213,19 @@ mod tests {
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
             r#"{"profile":"media"}"#
+        );
+
+        // An empty editor document means "no entries" and is stored as `{}`;
+        // removing the last scene/wallpaper is an ordinary JSON edit.
+        save_json_text(&path, "").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{}");
+        save_json_text(&path, "  \n\t").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{}");
+        assert_eq!(parse_json_text("").unwrap(), serde_json::json!({}));
+        save_json_text(&path, r#"{"active":null,"scenes":{}}"#).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            r#"{"active":null,"scenes":{}}"#
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

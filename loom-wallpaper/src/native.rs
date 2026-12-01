@@ -57,7 +57,7 @@ use crate::geom::{Rotation, Size};
 use crate::images::{self, FileStamp, ImageCache, needs_reload};
 use crate::schedule::{FRAME_MS, TransitionState};
 use crate::video::{self, DecodeFormat, Video};
-use crate::{Scene, active_workspaces, hdr, resolve_at};
+use crate::{Scene, Store, active_workspaces, hdr, resolve_at};
 
 /// Layer-shell namespace, visible in compositor debugging tools.
 pub const NAMESPACE: &str = "loom-wallpaper";
@@ -152,10 +152,16 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Probe {
 /// `Unsupported` is returned before anything is rendered, so callers can fall
 /// back to the command backend; once a session has started, lost connections
 /// are retried here instead of failing the daemon.
-pub fn run(scene: &Scene, socket: Option<&Path>, mode: Mode) -> Result<(), NativeError> {
+pub fn run(
+    scene: &Scene,
+    state: Option<&Path>,
+    session: Option<&str>,
+    socket: Option<&Path>,
+    mode: Mode,
+) -> Result<(), NativeError> {
     let mut attempt = 0u32;
     loop {
-        match session(scene, socket, mode) {
+        match session_run(scene, state, session, socket, mode) {
             Ok(()) => return Ok(()),
             Err(NativeError::Unsupported(reason)) => {
                 return Err(NativeError::Unsupported(reason));
@@ -179,6 +185,10 @@ struct Wallpaper {
     layer_shell: LayerShell,
     output_state: OutputState,
     scene: Scene,
+    /// Scenes JSON followed while watching; `None` for a one-shot apply.
+    state: Option<PathBuf>,
+    /// Session whose scene selection the reload keeps using.
+    session: Option<String>,
     /// niri IPC socket, used to poll per-output HDR state.
     socket: Option<PathBuf>,
     /// Workspace name that is active on each output name.
@@ -280,7 +290,13 @@ enum NiriEvent {
     Disconnected,
 }
 
-fn session(scene: &Scene, socket: Option<&Path>, mode: Mode) -> Result<(), NativeError> {
+fn session_run(
+    scene: &Scene,
+    state: Option<&Path>,
+    session_name: Option<&str>,
+    socket: Option<&Path>,
+    mode: Mode,
+) -> Result<(), NativeError> {
     let conn = Connection::connect_to_env().map_err(|err| {
         NativeError::Failed(format!("cannot connect to the Wayland compositor: {err}"))
     })?;
@@ -331,6 +347,8 @@ fn session(scene: &Scene, socket: Option<&Path>, mode: Mode) -> Result<(), Nativ
         layer_shell,
         output_state,
         scene: scene.clone(),
+        state: state.map(Path::to_path_buf),
+        session: session_name.map(str::to_owned),
         socket: socket.map(Path::to_path_buf),
         active,
         hdr,
@@ -648,7 +666,11 @@ impl Wallpaper {
             Some(&output),
         );
         layer.set_anchor(Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT);
-        layer.set_exclusive_zone(0);
+        // DontCare (-1) rather than Exclusive(0): exclusive zones from bars are
+        // subtracted from the layer area before this surface is arranged, so an
+        // exclusive wallpaper would start at the bar edge instead of covering
+        // the full output (top and left strips stayed unpainted).
+        layer.set_exclusive_zone(-1);
         layer.set_keyboard_interactivity(KeyboardInteractivity::None);
         // Size 0 with all edges anchored lets the compositor hand us the output
         // size; it is reported back in the first configure.
@@ -1042,8 +1064,32 @@ impl Wallpaper {
         surface.pending = false;
     }
 
-    /// Periodic maintenance: redraw changed image files and retry deferred draws.
+    /// Picks up edits made by loom-settings. A disabled store (no active
+    /// scene) swaps in an empty scene, which draws the fallback colour.
+    fn reload_scene(&mut self) {
+        let Some(path) = &self.state else {
+            return;
+        };
+        let Ok(store) = Store::load(path) else {
+            return;
+        };
+        let next = store
+            .scene_for_session(self.session.as_deref())
+            .cloned()
+            .unwrap_or_default();
+        if next == self.scene {
+            return;
+        }
+        self.scene = next;
+        for surface in &mut self.surfaces {
+            surface.pending = true;
+        }
+    }
+
+    /// Periodic maintenance: reload the scenes file, redraw changed image
+    /// files and retry deferred draws.
     fn tick(&mut self) {
+        self.reload_scene();
         // HDR toggles are not part of niri's event stream; poll them while a
         // video is playing so a mode switch is picked up within a second.
         if self.has_videos() {

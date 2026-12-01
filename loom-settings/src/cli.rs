@@ -116,7 +116,6 @@ struct Globals {
 fn parse_globals(args: Vec<String>) -> Result<Globals, String> {
     let mut config = std::env::var_os("LOOM_SETTINGS_CONFIG")
         .map(PathBuf::from)
-        .or_else(|| std::env::var_os("NIRI_CONFIG").map(PathBuf::from))
         .unwrap_or_else(config_path);
     let mut dry_run = false;
     let mut raw = false;

@@ -37,11 +37,19 @@ pub trait Env {
 
 /// Environment backed by the real system.
 #[derive(Debug, Default)]
-pub struct RealEnv;
+pub struct RealEnv {
+    /// Window the bar had focused before the pointer entered its layer
+    /// surface, exported so stack commands can act on it.
+    window: Option<u64>,
+}
 
 impl RealEnv {
     pub fn new() -> Self {
-        Self
+        Self::default()
+    }
+
+    pub fn with_window(window: Option<u64>) -> Self {
+        Self { window }
     }
 }
 
@@ -56,15 +64,27 @@ impl Env for RealEnv {
     }
 
     fn spawn(&mut self, command: &str) -> Result<(), String> {
-        Command::new("sh")
+        let mut shell = Command::new("sh");
+        shell
             .arg("-c")
             .arg(command)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            // Keep stderr: a failing row command (e.g. a disabled stack
+            // panel) is otherwise invisible.
+            .stderr(Stdio::inherit());
+        if let Some(window) = self.window {
+            shell.env("LOOM_SIDEPANELS_WINDOW", window.to_string());
+        }
+        let mut child = shell
             .spawn()
-            .map(|_| ())
-            .map_err(|err| format!("cannot run `{command}`: {err}"))
+            .map_err(|err| format!("cannot run `{command}`: {err}"))?;
+        // Reap the child from a thread: dropping the handle without waiting
+        // leaves a zombie behind on every click.
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+        Ok(())
     }
 
     fn read_file(&mut self, path: &str) -> Option<String> {

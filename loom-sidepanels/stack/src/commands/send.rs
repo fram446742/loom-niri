@@ -47,7 +47,7 @@ pub fn send<C: NiriClient>(ctx: &mut Ctx<C>, target: Target) -> Result<()> {
     if let Destination::Panel(side) = target.destination() {
         ctx.config.require_enabled(side)?;
     }
-    let focused = ctx.socket.get_active_window()?;
+    let focused = ctx.target_window()?;
     let current = ctx.state.side_of(focused.id);
 
     match (current, target.destination()) {

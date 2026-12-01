@@ -10,7 +10,7 @@ use crate::window_rules::resolve_window_size;
 
 pub fn toggle_window<C: NiriClient>(ctx: &mut Ctx<C>, side: Side) -> Result<()> {
     ctx.config.require_enabled(side)?;
-    let focused = ctx.socket.get_active_window()?;
+    let focused = ctx.target_window()?;
 
     match ctx.state.side_of(focused.id) {
         Some(existing) if existing == side => {
@@ -331,6 +331,28 @@ mod tests {
                 id: Some(100)
             }
         )));
+    }
+
+    #[test]
+    fn test_target_window_falls_back_to_the_id_from_the_bar() {
+        // Given: no focused window (niri clears focus when the pointer is on
+        // the bar's layer surface) but the bar passed the window id.
+        let temp_dir = tempdir().unwrap();
+        let win = mock_window(100, false, false, 1, None);
+        let mock = MockNiri::new(vec![win]);
+        let mut ctx = Ctx {
+            state: AppState::default(),
+            config: mock_config(),
+            socket: mock,
+            cache_dir: temp_dir.path().to_path_buf(),
+        };
+
+        // When: the fallback id resolves the window.
+        let resolved = ctx.target_window_with(Some(100)).unwrap();
+
+        // Then: it is the panel candidate, not an error.
+        assert_eq!(resolved.id, 100);
+        assert!(ctx.target_window_with(Some(999)).is_err());
     }
 
     #[test]

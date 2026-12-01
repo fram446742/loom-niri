@@ -18,6 +18,7 @@ pub mod system;
 pub mod tray;
 
 use std::collections::BTreeMap;
+use std::f64::consts::{FRAC_PI_2, PI};
 use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime};
 
@@ -123,6 +124,17 @@ impl Rgba {
     }
 }
 
+/// Adds a rounded rectangle as a new sub-path on `ctx`.
+fn rounded_rect_path(ctx: &Context, x: f64, y: f64, width: f64, height: f64, radius: f64) {
+    let r = radius.min(width / 2.).min(height / 2.).max(0.);
+    ctx.new_sub_path();
+    ctx.arc(x + width - r, y + r, r, -FRAC_PI_2, 0.);
+    ctx.arc(x + width - r, y + height - r, r, 0., FRAC_PI_2);
+    ctx.arc(x + r, y + height - r, r, FRAC_PI_2, PI);
+    ctx.arc(x + r, y + r, r, PI, PI + FRAC_PI_2);
+    ctx.close_path();
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Theme {
     #[serde(default = "default_bg")]
@@ -141,6 +153,12 @@ pub struct Theme {
     /// Multiplier applied to the theme alpha, 0.0 (invisible) to 1.0 (opaque).
     #[serde(default = "default_opacity")]
     pub opacity: f64,
+    /// Corner radius of the floating card, in logical pixels.
+    #[serde(default = "default_radius")]
+    pub radius: u32,
+    /// 1px card border colour (`#rrggbb` or `#rrggbbaa`).
+    #[serde(default = "default_border")]
+    pub border: String,
 }
 
 fn default_bg() -> String {
@@ -164,6 +182,12 @@ fn default_font() -> String {
 fn default_opacity() -> f64 {
     1.0
 }
+fn default_radius() -> u32 {
+    12
+}
+fn default_border() -> String {
+    "#ffffff1f".to_owned()
+}
 
 impl Default for Theme {
     fn default() -> Self {
@@ -175,6 +199,8 @@ impl Default for Theme {
             row: default_row(),
             font: default_font(),
             opacity: default_opacity(),
+            radius: default_radius(),
+            border: default_border(),
         }
     }
 }
@@ -195,6 +221,9 @@ impl Theme {
     pub fn row(&self) -> Result<Rgba, String> {
         Rgba::parse(&self.row)
     }
+    pub fn border(&self) -> Result<Rgba, String> {
+        Rgba::parse(&self.border)
+    }
 
     fn colors(&self) -> Result<Colors, String> {
         Ok(Colors {
@@ -203,6 +232,7 @@ impl Theme {
             dim: self.dim()?,
             accent: self.accent()?,
             row: self.row()?,
+            border: self.border()?,
             opacity: self.opacity,
         })
     }
@@ -214,6 +244,7 @@ impl Theme {
             ("dim", &self.dim),
             ("accent", &self.accent),
             ("row", &self.row),
+            ("border", &self.border),
         ] {
             if let Err(err) = Rgba::parse(value) {
                 errors.push(format!("theme `{name}`: {err}"));
@@ -234,6 +265,7 @@ struct Colors {
     dim: Rgba,
     accent: Rgba,
     row: Rgba,
+    border: Rgba,
     opacity: f64,
 }
 
@@ -457,7 +489,6 @@ fn utility_rows() -> Vec<Row> {
         Row::label("Settings").with_command("loom-settings"),
         Row::separator(),
         Row::label("Volume").with_kind(ModuleKind::Volume, 5),
-        Row::label("Clock").with_kind(ModuleKind::Clock, 1),
     ]
 }
 
@@ -489,7 +520,32 @@ fn utility_panel() -> PanelConfig {
         row_height: 34,
         theme: Theme {
             font: "Adwaita Sans".to_owned(),
-            opacity: 0.92,
+            opacity: 0.9,
+            ..Theme::default()
+        },
+        rows: utility_rows(),
+        ..PanelConfig::default()
+    }
+}
+
+/// Default left panel: a full-height dock that reserves its width through the
+/// layer-shell exclusive zone, so tiled windows never slide underneath it.
+/// The `compact` profile keeps the floating 240x560 dock for overlay use.
+fn sidebar_panel() -> PanelConfig {
+    PanelConfig {
+        title: "LOOM".to_owned(),
+        width: 240,
+        height: None,
+        floating: false,
+        margin: 12,
+        padding: 10,
+        row_height: 34,
+        theme: Theme {
+            bg: "#181b21".to_owned(),
+            border: "#ffffff24".to_owned(),
+            font: "Adwaita Sans".to_owned(),
+            opacity: 0.88,
+            radius: 14,
             ..Theme::default()
         },
         rows: utility_rows(),
@@ -753,7 +809,7 @@ impl Default for Config {
         Self {
             version: CONFIG_VERSION,
             outputs: BTreeMap::new(),
-            panels: vec![utility_panel()],
+            panels: vec![sidebar_panel()],
             profiles: BTreeMap::from([
                 ("compact".to_owned(), vec![utility_panel()]),
                 (
@@ -779,7 +835,6 @@ impl Default for Config {
                                 .with_command("loom-sidepanels-stack toggle-window left"),
                             Row::label("Terminal").with_command("foot"),
                             Row::label("Volume").with_kind(ModuleKind::Volume, 5),
-                            Row::label("Clock").with_kind(ModuleKind::Clock, 1),
                         ],
                         ..PanelConfig::default()
                     }],
@@ -978,6 +1033,77 @@ pub fn config_path() -> PathBuf {
         .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
         .unwrap_or_default();
     base.join("loom-sidepanels/config.json")
+}
+
+/// `loom-sidepanels-stack`'s config file; its `[left]`/`[right] enabled`
+/// flags decide which stack rows the bar may offer.
+pub fn stack_config_path() -> PathBuf {
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
+        .unwrap_or_default();
+    base.join("loom-sidepanels-stack/config.toml")
+}
+
+/// Which stack panels are enabled, falling back to the stack's own defaults
+/// (left disabled, right enabled) when the file is absent or unreadable.
+pub fn stack_panels_enabled() -> [bool; 2] {
+    stack_panels_from_toml(&std::fs::read_to_string(stack_config_path()).unwrap_or_default())
+}
+
+fn stack_panels_from_toml(text: &str) -> [bool; 2] {
+    let value = toml::from_str::<toml::Value>(text).ok();
+    let enabled = |name: &str, default: bool| {
+        value
+            .as_ref()
+            .and_then(|value| value.get(name))
+            .and_then(|panel| panel.get("enabled"))
+            .and_then(toml::Value::as_bool)
+            .unwrap_or(default)
+    };
+    [enabled("left", false), enabled("right", true)]
+}
+
+/// The stack panel a row's command targets, if any: index 0 is `left`,
+/// 1 is `right`.
+fn stack_row_side(row: &Row) -> Option<usize> {
+    let command = row.command.as_deref().or(match &row.click {
+        Some(ActionSpec::Command(command)) => Some(command),
+        _ => None,
+    })?;
+    let mut words = command.split_whitespace();
+    if !words.next()?.ends_with("loom-sidepanels-stack") {
+        return None;
+    }
+    let subcommand = words.next()?;
+    if !matches!(
+        subcommand,
+        "toggle-window" | "send" | "toggle-visibility" | "flip" | "focus" | "move-from"
+    ) {
+        return None;
+    }
+    match words.next()? {
+        "left" => Some(0),
+        "right" => Some(1),
+        _ => None,
+    }
+}
+
+impl Config {
+    /// Drops rows whose stack command targets a disabled panel, so the bar
+    /// never offers a button that can only print "panel disabled" to the
+    /// journal.
+    pub fn filter_stack_rows(&mut self, enabled: [bool; 2]) {
+        let keep = |row: &Row| stack_row_side(row).is_none_or(|side| enabled[side]);
+        for panel in self.panels.iter_mut() {
+            panel.rows.retain(keep);
+        }
+        for panels in self.profiles.values_mut() {
+            for panel in panels.iter_mut() {
+                panel.rows.retain(keep);
+            }
+        }
+    }
 }
 
 type FileStamp = (Option<SystemTime>, u64);
@@ -1396,9 +1522,10 @@ impl Panel {
         }
     }
 
-    /// Runs an arbitrary action (used for module item clicks).
-    pub fn run_action(&self, action: &ActionSpec) -> Result<(), String> {
-        action.run_with(&mut RealEnv::new())
+    /// Runs an arbitrary action (used for module item clicks). `window` is
+    /// the last focused window, passed to commands that act on it.
+    pub fn run_action(&self, action: &ActionSpec, window: Option<u64>) -> Result<(), String> {
+        action.run_with(&mut RealEnv::with_window(window))
     }
 
     /// Explicit scroll action, or workspace cycling for workspace modules.
@@ -1567,6 +1694,13 @@ impl Panel {
         {
             let ctx = Context::new(&surface).map_err(|err| format!("cairo: {err}"))?;
             ctx.scale(scale as f64, scale as f64);
+            // Floating card: clip the background and content to rounded
+            // corners; the surface corners stay transparent.
+            let radius = self.config.theme.radius.min(width.min(height) / 2) as f64;
+            if radius > 0. {
+                rounded_rect_path(&ctx, 0., 0., width as f64, height as f64, radius);
+                ctx.clip();
+            }
             let (r, g, b, a) = colors.bg.with_alpha(colors.opacity);
             ctx.set_source_rgba(r, g, b, a);
             ctx.paint().map_err(|err| format!("cairo: {err}"))?;
@@ -1666,6 +1800,19 @@ impl Panel {
                 ctx.rectangle(0., y, width as f64, 3.);
                 ctx.fill().map_err(|err| format!("cairo: {err}"))?;
             }
+
+            // 1px card border, drawn just inside the clip.
+            rounded_rect_path(
+                &ctx,
+                0.5,
+                0.5,
+                width as f64 - 1.,
+                height as f64 - 1.,
+                (radius - 0.5).max(0.),
+            );
+            ctx.set_source_rgba_tuple(colors.border.cairo());
+            ctx.set_line_width(1.);
+            ctx.stroke().map_err(|err| format!("cairo: {err}"))?;
         }
 
         let data = surface
@@ -2372,14 +2519,19 @@ mod tests {
     fn default_config_has_useful_profiles() {
         let config = Config::default();
         config.validate().unwrap();
-        assert_eq!(config.panels[0].height, Some(560));
-        assert!(config.panels[0].floating);
+        // Default panel reserves its width (exclusive zone) and fills the
+        // height, so tiled windows never slide under it.
+        assert_eq!(config.panels[0].height, None);
+        assert!(!config.panels[0].floating);
         assert!(config.panels[0].rows.iter().any(|row| {
             row.command
                 .as_deref()
                 .is_some_and(|command| command.contains("loom-sidepanels-stack"))
         }));
-        assert!(config.profiles.contains_key("compact"));
+        // The compact profile keeps the floating 240x560 dock.
+        let compact = &config.profiles["compact"][0];
+        assert_eq!(compact.height, Some(560));
+        assert!(compact.floating);
         let bar = &config.profiles["bar"][0];
         assert_eq!(bar.side, Side::Top);
         let hidden = &config.profiles["hidden"][0];
@@ -2414,6 +2566,17 @@ mod tests {
         assert!(!image.is_solid(260, 200));
         let accent = image.rgba(rect.x + 1, rect.y + 5);
         assert_eq!(accent, [0x4f, 0x9c, 0xf9, 0xff]);
+    }
+
+    #[test]
+    fn card_corners_are_transparent_and_the_body_is_opaque() {
+        let panel = panel();
+        let image = panel.render(260, 200).unwrap();
+
+        // The rounded corner is outside the clip, so it stays transparent.
+        assert_eq!(image.rgba(0, 0)[3], 0);
+        // A point inside the card is fully painted.
+        assert_eq!(image.rgba(130, 100)[3], 0xff);
     }
 
     #[test]
@@ -2900,5 +3063,46 @@ mod tests {
         invalid.reveal = 6;
         let errors = invalid.validate().unwrap_err().join("\n");
         assert!(errors.contains("smaller than the panel"), "{errors}");
+    }
+    #[test]
+    fn stack_panel_flags_come_from_the_stack_config() {
+        // Missing file / empty text → the stack's own defaults.
+        assert_eq!(stack_panels_from_toml(""), [false, true]);
+        // Explicit flags win.
+        assert_eq!(
+            stack_panels_from_toml("[left]\nenabled = true\n[right]\nenabled = false\n"),
+            [true, false]
+        );
+        // A comment-only file falls back to the defaults.
+        assert_eq!(stack_panels_from_toml("# nothing here\n"), [false, true]);
+    }
+
+    #[test]
+    fn stack_rows_hide_disabled_panels() {
+        // Given: the stack's defaults — left disabled, right enabled.
+        let mut config = Config::default();
+        config.filter_stack_rows([false, true]);
+        let commands: Vec<&str> = config.panels[0]
+            .rows
+            .iter()
+            .filter_map(|row| row.command.as_deref())
+            .collect();
+
+        // Then: the left row is gone, the right row and the side-less
+        // "restore center" row stay.
+        assert!(!commands.iter().any(|c| c.contains("toggle-window left")));
+        assert!(commands.iter().any(|c| c.contains("toggle-window right")));
+        assert!(commands.iter().any(|c| c.contains("send center")));
+
+        // When: the user enables the left panel, the row comes back.
+        let mut config = Config::default();
+        config.filter_stack_rows([true, true]);
+        assert!(
+            config.panels[0]
+                .rows
+                .iter()
+                .any(|row| row.command.as_deref()
+                    == Some("loom-sidepanels-stack toggle-window left"))
+        );
     }
 }

@@ -15,7 +15,6 @@ use niri_ipc::Action;
 use crate::Ctx;
 use crate::config::{Panel, Side};
 use crate::niri::NiriClient;
-use crate::state::AppState;
 
 /// Suffix used for the one-time backup of the user's niri config the first
 /// time we touch it.
@@ -33,6 +32,13 @@ const BACKUP_SUFFIX: &str = ".loom-sidepanels-stack.bak";
 pub fn update_struts_in_kdl(kdl_text: &str, updates: &[(Side, i32)]) -> Result<String> {
     if updates.is_empty() {
         return Ok(kdl_text.to_string());
+    }
+
+    // Prefer a line-based edit of an existing `struts { ... }` block. A full
+    // KDL round trip reflows trailing comments (it moves `gaps 16 // note` to
+    // the next line), so we only parse/reformat when there is no block yet.
+    if let Some(edited) = update_existing_struts_block(kdl_text, updates) {
+        return Ok(edited);
     }
 
     // niri uses KDL v1 syntax (via the `knuffel` crate), not the v2 default
@@ -90,6 +96,117 @@ pub fn update_struts_in_kdl(kdl_text: &str, updates: &[(Side, i32)]) -> Result<S
     // serializing, so niri (which only parses v1) can read the result.
     doc.ensure_v1();
     Ok(doc.to_string())
+}
+
+/// Splits a KDL line into (code, comment) at the first `//` outside a
+/// string. Brace counting and key matching must ignore comments: a `}` in a
+/// comment would otherwise end the block scan early and a `{` would inflate
+/// its depth.
+fn split_line_comment(line: &str) -> (&str, &str) {
+    let bytes = line.as_bytes();
+    let mut in_string = false;
+    let mut escaped = false;
+    for (index, byte) in bytes.iter().enumerate() {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if *byte == b'\\' {
+                escaped = true;
+            } else if *byte == b'"' {
+                in_string = false;
+            }
+        } else if *byte == b'"' {
+            in_string = true;
+        } else if *byte == b'/' && bytes.get(index + 1) == Some(&b'/') {
+            return (&line[..index], &line[index..]);
+        }
+    }
+    (line, "")
+}
+
+/// Edit the numbers inside an already multi-line `struts { ... }` block
+/// without reparsing the whole document. Returns `None` when there is no such
+/// block or it is written on one line; the caller then falls back to the KDL
+/// path, which can scaffold.
+fn update_existing_struts_block(kdl_text: &str, updates: &[(Side, i32)]) -> Option<String> {
+    // Split on `\n` only: `str::lines` drops the `\r` of CRLF files and the
+    // join would rewrite the whole file with LF endings.
+    let lines: Vec<&str> = kdl_text.split('\n').collect();
+    let start = lines.iter().position(|line| {
+        let code = split_line_comment(line).0;
+        code.trim_start().starts_with("struts") && code.contains('{')
+    })?;
+    // One-line `struts { ... }`: leave it to the KDL path, which rewrites the
+    // node properly instead of inserting into the middle of the line.
+    if split_line_comment(lines[start]).0.contains('}') {
+        return None;
+    }
+
+    let mut depth = 0i32;
+    let mut end = None;
+    for (index, line) in lines.iter().enumerate().skip(start) {
+        let code = split_line_comment(line).0;
+        depth += code.matches('{').count() as i32;
+        depth -= code.matches('}').count() as i32;
+        if depth == 0 && index > start {
+            end = Some(index);
+            break;
+        }
+    }
+    let mut end = end?;
+    let crlf = lines[end].ends_with('\r');
+
+    let mut out: Vec<String> = lines.iter().map(|line| (*line).to_owned()).collect();
+    let child_indent = out[start + 1..end]
+        .iter()
+        .find_map(|line| {
+            let code = split_line_comment(line).0;
+            let trimmed = code.trim_start();
+            (!trimmed.trim().is_empty()).then(|| code[..code.len() - trimmed.len()].to_owned())
+        })
+        .unwrap_or_else(|| {
+            let code = split_line_comment(&out[start]).0;
+            let trimmed = code.trim_start();
+            format!("{}{}", &code[..code.len() - trimmed.len()], "    ")
+        });
+
+    for (side, value) in updates {
+        let key = match side {
+            Side::Left => "left",
+            Side::Right => "right",
+        };
+        let mut replaced = false;
+        for line in out.iter_mut().take(end).skip(start + 1) {
+            let code = split_line_comment(line).0;
+            let trimmed = code.trim_start();
+            let Some(rest) = trimmed.strip_prefix(key) else {
+                continue;
+            };
+            // The name must be followed by whitespace and a numeric token.
+            if !rest.starts_with(char::is_whitespace) {
+                continue;
+            }
+            let rest = rest.trim_start();
+            if !rest.starts_with(|c: char| c == '-' || c == '+' || c.is_ascii_digit()) {
+                continue;
+            }
+            // Replace the whole token (`264.5`, `-3`, `0x10`) rather than only
+            // its digit prefix, keeping any trailing whitespace/comment.
+            let value_start = code.len() - rest.len();
+            let token_len = rest.find(char::is_whitespace).unwrap_or(rest.len());
+            let value_end = value_start + token_len;
+            *line = format!("{}{value}{}", &line[..value_start], &line[value_end..]);
+            replaced = true;
+            break;
+        }
+        if !replaced {
+            let ending = if crlf { "\r" } else { "" };
+            out.insert(end, format!("{child_indent}{key} {value}{ending}"));
+            end += 1;
+        }
+    }
+
+    Some(out.join("\n"))
 }
 
 /// Set or replace the value of a `left`/`right` strut node. New nodes are
@@ -156,14 +273,58 @@ pub fn locate_niri_config() -> Result<PathBuf> {
 
 fn locate_in(base: &Path) -> PathBuf {
     let loom = base.join("loom-niri/config.kdl");
-    if loom.exists() {
-        return loom;
+    let root = if loom.exists() {
+        loom
+    } else {
+        let niri = base.join("niri/config.kdl");
+        if niri.exists() { niri } else { return loom }
+    };
+    config_with_struts(&root).unwrap_or(root)
+}
+
+/// Follow `include` lines to the file that actually holds the `struts` node,
+/// so split configs are edited where niri reads them instead of appending a
+/// second `layout` block to the top-level file (which niri rejects).
+///
+/// Preference: a file with `struts`, then a file with a `layout` node (the
+/// KDL path appends `struts` inside it), then the root.
+fn config_with_struts(root: &Path) -> Option<PathBuf> {
+    fn visit(path: &Path, depth: usize, layout_fallback: &mut Option<PathBuf>) -> Option<PathBuf> {
+        if depth > 8 {
+            return None;
+        }
+        let doc = KdlDocument::parse_v1(&fs::read_to_string(path).ok()?).ok()?;
+        let has_struts = doc.get("struts").is_some()
+            || doc
+                .get("layout")
+                .and_then(|layout| layout.children())
+                .is_some_and(|children| children.get("struts").is_some());
+        if has_struts {
+            return Some(path.to_path_buf());
+        }
+        if layout_fallback.is_none() && doc.get("layout").is_some() {
+            *layout_fallback = Some(path.to_path_buf());
+        }
+        let parent = path.parent()?;
+        for node in doc.nodes() {
+            if node.name().value() != "include" {
+                continue;
+            }
+            let Some(target) = node
+                .entries()
+                .first()
+                .and_then(|entry| entry.value().as_string())
+            else {
+                continue;
+            };
+            if let Some(found) = visit(&parent.join(target), depth + 1, layout_fallback) {
+                return Some(found);
+            }
+        }
+        None
     }
-    let niri = base.join("niri/config.kdl");
-    if niri.exists() {
-        return niri;
-    }
-    loom
+    let mut layout_fallback = None;
+    visit(root, 0, &mut layout_fallback).or(layout_fallback)
 }
 
 /// Make a single one-time backup of `path` at `path + BACKUP_SUFFIX` if no
@@ -201,18 +362,33 @@ pub fn atomic_write(path: &Path, content: &str) -> Result<()> {
     Ok(())
 }
 
-/// Compute the desired strut values for each managed side, given panel
-/// config and current state.
+/// Compute the desired strut values for each managed side.
+///
+/// `visible` counts the panel windows laid out on the *current* workspace, so
+/// a non-sticky panel releases its reserved space when you switch away from
+/// it instead of leaving a dead gutter on every workspace.
 ///
 /// - Side with `panel.strut == None` → not managed, no entry in result.
-/// - Side empty → `panel.strut`.
-/// - Side non-empty → `panel.strut + panel.width`.
-pub(crate) fn desired_struts(config: &crate::config::Config, state: &AppState) -> Vec<(Side, i32)> {
+/// - Hidden side → the peeking sliver only (`base` or `peek`, whichever is wider), so the tape can
+///   expand without running under the peek.
+/// - Side with no visible windows → `panel.strut`.
+/// - Side with visible windows → `panel.strut + panel.width`.
+pub(crate) fn desired_struts(
+    config: &crate::config::Config,
+    visible: [usize; 2],
+    hidden: [bool; 2],
+) -> Vec<(Side, i32)> {
     let mut out = Vec::new();
     for side in Side::ALL {
         let panel: &Panel = config.panel(side);
         let Some(base) = panel.strut else { continue };
-        let value = if state.panel(side).windows.is_empty() {
+        let index = side as usize;
+        let value = if hidden[index] {
+            // niri keeps at least a quarter of a floating window (max 75px)
+            // on screen, so a smaller `peek` is effectively clamped.
+            let min_on_screen = (panel.width as f64 / 4.).clamp(10., 75.) as i32;
+            base.max(panel.peek.max(min_on_screen))
+        } else if visible[index] == 0 {
             base
         } else {
             base + panel.width
@@ -230,10 +406,18 @@ pub(crate) fn desired_struts(config: &crate::config::Config, state: &AppState) -
 /// Best-effort throughout: locate / read / write / reload errors are
 /// surfaced via `Result` but the daemon's caller can choose to log and
 /// continue rather than abort the whole reorder.
-pub fn sync_struts_to_niri_config<C: NiriClient>(ctx: &mut Ctx<C>) -> Result<()> {
-    let updates = desired_struts(&ctx.config, &ctx.state);
+/// Returns `true` when the niri config was rewritten, so the caller can drop
+/// stale layout baselines: niri stores floating positions as fractions of the
+/// working area, so a strut change rescales every floating window and would
+/// otherwise look like user drift.
+pub fn sync_struts_to_niri_config<C: NiriClient>(
+    ctx: &mut Ctx<C>,
+    visible: [usize; 2],
+    hidden: [bool; 2],
+) -> Result<bool> {
+    let updates = desired_struts(&ctx.config, visible, hidden);
     if updates.is_empty() {
-        return Ok(()); // No side opted in.
+        return Ok(false); // No side opted in.
     }
 
     let path = locate_niri_config()?;
@@ -246,7 +430,7 @@ pub fn sync_struts_to_niri_config<C: NiriClient>(ctx: &mut Ctx<C>) -> Result<()>
 
     let new_content = update_struts_in_kdl(&current, &updates)?;
     if new_content == current {
-        return Ok(()); // Already correct; no write, no reload.
+        return Ok(false); // Already correct; no write, no reload.
     }
 
     backup_if_first_time(&path)?;
@@ -270,7 +454,7 @@ pub fn sync_struts_to_niri_config<C: NiriClient>(ctx: &mut Ctx<C>) -> Result<()>
     {
         eprintln!("loom-sidepanels-stack: failed to ask niri to reload config: {e}");
     }
-    Ok(())
+    Ok(true)
 }
 
 #[cfg(test)]
@@ -292,6 +476,103 @@ mod tests {
         std::fs::create_dir_all(base.join("loom-niri")).unwrap();
         std::fs::write(base.join("loom-niri/config.kdl"), "").unwrap();
         assert_eq!(locate_in(base), base.join("loom-niri/config.kdl"));
+    }
+
+    #[test]
+    fn locate_in_follows_includes_to_the_file_with_struts() {
+        // Given: a split config whose top-level file only includes sections.
+        let dir = tempdir().unwrap();
+        let base = dir.path();
+        let root = base.join("loom-niri");
+        fs::create_dir_all(root.join("cfg")).unwrap();
+        fs::write(root.join("config.kdl"), "include \"./cfg/layout.kdl\"\n").unwrap();
+        fs::write(
+            root.join("cfg/layout.kdl"),
+            "layout {\n    struts {\n        right 0\n    }\n}\n",
+        )
+        .unwrap();
+
+        // When: we locate the config to edit.
+        let found = locate_in(base);
+
+        // Then: we point at the included file, not the top-level one — a
+        // second `layout` node in config.kdl would make niri reject it.
+        assert_eq!(found, root.join("cfg/layout.kdl"));
+    }
+
+    #[test]
+    fn locate_in_falls_back_to_the_included_layout_file() {
+        // Given: a split config where the included file has `layout` but no
+        // `struts` yet.
+        let dir = tempdir().unwrap();
+        let base = dir.path();
+        let root = base.join("loom-niri");
+        fs::create_dir_all(root.join("cfg")).unwrap();
+        fs::write(root.join("config.kdl"), "include \"./cfg/layout.kdl\"\n").unwrap();
+        fs::write(root.join("cfg/layout.kdl"), "layout {\n    gaps 16\n}\n").unwrap();
+
+        // When/Then: we target the included layout file, so the KDL path can
+        // append struts inside its existing `layout` node; the root keeps only
+        // its include line.
+        assert_eq!(locate_in(base), root.join("cfg/layout.kdl"));
+    }
+
+    #[test]
+    fn locate_in_prefers_a_struts_file_over_a_layout_fallback() {
+        let dir = tempdir().unwrap();
+        let base = dir.path();
+        let root = base.join("loom-niri");
+        fs::create_dir_all(root.join("cfg")).unwrap();
+        fs::write(
+            root.join("config.kdl"),
+            "include \"./cfg/a.kdl\"\ninclude \"./cfg/b.kdl\"\n",
+        )
+        .unwrap();
+        fs::write(root.join("cfg/a.kdl"), "layout {\n    gaps 16\n}\n").unwrap();
+        fs::write(
+            root.join("cfg/b.kdl"),
+            "layout {\n    struts {\n        right 0\n    }\n}\n",
+        )
+        .unwrap();
+
+        assert_eq!(locate_in(base), root.join("cfg/b.kdl"));
+    }
+
+    #[test]
+    fn adding_struts_to_a_split_config_edits_the_included_layout_file() {
+        let dir = tempdir().unwrap();
+        let base = dir.path();
+        let root = base.join("loom-niri");
+        fs::create_dir_all(root.join("cfg")).unwrap();
+        let root_text = "include \"./cfg/layout.kdl\"\n";
+        fs::write(root.join("config.kdl"), root_text).unwrap();
+        let layout = root.join("cfg/layout.kdl");
+        fs::write(&layout, "layout {\n    gaps 16\n}\n").unwrap();
+
+        let target = locate_in(base);
+        assert_eq!(target, layout);
+        let updated =
+            update_struts_in_kdl(&fs::read_to_string(&target).unwrap(), &[(Side::Right, 410)])
+                .unwrap();
+        let doc = KdlDocument::parse_v1(&updated).unwrap();
+        let struts = doc
+            .get("layout")
+            .unwrap()
+            .children()
+            .unwrap()
+            .get("struts")
+            .unwrap();
+        assert_eq!(
+            struts.children().unwrap().get("right").unwrap().entries()[0]
+                .value()
+                .as_integer(),
+            Some(410)
+        );
+        // The root file is never touched.
+        assert_eq!(
+            fs::read_to_string(root.join("config.kdl")).unwrap(),
+            root_text
+        );
     }
 
     fn assert_left_right(kdl: &str, expected_left: i32, expected_right: i32) {
@@ -559,6 +840,10 @@ binds {
         let layout_children = doc.get("layout").unwrap().children().unwrap();
         assert!(layout_children.get("gaps").is_some());
         assert!(layout_children.get("center-focused-column").is_some());
+        assert!(
+            output.contains("// User's niri config"),
+            "user comments must survive the round trip"
+        );
         assert_left_right(&output, 400, 400);
     }
 
@@ -613,29 +898,15 @@ binds {
     }
 
     use crate::config::{Config, Panel};
-    use crate::state::{PanelState, WindowState};
-
-    fn ws(id: u64) -> WindowState {
-        WindowState {
-            id,
-            width: 100,
-            height: 100,
-            is_floating: false,
-            position: None,
-            cooldown_until: None,
-            last_applied: None,
-        }
-    }
 
     #[test]
     fn test_desired_struts_no_managed_sides_returns_empty() {
         // Given: a config with `strut = None` on both sides (the user has
         // not opted in to managed struts at all).
         let config = Config::default();
-        let state = AppState::default();
 
         // When: we compute desired struts.
-        let updates = desired_struts(&config, &state);
+        let updates = desired_struts(&config, [0, 0], [false, false]);
 
         // Then: no entries — the helper short-circuits without touching
         // the niri config at all.
@@ -644,7 +915,7 @@ binds {
 
     #[test]
     fn test_desired_struts_empty_panel_uses_base() {
-        // Given: right panel managed with `strut = 20`, no windows tracked.
+        // Given: right panel managed with `strut = 20`, no windows visible.
         let mut config = Config::default();
         config.right = Panel {
             enabled: true,
@@ -652,10 +923,9 @@ binds {
             strut: Some(20),
             ..Panel::default()
         };
-        let state = AppState::default();
 
         // When: we compute desired struts.
-        let updates = desired_struts(&config, &state);
+        let updates = desired_struts(&config, [0, 0], [false, false]);
 
         // Then: just the base value — no panel.width added because there's
         // nothing in the panel.
@@ -664,7 +934,7 @@ binds {
 
     #[test]
     fn test_desired_struts_non_empty_panel_adds_width() {
-        // Given: right panel managed with `strut = 20`, one tracked window.
+        // Given: right panel managed with `strut = 20`, one visible window.
         let mut config = Config::default();
         config.right = Panel {
             enabled: true,
@@ -672,15 +942,9 @@ binds {
             strut: Some(20),
             ..Panel::default()
         };
-        let mut state = AppState::default();
-        state.right = PanelState {
-            windows: vec![ws(1)],
-            is_hidden: false,
-            is_flipped: false,
-        };
 
         // When: we compute desired struts.
-        let updates = desired_struts(&config, &state);
+        let updates = desired_struts(&config, [0, 1], [false, false]);
 
         // Then: 20 + 400 = 420. Panel windows + base padding.
         assert_eq!(updates, vec![(Side::Right, 420)]);
@@ -702,25 +966,157 @@ binds {
             strut: None,
             ..Panel::default()
         };
-        let mut state = AppState::default();
-        state.left = PanelState {
-            windows: vec![ws(1)],
-            is_hidden: false,
-            is_flipped: false,
-        };
-        // Right has windows too, but we're not managing its strut.
-        state.right = PanelState {
-            windows: vec![ws(2)],
-            is_hidden: false,
-            is_flipped: false,
-        };
 
-        // When: we compute desired struts.
-        let updates = desired_struts(&config, &state);
+        // When: we compute desired struts with windows on both sides.
+        let updates = desired_struts(&config, [1, 1], [false, false]);
 
         // Then: only the left entry. Right is left untouched in niri's
         // config — the user owns it.
         assert_eq!(updates, vec![(Side::Left, 400)]);
+    }
+
+    #[test]
+    fn test_desired_struts_release_when_no_window_is_on_this_workspace() {
+        // Given: right panel managed with one tracked window, but the user
+        // switched to a workspace where none of its windows are visible.
+        let mut config = Config::default();
+        config.right = Panel {
+            enabled: true,
+            width: 400,
+            strut: Some(10),
+            ..Panel::default()
+        };
+
+        // When: the visible count is zero for this workspace.
+        let updates = desired_struts(&config, [0, 0], [false, false]);
+
+        // Then: the gutter collapses to the base instead of reserving
+        // 410px on a workspace that has no panel.
+        assert_eq!(updates, vec![(Side::Right, 10)]);
+    }
+
+    #[test]
+    fn test_update_struts_keeps_every_other_byte_of_an_existing_block() {
+        // Given: the shape of the live split config — trailing comments on
+        // neighbouring nodes and inside the struts block.
+        let input = "    layout {\n        gaps 16 // Gap between windows\n        shadow {\n            on\n        }\n\n        struts {\n            left 0\n            right 0 // reserved by the panel\n            top 0\n            bottom 0\n        }\n    }\n";
+
+        // When: we set the right strut.
+        let output = update_struts_in_kdl(input, &[(Side::Right, 410)]).unwrap();
+
+        // Then: only the number changed; comments stayed on their lines.
+        assert_eq!(
+            output,
+            input.replace("right 0 // reserved", "right 410 // reserved")
+        );
+    }
+
+    #[test]
+    fn test_update_struts_inserts_missing_side_inside_existing_block() {
+        let input = "layout {\n    struts {\n        top 30\n    }\n}\n";
+
+        let output = update_struts_in_kdl(input, &[(Side::Left, 12)]).unwrap();
+
+        assert_eq!(
+            output,
+            "layout {\n    struts {\n        top 30\n        left 12\n    }\n}\n"
+        );
+    }
+
+    #[test]
+    fn test_struts_editor_ignores_braces_in_comments() {
+        // Given: a `}` inside a comment on an earlier node. A naive brace
+        // count ends the block there, fails to see the existing `right`, and
+        // inserts a duplicate (knuffel rejects duplicates).
+        let input = "layout {\n    struts {\n        top 0 // fixed }\n        right 0\n    }\n}\n";
+
+        let output = update_struts_in_kdl(input, &[(Side::Right, 410)]).unwrap();
+
+        assert_eq!(
+            output,
+            "layout {\n    struts {\n        top 0 // fixed }\n        right 410\n    }\n}\n"
+        );
+        assert_eq!(output.matches("right").count(), 1);
+    }
+
+    #[test]
+    fn test_struts_editor_inserts_inside_a_block_with_a_brace_comment() {
+        // Given: a comment containing `}` and no managed key yet.
+        let input = "layout {\n    struts {\n        top 0 // fixed }\n    }\n}\n";
+
+        let output = update_struts_in_kdl(input, &[(Side::Right, 410)]).unwrap();
+
+        // Then: the new node lands inside the block, before its closing brace.
+        assert_eq!(
+            output,
+            "layout {\n    struts {\n        top 0 // fixed }\n        right 410\n    }\n}\n"
+        );
+        assert_eq!(output.matches("right").count(), 1);
+    }
+
+    #[test]
+    fn test_struts_editor_falls_back_for_a_one_line_block() {
+        // Given: a `struts { ... }` block written on one line (KDL v1 needs
+        // the `;` between the node and the closing brace).
+        let input = "layout {\n    struts { top 0; }\n}\n";
+
+        // Then: the surgical path refuses it instead of inserting mid-line.
+        assert!(update_existing_struts_block(input, &[(Side::Right, 410)]).is_none());
+
+        // And: the KDL fallback rewrites it without duplicating the node.
+        let output = update_struts_in_kdl(input, &[(Side::Right, 410)]).unwrap();
+        let doc = KdlDocument::parse_v1(&output).unwrap();
+        let struts = doc
+            .get("layout")
+            .unwrap()
+            .children()
+            .unwrap()
+            .get("struts")
+            .unwrap();
+        let right: Vec<_> = struts
+            .children()
+            .unwrap()
+            .nodes()
+            .iter()
+            .filter(|node| node.name().value() == "right")
+            .collect();
+        assert_eq!(right.len(), 1);
+        assert_eq!(right[0].entries()[0].value().as_integer(), Some(410));
+
+        // A genuinely invalid one-liner is rejected rather than corrupted.
+        let invalid = "layout { struts { top 0 } }\n";
+        assert!(update_existing_struts_block(invalid, &[(Side::Right, 410)]).is_none());
+        assert!(update_struts_in_kdl(invalid, &[(Side::Right, 410)]).is_err());
+    }
+
+    #[test]
+    fn test_struts_editor_replaces_the_whole_numeric_token() {
+        // Given: a float value (niri only accepts integers).
+        let input = "layout {\n    struts {\n        right 264.5 // keep\n    }\n}\n";
+
+        let output = update_struts_in_kdl(input, &[(Side::Right, 410)]).unwrap();
+
+        // Then: the whole token is replaced, not just its digit prefix.
+        assert_eq!(output, input.replace("264.5", "410"));
+        assert!(!output.contains("410.5"));
+    }
+
+    #[test]
+    fn test_struts_editor_preserves_crlf() {
+        let input = "layout {\r\n    struts {\r\n        right 0 // keep\r\n    }\r\n}\r\n";
+
+        let output = update_struts_in_kdl(input, &[(Side::Right, 410)]).unwrap();
+
+        assert_eq!(output, input.replace("right 0", "right 410"));
+        assert!(output.contains("\r\n"));
+
+        // Inserting a missing side must also use the file's CRLF ending.
+        let input = "layout {\r\n    struts {\r\n        top 0\r\n    }\r\n}\r\n";
+        let output = update_struts_in_kdl(input, &[(Side::Right, 410)]).unwrap();
+        assert_eq!(
+            output,
+            "layout {\r\n    struts {\r\n        top 0\r\n        right 410\r\n    }\r\n}\r\n"
+        );
     }
 
     #[test]
@@ -755,9 +1151,37 @@ binds {
     }
 
     #[test]
+    fn test_desired_struts_hidden_panel_reserves_only_the_visible_peek() {
+        // Given: a hidden right panel with a 10px peek. niri clamps floating
+        // windows to keep at least a quarter of their width (max 75px) on
+        // screen, so the peek that actually shows is 75px for a 400px panel.
+        let mut config = Config::default();
+        config.right = Panel {
+            enabled: true,
+            width: 400,
+            peek: 10,
+            strut: Some(10),
+            ..Panel::default()
+        };
+
+        // When/Then: the tape stops where the peeking sliver starts, not at
+        // the base 10px (which would run under the sliver).
+        assert_eq!(
+            desired_struts(&config, [0, 0], [false, true]),
+            vec![(Side::Right, 75)]
+        );
+        // A peek wider than niri's minimum is honoured as-is.
+        config.right.peek = 120;
+        assert_eq!(
+            desired_struts(&config, [0, 0], [false, true]),
+            vec![(Side::Right, 120)]
+        );
+    }
+
+    #[test]
     fn test_desired_struts_supports_zero_and_negative_base() {
         // Given: right panel with strut = 0 (just panel width, no padding)
-        // and one tracked window. niri allows negative struts too — they
+        // and one visible window. niri allows negative struts too — they
         // extend the working area past the screen edge.
         let mut config = Config::default();
         config.right = Panel {
@@ -766,19 +1190,18 @@ binds {
             strut: Some(0),
             ..Panel::default()
         };
-        let mut state = AppState::default();
-        state.right = PanelState {
-            windows: vec![ws(1)],
-            is_hidden: false,
-            is_flipped: false,
-        };
 
         // When/Then: zero base, non-empty → just panel.width.
-        assert_eq!(desired_struts(&config, &state), vec![(Side::Right, 400)]);
+        assert_eq!(
+            desired_struts(&config, [0, 1], [false, false]),
+            vec![(Side::Right, 400)]
+        );
 
         // And: negative base, empty → write the negative value through.
         config.right.strut = Some(-50);
-        state.right.windows.clear();
-        assert_eq!(desired_struts(&config, &state), vec![(Side::Right, -50)]);
+        assert_eq!(
+            desired_struts(&config, [0, 0], [false, false]),
+            vec![(Side::Right, -50)]
+        );
     }
 }

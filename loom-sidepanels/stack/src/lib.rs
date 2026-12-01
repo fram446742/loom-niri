@@ -24,6 +24,36 @@ pub struct Ctx<C: NiriClient> {
     pub cache_dir: PathBuf,
 }
 
+impl<C: NiriClient> Ctx<C> {
+    /// The focused window, falling back to the id the bar passes in
+    /// `LOOM_SIDEPANELS_WINDOW`: niri clears keyboard focus while the pointer
+    /// is over a layer surface, so a click on the bar's Stack/restore rows
+    /// cannot see the focused window through IPC.
+    pub fn target_window(&mut self) -> anyhow::Result<niri_ipc::Window> {
+        let env_id = std::env::var("LOOM_SIDEPANELS_WINDOW")
+            .ok()
+            .and_then(|value| value.parse::<u64>().ok());
+        self.target_window_with(env_id)
+    }
+
+    pub(crate) fn target_window_with(
+        &mut self,
+        env_id: Option<u64>,
+    ) -> anyhow::Result<niri_ipc::Window> {
+        match self.socket.get_active_window() {
+            Ok(window) => Ok(window),
+            Err(err) => {
+                let Some(id) = env_id else { return Err(err) };
+                self.socket
+                    .get_windows()?
+                    .into_iter()
+                    .find(|window| window.id == id)
+                    .ok_or_else(|| anyhow::anyhow!("window {id} no longer exists"))
+            }
+        }
+    }
+}
+
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, ValueEnum, Debug)]
 pub enum Direction {
     Next,

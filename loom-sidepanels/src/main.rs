@@ -17,7 +17,7 @@ use calloop_wayland_source::WaylandSource;
 use loom_sidepanels::niri::socket_path;
 use loom_sidepanels::{
     ActionSpec, Config, ConfigWatcher, Panel, PanelConfig, PeekState, ReloadSignal,
-    ScrollDirection, SessionState, Side, config_path, session,
+    ScrollDirection, SessionState, Side, config_path, session, stack_panels_enabled,
 };
 use loom_state::StateClient;
 use smithay_client_toolkit::compositor::{CompositorHandler, CompositorState};
@@ -70,6 +70,9 @@ struct Sidepanels {
     session_path: PathBuf,
     reload: ReloadSignal,
     state_client: Option<StateClient>,
+    /// Last window niri reported as focused. Kept across the moment the
+    /// pointer sits on the bar, where niri clears keyboard focus.
+    last_focused: Option<u64>,
     exit: bool,
 }
 
@@ -154,7 +157,8 @@ fn main() -> Result<()> {
         println!("wrote {}", path.display());
         return Ok(());
     }
-    let config = Config::load(&path).map_err(anyhow::Error::msg)?;
+    let mut config = Config::load(&path).map_err(anyhow::Error::msg)?;
+    config.filter_stack_rows(stack_panels_enabled());
     let state_path = std::env::var_os("LOOM_SIDEPANELS_STATE")
         .map(PathBuf::from)
         .unwrap_or_else(session::state_path);
@@ -231,6 +235,7 @@ fn run(
         session_path,
         reload: ReloadSignal::install(),
         state_client: socket_path().map(|_| StateClient::connect().ok()).flatten(),
+        last_focused: None,
         exit: false,
     };
     if let Err(err) = state.save_session() {
@@ -271,6 +276,15 @@ fn run(
             move |_, _, state: &mut Sidepanels| {
                 let mut redraw = false;
                 let snapshot = state.state_client.as_ref().map(StateClient::snapshot);
+                if let Some(snapshot) = snapshot.as_ref() {
+                    if let Some(id) = snapshot.focused_window().map(|window| window.id) {
+                        state.last_focused = Some(id);
+                    } else if let Some(id) = state.last_focused
+                        && !snapshot.windows.iter().any(|window| window.id == id)
+                    {
+                        state.last_focused = None;
+                    }
+                }
                 for surface in &mut state.surfaces {
                     if surface
                         .panel
@@ -343,12 +357,14 @@ fn configure_layer(layer: &LayerSurface, config: &PanelConfig, hidden: bool) {
             layer.set_size(0, height);
         }
     }
+    // Inset every edge by the panel margin so the panel floats as a card
+    // instead of a slab welded to the screen edge.
     let margin = config.margin as i32;
     let (top, right, bottom, left) = match config.side {
-        Side::Left => (0, 0, 0, margin),
-        Side::Right => (0, margin, 0, 0),
-        Side::Top => (margin, 0, 0, 0),
-        Side::Bottom => (0, 0, margin, 0),
+        Side::Left => (margin, 0, margin, margin),
+        Side::Right => (margin, margin, margin, 0),
+        Side::Top => (margin, margin, 0, margin),
+        Side::Bottom => (0, margin, margin, margin),
     };
     layer.set_margin(top, right, bottom, left);
     layer.set_keyboard_interactivity(KeyboardInteractivity::None);
@@ -375,6 +391,7 @@ impl Sidepanels {
                 {
                     config.active_profile = Some(name.to_owned());
                 }
+                config.filter_stack_rows(stack_panels_enabled());
                 match config.validate() {
                     Ok(()) => self.apply_config(config, qh),
                     Err(errors) => eprintln!(
@@ -666,10 +683,11 @@ impl Sidepanels {
             self.switch_layout(qh, &name);
             return;
         }
+        let last_focused = self.last_focused;
         let result = self
             .surfaces
             .get(index)
-            .map(|surface| surface.panel.run_action(action));
+            .map(|surface| surface.panel.run_action(action, last_focused));
         match result {
             Some(Ok(())) => {
                 if action.is_niri()

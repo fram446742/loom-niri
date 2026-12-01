@@ -14,22 +14,29 @@ use crate::window_rules::resolve_auto_add_side;
 use crate::{Ctx, NiriClient};
 
 pub fn listen(mut ctx: Ctx<Socket>) -> Result<()> {
-    let _ = ctx.socket.send(Request::EventStream)?;
-    let mut read_event = ctx.socket.read_events();
-    println!("loom-sidepanels-stack: Listening for window events...");
+    // Reconnect instead of exiting when niri drops the event stream (config
+    // reload, compositor hiccup): a dead listener silently stops strut sync
+    // and auto-add until the next logout.
+    loop {
+        let _ = ctx.socket.send(Request::EventStream)?;
+        let mut read_event = ctx.socket.read_events();
+        println!("loom-sidepanels-stack: Listening for window events...");
 
-    while let Ok(event) = read_event() {
-        match event {
-            Event::WindowClosed { id } => handle_close_event(id)?,
-            Event::WindowFocusChanged { .. } => handle_focus_change()?,
-            Event::WorkspaceActivated { id, focused: true } => handle_workspace_focus(id)?,
-            Event::WindowOpenedOrChanged { window } => handle_new_window(&window)?,
-            Event::WindowLayoutsChanged { changes } => handle_window_layouts_changed(changes)?,
-            _ => {}
+        while let Ok(event) = read_event() {
+            match event {
+                Event::WindowClosed { id } => handle_close_event(id)?,
+                Event::WindowFocusChanged { .. } => handle_focus_change()?,
+                Event::WorkspaceActivated { id, focused: true } => handle_workspace_focus(id)?,
+                Event::WindowOpenedOrChanged { window } => handle_new_window(&window)?,
+                Event::WindowLayoutsChanged { changes } => handle_window_layouts_changed(changes)?,
+                _ => {}
+            }
         }
-    }
 
-    Ok(())
+        eprintln!("loom-sidepanels-stack: niri event stream ended; reconnecting");
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        ctx.socket = connect()?;
+    }
 }
 
 fn get_ctx() -> Result<(Ctx<Socket>, LockFile)> {
@@ -117,6 +124,9 @@ pub fn process_workspace_focus<C: NiriClient>(ctx: &mut Ctx<C>, ws_id: u64) -> R
             .collect();
         move_to(ctx, to_move, ws_id)?;
     }
+    // Reorder against the new workspace: non-sticky panel windows are no
+    // longer visible, so managed struts release their reserved space.
+    reorder(ctx)?;
     Ok(())
 }
 

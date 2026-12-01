@@ -1,4 +1,4 @@
-use anyhow::{Context, Result};
+use anyhow::Result;
 use niri_ipc::Action;
 
 use crate::Ctx;
@@ -9,11 +9,7 @@ use crate::state::save_state;
 /// Close the focused window. If it's currently tracked on either panel,
 /// drop it from that panel's state. Side is inferred from state.
 pub fn close<C: NiriClient>(ctx: &mut Ctx<C>) -> Result<()> {
-    let windows = ctx.socket.get_windows()?;
-    let focused = windows
-        .iter()
-        .find(|w| w.is_focused)
-        .context("No window focused")?;
+    let focused = ctx.target_window()?;
 
     let mut dirty = false;
     for side in crate::config::Side::ALL {

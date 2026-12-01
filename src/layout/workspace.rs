@@ -2425,7 +2425,7 @@ impl<W: LayoutElement> Workspace<W> {
                         let (next_to_tile, render_pos, _visible) = self
                             .scrolling
                             .tiles_with_render_positions()
-                            .find(|(tile, _, _)| tile.window().id() == next_to)
+                            .find(|(tile, _, _)| tile.has_window(next_to))
                             .unwrap();
 
                         // Position the new tile in the center above the next_to tile. Think a

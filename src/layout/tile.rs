@@ -1413,6 +1413,7 @@ impl<W: LayoutElement> Tile<W> {
 
             let new_window = self.window.focused_window_mut();
             new_window.request_size(current_size, current_mode, false, None);
+            self.sizing_mode = self.window.focused_window().sizing_mode();
 
             true
         } else {
@@ -1429,8 +1430,9 @@ impl<W: LayoutElement> Tile<W> {
 
         let new_window = self.window.focused_window_mut();
         new_window.request_size(current_size, current_mode, false, None);
+        self.sizing_mode = self.window.focused_window().sizing_mode();
 
-        new_window
+        self.window.focused_window()
     }
 
     /// Focuses the previous tab, or does nothing when this tile is not a group.
@@ -1442,8 +1444,9 @@ impl<W: LayoutElement> Tile<W> {
 
         let new_window = self.window.focused_window_mut();
         new_window.request_size(current_size, current_mode, false, None);
+        self.sizing_mode = self.window.focused_window().sizing_mode();
 
-        new_window
+        self.window.focused_window()
     }
 
     /// Turns this tile into a group of one, or leaves it alone if it already is one.
@@ -1480,6 +1483,7 @@ impl<W: LayoutElement> Tile<W> {
         self.window
             .focused_window_mut()
             .request_size(current_size, current_mode, false, None);
+        self.sizing_mode = self.window.focused_window().sizing_mode();
 
         out
     }
@@ -1514,6 +1518,7 @@ impl<W: LayoutElement> Tile<W> {
         self.window
             .focused_window_mut()
             .request_size(current_size, current_mode, false, None);
+        self.sizing_mode = self.window.focused_window().sizing_mode();
 
         out
     }

@@ -1985,6 +1985,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
         column.activate_window(window);
         self.data[column_idx].update(column);
         self.activate_column(column_idx);
+        self.clear_stale_view_offset_to_restore();
 
         true
     }
@@ -2015,6 +2016,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
         column.activate_window(window);
         self.data[column_idx].update(column);
         self.activate_column_from_grid(column_idx, previous_idx, previous_view_pos);
+        self.clear_stale_view_offset_to_restore();
 
         true
     }
@@ -2060,6 +2062,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
         let column = &mut self.columns[column_idx];
         column.activate_window(window);
         self.data[column_idx].update(column);
+        self.clear_stale_view_offset_to_restore();
         true
     }
 
@@ -2239,6 +2242,24 @@ impl<W: LayoutElement> ScrollingSpace<W> {
                 idx,
                 self.options.animations.window_movement.anim,
             );
+        }
+    }
+
+    /// Drops the saved unfullscreen view offset when the active column is not fullscreen or
+    /// maximized in either its committed or pending mode.
+    ///
+    /// Tile-level sizing-mode syncs (tab switches, detaches) can clear the column's mode without
+    /// going through the commit path in `update_window` that consumes this offset, so the offset
+    /// must not outlive the state it was saved for.
+    fn clear_stale_view_offset_to_restore(&mut self) {
+        let Some(col) = self.columns.get(self.active_column_idx) else {
+            return;
+        };
+        if self.view_offset_to_restore.is_some()
+            && col.sizing_mode().is_normal()
+            && col.pending_sizing_mode().is_normal()
+        {
+            self.view_offset_to_restore = None;
         }
     }
 
@@ -2620,6 +2641,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
         column.update_tile_sizes(false);
         column.data[tile_idx].update(&column.tiles[tile_idx]);
         self.data[col_idx].update(column);
+        self.clear_stale_view_offset_to_restore();
 
         Some((window, false))
     }
@@ -2814,6 +2836,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
         // moving the active column without focus across a minimized window). Activation must stay
         // on a visible column whenever one exists.
         self.ensure_active_column_interactive();
+        self.clear_stale_view_offset_to_restore();
     }
 
     /// Minimizes or restores a window.

@@ -1057,7 +1057,16 @@ impl Op {
                     ActivateWindow::default(),
                 );
             }
-            Op::AddWindowWithDefaultWidth { params } => {
+            Op::AddWindowWithDefaultWidth { mut params } => {
+                if layout.has_window(&params.id) {
+                    return;
+                }
+                if let Some(parent_id) = params.parent_id
+                    && parent_id_causes_loop(layout, params.id, parent_id)
+                {
+                    params.parent_id = None;
+                }
+
                 let is_floating = params.is_floating;
                 let width = layout
                     .active_workspace()

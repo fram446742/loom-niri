@@ -236,3 +236,29 @@ functional for scripts.
   and its `clipboard-text`/`clipboard-copy` respond.
 - `loom-niri-git` was upgraded to `r4029.g3ace3fc-1` during the pass by an unrelated
   `paru` run; that build does not contain the uncommitted `HIDE_SEAT_FROM` change.
+
+## Post-restart verification — 2026-12-01
+
+The session was restarted at 08:12 on the rebuilt release binary, so the code default is
+now the running one:
+
+| Item | Observed |
+|---|---|
+| Compositor | pid 6583, `/var/tmp/loom-release-target/release/loom-niri --session`, `niri 26.4.0+loom.1 (50ebc67)`, sha256 `17d64aa2…` |
+| Socket | `/run/user/1000/loom-niri.wayland-1.6583.sock` (single compositor, uptime 1:24 at check) |
+| Xwayland satellite | one process, `xwayland-satellite` pid 6670; `xwayland-satellite.service` disabled |
+| Sidepanels | `loom-sidepanels` pid 6675 and `loom-sidepanels-stack listen` pid 6688 running |
+
+Clipboard re-verified after the restart with the same GTK4 probe (Wayland and
+`GDK_BACKEND=x11` clients, text and primary):
+
+```
+Wayland -> X11: formats text/plain;charset=utf-8 + text/plain, text and primary match
+X11 -> Wayland: formats include TIMESTAMP UTF8_STRING COMPOUND_TEXT TEXT STRING,
+                text/plain;charset=utf-8, text/plain; text and primary match
+```
+
+History capture also survived the restart: Vicinae `clipboard.db` has the two test
+copies at 08:14:37 and 08:14:45, and `noctalia msg clipboard-text` returns the latest
+copy. The limitation above about the uncommitted default no longer applies; it is in
+`50ebc672` and running.

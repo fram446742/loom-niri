@@ -14461,6 +14461,30 @@ fn grouped_tab_with_border_stays_within_the_working_area() {
 }
 
 #[test]
+fn fullscreen_group_tab_mode_stays_in_sync_across_workspace_and_tab_ops() {
+    // Randomized CI case: a fullscreened grouped tab desynced the tile's cached sizing mode from
+    // the focused window's committed mode.
+    let mut first = TestWindowParams::new(3);
+    first.bbox = Rectangle::from_size(Size::from((1, 1)));
+
+    let mut second = TestWindowParams::new(2);
+    second.bbox = Rectangle::from_size(Size::from((1, 1)));
+
+    check_ops([
+        Op::AddWindow { params: first },
+        Op::AddOutput(1),
+        Op::ToggleGroup,
+        Op::FullscreenWindow(3),
+        Op::AddWindow { params: second },
+        Op::FocusWorkspace(2),
+        Op::FocusWorkspaceUp,
+        Op::FocusNextTab,
+        Op::Communicate(2),
+        Op::ConsumeOrExpelWindowLeft { id: None },
+    ]);
+}
+
+#[test]
 fn consuming_a_tab_out_of_a_group_refreshes_the_source_tile() {
     // Randomized CI case: consuming a tab out of a group left the tile's cached data and the
     // remaining window's size request behind.

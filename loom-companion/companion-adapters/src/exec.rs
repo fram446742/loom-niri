@@ -7,7 +7,8 @@
 
 use std::collections::BTreeMap;
 use std::io::Read;
-use std::process::{Command, Stdio};
+use std::os::unix::process::CommandExt;
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -125,6 +126,10 @@ pub fn run_command(command: &str, timeout_ms: u64, envs: &[(String, String)]) ->
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
+        // Own process group, so a timeout can kill the whole tree. `sh -c 'sleep 10'` may fork
+        // the sleep instead of exec'ing it; killing only the shell would leave the sleep holding
+        // the pipes open and block the readers below for the full command duration.
+        .process_group(0)
         .spawn()
     {
         Ok(child) => child,
@@ -152,12 +157,12 @@ pub fn run_command(command: &str, timeout_ms: u64, envs: &[(String, String)]) ->
             Ok(Some(status)) => break Some(status),
             Ok(None) if started.elapsed() >= timeout => {
                 timed_out = true;
-                let _ = child.kill();
+                kill_command_tree(&mut child);
                 break child.wait().ok();
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(5)),
             Err(_) => {
-                let _ = child.kill();
+                kill_command_tree(&mut child);
                 break child.wait().ok();
             }
         }
@@ -182,6 +187,22 @@ fn read_pipe(pipe: Option<impl Read>) -> String {
     let mut bytes = Vec::new();
     let _ = pipe.read_to_end(&mut bytes);
     String::from_utf8_lossy(&bytes).into_owned()
+}
+
+/// Kills the command and every process it spawned.
+///
+/// The shell leads its own process group (see the spawn above), so a negative pid reaches
+/// grandchildren that would otherwise outlive the shell and keep the stdout/stderr pipes open.
+fn kill_command_tree(child: &mut Child) {
+    let pgid = child.id() as libc::pid_t;
+
+    // SAFETY: `kill` is async-signal-safe and the child is the leader of its own process group.
+    unsafe {
+        libc::kill(-pgid, libc::SIGKILL);
+    }
+
+    // Covers the case where the group leader changed its own group before we got here.
+    let _ = child.kill();
 }
 
 /// Bounded concurrency for one adapter's command executions.
@@ -291,6 +312,59 @@ mod tests {
             "the command must be killed, not exit"
         );
         assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    /// Reads a process' state from /proc, or None when it no longer exists (or /proc is absent).
+    fn process_state(pid: i32) -> Option<char> {
+        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+        let state = stat.rsplit_once(')')?.1.trim_start().chars().next()?;
+        Some(state)
+    }
+
+    #[test]
+    fn timeout_kills_the_whole_process_tree() {
+        let pid_file = std::env::temp_dir().join(format!(
+            "companion-timeout-tree-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+
+        // The background sleep inherits the stdout/stderr pipes, so a timeout that only kills
+        // the shell would block for the full ten seconds.
+        let command = format!("sleep 10 & echo $! > {}; wait", pid_file.display());
+        let started = Instant::now();
+        let outcome = run_command(&command, 300, &[]);
+        assert!(outcome.timed_out);
+        assert!(!outcome.success);
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "timed out but returned after {:?}",
+            started.elapsed()
+        );
+
+        let pid: i32 = std::fs::read_to_string(&pid_file)
+            .expect("the shell must have written the background pid")
+            .trim()
+            .parse()
+            .expect("the pid file must contain a pid");
+        let _ = std::fs::remove_file(&pid_file);
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            match process_state(pid) {
+                Some(state) if state != 'Z' => {
+                    assert!(
+                        Instant::now() < deadline,
+                        "background process {pid} survived the timeout kill (state {state})"
+                    );
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                _ => break,
+            }
+        }
     }
 
     #[test]

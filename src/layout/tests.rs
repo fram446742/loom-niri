@@ -14438,6 +14438,27 @@ fn grouped_tab_with_border_stays_within_the_working_area() {
 }
 
 #[test]
+fn consuming_a_tab_out_of_a_group_refreshes_the_source_tile() {
+    // Randomized CI case: consuming a tab out of a group left the tile's cached data and the
+    // remaining window's size request behind.
+    let mut floating = TestWindowParams::new(1);
+    floating.is_floating = true;
+    floating.bbox = Rectangle::from_size(Size::from((1, 1)));
+
+    let mut second = TestWindowParams::new(2);
+    second.bbox = Rectangle::from_size(Size::from((1, 2)));
+
+    check_ops([
+        Op::AddOutput(1),
+        Op::AddWindow { params: floating },
+        Op::ToggleWindowFloating { id: None },
+        Op::ToggleGroup,
+        Op::AddWindowWithDefaultWidth { params: second },
+        Op::ConsumeOrExpelWindowRight { id: None },
+    ]);
+}
+
+#[test]
 fn fullscreen_and_maximize_accept_a_background_tab() {
     let mut layout = grouped_two_window_layout();
 

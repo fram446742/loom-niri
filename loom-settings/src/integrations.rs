@@ -567,10 +567,11 @@ pub fn compositor_status(runner: &dyn CommandRunner) -> CompositorStatus {
     status
 }
 
-/// Reloads niri's config through the compositor (`niri msg action reload-config`).
+/// Reloads the compositor's config through `msg action load-config-file`
+/// (the action is not called `reload-config`).
 pub fn reload_config(runner: &dyn CommandRunner) -> Result<(), IntegrationError> {
     let program = niri_program();
-    let result = runner.run(&program, &["msg", "action", "reload-config"]);
+    let result = runner.run(&program, &["msg", "action", "load-config-file"]);
     ensure_success(&result, Tool::Monitor)
 }
 
@@ -751,10 +752,26 @@ pub fn doctor_report(runner: &dyn CommandRunner) -> Result<String, IntegrationEr
 }
 
 fn niri_program() -> String {
-    std::env::var("LOOM_SETTINGS_NIRI")
+    let explicit = std::env::var("LOOM_SETTINGS_NIRI")
         .ok()
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| "niri".to_owned())
+        .filter(|value| !value.is_empty());
+    pick_niri_program(explicit.as_deref(), on_path)
+}
+
+/// The client used for IPC: the explicit override, otherwise the Loom client
+/// when installed. The upstream `niri` client cannot read the HDR output
+/// fields nor set HDR, so it must not win just because it is on PATH.
+fn pick_niri_program(explicit: Option<&str>, exists: impl Fn(&str) -> bool) -> String {
+    match explicit {
+        Some(explicit) => explicit.to_owned(),
+        None if exists("loom-niri") => "loom-niri".to_owned(),
+        None => "niri".to_owned(),
+    }
+}
+
+fn on_path(name: &str) -> bool {
+    std::env::var_os("PATH")
+        .is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(name).is_file()))
 }
 
 fn niri_json(runner: &dyn CommandRunner, args: &[&str]) -> Result<Value, IntegrationError> {
@@ -1112,6 +1129,24 @@ pub fn wallpaper_scenes(runner: &dyn CommandRunner) -> Result<Vec<String>, Integ
 
 pub fn wallpaper_use(runner: &dyn CommandRunner, name: &str) -> Result<Value, IntegrationError> {
     tool_json(runner, Tool::Wallpaper, &["scene", "use", name])
+}
+
+/// Clears the active scene so `loom-wallpaper apply` renders nothing.
+pub fn wallpaper_disable(runner: &dyn CommandRunner) -> Result<Value, IntegrationError> {
+    tool_json(runner, Tool::Wallpaper, &["scene", "disable"])
+}
+
+/// Removes one image (`default` or a workspace override) from a scene.
+pub fn wallpaper_unset(
+    runner: &dyn CommandRunner,
+    scene: &str,
+    workspace: &str,
+) -> Result<Value, IntegrationError> {
+    tool_json(
+        runner,
+        Tool::Wallpaper,
+        &["scene", "unset", scene, workspace],
+    )
 }
 
 fn wallpaper_plan(value: Value) -> Result<WallpaperPlan, IntegrationError> {
@@ -3688,6 +3723,47 @@ mod tests {
     }
 
     #[test]
+    fn wallpaper_disable_and_unset_reach_the_cli() {
+        let runner = ScriptedRunner::new()
+            .on(
+                "loom-wallpaper",
+                &["scene", "disable"],
+                result(
+                    "loom-wallpaper",
+                    &["scene", "disable"],
+                    &serde_json::json!({ "active": null }),
+                ),
+            )
+            .on(
+                "loom-wallpaper",
+                &["scene", "unset", "night", "1"],
+                result(
+                    "loom-wallpaper",
+                    &["scene", "unset", "night", "1"],
+                    &serde_json::json!({ "scene": "night", "workspace": "1", "removed": true }),
+                ),
+            );
+        assert!(
+            wallpaper_disable(&runner)
+                .unwrap()
+                .get("active")
+                .unwrap()
+                .is_null()
+        );
+        assert_eq!(
+            wallpaper_unset(&runner, "night", "1").unwrap()["removed"],
+            true
+        );
+        assert_eq!(
+            runner.calls(),
+            vec![
+                "loom-wallpaper scene disable",
+                "loom-wallpaper scene unset night 1"
+            ]
+        );
+    }
+
+    #[test]
     fn parses_audio_status_sinks_and_rules() {
         let runner = reference_runner();
         let status = audio_status(&runner).unwrap();
@@ -3906,11 +3982,12 @@ mod tests {
 
     #[test]
     fn parses_hdr_outputs_and_maps_the_runtime_command() {
+        let niri = niri_program();
         let runner = ScriptedRunner::new().on(
-            "niri",
+            &niri,
             &["msg", "--json", "outputs"],
             CommandResult::output(
-                "niri",
+                niri.as_str(),
                 vec!["msg", "--json", "outputs"],
                 0,
                 r#"{"DP-1":{"hdr_supported":true,"hdr_enabled":true,"hdr_active":false,"hdr_mode":"auto"}}"#,
@@ -3926,10 +4003,10 @@ mod tests {
         assert_eq!(outputs[0].mode, "auto");
 
         let runner = ScriptedRunner::new().on(
-            "niri",
+            &niri,
             &["msg", "output", "DP-1", "hdr", "on"],
             CommandResult::output(
-                "niri",
+                niri.as_str(),
                 vec!["msg", "output", "DP-1", "hdr", "on"],
                 0,
                 "{\"Ok\":\"Handled\"}",
@@ -3938,6 +4015,13 @@ mod tests {
         );
         display_hdr_set(&runner, "DP-1", "on").unwrap();
         assert!(display_hdr_set(&runner, "DP-1", "sometimes").is_err());
+    }
+
+    #[test]
+    fn ipc_client_prefers_an_installed_loom() {
+        assert_eq!(pick_niri_program(None, |_| true), "loom-niri");
+        assert_eq!(pick_niri_program(None, |_| false), "niri");
+        assert_eq!(pick_niri_program(Some("/opt/niri"), |_| true), "/opt/niri");
     }
 
     #[test]
@@ -4080,38 +4164,45 @@ mod tests {
     }
 
     fn niri_runner() -> ScriptedRunner {
+        let niri = niri_program();
         ScriptedRunner::new()
             .on(
-                "niri",
+                &niri,
                 &["msg", "--json", "version"],
                 result(
-                    "niri",
+                    &niri,
                     &["msg", "--json", "version"],
                     &fixture("niri-version.json"),
                 ),
             )
             .on(
-                "niri",
+                &niri,
                 &["msg", "--json", "capabilities"],
                 result(
-                    "niri",
+                    &niri,
                     &["msg", "--json", "capabilities"],
                     &fixture("niri-capabilities.json"),
                 ),
             )
             .on(
-                "niri",
+                &niri,
                 &["msg", "--json", "outputs"],
                 result(
-                    "niri",
+                    &niri,
                     &["msg", "--json", "outputs"],
                     &fixture("niri-outputs.json"),
                 ),
             )
             .on(
-                "niri",
-                &["msg", "action", "reload-config"],
-                CommandResult::output("niri", ["msg", "action", "reload-config"], 0, "", ""),
+                &niri,
+                &["msg", "action", "load-config-file"],
+                CommandResult::output(
+                    niri.as_str(),
+                    ["msg", "action", "load-config-file"],
+                    0,
+                    "",
+                    "",
+                ),
             )
     }
 
@@ -4149,16 +4240,23 @@ mod tests {
 
     #[test]
     fn reload_config_posts_the_compositor_action() {
+        let niri = niri_program();
         let runner = ScriptedRunner::new().on(
-            "niri",
-            &["msg", "action", "reload-config"],
-            CommandResult::output("niri", ["msg", "action", "reload-config"], 0, "", ""),
+            &niri,
+            &["msg", "action", "load-config-file"],
+            CommandResult::output(
+                niri.as_str(),
+                ["msg", "action", "load-config-file"],
+                0,
+                "",
+                "",
+            ),
         );
         reload_config(&runner).unwrap();
         assert!(
             runner
                 .calls()
-                .contains(&"niri msg action reload-config".to_owned())
+                .contains(&format!("{niri} msg action load-config-file"))
         );
         assert!(reload_config(&ScriptedRunner::new()).is_err());
     }
@@ -4440,6 +4538,7 @@ mod tests {
 
     #[test]
     fn overview_status_counts_companions_without_failing() {
+        let niri = niri_program();
         let runner = reference_runner()
             .on(
                 "loom-session",
@@ -4451,10 +4550,10 @@ mod tests {
                 ),
             )
             .on(
-                "niri",
+                &niri,
                 &["msg", "--json", "version"],
                 result(
-                    "niri",
+                    &niri,
                     &["msg", "--json", "version"],
                     &fixture("niri-version.json"),
                 ),

@@ -11,7 +11,9 @@ fn usage() -> &'static str {
     "loom-wallpaper [--socket PATH] [--backend=auto|native|command] <command>\n\n\
      Commands:\n\
        scene set <scene> <workspace|default> <image>\n\
+       scene unset <scene> <workspace|default>  Remove an image from a scene\n\
        scene use <scene>             Make a scene the global active one\n\
+       scene disable                 Clear the active scene (apply nothing)\n\
        scene session <session> <scene>  Bind a scene to a session name\n\
        scene list\n\
        scene show <scene>\n\
@@ -92,9 +94,13 @@ fn run_cli() -> Result<(), String> {
         .unwrap_or_else(state_path);
     let mut store = Store::load(&state).map_err(|err| format!("cannot load state: {err}"))?;
     let socket = || {
-        socket
-            .clone()
-            .ok_or_else(|| "NIRI_SOCKET is not set; run inside niri or pass --socket".to_owned())
+        match socket.clone() {
+            Some(path) => Ok(path),
+            // A disabled store applies nothing, so a GUI-launched detached
+            // `apply` must work even when $NIRI_SOCKET was not inherited.
+            None if store.scene_for_session(session.as_deref()).is_none() => Ok(PathBuf::new()),
+            None => Err("NIRI_SOCKET is not set; run inside niri or pass --socket".to_owned()),
+        }
     };
 
     match command.as_str() {
@@ -139,6 +145,37 @@ fn run_cli() -> Result<(), String> {
                         .save(&state)
                         .map_err(|err| format!("cannot save state: {err}"))?;
                     println!("{}", serde_json::json!({ "active": name }));
+                }
+                "disable" => {
+                    store.active = None;
+                    store
+                        .save(&state)
+                        .map_err(|err| format!("cannot save state: {err}"))?;
+                    println!("{}", serde_json::json!({ "active": null }));
+                }
+                "unset" => {
+                    let name = args
+                        .get(2)
+                        .ok_or_else(|| "scene unset needs a scene name".to_owned())?;
+                    let key = args
+                        .get(3)
+                        .ok_or_else(|| "scene unset needs `<workspace|default>`".to_owned())?;
+                    let scene = store
+                        .scenes
+                        .get_mut(name)
+                        .ok_or_else(|| format!("unknown scene `{name}`"))?;
+                    if key == "default" {
+                        scene.default = None;
+                    } else {
+                        scene.wallpapers.remove(key);
+                    }
+                    store
+                        .save(&state)
+                        .map_err(|err| format!("cannot save state: {err}"))?;
+                    println!(
+                        "{}",
+                        serde_json::json!({ "scene": name, "workspace": key, "removed": true })
+                    );
                 }
                 "session" => {
                     let session = args
@@ -215,7 +252,7 @@ fn run_cli() -> Result<(), String> {
         }
         "apply" => {
             let requested = requested_backend(backend)?;
-            let scene = active_scene(&store, session.as_deref())?;
+            let scene = active_scene(&store, session.as_deref());
             let socket = socket()?;
             if dry_run {
                 if requested == Backend::Command {
@@ -264,7 +301,7 @@ fn run_cli() -> Result<(), String> {
                 "loom-wallpaper: native apply keeps running to stay on screen; \
                  use `watch` to follow workspaces"
             );
-            match native::run(&scene, Some(&socket), Mode::Apply) {
+            match native::run(&scene, None, session.as_deref(), Some(&socket), Mode::Apply) {
                 Ok(()) => Ok(()),
                 Err(native::NativeError::Unsupported(reason)) if requested == Backend::Auto => {
                     eprintln!("loom-wallpaper: {reason}; using the command backend");
@@ -283,7 +320,7 @@ fn run_cli() -> Result<(), String> {
         }
         "watch" => {
             let requested = requested_backend(backend)?;
-            let scene = active_scene(&store, session.as_deref())?;
+            let scene = active_scene(&store, session.as_deref());
             let socket = socket()?;
             if dry_run {
                 print_plan(
@@ -320,7 +357,13 @@ fn run_cli() -> Result<(), String> {
                     ) {
                         eprintln!("loom-wallpaper: {err}; continuing with the scene default");
                     }
-                    match native::run(&scene, Some(&socket), Mode::Watch) {
+                    match native::run(
+                        &scene,
+                        Some(&state),
+                        session.as_deref(),
+                        Some(&socket),
+                        Mode::Watch,
+                    ) {
                         Ok(()) => Ok(()),
                         Err(native::NativeError::Unsupported(reason))
                             if requested == Backend::Auto =>
@@ -383,11 +426,13 @@ fn session_store(store: &Store, session: Option<&str>) -> Store {
     copy
 }
 
-fn active_scene(store: &Store, session: Option<&str>) -> Result<Scene, String> {
+fn active_scene(store: &Store, session: Option<&str>) -> Scene {
+    // A disabled store (no active scene) applies nothing; the native backend
+    // draws its fallback colour instead of failing.
     store
         .scene_for_session(session)
         .cloned()
-        .ok_or_else(|| "no active scene; use `scene use <name>` first".to_owned())
+        .unwrap_or_default()
 }
 
 fn print_plan(

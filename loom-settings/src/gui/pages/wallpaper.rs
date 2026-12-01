@@ -97,6 +97,31 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         {
             let app = app.clone();
             scenes_group.add(&widgets::button_row(
+                "Disable wallpaper",
+                "Clear the active scene so Apply renders no image.",
+                "Disable",
+                false,
+                move || {
+                    let app = app.clone();
+                    app.clone().confirm(
+                        "Disable the wallpaper scene?",
+                        "loom-wallpaper will have no active scene; Apply renders the fallback colour.",
+                        "Disable",
+                        move || match integrations::wallpaper_disable(app.runner.as_ref()) {
+                            Ok(value) => app.toast(format!(
+                                "Wallpaper disabled: {}",
+                                format::pretty(&value)
+                            )),
+                            Err(err) => app.report("Disable failed", &err.to_string()),
+                        },
+                    );
+                },
+            ));
+        }
+
+        {
+            let app = app.clone();
+            scenes_group.add(&widgets::button_row(
                 "Preview apply",
                 "Run `loom-wallpaper apply --dry-run` for the active scene.",
                 "Preview",
@@ -146,14 +171,26 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     match status {
         Ok(status) if !status.scenes.is_empty() => {
             for scene in &status.scenes {
-                bindings.add(&widgets::info_row(
-                    &scene.name,
-                    &format!("default {}", scene.default.as_deref().unwrap_or("(none)")),
-                ));
+                if let Some(default) = &scene.default {
+                    let app = app.clone();
+                    let (name, image) = (scene.name.clone(), default.clone());
+                    bindings.add(&widgets::button_row(
+                        &format!("{} · default", name),
+                        &image,
+                        "Remove",
+                        false,
+                        move || remove_wallpaper(&app, &name, "default"),
+                    ));
+                }
                 for workspace in &scene.workspaces {
-                    bindings.add(&widgets::info_row(
-                        &format!("{} · workspace {workspace}", scene.name),
+                    let app = app.clone();
+                    let (name, key) = (scene.name.clone(), workspace.clone());
+                    bindings.add(&widgets::button_row(
+                        &format!("{} · workspace {key}", name),
                         "workspace-specific image",
+                        "Remove",
+                        false,
+                        move || remove_wallpaper(&app, &name, &key),
                     ));
                 }
             }
@@ -168,8 +205,18 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     page.add(&app.json_editor(
         &integrations::wallpaper_state_path(),
         "Scenes JSON",
-        "Scenes, per-workspace images and session selections. Save then choose Apply to start the backend.",
+        "Scenes, per-workspace images and session selections. An empty document is saved as `{}` (no scenes). Save then choose Apply to start the backend.",
     ));
 
     page.upcast()
+}
+
+fn remove_wallpaper(app: &Rc<App>, scene: &str, workspace: &str) {
+    match integrations::wallpaper_unset(app.runner.as_ref(), scene, workspace) {
+        Ok(value) => app.toast(format!(
+            "Removed {workspace} from `{scene}`: {}",
+            format::pretty(&value)
+        )),
+        Err(err) => app.report("Remove wallpaper failed", &err.to_string()),
+    }
 }

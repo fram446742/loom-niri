@@ -81,6 +81,9 @@ pub fn state_path() -> PathBuf {
 impl Store {
     pub fn load(path: &Path) -> std::io::Result<Self> {
         match std::fs::read(path) {
+            // An empty file means "no scenes": it is what an editor leaves
+            // behind after everything is removed.
+            Ok(bytes) if bytes.iter().all(u8::is_ascii_whitespace) => Ok(Self::default()),
             Ok(bytes) => serde_json::from_slice(&bytes)
                 .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err)),
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
@@ -120,7 +123,10 @@ impl Store {
             .and_then(|session| self.session_scenes.get(session))
             .map(String::as_str)
             .filter(|name| self.scenes.contains_key(*name))
-            .or(self.active.as_deref())
+            .or(self
+                .active
+                .as_deref()
+                .filter(|name| self.scenes.contains_key(*name)))
     }
 
     /// Binds a session name to a scene.
@@ -450,9 +456,10 @@ pub fn workspace_plan(
     socket: &Path,
     store: &Store,
 ) -> Result<BTreeMap<String, Option<String>>, String> {
-    let scene = store
-        .active_scene()
-        .ok_or_else(|| "no active scene; use `scene use <name>` first".to_owned())?;
+    // No active scene means "wallpaper disabled": no images, no niri query.
+    let Some(scene) = store.active_scene() else {
+        return Ok(BTreeMap::new());
+    };
     let workspaces = match send(socket, Request::Workspaces)? {
         Response::Workspaces(workspaces) => workspaces,
         other => return Err(format!("unexpected niri response: {other:?}")),
@@ -523,9 +530,9 @@ pub(crate) fn send(socket: &Path, request: Request) -> Result<Response, String> 
 
 /// Applies the active scene once to the currently focused workspace.
 pub fn apply_once(socket: &Path, store: &Store, dry_run: bool) -> Result<Option<String>, String> {
-    let scene = store
-        .active_scene()
-        .ok_or_else(|| "no active scene; use `scene use <name>` first".to_owned())?;
+    let Some(scene) = store.active_scene() else {
+        return Ok(None);
+    };
     let workspaces = match send(socket, Request::Workspaces)? {
         Response::Workspaces(workspaces) => workspaces,
         other => return Err(format!("unexpected niri response: {other:?}")),
@@ -553,9 +560,11 @@ pub fn watch(
 ) -> Result<usize, String> {
     use niri_ipc::socket::Socket;
 
-    let scene = store
-        .active_scene()
-        .ok_or_else(|| "no active scene; use `scene use <name>` first".to_owned())?;
+    // A disabled store has nothing to follow; the next `apply` renders the
+    // fallback colour.
+    let Some(scene) = store.active_scene() else {
+        return Ok(0);
+    };
     let mut stream = Socket::connect_to(socket_path)
         .map_err(|err| format!("cannot connect to niri IPC: {err}"))?;
     match stream
@@ -968,6 +977,36 @@ mod tests {
         // A missing file is an empty store, not an error.
         let missing = Store::load(&dir.join("absent.json")).unwrap();
         assert!(missing.scenes.is_empty());
+    }
+
+    #[test]
+    fn store_load_treats_an_empty_file_as_no_scenes() {
+        let dir = temp_dir("emptystore");
+        for (name, bytes) in [("blank", ""), ("whitespace", " \n\t\n")] {
+            let path = dir.join(format!("{name}.json"));
+            std::fs::write(&path, bytes).unwrap();
+            let store = Store::load(&path).unwrap();
+            assert!(store.scenes.is_empty(), "{name}");
+            assert!(store.active.is_none(), "{name}");
+        }
+    }
+
+    #[test]
+    fn disabled_store_plans_and_applies_nothing() {
+        // A missing/disabled active scene must not need a compositor socket.
+        let socket = Path::new("/nonexistent/loom-wallpaper.sock");
+        let store = Store::default();
+        assert!(workspace_plan(socket, &store).unwrap().is_empty());
+        assert_eq!(apply_once(socket, &store, true).unwrap(), None);
+        assert_eq!(
+            watch(socket, &store, "swaybg -i {image}", false).unwrap(),
+            0
+        );
+
+        // The historical `"active": "none"` sentinel disables the wallpaper too.
+        let none: Store = serde_json::from_str(r#"{"active": "none"}"#).unwrap();
+        assert_eq!(none.scene_name_for_session(None), None);
+        assert!(workspace_plan(socket, &none).unwrap().is_empty());
     }
 
     #[test]

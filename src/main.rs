@@ -378,20 +378,47 @@ fn import_environment() {
 }
 
 fn env_config_path() -> Option<PathBuf> {
-    env::var_os(identity::current().config_env)
-        .filter(|x| !x.is_empty())
-        .map(PathBuf::from)
+    let identity = identity::current();
+    identity.config_envs().into_iter().find_map(|name| {
+        env::var_os(name)
+            .filter(|x| !x.is_empty())
+            .map(PathBuf::from)
+    })
 }
 
+fn project_config_path(project: &str) -> Option<PathBuf> {
+    Some(
+        ProjectDirs::from("", "", project)?
+            .config_dir()
+            .join("config.kdl"),
+    )
+}
+
+/// The user config to load and watch.
+///
+/// A Loom session loads `$XDG_CONFIG_HOME/loom-niri/config.kdl`. When that file
+/// does not exist yet but the niri-compatible one does, the niri config is used
+/// so settings from an existing niri install keep loading (matching
+/// `loom-settings`). Missing files still go to the Loom path, so a fresh Loom
+/// install never writes a niri config.
 fn default_config_path() -> Option<PathBuf> {
-    let Some(dirs) = ProjectDirs::from("", "", identity::current().project) else {
+    let identity = identity::current();
+    let Some(own) = project_config_path(identity.project) else {
         warn!("error retrieving home directory");
         return None;
     };
+    if identity.project == identity::NIRI.project {
+        return Some(own);
+    }
+    let compat = project_config_path(identity::NIRI.project);
+    Some(pick_user_config(own, compat))
+}
 
-    let mut path = dirs.config_dir().to_owned();
-    path.push("config.kdl");
-    Some(path)
+fn pick_user_config(own: PathBuf, compat: Option<PathBuf>) -> PathBuf {
+    match compat {
+        Some(compat) if !own.exists() && compat.exists() => compat,
+        _ => own,
+    }
 }
 
 fn system_config_path() -> PathBuf {
@@ -485,7 +512,7 @@ impl Drop for ShutdownTracy {
 
 #[cfg(test)]
 mod config_path_tests {
-    use super::resolve_explicit_config;
+    use super::{pick_user_config, resolve_explicit_config};
 
     #[test]
     fn explicit_directory_resolves_to_config_kdl() {
@@ -500,5 +527,36 @@ mod config_path_tests {
             resolve_explicit_config(dir.join("missing.kdl")),
             dir.join("missing.kdl")
         );
+    }
+
+    #[test]
+    fn loom_falls_back_to_an_existing_niri_config() {
+        let dir = std::env::temp_dir().join(format!(
+            "loom-config-pick-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let loom = dir.join("loom-niri/config.kdl");
+        let niri = dir.join("niri/config.kdl");
+        std::fs::create_dir_all(niri.parent().unwrap()).unwrap();
+
+        // Only the niri config exists: keep loading the existing settings.
+        std::fs::write(&niri, "").unwrap();
+        assert_eq!(pick_user_config(loom.clone(), Some(niri.clone())), niri);
+
+        // The Loom config exists: it wins.
+        std::fs::create_dir_all(loom.parent().unwrap()).unwrap();
+        std::fs::write(&loom, "").unwrap();
+        assert_eq!(pick_user_config(loom.clone(), Some(niri)), loom);
+
+        // Neither exists: create the Loom path, never a niri config.
+        std::fs::remove_file(&loom).unwrap();
+        let missing_niri = dir.join("niri/missing.kdl");
+        assert_eq!(pick_user_config(loom.clone(), Some(missing_niri)), loom);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

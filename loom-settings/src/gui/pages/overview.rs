@@ -108,8 +108,8 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     {
         let app = app.clone();
         actions.add(&widgets::button_row(
-            "Reload niri config",
-            "Ask the running compositor to reread its config (niri msg action reload-config).",
+            "Reload compositor config",
+            "Ask the running compositor to reread its config (msg action load-config-file).",
             "Reload",
             true,
             move || match integrations::reload_config(app.runner.as_ref()) {

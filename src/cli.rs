@@ -14,12 +14,14 @@ use crate::utils::version;
 #[command(subcommand_value_name = "SUBCOMMAND")]
 #[command(subcommand_help_heading = "Subcommands")]
 pub struct Cli {
-    /// Path to a config file or config directory (default: `$XDG_CONFIG_HOME/niri/config.kdl`).
+    /// Path to a config file or config directory (default:
+    /// `$XDG_CONFIG_HOME/<project>/config.kdl`, i.e. `loom-niri/config.kdl` for `loom-niri` and
+    /// `niri/config.kdl` for `niri`).
     ///
     /// A directory means `<dir>/config.kdl`; `include`d files resolve relative to it.
     ///
-    /// This can also be set with the `NIRI_CONFIG` environment variable. If both are set, the
-    /// command line argument takes precedence.
+    /// This can also be set with `<PROJECT>_CONFIG` (`LOOM_NIRI_CONFIG` or the compatible
+    /// `NIRI_CONFIG`); the command line argument takes precedence.
     #[arg(short, long)]
     pub config: Option<PathBuf>,
     /// Import environment globally to systemd and D-Bus, run D-Bus services.
@@ -56,9 +58,9 @@ pub enum Sub {
     },
     /// Validate the config file.
     Validate {
-        /// Path to config file (default: `$XDG_CONFIG_HOME/niri/config.kdl`).
+        /// Path to config file (default: `$XDG_CONFIG_HOME/<project>/config.kdl`).
         ///
-        /// This can also be set with the `NIRI_CONFIG` environment variable. If both are set, the
+        /// This can also be set with `LOOM_NIRI_CONFIG` or the compatible `NIRI_CONFIG`; the
         /// command line argument takes precedence.
         #[arg(short, long)]
         config: Option<PathBuf>,

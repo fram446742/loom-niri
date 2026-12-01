@@ -44,7 +44,9 @@ export NIRI_SOCKET=...        # normally set inside niri
 
 loom-wallpaper scene set work main ~/Pictures/main.png
 loom-wallpaper scene set work default ~/Pictures/default.png
+loom-wallpaper scene unset work default   # remove one image again
 loom-wallpaper scene use work
+loom-wallpaper scene disable              # no active scene: apply draws nothing
 loom-wallpaper scene session work office    # per-session scene
 loom-wallpaper scene export work ~/work-scene.json
 loom-wallpaper scene import ~/work-scene.json copy
@@ -130,8 +132,9 @@ bind sessions with `scene session work office` or edit the state file. The
 session name comes from `--session`, `LOOM_WALLPAPER_SESSION`,
 `LOOM_SESSION_CONTEXT` (set by loom-session restore hooks) or the first line
 of `LOOM_WALLPAPER_SESSION_FILE`. Unknown sessions use the active scene. The
-selected scene is resolved at startup; restart `watch` after changing the
-mapping.
+native backend re-reads the state file every second while `watch` runs, so
+scene, image and disable changes apply without a restart; the command backend
+resolves its scene at startup.
 
 `--socket PATH` overrides `$NIRI_SOCKET`. `--dry-run` queries niri and prints
 the image resolved for each output without creating surfaces or spawning
@@ -175,11 +178,14 @@ Behaviour:
 | Output removed | surface is dropped; the process keeps running |
 | Focused workspace changes (`watch`) | each output re-resolves its workspace image |
 | Output has no named workspace | scene `default` is used |
+| Bars reserve an exclusive zone | wallpaper still covers the full output behind them |
 | Image file modified | re-decoded and re-rendered within a second (mtime+size) |
 | Image switches (workspace/playlist/time rule) | cross-fades when `transition` is set; immediate swap otherwise |
 | niri IPC drops or restarts | event watcher reconnects every second |
 | Compositor disconnects | session is rebuilt every second until it is back |
 | Image missing or undecodable | dark fallback colour, retried when the file changes |
+| Scenes file edited or `scene disable` | native `watch` re-reads it every second and redraws |
+| No active scene | dark fallback colour; `apply` keeps running without images |
 
 The native backend commits 8-bit `Xrgb8888` for images and SDR video. HDR video
 gets a 10-bit `Xrgb2101010` surface with a parametric PQ/BT.2020 image
@@ -206,8 +212,8 @@ Limitations (native backend):
   is idle (no frame callbacks, one maintenance tick per second).
 - Playlists rotate on the one-second maintenance tick; the first image after a
   restart depends on the wall clock slot. Time rules use local time.
-- The active scene/profile is read at startup; after `scene use`/`scene set`,
-  restart `watch` to pick it up (same as the command backend).
+- The native `watch` follows state-file edits every second; the command backend
+  resolves its scene at startup, so restart it after `scene use`/`scene set`.
 - Per-output images come from the scene of each output's active workspace; there
   is no per-output override file yet.
 - HDR video plays as PQ/BT.2020 only on an HDR-active output with colour

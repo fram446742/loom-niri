@@ -150,6 +150,13 @@ pub fn reorder<C: NiriClient>(ctx: &mut Ctx<C>) -> Result<()> {
     // reorder pass to catch them.
     let now = now_ms();
     for side in Side::ALL {
+        // A hidden panel peeks only a few pixels, but niri clamps floating
+        // windows to keep at least a quarter (max 75px) on screen, so the
+        // reported x never matches the configured peek. There is nothing to
+        // drag back into view while hidden, so skip drift detection entirely.
+        if ctx.state.panel(side).is_hidden {
+            continue;
+        }
         let mut to_eject: Vec<u64> = Vec::new();
         let mut layouts = Vec::new();
         compute_layout_for_side(
@@ -206,8 +213,19 @@ pub fn reorder<C: NiriClient>(ctx: &mut Ctx<C>) -> Result<()> {
         save_state(&ctx.state, &ctx.cache_dir)?;
     }
 
+    // Count the panel windows actually laid out on this workspace: managed
+    // struts reserve space only while a panel is visible, so switching to a
+    // workspace without panel windows releases the gutter.
+    let mut visible = [0usize; 2];
     for side in Side::ALL {
-        reorder_side(ctx, side, &all_windows, current_ws, (display_w, display_h))?;
+        let laid_out = reorder_side(ctx, side, &all_windows, current_ws, (display_w, display_h))?;
+        // A hidden panel peeks a few pixels; do not keep its full width
+        // reserved while it is tucked away.
+        visible[side as usize] = if ctx.state.panel(side).is_hidden {
+            0
+        } else {
+            laid_out
+        };
     }
 
     // reorder_side may have set per-window cooldown timestamps; persist them
@@ -221,8 +239,22 @@ pub fn reorder<C: NiriClient>(ctx: &mut Ctx<C>) -> Result<()> {
     // side is managed; skips the write+reload if the values haven't
     // changed since last run. Errors are reported but not propagated —
     // a stale strut value isn't worth aborting the user's command.
-    if let Err(e) = crate::struts::sync_struts_to_niri_config(ctx) {
-        eprintln!("loom-sidepanels-stack: managed-struts sync failed: {e}");
+    let hidden = [ctx.state.left.is_hidden, ctx.state.right.is_hidden];
+    match crate::struts::sync_struts_to_niri_config(ctx, visible, hidden) {
+        Ok(true) => {
+            // The working area just changed, so niri rescaled every floating
+            // window. Drop the baselines; the next reorder pass (triggered by
+            // the reload's layout change) re-applies positions without
+            // mistaking the rescale for a user drag.
+            for side in Side::ALL {
+                for window in &mut ctx.state.panel_mut(side).windows {
+                    window.last_applied = None;
+                }
+            }
+            save_state(&ctx.state, &ctx.cache_dir)?;
+        }
+        Ok(false) => {}
+        Err(e) => eprintln!("loom-sidepanels-stack: managed-struts sync failed: {e}"),
     }
     Ok(())
 }
@@ -317,16 +349,16 @@ fn compute_layout_for_side(
         let (target_x, target_y) =
             calculate_coordinates(side, panel, panel_state, dims, screen, stack_y, active_peek);
 
-        // Translate to output coords (what niri reports back via
-        // `tile_pos_in_workspace_view`) by adding the bar offsets. niri's
-        // `move_window` adds `working_area_loc` to whatever we send, so for a
-        // round-trip-equal `ExpectedLayout`/reported comparison we need to
-        // store the post-translation values here. `apply_layouts` reverses
-        // the translation before sending.
+        // `calculate_coordinates` already returns output-space x (it uses
+        // the output width), so the left bar offset must NOT be added again
+        // here: `apply_layouts` subtracts it before sending and niri adds the
+        // working-area origin back. y comes from `working_h`, so it is in
+        // working-area space and does need the top offset to become output
+        // coords for the `tile_pos_in_workspace_view` comparison.
         out.push((
             window.id,
             ExpectedLayout {
-                x: target_x + config.bars.left,
+                x: target_x,
                 y: target_y + config.bars.top,
                 width,
                 height: per_height,
@@ -370,7 +402,7 @@ fn reorder_side<C: NiriClient>(
     all_windows: &[Window],
     current_ws: u64,
     screen: (i32, i32),
-) -> Result<()> {
+) -> Result<usize> {
     let mut layouts = Vec::new();
     compute_layout_for_side(
         &ctx.config,
@@ -407,7 +439,7 @@ fn reorder_side<C: NiriClient>(
             }
         }
     }
-    Ok(())
+    Ok(layouts.len())
 }
 
 #[cfg(test)]
@@ -1139,6 +1171,47 @@ mod tests {
         let (_, layout) = layouts[0];
         assert_eq!(layout.height, 950);
         assert_eq!(layout.y, 80);
+    }
+
+    #[test]
+    fn test_left_bar_offset_keeps_expected_x_in_output_space() {
+        // Given: a left dock whose exclusive zone + margin moves the
+        // working-area origin to x=264.
+        let w1 = mock_window(1, false, true, 1, None);
+        let w_for_compute = mock_window(1, false, true, 1, None);
+        let mut config = mock_config();
+        config.bars.left = 264;
+        let state = AppState {
+            right: panel_state_with(vec![win_state(1)]),
+            ..Default::default()
+        };
+
+        // When: we compute the expected layout.
+        let layouts = compute_layouts(&config, &state, &[w_for_compute], 1, (1920, 1080));
+
+        // Then: x stays in output space (1600). Adding the left offset here
+        // would place the window 264px too far right once niri adds the
+        // working-area origin to the move request.
+        assert_eq!(layouts[0].1.x, 1600);
+
+        // And: the move request subtracts the offset so niri's addition
+        // cancels out and the window lands back at 1600.
+        let temp_dir = tempdir().unwrap();
+        let mut ctx = Ctx {
+            state,
+            config,
+            socket: MockNiri::new(vec![w1]),
+            cache_dir: temp_dir.path().to_path_buf(),
+        };
+        reorder(&mut ctx).unwrap();
+        assert!(ctx.socket.sent_actions.iter().any(|action| matches!(
+            action,
+            Action::MoveFloatingWindow {
+                id: Some(1),
+                x: PositionChange::SetFixed(x),
+                ..
+            } if (*x - 1336.0).abs() < 0.5
+        )));
     }
 
     #[test]

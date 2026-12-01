@@ -22,5 +22,6 @@ calloop-wayland-source = "0.4"
 loom-state = { path = "../loom-state" }
 niri-ipc = { path = "../niri-ipc" }
 zbus = "5"
+toml = "1"
 
 [workspace]

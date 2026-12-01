@@ -10,6 +10,13 @@ pub fn toggle_visibility<C: NiriClient>(ctx: &mut Ctx<C>, side: Side) -> Result<
     ctx.config.require_enabled(side)?;
     let panel_state = ctx.state.panel_mut(side);
     panel_state.is_hidden = !panel_state.is_hidden;
+    // niri rescales/clamps floating positions when the peeked position or the
+    // working area changes, so the old baselines would read as user drift on
+    // the next pass (and eject the window).
+    for window in &mut panel_state.windows {
+        window.last_applied = None;
+        window.cooldown_until = None;
+    }
     save_state(&ctx.state, &ctx.cache_dir)?;
     reorder(ctx)?;
     Ok(())

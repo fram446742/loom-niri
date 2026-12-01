@@ -1916,6 +1916,20 @@ impl<W: LayoutElement> Layout<W> {
         };
 
         mon.update_output_size();
+
+        // An interactive move holds a detached tile, so it does not receive the monitor's config
+        // updates. Refresh it when its output's scale changes.
+        if let Some(InteractiveMoveState::Moving(move_)) = &mut self.interactive_move
+            && move_.output == *output
+        {
+            let view_size = output_size(&move_.output);
+            let scale = move_.output.current_scale().fractional_scale();
+            let options = Options::clone(&self.options)
+                .with_merged_layout(move_.output_config.as_ref())
+                .with_merged_layout(move_.workspace_config.as_ref().map(|(_, c)| c))
+                .adjusted_for_scale(scale);
+            move_.tile.update_config(view_size, scale, Rc::new(options));
+        }
     }
 
     pub fn scroll_amount_to_activate(&self, window: &W::Id) -> f64 {
@@ -6700,7 +6714,7 @@ impl<W: LayoutElement> Layout<W> {
                     let (tile, tile_offset) = mon
                         .sticky
                         .tiles_with_render_positions()
-                        .find(|(tile, _)| tile.window().id() == &window_id)?;
+                        .find(|(tile, _)| tile.has_window(&window_id))?;
                     let window_offset = tile.window_loc();
 
                     Some((mon, ws_geo, tile_offset, window_offset, zoom))
@@ -6725,7 +6739,7 @@ impl<W: LayoutElement> Layout<W> {
                 let is_floating = ws.is_floating(&window_id);
                 let (tile, tile_offset, _visible) = ws
                     .tiles_with_render_positions()
-                    .find(|(tile, _, _)| tile.window().id() == &window_id)
+                    .find(|(tile, _, _)| tile.has_window(&window_id))
                     .unwrap();
                 let window_offset = tile.window_loc();
 
@@ -6753,7 +6767,7 @@ impl<W: LayoutElement> Layout<W> {
                 .and_then(|mon| {
                     mon.sticky
                         .tiles()
-                        .find(|tile| tile.window().id() == &window_id)
+                        .find(|tile| tile.has_window(&window_id))
                         .map(|tile| tile.window_size())
                 })
                 .unwrap()
@@ -6765,7 +6779,7 @@ impl<W: LayoutElement> Layout<W> {
                         .find(|(ws, _)| ws.has_window(&window_id))
                         .and_then(|(ws, _)| {
                             ws.tiles()
-                                .find(|tile| tile.window().id() == &window_id)
+                                .find(|tile| tile.has_window(&window_id))
                                 .map(|tile| tile.window_size())
                         })
                 })
@@ -6855,7 +6869,7 @@ impl<W: LayoutElement> Layout<W> {
                     let tile = mon
                         .sticky
                         .tiles_mut()
-                        .find(|tile| *tile.window().id() == window_id)
+                        .find(|tile| tile.has_window(&window_id))
                         .unwrap();
                     (true, tile, None)
                 } else {
@@ -6867,7 +6881,7 @@ impl<W: LayoutElement> Layout<W> {
                             (
                                 ws.is_floating(&window_id),
                                 ws.tiles_mut()
-                                    .find(|tile| *tile.window().id() == window_id)
+                                    .find(|tile| tile.has_window(&window_id))
                                     .unwrap(),
                                 workspace_config,
                             )
@@ -7116,8 +7130,7 @@ impl<W: LayoutElement> Layout<W> {
                 }
 
                 for ws in self.workspaces_mut() {
-                    if let Some(tile) = ws.tiles_mut().find(|tile| *tile.window().id() == window_id)
-                    {
+                    if let Some(tile) = ws.tiles_mut().find(|tile| tile.has_window(&window_id)) {
                         let offset = tile.interactive_move_offset;
                         tile.interactive_move_offset = Point::from((0., 0.));
                         tile.animate_move_from(offset);
@@ -7143,7 +7156,7 @@ impl<W: LayoutElement> Layout<W> {
                     if let Some(tile) = mon
                         .sticky
                         .tiles_mut()
-                        .find(|tile| *tile.window().id() == window_id)
+                        .find(|tile| tile.has_window(&window_id))
                     {
                         let offset = tile.interactive_move_offset;
                         tile.interactive_move_offset = Point::from((0., 0.));

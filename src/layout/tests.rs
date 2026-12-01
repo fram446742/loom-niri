@@ -14406,6 +14406,29 @@ fn grouped_two_window_layout() -> Layout<TestWindow> {
 }
 
 #[test]
+fn moving_a_column_over_a_placeholder_keeps_an_interactive_column_active() {
+    // Randomized CI case, in grid overview: moving an interactive column left over a
+    // minimized window's placeholder column without focus left the placeholder active.
+    let mut minimized = TestWindowParams::new(3);
+    minimized.bbox = Rectangle::from_size(Size::from((1, 1)));
+
+    let mut visible = TestWindowParams::new(1);
+    visible.bbox = Rectangle::from_size(Size::from((1, 1)));
+
+    check_ops([
+        Op::AddOutput(1),
+        Op::ToggleGridOverview,
+        Op::AddWindowWithDefaultWidth { params: minimized },
+        Op::SetWindowMinimized {
+            window: 3,
+            minimize: true,
+        },
+        Op::AddWindow { params: visible },
+        Op::MoveColumnLeft { focus: false },
+    ]);
+}
+
+#[test]
 fn grouped_tab_with_border_stays_within_the_working_area() {
     // Randomized CI case: a grouped tile (window 3) gains a tall bordered window as a second
     // tab, and the resulting tile is sized one pixel past the working area height.

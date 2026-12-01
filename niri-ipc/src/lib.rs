@@ -1820,6 +1820,12 @@ pub struct Output {
     /// Effective SDR reference luminance while HDR is active, in cd/m².
     #[serde(default)]
     pub hdr_reference_luminance: Option<f64>,
+    /// Effective peak luminance of the sink while HDR is active, in cd/m².
+    ///
+    /// From the EDID's desired-content max luminance, overridden by the configured
+    /// `peak-luminance` when set. `None` when the output has no known sink.
+    #[serde(default)]
+    pub hdr_peak_luminance: Option<f64>,
 }
 
 /// Output mode.

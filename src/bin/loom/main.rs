@@ -2,9 +2,16 @@
 //!
 //! Each companion keeps its own crate and binary; this command only selects one
 //! by name, so the individual CLIs can still be installed and used on their own.
-//! It also exposes the small shell helpers that are not Cargo binaries.
+//! The small helpers ship inside this binary as built-in subcommands, which take
+//! precedence over any same-named program on PATH.
+
+mod auto_hdr;
+mod auto_hdr_pick;
+mod brightness;
+mod doctor;
 
 use std::ffi::OsString;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, exit};
 
@@ -12,12 +19,28 @@ struct Tool {
     name: &'static str,
     aliases: &'static [&'static str],
     binary: &'static str,
-    /// Cargo manifest for source checkouts; `None` for script helpers.
+    /// Cargo manifest for source checkouts; `None` for built-in subcommands.
     manifest: Option<&'static str>,
-    /// Repository-relative script used when the installed helper is not on PATH.
-    script: Option<&'static str>,
     summary: &'static str,
     category: &'static str,
+}
+
+#[derive(Clone, Copy)]
+enum Builtin {
+    Brightness,
+    AutoHdr,
+    AutoHdrPick,
+    Doctor,
+}
+
+fn builtin(tool: &Tool) -> Option<Builtin> {
+    Some(match tool.name {
+        "brightness" => Builtin::Brightness,
+        "auto-hdr" => Builtin::AutoHdr,
+        "auto-hdr-pick" => Builtin::AutoHdrPick,
+        "doctor" => Builtin::Doctor,
+        _ => return None,
+    })
 }
 
 const TOOLS: &[Tool] = &[
@@ -26,7 +49,6 @@ const TOOLS: &[Tool] = &[
         aliases: &["automation"],
         binary: "loomctl",
         manifest: Some("loom-companion/Cargo.toml"),
-        script: None,
         summary: "Automation, staging, scratchpads, rules and window marks",
         category: "Windows & automation",
     },
@@ -35,7 +57,6 @@ const TOOLS: &[Tool] = &[
         aliases: &[],
         binary: "loom-companion",
         manifest: Some("loom-companion/Cargo.toml"),
-        script: None,
         summary: "Run the companion automation daemon in the foreground",
         category: "Windows & automation",
     },
@@ -44,7 +65,6 @@ const TOOLS: &[Tool] = &[
         aliases: &["outputs", "displays"],
         binary: "loom-monitor",
         manifest: Some("loom-monitor/Cargo.toml"),
-        script: None,
         summary: "Output profiles, rules and safe apply/rollback",
         category: "Display & HDR",
     },
@@ -53,7 +73,6 @@ const TOOLS: &[Tool] = &[
         aliases: &[],
         binary: "loom-brightness",
         manifest: None,
-        script: Some("scripts/loom-brightness"),
         summary: "Brightness keys: DDC in SDR, software reference luminance in HDR",
         category: "Display & HDR",
     },
@@ -62,7 +81,6 @@ const TOOLS: &[Tool] = &[
         aliases: &["gamescope-hdr"],
         binary: "loom-auto-hdr",
         manifest: None,
-        script: Some("scripts/loom-auto-hdr"),
         summary: "Run a command under gamescope SDR->HDR inverse tone mapping",
         category: "Display & HDR",
     },
@@ -71,7 +89,6 @@ const TOOLS: &[Tool] = &[
         aliases: &["pick-hdr"],
         binary: "loom-auto-hdr-pick",
         manifest: None,
-        script: Some("scripts/loom-auto-hdr-pick"),
         summary: "Pick a window and add its app-id to per-application Auto HDR",
         category: "Display & HDR",
     },
@@ -80,7 +97,6 @@ const TOOLS: &[Tool] = &[
         aliases: &["screenshot", "capture"],
         binary: "loom-shot",
         manifest: Some("loom-shot/Cargo.toml"),
-        script: None,
         summary: "Capture, recording, annotations, OCR and pins",
         category: "Capture",
     },
@@ -89,7 +105,6 @@ const TOOLS: &[Tool] = &[
         aliases: &["sessions"],
         binary: "loom-session",
         manifest: Some("loom-session/Cargo.toml"),
-        script: None,
         summary: "Save and restore work contexts",
         category: "Sessions",
     },
@@ -98,7 +113,6 @@ const TOOLS: &[Tool] = &[
         aliases: &[],
         binary: "loom-wallpaper",
         manifest: Some("loom-wallpaper/Cargo.toml"),
-        script: None,
         summary: "Scenes and per-workspace wallpapers",
         category: "Desktop",
     },
@@ -107,7 +121,6 @@ const TOOLS: &[Tool] = &[
         aliases: &["panels"],
         binary: "loom-sidepanels",
         manifest: Some("loom-sidepanels/Cargo.toml"),
-        script: None,
         summary: "Layer-shell utility panel with workspaces and quick actions",
         category: "Desktop",
     },
@@ -116,7 +129,6 @@ const TOOLS: &[Tool] = &[
         aliases: &["stack"],
         binary: "loom-sidepanels-stack",
         manifest: Some("loom-sidepanels/stack/Cargo.toml"),
-        script: None,
         summary: "Floating left/right window stacks (the niri-sidepanels workflow)",
         category: "Desktop",
     },
@@ -125,7 +137,6 @@ const TOOLS: &[Tool] = &[
         aliases: &["sound"],
         binary: "loom-audio",
         manifest: Some("loom-audio/Cargo.toml"),
-        script: None,
         summary: "PipeWire routing by application and window",
         category: "Desktop",
     },
@@ -134,7 +145,6 @@ const TOOLS: &[Tool] = &[
         aliases: &["gui", "config-gui"],
         binary: "loom-settings",
         manifest: Some("loom-settings/Cargo.toml"),
-        script: None,
         summary: "Graphical settings",
         category: "Configuration",
     },
@@ -143,7 +153,6 @@ const TOOLS: &[Tool] = &[
         aliases: &["config", "settings-cli"],
         binary: "loom-settingsctl",
         manifest: Some("loom-settings/Cargo.toml"),
-        script: None,
         summary: "Read, validate and patch the Loom config from the terminal",
         category: "Configuration",
     },
@@ -152,7 +161,6 @@ const TOOLS: &[Tool] = &[
         aliases: &[],
         binary: "loom-portal",
         manifest: Some("loom-portal/Cargo.toml"),
-        script: None,
         summary: "Desktop portal backend",
         category: "Portal",
     },
@@ -161,7 +169,6 @@ const TOOLS: &[Tool] = &[
         aliases: &[],
         binary: "loom-portal-picker",
         manifest: Some("loom-portal/Cargo.toml"),
-        script: None,
         summary: "Portal selection UI",
         category: "Portal",
     },
@@ -170,7 +177,6 @@ const TOOLS: &[Tool] = &[
         aliases: &["health", "check"],
         binary: "loom-doctor",
         manifest: None,
-        script: Some("scripts/loom-doctor"),
         summary: "Check compositor, config, tools, HDR, services and portal health",
         category: "Diagnostics",
     },
@@ -179,7 +185,6 @@ const TOOLS: &[Tool] = &[
         aliases: &["dashboard"],
         binary: "loom-tui",
         manifest: Some("loom-tui/Cargo.toml"),
-        script: None,
         summary: "Dashboard for outputs, workspaces and windows",
         category: "Dashboard",
     },
@@ -195,24 +200,36 @@ fn binary_on_path(name: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
     for dir in std::env::split_paths(&path) {
         let candidate = dir.join(name);
-        if candidate.is_file() {
+        if is_executable(&candidate) {
             return Some(candidate);
         }
     }
     None
 }
 
-/// A tool is available when its installed binary is on PATH, its script fallback
-/// exists in the source checkout, or its Cargo manifest is present in a checkout.
-/// Installed packages have only the first case for Rust tools.
+fn is_executable(path: &Path) -> bool {
+    std::fs::metadata(path)
+        .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+}
+
+/// `command -v`, including absolute paths and anything on PATH.
+pub(crate) fn have(program: &str) -> bool {
+    if program.contains('/') {
+        is_executable(Path::new(program))
+    } else {
+        binary_on_path(program).is_some()
+    }
+}
+
+/// A tool is available when its installed binary is on PATH, its Cargo manifest is
+/// present in a checkout, or it is built into this binary. Installed packages only
+/// have the first case for Rust tools; built-ins always resolve.
 fn tool_available(tool: &Tool) -> bool {
-    binary_on_path(tool.binary).is_some()
-        || tool
-            .script
-            .is_some_and(|script| script_path(script).is_file())
+    builtin(tool).is_some()
+        || binary_on_path(tool.binary).is_some()
         || tool
             .manifest
-            .is_some_and(|manifest| script_path(manifest).is_file())
+            .is_some_and(|manifest| repo_path(manifest).is_file())
 }
 
 fn usage() -> String {
@@ -278,7 +295,7 @@ fn search(term: &str) -> i32 {
     if found { 0 } else { 1 }
 }
 
-fn script_path(relative: &str) -> PathBuf {
+fn repo_path(relative: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join(relative)
 }
 
@@ -293,35 +310,40 @@ fn bare_help(tool: &Tool) -> bool {
             | "settingsctl"
             | "audio"
             | "sidepanels"
-            | "doctor"
     )
 }
 
 fn run(tool: &Tool, args: &[OsString]) -> ! {
+    if let Some(builtin) = builtin(tool) {
+        let code = match builtin {
+            Builtin::AutoHdr => auto_hdr::run(args),
+            Builtin::Brightness => brightness::run(&string_args(args)),
+            Builtin::AutoHdrPick => auto_hdr_pick::run(&string_args(args)),
+            Builtin::Doctor => doctor::run(&string_args(args)),
+        };
+        exit(code);
+    }
+    exit(run_external(tool, args));
+}
+
+fn string_args(args: &[OsString]) -> Vec<String> {
+    args.iter()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect()
+}
+
+fn run_external(tool: &Tool, args: &[OsString]) -> i32 {
     let mut args = args.to_vec();
     if args.is_empty() && bare_help(tool) {
         args.push(OsString::from("--help"));
     }
     let args = &args[..];
     match Command::new(tool.binary).args(args).status() {
-        Ok(status) => exit(status.code().unwrap_or(1)),
+        Ok(status) => return status.code().unwrap_or(1),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
         Err(err) => {
             eprintln!("loom: cannot run {}: {err}", tool.binary);
-            exit(1);
-        }
-    }
-
-    if let Some(script) = tool.script {
-        let path = script_path(script);
-        if path.is_file() {
-            match Command::new(&path).args(args).status() {
-                Ok(status) => exit(status.code().unwrap_or(1)),
-                Err(err) => {
-                    eprintln!("loom: cannot run {}: {err}", path.display());
-                    exit(1);
-                }
-            }
+            return 1;
         }
     }
 
@@ -330,15 +352,15 @@ fn run(tool: &Tool, args: &[OsString]) -> ! {
             "loom: {} is not installed and has no source fallback",
             tool.binary
         );
-        exit(127);
+        return 127;
     };
 
     // Source checkouts do not put the companion workspaces on PATH, so fall
     // back to their manifests. Installed packages always take the branch above.
-    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join(manifest);
+    let manifest = repo_path(manifest);
     if !manifest.is_file() {
         eprintln!("loom: {} is not installed", tool.binary);
-        exit(127);
+        return 127;
     }
 
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
@@ -351,10 +373,10 @@ fn run(tool: &Tool, args: &[OsString]) -> ! {
         .args(args)
         .status()
     {
-        Ok(status) => exit(status.code().unwrap_or(1)),
+        Ok(status) => status.code().unwrap_or(1),
         Err(err) => {
             eprintln!("loom: cannot start cargo for {}: {err}", tool.binary);
-            exit(1);
+            1
         }
     }
 }
@@ -492,11 +514,17 @@ mod tests {
             find_tool("auto-hdr-pick").unwrap().binary,
             "loom-auto-hdr-pick"
         );
-        assert_eq!(
-            find_tool("auto-hdr-pick").unwrap().script,
-            Some("scripts/loom-auto-hdr-pick")
-        );
         assert!(find_tool("niri").is_none());
+    }
+
+    #[test]
+    fn helpers_are_built_in_and_always_available() {
+        for name in ["brightness", "auto-hdr", "auto-hdr-pick", "doctor"] {
+            let tool = find_tool(name).unwrap();
+            assert!(builtin(tool).is_some(), "{name} is not a built-in");
+            assert!(tool_available(tool), "{name} is not available");
+            assert!(tool.manifest.is_none(), "{name} has a manifest fallback");
+        }
     }
 
     #[test]

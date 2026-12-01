@@ -3635,6 +3635,7 @@ Config {
         ),
     },
     debug: Debug {
+        renderer: None,
         preview_render: None,
         dbus_interfaces_in_non_session_instances: false,
         wait_for_frame_completion_before_queueing: false,

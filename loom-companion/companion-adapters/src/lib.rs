@@ -1976,7 +1976,7 @@ mod tests {
             "subscribe",
             json!({
                 "event": "output-added",
-                "command": "sleep 2",
+                "command": "sleep 10",
                 "timeout_ms": 50
             }),
         );
@@ -1985,7 +1985,8 @@ mod tests {
         let result = &report["adapters"]["monitor"]["results"][0];
         assert_eq!(result["timed_out"], true);
         assert_eq!(result["success"], false);
-        assert!(result["duration_ms"].as_u64().unwrap() < 1000);
+        assert_eq!(result["code"], Value::Null, "the command must be killed");
+        assert!(result["duration_ms"].as_u64().unwrap() < 5000);
     }
 
     #[test]

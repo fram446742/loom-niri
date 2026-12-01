@@ -281,10 +281,16 @@ mod tests {
     #[test]
     fn timeout_kills_a_long_command() {
         let started = Instant::now();
-        let outcome = run_command("sleep 2", 50, &[]);
+        // The sleep outlives the timeout by far, so only the kill can end it. The wall-clock
+        // bound is loose on purpose: a loaded CI runner may take seconds to spawn and reap.
+        let outcome = run_command("sleep 10", 50, &[]);
         assert!(outcome.timed_out);
         assert!(!outcome.success);
-        assert!(started.elapsed() < Duration::from_secs(1));
+        assert!(
+            outcome.code.is_none(),
+            "the command must be killed, not exit"
+        );
+        assert!(started.elapsed() < Duration::from_secs(5));
     }
 
     #[test]

@@ -1013,6 +1013,11 @@ impl<W: LayoutElement> Monitor<W> {
         ws.hidden = false;
         ws.needs_hidden = needs_hidden;
         ws.original_idx = None;
+        // The remembered position may predate empty workspaces that were cleaned up while this
+        // one was hidden, so it can point past the end of the list now. Clamp it to the current
+        // length; insert_workspace moves an index at the end to just before the trailing empty
+        // workspace.
+        let original_idx = original_idx.min(self.workspaces.len());
         self.insert_workspace(ws, original_idx, false);
         Some(original_idx)
     }
@@ -1270,7 +1275,7 @@ impl<W: LayoutElement> Monitor<W> {
 
         let mut old_render_pos = workspace
             .tiles_with_render_positions()
-            .find_map(|(tile, offset, _visible)| (tile.window().id() == &window).then_some(offset))
+            .find_map(|(tile, offset, _visible)| tile.has_window(&window).then_some(offset))
             .unwrap();
 
         // Moving out of the grid overview: the window visually sits in a scaled-down grid cell, so
@@ -1354,7 +1359,7 @@ impl<W: LayoutElement> Monitor<W> {
             } else {
                 let (tile, new_render_pos) = self.workspaces[new_idx]
                     .tiles_with_render_positions_mut(false)
-                    .find(|(tile, _)| tile.window().id() == &window)
+                    .find(|(tile, _)| tile.has_window(&window))
                     .unwrap();
                 tile.animate_move_from_with_config(old_render_pos - new_render_pos, config);
                 tile.set_anim_y_between_workspaces();
@@ -1362,7 +1367,7 @@ impl<W: LayoutElement> Monitor<W> {
         } else {
             let (tile, new_render_pos) = self.workspaces[new_idx]
                 .tiles_with_render_positions_mut(false)
-                .find(|(tile, _)| tile.window().id() == &window)
+                .find(|(tile, _)| tile.has_window(&window))
                 .unwrap();
             tile.animate_move_from_with_config(old_render_pos - new_render_pos, config);
             tile.set_anim_y_between_workspaces();

@@ -2614,6 +2614,16 @@ impl<W: LayoutElement> ScrollingSpace<W> {
         }
 
         let window = self.columns[col_idx].tiles[tile_idx].ungroup_single(id)?;
+
+        // Detaching a tab changes the tile's focused window, and the focused window is what
+        // determines the tile's size and constraints. Re-run sizing and refresh both caches at
+        // the mutation; otherwise the tile keeps the removed tab's size and limits until an
+        // unrelated resize happens.
+        let column = &mut self.columns[col_idx];
+        column.update_tile_sizes(false);
+        column.data[tile_idx].update(&column.tiles[tile_idx]);
+        self.data[col_idx].update(column);
+
         Some((window, false))
     }
 

@@ -1406,7 +1406,7 @@ impl<W: LayoutElement> Tile<W> {
         }
 
         let current_size = self.window.focused_window().size();
-        let current_mode = self.window.focused_window().sizing_mode();
+        let current_mode = self.window.focused_window().pending_sizing_mode();
 
         if self.window.focus_window(id) {
             self.window_size_override.set(current_size);
@@ -1423,7 +1423,7 @@ impl<W: LayoutElement> Tile<W> {
     /// Focuses the next tab, or does nothing when this tile is not a group.
     pub fn focus_next(&mut self) -> &W {
         let current_size = self.window.focused_window().size();
-        let current_mode = self.window.focused_window().sizing_mode();
+        let current_mode = self.window.focused_window().pending_sizing_mode();
         self.window_size_override.set(current_size);
         self.window.focus_next();
 
@@ -1436,7 +1436,7 @@ impl<W: LayoutElement> Tile<W> {
     /// Focuses the previous tab, or does nothing when this tile is not a group.
     pub fn focus_prev(&mut self) -> &W {
         let current_size = self.window.focused_window().size();
-        let current_mode = self.window.focused_window().sizing_mode();
+        let current_mode = self.window.focused_window().pending_sizing_mode();
         self.window_size_override.set(current_size);
         self.window.focus_prev();
 
@@ -1472,7 +1472,7 @@ impl<W: LayoutElement> Tile<W> {
     /// Removes a window from the layout. Returns the number of windows left in this tile.
     pub fn remove_window(&mut self, id: &W::Id) -> usize {
         let current_size = self.window.focused_window().size();
-        let current_mode = self.window.focused_window().sizing_mode();
+        let current_mode = self.window.focused_window().pending_sizing_mode();
         self.window_size_override.set(current_size);
 
         let out = self.window.remove_window(id);
@@ -1501,7 +1501,7 @@ impl<W: LayoutElement> Tile<W> {
     /// holding that window.
     pub fn ungroup_single(&mut self, id: &W::Id) -> Option<W> {
         let current_size = self.window.focused_window().size();
-        let current_mode = self.window.focused_window().sizing_mode();
+        let current_mode = self.window.focused_window().pending_sizing_mode();
         let extra_size = self.tab_indicator_extra_size();
 
         let out = self.window.ungroup_single(id);

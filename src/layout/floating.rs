@@ -423,7 +423,7 @@ impl<W: LayoutElement> FloatingSpace<W> {
     /// During animations, assumes the final tile position.
     pub fn window_visual_rectangle(&self, id: &W::Id) -> Option<Rectangle<f64, Logical>> {
         for (tile, pos) in self.tiles_with_offsets() {
-            if tile.window().id() == id {
+            if tile.has_window(id) {
                 let window_pos = pos + tile.window_loc();
                 let window_size = tile.window_size();
                 let window_rect = Rectangle::new(window_pos, window_size);
@@ -436,7 +436,7 @@ impl<W: LayoutElement> FloatingSpace<W> {
 
     pub fn popup_target_rect(&self, id: &W::Id) -> Option<Rectangle<f64, Logical>> {
         for (tile, pos) in self.tiles_with_offsets() {
-            if tile.window().id() == id {
+            if tile.has_window(id) {
                 // Position within the working area.
                 let mut target = self.working_area;
                 target.loc -= pos;
@@ -449,7 +449,7 @@ impl<W: LayoutElement> FloatingSpace<W> {
     }
 
     fn idx_of(&self, id: &W::Id) -> Option<usize> {
-        self.tiles.iter().position(|tile| tile.window().id() == id)
+        self.tiles.iter().position(|tile| tile.has_window(id))
     }
 
     fn contains(&self, id: &W::Id) -> bool {
@@ -473,7 +473,7 @@ impl<W: LayoutElement> FloatingSpace<W> {
     }
 
     pub fn has_window(&self, id: &W::Id) -> bool {
-        self.tiles.iter().any(|tile| tile.window().id() == id)
+        self.tiles.iter().any(|tile| tile.has_window(id))
     }
 
     pub fn is_empty(&self) -> bool {
@@ -629,7 +629,7 @@ impl<W: LayoutElement> FloatingSpace<W> {
     }
 
     pub fn clear_unmap_snapshot(&mut self, id: &W::Id) {
-        if let Some(tile) = self.tiles.iter_mut().find(|tile| tile.window().id() == id) {
+        if let Some(tile) = self.tiles.iter_mut().find(|tile| tile.has_window(id)) {
             let _ = tile.take_unmap_snapshot();
         }
     }
@@ -681,10 +681,13 @@ impl<W: LayoutElement> FloatingSpace<W> {
     ) where
         PrimaryGpuTextureRenderElement: RenderElement<R>,
     {
-        let (tile, tile_pos) = self
+        // The snapshot belongs to the tile's focused tab; a closing background tab has none.
+        let Some((tile, tile_pos)) = self
             .tiles_with_render_positions_mut(false)
             .find(|(tile, _)| tile.window().id() == id)
-            .unwrap();
+        else {
+            return;
+        };
 
         let Some(snapshot) = tile.take_unmap_snapshot() else {
             return;
@@ -717,9 +720,10 @@ impl<W: LayoutElement> FloatingSpace<W> {
     }
 
     pub fn activate_window_without_raising(&mut self, id: &W::Id) -> bool {
-        if !self.contains(id) {
+        let Some(idx) = self.idx_of(id) else {
             return false;
-        }
+        };
+        self.tiles[idx].focus_window(id);
 
         self.active_window_id = Some(id.clone());
         true
@@ -729,6 +733,7 @@ impl<W: LayoutElement> FloatingSpace<W> {
         let Some(idx) = self.idx_of(id) else {
             return false;
         };
+        self.tiles[idx].focus_window(id);
 
         self.raise_window(idx, 0);
         self.active_window_id = Some(id.clone());
@@ -1316,13 +1321,13 @@ impl<W: LayoutElement> FloatingSpace<W> {
     ///
     /// The tile keeps its position and stacking slot; the window itself is never resized.
     pub fn set_window_minimized(&mut self, window: &W::Id, minimize: bool) -> bool {
-        let Some(idx) = self
-            .tiles
-            .iter()
-            .position(|tile| tile.window().id() == window)
-        else {
+        let Some(idx) = self.idx_of(window) else {
             return false;
         };
+        // Only the focused tab represents the tile for minimize purposes.
+        if self.tiles[idx].window().id() != window {
+            return false;
+        }
         if self.tiles[idx].window().is_minimized() == minimize {
             return false;
         }
@@ -1356,12 +1361,15 @@ impl<W: LayoutElement> FloatingSpace<W> {
             return false;
         }
 
-        let tile = self
-            .tiles
-            .iter_mut()
-            .find(|tile| tile.window().id() == &window)
-            .unwrap();
+        let Some(idx) = self.idx_of(&window) else {
+            return false;
+        };
+        // Resizing is a tile operation; only its focused tab can start one.
+        if self.tiles[idx].window().id() != &window {
+            return false;
+        }
 
+        let tile = &mut self.tiles[idx];
         let original_window_size = tile.window_size();
 
         let resize = InteractiveResize {

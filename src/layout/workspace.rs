@@ -1465,7 +1465,7 @@ impl<W: LayoutElement> Workspace<W> {
             GridItem::Floating { window_id } => self
                 .floating
                 .tiles_with_render_positions()
-                .find_map(|(tile, pos)| (tile.window().id() == window_id).then_some(pos)),
+                .find_map(|(tile, pos)| tile.has_window(&window_id).then_some(pos)),
         }
     }
 
@@ -1497,7 +1497,7 @@ impl<W: LayoutElement> Workspace<W> {
                 let active_idx = self.scrolling.column_active_tile_idx(*col_idx);
                 col.tiles()
                     .nth(active_idx)
-                    .is_some_and(|(tile, _)| tile.window().id() == window_id)
+                    .is_some_and(|(tile, _)| tile.has_window(&window_id))
             }
             GridItem::Floating { .. } => false,
         }
@@ -2556,10 +2556,17 @@ impl<W: LayoutElement> Workspace<W> {
         if !has_left {
             // Other tabs remain; keep focus inside the group.
             if is_active
-                && let Some(next) = next_id
+                && let Some(next) = next_id.clone()
                 && !self.floating.activate_window(&next)
             {
                 self.scrolling.activate_window(&next);
+            }
+
+            // Removing a tab changes the tile's tab indicator and which window reports its
+            // size, and Tile::remove_window leaves the remaining tab's size request as-is.
+            // Re-run the column's sizing so the request and the cached tile data match.
+            if !from_floating && let Some(next) = next_id {
+                self.scrolling.update_window(&next, None);
             }
             return None;
         }
@@ -3424,15 +3431,20 @@ impl<W: LayoutElement> Workspace<W> {
 
     pub fn toggle_window_floating(&mut self, id: Option<&W::Id>) {
         let active_id = self.active_window().map(|win| win.id().clone());
-        let target_is_active = id.is_none_or(|id| Some(id) == active_id.as_ref());
-        let Some(id) = id.cloned().or(active_id) else {
+        let Some(id) = id.cloned().or(active_id.clone()) else {
             return;
         };
 
-        let (_, render_pos, _) = self
+        let (target_tile, render_pos, _) = self
             .tiles_with_render_positions()
-            .find(|(tile, _, _)| *tile.window().id() == id)
+            .find(|(tile, _, _)| tile.has_window(&id))
             .unwrap();
+
+        // The whole tile moves, and a group's background tab is not the active window. Treat the
+        // move as active when the tile being moved contains the active window.
+        let target_is_active = active_id
+            .as_ref()
+            .is_some_and(|active| target_tile.has_window(active));
 
         if self.floating.has_window(&id) {
             let removed = self.floating.remove_tile(&id);
@@ -3479,7 +3491,7 @@ impl<W: LayoutElement> Workspace<W> {
 
         let (tile, new_render_pos) = self
             .tiles_with_render_positions_mut(false)
-            .find(|(tile, _)| *tile.window().id() == id)
+            .find(|(tile, _)| tile.has_window(&id))
             .unwrap();
 
         tile.animate_move_from(render_pos - new_render_pos);
@@ -3542,7 +3554,7 @@ impl<W: LayoutElement> Workspace<W> {
             let tile = if let Some(id) = id {
                 self.scrolling
                     .tiles_mut()
-                    .find(|tile| tile.window().id() == id)
+                    .find(|tile| tile.has_window(id))
                     .unwrap()
             } else if let Some(tile) = self.scrolling.active_tile_mut() {
                 tile
@@ -3993,7 +4005,7 @@ impl<W: LayoutElement> Workspace<W> {
                     .columns()
                     .nth(col_idx)
                     .and_then(|col| col.tiles().nth(active_idx))
-                    .is_some_and(|(tile, _)| tile.window().id() == window_id)
+                    .is_some_and(|(tile, _)| tile.has_window(&window_id))
             };
             let is_active_tab_item = |item: &GridItem<W>| match item {
                 GridItem::Tab {

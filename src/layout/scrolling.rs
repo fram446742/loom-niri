@@ -1659,18 +1659,12 @@ impl<W: LayoutElement> ScrollingSpace<W> {
             }
         }
 
-        let column = self.columns.remove(column_idx);
+        let mut column = self.columns.remove(column_idx);
         self.data.remove(column_idx);
 
-        // Stop interactive resize.
-        if let Some(resize) = &self.interactive_resize
-            && column
-                .tiles
-                .iter()
-                .any(|tile| tile.window().id() == &resize.window)
-        {
-            self.interactive_resize = None;
-        }
+        // Stop an interactive resize that was happening on this column, including on one of a
+        // group's background tabs.
+        cancel_resize_for_column(&mut self.interactive_resize, &mut column);
 
         if column_idx + 1 == self.active_column_idx {
             // The previous column, that we were going to activate upon removal of the active
@@ -1989,6 +1983,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
         let column = &mut self.columns[column_idx];
 
         column.activate_window(window);
+        self.data[column_idx].update(column);
         self.activate_column(column_idx);
 
         true
@@ -2018,6 +2013,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
 
         let column = &mut self.columns[column_idx];
         column.activate_window(window);
+        self.data[column_idx].update(column);
         self.activate_column_from_grid(column_idx, previous_idx, previous_view_pos);
 
         true
@@ -2063,6 +2059,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
         self.active_column_idx = column_idx;
         let column = &mut self.columns[column_idx];
         column.activate_window(window);
+        self.data[column_idx].update(column);
         true
     }
 
@@ -2812,6 +2809,11 @@ impl<W: LayoutElement> ScrollingSpace<W> {
             self.activate_prev_column_on_removal = None;
             self.view_offset_to_restore = None;
         }
+
+        // Reordering can put an all-minimized placeholder column in the active slot (for example,
+        // moving the active column without focus across a minimized window). Activation must stay
+        // on a visible column whenever one exists.
+        self.ensure_active_column_interactive();
     }
 
     /// Minimizes or restores a window.
@@ -5257,11 +5259,14 @@ impl<W: LayoutElement> ScrollingSpace<W> {
             return false;
         }
 
-        let tile = col
-            .tiles
-            .iter_mut()
-            .find(|tile| tile.window().id() == &window)
-            .unwrap();
+        let Some(tile_idx) = col.position(&window) else {
+            return false;
+        };
+        // Resizing is a tile operation; only its focused tab can start one.
+        if col.tiles[tile_idx].window().id() != &window {
+            return false;
+        }
+        let tile = &mut col.tiles[tile_idx];
 
         let original_window_size = tile.window_size();
 
@@ -5552,7 +5557,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
                 self.columns
                     .iter()
                     .flat_map(|col| &col.tiles)
-                    .any(|tile| tile.window().id() == &resize.window),
+                    .any(|tile| tile.has_window(&resize.window)),
                 "interactive resize window must be present in the layout"
             );
         }
@@ -6207,10 +6212,14 @@ impl<W: LayoutElement> Column<W> {
         // A tab switch requests the old tab's last committed size from the new one. That size
         // can be a frame behind the tile's target (for example, a freshly added tab still has
         // its initial bbox), so re-run sizing to request the size that actually fits the tile's
-        // content area.
-        if self.tiles[idx].is_grouped_tile() {
+        // content area. Maximized and fullscreen columns need this too: closing the active tab
+        // of a group leaves a tab that never received the column's sizing mode.
+        if self.tiles[idx].is_grouped_tile() || !self.pending_sizing_mode().is_normal() {
             self.update_tile_sizes(false);
         }
+        // Focusing another tab changes the tile's window size override, so its cached size can
+        // change even when no resize is requested.
+        self.data[idx].update(&self.tiles[idx]);
         self.activate_idx(idx);
     }
 

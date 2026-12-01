@@ -2362,6 +2362,16 @@ impl<W: LayoutElement> ScrollingSpace<W> {
             return false;
         }
 
+        // Minimizing a group is refused (see set_window_minimized), so grouping a minimized
+        // tile must be refused too. Otherwise moving a tab out of that group detaches a
+        // minimized window into a fresh tile with no minimize timestamp.
+        if self.columns[col_idx].tiles[tile_idx]
+            .window()
+            .is_minimized()
+        {
+            return false;
+        }
+
         if self.columns[col_idx].tiles[tile_idx].is_grouped_tile() {
             // Ungroup in place: the extra windows become tiles below their group.
             let new_tiles = self.columns[col_idx].tiles[tile_idx].ungroup_all();

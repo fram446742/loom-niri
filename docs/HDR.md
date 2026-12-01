@@ -25,10 +25,10 @@ hardware.
 
 ## Per-application Auto HDR
 
-`scripts/loom-auto-hdr-pick` picks a window, resolves its `app-id`, and writes a
-`window-rule { shader { path ... } }` plus a per-application copy of
-`scripts/auto-hdr.glsl`. The shader decodes the PQ capture to linear light,
-expands luminance with a reference-white-anchored gain, and re-encodes; the
+`loom auto-hdr-pick` picks a window, resolves its `app-id`, and writes a
+`window-rule { shader { path ... } }` plus a per-application copy of the
+embedded Auto HDR shader (`src/bin/loom/auto-hdr.glsl`). The shader decodes
+the PQ capture to linear light, expands luminance with a reference-white-anchored gain, and re-encodes; the
 matched application's `reference-luminance` is the target SDR white. It is
 launcher-independent because it matches the window, not the command line.
 
@@ -44,8 +44,8 @@ Loom does not synthesize HDR from SDR windows. The tested implementation for gam
 gamescope's inverse tone mapping, nested under Loom:
 
 ```sh
-# Repository helper: scripts/loom-auto-hdr COMMAND [ARGS...]
-loom-auto-hdr %command%
+# Built-in helper: loom auto-hdr COMMAND [ARGS...]
+loom auto-hdr %command%
 ```
 
 Equivalent explicit invocation:

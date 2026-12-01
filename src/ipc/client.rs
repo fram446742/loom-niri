@@ -859,6 +859,7 @@ fn print_output(output: Output) -> anyhow::Result<()> {
         hdr_supported,
         hdr_active,
         hdr_mode,
+        hdr_peak_luminance,
         ..
     } = output;
 
@@ -954,7 +955,10 @@ fn print_output(output: Output) -> anyhow::Result<()> {
         niri_ipc::HdrModeArg::Off => "off",
     };
     if hdr_supported {
-        println!("  HDR: supported, mode: {hdr_mode}, active: {hdr_active}");
+        let peak = hdr_peak_luminance
+            .map(|peak| format!(", peak ~{peak:.0} cd/m²"))
+            .unwrap_or_default();
+        println!("  HDR: supported, mode: {hdr_mode}, active: {hdr_active}{peak}");
     } else {
         println!("  HDR: unsupported");
     }

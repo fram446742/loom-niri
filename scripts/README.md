@@ -28,6 +28,13 @@ from other integration branches and are not formatted like the root crate. Set
 job in `.github/workflows/ci.yml` installs the Ubuntu development packages and
 runs this script.
 
+## Loom helper commands
+
+`loom brightness`, `loom auto-hdr`, `loom auto-hdr-pick` and `loom doctor` are
+built into the `loom` binary; they were formerly shell scripts in this
+directory. The Auto HDR shader template lives with the code at
+`src/bin/loom/auto-hdr.glsl`.
+
 ## `pending-checks/`
 
 Scratch space for checks that are prepared but not wired into CI yet. Files

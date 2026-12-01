@@ -3488,6 +3488,21 @@ impl Tty {
                     .and_then(|hdr| hdr.reference_luminance)
                     .map(|v| v.0)
                     .or(Some(203.));
+                // Same effective peak as the render path: EDID desired-content max
+                // luminance (cd/m²), overridden by the configured peak-luminance.
+                let hdr_peak_luminance = surface.map(|surface| {
+                    f64::from(
+                        surface
+                            .edid_hdr
+                            .with_peak_luminance(
+                                hdr_config
+                                    .as_ref()
+                                    .and_then(|hdr| hdr.peak_luminance)
+                                    .map(|v| v.0),
+                            )
+                            .max_luminance,
+                    )
+                });
 
                 let logical = niri
                     .global_space
@@ -3533,6 +3548,7 @@ impl Tty {
                     hdr_enabled,
                     hdr_active,
                     hdr_reference_luminance,
+                    hdr_peak_luminance,
                     hdr_mode: match hdr_mode {
                         HdrMode::Auto => niri_ipc::HdrModeArg::Auto,
                         HdrMode::On => niri_ipc::HdrModeArg::On,

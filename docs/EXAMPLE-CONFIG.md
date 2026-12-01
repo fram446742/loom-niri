@@ -52,7 +52,7 @@ DDC brightness in HDR and you want no mode switches.
 
 ## Brightness keys
 
-The `loom-brightness` helper dispatches DDC in SDR and software reference
+`loom brightness` dispatches DDC in SDR and software reference
 luminance in HDR. After installing the new CLI, bind the normal keys to the
 global entrypoint:
 
@@ -68,9 +68,9 @@ binds {
 }
 ```
 
-Each press changes the HDR reference luminance by 10 cd/m² (clamped to
-50–1000) while HDR is active, without a connector commit. In SDR it falls back
-to DDC, then Noctalia's backlight helper.
+`loom brightness up|down [percent]` defaults to 5%: in HDR it scales the
+reference luminance by that percent (truncated, clamped to 50–1000); in SDR
+it forwards the same percent to Noctalia's daemon or a ddcutil write.
 
 A one-off adjustment:
 

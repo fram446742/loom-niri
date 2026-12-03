@@ -181,12 +181,13 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                 let app = app.clone();
                 app.clone().confirm(
                     "Activate this wallpaper scene?",
-                    &format!("This changes the active scene in loom-wallpaper to `{name}`."),
+                    &format!("This changes the active scene in loom-wallpaper to \"{name}\"."),
                     "Use scene",
                     move || match integrations::wallpaper_use(app.runner.as_ref(), &name) {
-                        Ok(value) => {
-                            app.toast(format!("Active scene `{name}`: {}", format::pretty(&value)))
-                        }
+                        Ok(value) => app.toast(format!(
+                            "Active scene \"{name}\": {}",
+                            format::pretty(&value)
+                        )),
                         Err(err) => app.report("Use scene failed", &err.to_string()),
                     },
                 );
@@ -204,7 +205,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                     return;
                 };
                 match integrations::wallpaper_show(app.runner.as_ref(), &name) {
-                    Ok(value) => app.report(&format!("Scene `{name}`"), &format::pretty(&value)),
+                    Ok(value) => app.report(&format!("Scene \"{name}\""), &format::pretty(&value)),
                     Err(err) => app.report("Show scene failed", &err.to_string()),
                 }
             });
@@ -224,11 +225,11 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                 let app = app.clone();
                 app.clone().confirm(
                     "Delete this wallpaper scene?",
-                    &format!("`{name}` and its workspace images are removed from loom-wallpaper."),
+                    &format!("\"{name}\" and its workspace images are removed."),
                     "Delete scene",
                     move || match integrations::wallpaper_delete(app.runner.as_ref(), &name) {
                         Ok(value) => {
-                            app.toast(format!("Deleted `{name}`: {}", format::pretty(&value)));
+                            app.toast(format!("Deleted \"{name}\": {}", format::pretty(&value)));
                             let rebuild_app = app.clone();
                             gtk::glib::idle_add_local_once(move || rebuild_app.rebuild());
                         }
@@ -266,7 +267,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                     }
                     match integrations::wallpaper_session(app.runner.as_ref(), session, &scene) {
                         Ok(value) => app.toast(format!(
-                            "Scene `{scene}` bound to `{session}`: {}",
+                            "Scene \"{scene}\" bound to \"{session}\": {}",
                             format::pretty(&value)
                         )),
                         Err(err) => app.report("Session binding failed", &err.to_string()),
@@ -371,7 +372,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
 
     let sessions_group = widgets::group(
         "Session bindings",
-        Some("A session name selects its scene with `--session` or $LOOM_WALLPAPER_SESSION."),
+        Some("A session name selects its scene."),
     );
     let bindings_text = status
         .as_ref()
@@ -409,7 +410,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                 }
                 match integrations::wallpaper_unbind_session(app.runner.as_ref(), session) {
                     Ok(value) => app.toast(format!(
-                        "Session `{session}` unbound: {}",
+                        "Session \"{session}\" unbound: {}",
                         format::pretty(&value)
                     )),
                     Err(err) => app.report("Unbind failed", &err.to_string()),
@@ -490,7 +491,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                 ) {
                     Ok(value) => {
                         app.toast(format!(
-                            "Saved `{scene}` ({workspace}): {}",
+                            "Saved \"{scene}\" ({workspace}): {}",
                             format::pretty(&value)
                         ));
                         let rebuild_app = app.clone();
@@ -533,7 +534,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                 let path = path.trim();
                 let path = (!path.is_empty()).then(|| PathBuf::from(path));
                 match integrations::wallpaper_export(app.runner.as_ref(), &scene, path.as_deref()) {
-                    Ok(text) => app.report(&format!("Exported `{scene}`"), &text),
+                    Ok(text) => app.report(&format!("Exported \"{scene}\""), &text),
                     Err(err) => app.report("Export failed", &err.to_string()),
                 }
             });
@@ -1148,7 +1149,7 @@ fn remove_wallpaper(app: &Rc<App>, scene: &str, workspace: &str) {
     match integrations::wallpaper_unset(app.runner.as_ref(), scene, workspace) {
         Ok(value) => {
             app.toast(format!(
-                "Removed {workspace} from `{scene}`: {}",
+                "Removed {workspace} from \"{scene}\": {}",
                 format::pretty(&value)
             ));
             let app = app.clone();

@@ -403,7 +403,9 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                     return;
                 };
                 match integrations::audio_profile_show(app.runner.as_ref(), &name) {
-                    Ok(value) => app.report(&format!("Profile `{name}`"), &format::pretty(&value)),
+                    Ok(value) => {
+                        app.report(&format!("Profile \"{name}\""), &format::pretty(&value))
+                    }
                     Err(err) => app.report("Show profile failed", &err.to_string()),
                 }
             });
@@ -427,7 +429,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                     "Apply profile",
                     move || match integrations::audio_profile_apply(app.runner.as_ref(), &name) {
                         Ok(value) => app.report(
-                            &format!("Profile `{name}` applied"),
+                            &format!("Profile \"{name}\" applied"),
                             &format::pretty(&value),
                         ),
                         Err(err) => app.report("Apply profile failed", &err.to_string()),
@@ -518,7 +520,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     }
     let rule_app = adw::EntryRow::new();
     rule_app.set_title("App pattern");
-    rule_app.set_tooltip_text(Some("Case-insensitive substring or glob (`*`, `?`)"));
+    rule_app.set_tooltip_text(Some("Case-insensitive text or pattern (*, ?)"));
     rules_group.add(&rule_app);
     let rule_sink = adw::ComboRow::new();
     rule_sink.set_title("Sink");

@@ -1263,6 +1263,28 @@ mod tests {
                     &["call", "marks", "list"],
                     "companion-marks.json",
                 ),
+            )
+            .on(
+                "loom-session",
+                &["template", "list"],
+                CommandResult::output(
+                    "loom-session",
+                    ["template", "list"],
+                    0,
+                    r#"[{"name":"development","description":"Code, web and terminal.","placeholders":["code_app"]}]"#,
+                    "",
+                ),
+            )
+            .on(
+                "loom-monitor",
+                &["--json", "rules", "list"],
+                CommandResult::output(
+                    "loom-monitor",
+                    ["--json", "rules", "list"],
+                    0,
+                    r#"{"command":"rules list","ok":true,"data":{"version":2,"rules":[{"name":"docked","profile":"desk"}]}}"#,
+                    "",
+                ),
             );
 
         // A test-owned adw::Application never runs a main loop.
@@ -1341,6 +1363,41 @@ mod tests {
         }
         if let Some(sidepanels) = app.stack.child_by_name(Page::Sidepanels.name()) {
             assert_labels(&sidepanels, &["Init", "Reload", "Clear profile"]);
+        }
+        if let Some(sessions) = app.stack.child_by_name(Page::Sessions.name()) {
+            assert_labels(
+                &sessions,
+                &[
+                    "Explain",
+                    "Activate",
+                    "Rename",
+                    "Deactivate",
+                    "Delete",
+                    "Export",
+                    "Export all",
+                    "Import",
+                    "Show",
+                    "Restore",
+                    "Prune",
+                    "Snapshot",
+                ],
+            );
+        }
+        if let Some(displays) = app.stack.child_by_name(Page::Displays.name()) {
+            assert_labels(
+                &displays,
+                &[
+                    "Save profile",
+                    "Show profile",
+                    "Delete profile",
+                    "Migrate",
+                    "Validate",
+                    "Explain",
+                    "Apply rules",
+                    "Refresh",
+                    "Disable HDR",
+                ],
+            );
         }
 
         // Switching pages updates the title and visible child.

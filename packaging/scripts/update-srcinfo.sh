@@ -37,5 +37,11 @@ for recipe in "${recipes[@]}"; do
         cd "$dir"
         makepkg --printsrcinfo >.SRCINFO.tmp
         mv .SRCINFO.tmp .SRCINFO
+        if [ "$recipe" = "packaging/aur/loom-niri-git" ]; then
+            # AUR must advertise the version a fresh clone builds. Origin has no
+            # tags, so pkgver() uses its rev-count fallback there.
+            pkgver="r$(git -C "$root" rev-list --count HEAD).g$(git -C "$root" rev-parse --short=7 HEAD)"
+            sed -i "s/^\tpkgver = .*/\tpkgver = $pkgver/" .SRCINFO
+        fi
     )
 done

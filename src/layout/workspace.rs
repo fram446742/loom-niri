@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use niri_config::utils::MergeWith as _;
 use niri_config::{
-    CenterFocusedColumn, CornerRadius, OutputName, PresetSize, Workspace as WorkspaceConfig,
+    CenterFocusedColumn, CornerRadius, OutputName, PresetSize, Struts, Workspace as WorkspaceConfig,
 };
 use niri_ipc::{ColumnDisplay, PositionChange, SizeChange, WindowLayout};
 use smithay::backend::renderer::element::utils::{Relocate, RelocateRenderElement};
@@ -103,7 +103,8 @@ pub struct Workspace<W: LayoutElement> {
     /// Latest known view size for this workspace.
     ///
     /// This should be computed from the current workspace output size, or, if all outputs have
-    /// been disconnected, preserved until a new output is connected.
+    /// been disconnected, preserved until a new output is connected. In the overview view this
+    /// is the working area size instead.
     view_size: Size<f64, Logical>,
 
     /// Latest known working area for this workspace.
@@ -111,8 +112,18 @@ pub struct Workspace<W: LayoutElement> {
     /// Not rounded to physical pixels.
     ///
     /// This is similar to view size, but takes into account things like layer shell exclusive
-    /// zones.
+    /// zones. In the overview view this is the working area rebased to the origin.
     working_area: Rectangle<f64, Logical>,
+
+    /// View size and working area as reported by the output, before the overview rebase.
+    raw_view_size: Size<f64, Logical>,
+    raw_working_area: Rectangle<f64, Logical>,
+
+    /// Whether the workspace is laid out for the overview.
+    ///
+    /// Then the layout uses the working area rebased to the origin with zero struts, so windows
+    /// fill the overview tile. `view_size` and `working_area` hold that effective geometry.
+    overview_view: bool,
 
     /// This workspace's shadow in the overview.
     shadow: Shadow,
@@ -326,6 +337,9 @@ impl<W: LayoutElement> Workspace<W> {
             transform: output.current_transform(),
             view_size,
             working_area,
+            raw_view_size: view_size,
+            raw_working_area: working_area,
+            overview_view: false,
             shadow: Shadow::new(shadow_config),
             background_buffer: SolidColorBuffer::new(view_size, options.layout.background_color),
             output: Some(output),
@@ -400,6 +414,9 @@ impl<W: LayoutElement> Workspace<W> {
             original_outputs,
             view_size,
             working_area,
+            raw_view_size: view_size,
+            raw_working_area: working_area,
+            overview_view: false,
             shadow: Shadow::new(shadow_config),
             background_buffer: SolidColorBuffer::new(view_size, options.layout.background_color),
             clock,
@@ -2014,6 +2031,15 @@ impl<W: LayoutElement> Workspace<W> {
     }
 
     pub fn update_config(&mut self, base_options: Rc<Options>) {
+        self.update_config_inner(base_options, true, 0.);
+    }
+
+    fn update_config_inner(
+        &mut self,
+        base_options: Rc<Options>,
+        animate_working_area: bool,
+        view_offset_delta: f64,
+    ) {
         let scale = self.scale.fractional_scale();
         let options = Rc::new(
             Options::clone(&base_options)
@@ -2021,11 +2047,22 @@ impl<W: LayoutElement> Workspace<W> {
                 .adjusted_for_scale(scale),
         );
 
+        let struts = if self.overview_view {
+            Struts::default()
+        } else {
+            options.layout.struts
+        };
+        let resize_anim =
+            animate_working_area.then(|| options.animations.overview_window_resize_anim());
+
         self.scrolling.update_config(
             self.view_size,
             self.working_area,
             self.scale.fractional_scale(),
             options.clone(),
+            struts,
+            resize_anim,
+            view_offset_delta,
         );
 
         self.floating.update_config(
@@ -2247,10 +2284,75 @@ impl<W: LayoutElement> Workspace<W> {
         size: Size<f64, Logical>,
         working_area: Rectangle<f64, Logical>,
     ) {
+        self.raw_view_size = size;
+        self.raw_working_area = working_area;
+        // A working-area change (a bar shown or hidden, a strut change) animates instead of
+        // snapping the windows to their new size.
+        let anim = Some(self.options.animations.overview_window_resize_anim());
+        self.apply_view_geometry(scale, transform, anim, false);
+    }
+
+    /// Lays the workspace out for the overview, or back for the desktop.
+    ///
+    /// In the overview view the layout uses the working area rebased to the origin with zero
+    /// struts, so windows fill the overview tile with no strip next to a bar.
+    pub fn set_overview_view(&mut self, active: bool, animate: Option<niri_config::Animation>) {
+        if self.overview_view == active {
+            return;
+        }
+        self.overview_view = active;
+        let (scale, transform) = (self.scale, self.transform);
+        self.apply_view_geometry(scale, transform, animate, true);
+    }
+
+    /// Simulates a layer-shell working-area change in layout tests.
+    #[cfg(test)]
+    pub(super) fn set_working_area_for_test(&mut self, working_area: Rectangle<f64, Logical>) {
+        self.raw_working_area = working_area;
+        let animate = Some(self.options.animations.overview_window_resize_anim());
+        self.apply_view_geometry(self.scale, self.transform, animate, false);
+    }
+
+    /// Recomputes `view_size` and `working_area` from the raw output geometry and the current
+    /// layout mode, then reflows the spaces.
+    fn apply_view_geometry(
+        &mut self,
+        scale: smithay::output::Scale,
+        transform: Transform,
+        animate: Option<niri_config::Animation>,
+        force: bool,
+    ) {
         let scale_transform_changed = self.transform != transform
             || self.scale.integer_scale() != scale.integer_scale()
             || self.scale.fractional_scale() != scale.fractional_scale();
-        if !scale_transform_changed && self.view_size == size && self.working_area == working_area {
+
+        let (view_size, working_area, struts) = if self.overview_view {
+            let size = self.raw_working_area.size;
+            (size, Rectangle::from_size(size), Struts::default())
+        } else {
+            (
+                self.raw_view_size,
+                self.raw_working_area,
+                self.options.layout.struts,
+            )
+        };
+
+        // The view offset is absolute in workspace coordinates, so a moving workspace origin (the
+        // overview rebase) must be compensated in `ScrollingSpace` to keep this frame identical.
+        let axis = self.axis();
+        let old_parent_loc = axis.rect_in(self.working_area).loc.x;
+        let new_parent_loc = axis.rect_in(working_area).loc.x;
+        let view_offset_delta = if force {
+            -(new_parent_loc - old_parent_loc)
+        } else {
+            0.
+        };
+
+        if !force
+            && !scale_transform_changed
+            && self.view_size == view_size
+            && self.working_area == working_area
+        {
             return;
         }
 
@@ -2258,33 +2360,42 @@ impl<W: LayoutElement> Workspace<W> {
 
         self.scale = scale;
         self.transform = transform;
-        self.view_size = size;
+        self.view_size = view_size;
         self.working_area = working_area;
 
         if fractional_scale_changed {
-            // Options need to be recomputed for the new scale.
-            self.update_config(self.base_options.clone());
+            // Options need to be recomputed for the new scale. Scale and transform changes snap,
+            // like the integer scale path.
+            self.update_config_inner(self.base_options.clone(), false, view_offset_delta);
         } else {
+            let animate = if scale_transform_changed {
+                None
+            } else {
+                animate
+            };
             // Pass our existing options as is.
             self.scrolling.update_config(
-                size,
+                view_size,
                 working_area,
                 scale.fractional_scale(),
                 self.options.clone(),
+                struts,
+                animate,
+                view_offset_delta,
             );
             self.floating.update_config(
-                size,
+                view_size,
                 working_area,
                 scale.fractional_scale(),
                 self.options.clone(),
             );
 
             let shadow_config =
-                compute_workspace_shadow_config(self.options.overview.workspace_shadow, size);
+                compute_workspace_shadow_config(self.options.overview.workspace_shadow, view_size);
             self.shadow.update_config(shadow_config);
         }
 
-        self.background_buffer.resize(size);
+        self.background_buffer.resize(view_size);
 
         if scale_transform_changed {
             for window in self.windows() {

@@ -1026,6 +1026,39 @@ mod tests {
     }
 
     #[test]
+    fn overview_window_resize_animation_parses_and_falls_back() {
+        let config = Config::parse_mem(
+            r#"
+            animations {
+                overview-window-resize {
+                    duration-ms 175
+                    curve "linear"
+                }
+            }
+            "#,
+        )
+        .unwrap();
+
+        assert_eq!(
+            config.animations.overview_window_resize.unwrap().0,
+            Animation {
+                off: false,
+                kind: animations::Kind::Easing(animations::EasingParams {
+                    duration_ms: 175,
+                    curve: animations::Curve::Linear,
+                }),
+            }
+        );
+
+        // Unset falls back to the overview open/close animation.
+        let config = Config::parse_mem("").unwrap();
+        assert_eq!(
+            config.animations.overview_window_resize_anim(),
+            config.animations.overview_open_close.0
+        );
+    }
+
+    #[test]
     fn screen_cast_picker_animation_parses() {
         let config = Config::parse_mem(
             r#"
@@ -2696,6 +2729,7 @@ Config {
                 ),
             },
         ),
+        overview_window_resize: None,
         grid_overview_open_close: GridOverviewOpenCloseAnim(
             Animation {
                 off: false,

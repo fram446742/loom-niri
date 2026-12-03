@@ -135,6 +135,9 @@ pub struct Mapped {
     /// Whether the next configure should be animated, if the configured state changed.
     animate_next_configure: bool,
 
+    /// Animation to use for that configure, overriding the window-resize animation.
+    animate_config: Option<niri_config::Animation>,
+
     /// Serials of commits that should be animated.
     animate_serials: Vec<Serial>,
 
@@ -329,6 +332,7 @@ impl Mapped {
             block_out_blur_effect: RefCell::new(BackgroundEffect::new()),
             blur_config: config.blur,
             animate_next_configure: false,
+            animate_config: None,
             animate_serials: Vec::new(),
             animation_snapshot: None,
             request_size_once: None,
@@ -897,7 +901,7 @@ impl LayoutElement for Mapped {
         &mut self,
         size: Size<i32, Logical>,
         mode: SizingMode,
-        animate: bool,
+        animate: Option<niri_config::Animation>,
         transaction: Option<Transaction>,
     ) {
         // Going into real fullscreen resets windowed fullscreen.
@@ -935,8 +939,13 @@ impl LayoutElement for Mapped {
             changed
         });
 
-        if changed && animate {
-            self.animate_next_configure = true;
+        if changed {
+            if let Some(anim) = animate {
+                self.animate_next_configure = true;
+                self.animate_config = Some(anim);
+            } else {
+                self.animate_config = None;
+            }
         }
 
         self.request_size_once = None;
@@ -1018,9 +1027,14 @@ impl LayoutElement for Mapped {
 
         if changed && animate {
             self.animate_next_configure = true;
+            self.animate_config = None;
         }
 
         self.request_size_once = Some(RequestSizeOnce::WaitingForConfigure);
+    }
+
+    fn take_animate_config(&mut self) -> Option<niri_config::Animation> {
+        self.animate_config.take()
     }
 
     fn min_size(&self) -> Size<i32, Logical> {

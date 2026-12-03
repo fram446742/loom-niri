@@ -355,6 +355,9 @@ impl<W: LayoutElement> Monitor<W> {
 
             ws.set_output(Some(output.clone()));
             ws.update_config(options.clone());
+            // Workspaces that came from a monitor in the overview start on the desktop; the
+            // monitor's overview state is applied right after construction.
+            ws.set_overview_view(false, None);
             // The grid starts closed on a new monitor.
             ws.close_grid_overview();
 
@@ -588,6 +591,7 @@ impl<W: LayoutElement> Monitor<W> {
         );
 
         self.workspaces.insert(idx, ws);
+        self.sync_workspace_overview_view(idx);
         if idx <= self.active_workspace_idx {
             self.active_workspace_idx += 1;
         }
@@ -1111,6 +1115,7 @@ impl<W: LayoutElement> Monitor<W> {
 
         let idx = self.workspaces.len();
         self.workspaces.insert(idx, ws);
+        self.sync_workspace_overview_view(idx);
         self.workspace_switch = None;
         self.clean_up_workspaces();
     }
@@ -1132,6 +1137,7 @@ impl<W: LayoutElement> Monitor<W> {
         self.workspaces.insert(idx, ws);
 
         self.sync_workspace_grid_overview(idx);
+        self.sync_workspace_overview_view(idx);
 
         if idx <= self.active_workspace_idx {
             self.active_workspace_idx += 1;
@@ -1166,6 +1172,7 @@ impl<W: LayoutElement> Monitor<W> {
         self.workspaces.push(empty);
         for idx in start..self.workspaces.len() - 1 {
             self.sync_workspace_grid_overview(idx);
+            self.sync_workspace_overview_view(idx);
         }
 
         // If empty_workspace_above_first is set and the first workspace is now no longer empty,
@@ -1753,15 +1760,15 @@ impl<W: LayoutElement> Monitor<W> {
                             let scale = ws.scale().fractional_scale();
                             let view_size = ws.view_size();
 
-                            // Make sure the hint is at least partially visible.
+                            // Make sure the hint is at least partially visible. Hint positions are
+                            // in workspace coordinates, whose origin is the tile origin.
                             if matches!(hint.position, InsertPosition::NewColumn(_)) {
                                 let zoom = self.overview_zoom();
                                 let geo = insert_hint_ws_geo.unwrap();
-                                let geo = geo.downscale(zoom);
+                                let size = geo.size.downscale(zoom);
 
-                                area.loc.x = area.loc.x.max(-geo.loc.x - area.size.w / 2.);
-                                area.loc.x =
-                                    area.loc.x.min(geo.loc.x + geo.size.w - area.size.w / 2.);
+                                area.loc.x = area.loc.x.max(-area.size.w / 2.);
+                                area.loc.x = area.loc.x.min(size.w - area.size.w / 2.);
                             }
 
                             // Round to physical pixels.
@@ -1892,6 +1899,15 @@ impl<W: LayoutElement> Monitor<W> {
 
         for ws in &mut self.workspaces {
             ws.update_output_size();
+        }
+    }
+
+    /// Simulates a layer-shell working-area change in layout tests.
+    #[cfg(test)]
+    pub(super) fn set_working_area_for_test(&mut self, working_area: Rectangle<f64, Logical>) {
+        self.working_area = working_area;
+        for ws in &mut self.workspaces {
+            ws.set_working_area_for_test(working_area);
         }
     }
 
@@ -2036,15 +2052,25 @@ impl<W: LayoutElement> Monitor<W> {
         self.axis().size_cross(self.workspace_size_with_gap(zoom))
     }
 
+    /// The rect workspaces are laid out in: the working area while the overview is shown, the
+    /// full output otherwise.
+    pub(super) fn effective_view_rect(&self) -> Rectangle<f64, Logical> {
+        if self.overview_progress.is_some() {
+            self.working_area
+        } else {
+            Rectangle::from_size(self.view_size)
+        }
+    }
+
     fn workspace_size(&self, zoom: f64) -> Size<f64, Logical> {
-        let ws_size = self.view_size.upscale(zoom);
+        let ws_size = self.effective_view_rect().size.upscale(zoom);
         let scale = self.scale.fractional_scale();
         ws_size.to_physical_precise_ceil(scale).to_logical(scale)
     }
 
     fn workspace_gap(&self, zoom: f64) -> f64 {
         let scale = self.scale.fractional_scale();
-        let gap = self.axis().size_cross(self.view_size) * 0.1 * zoom;
+        let gap = self.axis().size_cross(self.effective_view_rect().size) * 0.1 * zoom;
         round_logical_in_physical_max1(scale, gap)
     }
 
@@ -2219,7 +2245,19 @@ impl<W: LayoutElement> Monitor<W> {
         let progress = if self.isolated { None } else { progress };
 
         let prev_render_idx = self.workspace_render_idx();
+        let was_overview = self.overview_progress.is_some();
         self.overview_progress = progress.map(OverviewProgress::from);
+
+        // Rebase the workspace layouts on the same frame the overview starts or finishes, so the
+        // tile uses the working area while it is shown and the desktop layout comes back with
+        // the same animated resize the working-area changes use.
+        if was_overview != self.overview_progress.is_some() {
+            let animate = self.options.animations.overview_window_resize_anim();
+            for ws in &mut self.workspaces {
+                ws.set_overview_view(self.overview_progress.is_some(), Some(animate));
+            }
+        }
+
         let new_render_idx = self.workspace_render_idx();
 
         // If the view jumped (can happen when going from corrected to uncorrected render_idx, for
@@ -2266,6 +2304,15 @@ impl<W: LayoutElement> Monitor<W> {
             }
         } else {
             ws.close_grid_overview();
+        }
+    }
+
+    /// Lays out a workspace that came from elsewhere to match this monitor's overview state.
+    fn sync_workspace_overview_view(&mut self, workspace_idx: usize) {
+        let active = self.overview_progress.is_some();
+        let animate = active.then(|| self.options.animations.overview_window_resize_anim());
+        if let Some(ws) = self.workspaces.get_mut(workspace_idx) {
+            ws.set_overview_view(active, animate);
         }
     }
 
@@ -2361,13 +2408,14 @@ impl<W: LayoutElement> Monitor<W> {
     pub fn workspaces_render_geo(&self) -> impl Iterator<Item = Rectangle<f64, Logical>> + use<W> {
         let scale = self.scale.fractional_scale();
         let zoom = self.overview_zoom();
+        let base = self.effective_view_rect();
 
         let ws_size = self.workspace_size(zoom);
         let gap = self.workspace_gap(zoom);
         let axis = self.axis();
         let ws_cross_with_gap = axis.size_cross(ws_size) + gap;
 
-        let static_offset = (self.view_size.to_point() - ws_size.to_point()).downscale(2.);
+        let static_offset = base.loc + (base.size.to_point() - ws_size.to_point()).downscale(2.);
         let static_offset = static_offset
             .to_physical_precise_round(scale)
             .to_logical(scale);
@@ -2419,12 +2467,13 @@ impl<W: LayoutElement> Monitor<W> {
         zoom: f64,
     ) -> impl Iterator<Item = Rectangle<f64, Logical>> {
         let scale = self.scale.fractional_scale();
+        let base = self.effective_view_rect();
 
         let ws_size = self.workspace_size(zoom);
         let gap = self.workspace_gap(zoom);
         let ws_height_with_gap = ws_size.h + gap;
 
-        let static_offset = (self.view_size.to_point() - ws_size.to_point()).downscale(2.);
+        let static_offset = base.loc + (base.size.to_point() - ws_size.to_point()).downscale(2.);
         let static_offset = static_offset
             .to_physical_precise_round(scale)
             .to_logical(scale);
@@ -2490,10 +2539,11 @@ impl<W: LayoutElement> Monitor<W> {
         &self,
         pos_within_output: Point<f64, Logical>,
     ) -> Option<(&Workspace<W>, Rectangle<f64, Logical>)> {
+        let base = self.effective_view_rect();
         let (ws, geo) = self.workspaces_with_render_geo().find_map(|(ws, geo)| {
-            // Extend width to entire output.
-            let loc = Point::from((0., geo.loc.y));
-            let size = Size::from((self.view_size.w, geo.size.h));
+            // Extend width to the whole view.
+            let loc = Point::from((base.loc.x, geo.loc.y));
+            let size = Size::from((base.size.w, geo.size.h));
             let bounds = Rectangle::new(loc, size);
 
             bounds.contains(pos_within_output).then_some((ws, geo))
@@ -2575,12 +2625,13 @@ impl<W: LayoutElement> Monitor<W> {
         zoom: f64,
         pos: Point<f64, Logical>,
     ) -> Option<(&W, HitType)> {
+        let base = self.effective_view_rect();
         let (ws, geo) = self
             .workspaces_with_render_geo_at_zoom(zoom)
             .find_map(|(ws, geo)| {
-                // Extend width to entire output, mirroring `Self::workspace_under`.
-                let loc = Point::from((0., geo.loc.y));
-                let size = Size::from((self.view_size.w, geo.size.h));
+                // Extend width to the whole view, mirroring `Self::workspace_under`.
+                let loc = Point::from((base.loc.x, geo.loc.y));
+                let size = Size::from((base.size.w, geo.size.h));
                 let bounds = Rectangle::new(loc, size);
 
                 bounds.contains(pos).then_some((ws, geo))
@@ -3313,6 +3364,8 @@ impl<W: LayoutElement> Monitor<W> {
 
     pub fn dnd_scroll_gesture_scroll(&mut self, pos: Point<f64, Logical>, speed: f64) -> bool {
         let zoom = self.overview_zoom();
+        let base = self.effective_view_rect();
+        let working_area = self.working_area;
 
         let Some(WorkspaceSwitch::Gesture(gesture)) = &mut self.workspace_switch else {
             return false;
@@ -3328,12 +3381,12 @@ impl<W: LayoutElement> Monitor<W> {
 
         // Restrict the scrolling horizontally to the strip of workspaces to avoid unwanted trigger
         // after using the hot corner or during horizontal scroll.
-        let width = self.view_size.w * zoom;
-        let x = pos.x - (self.view_size.w - width) / 2.;
+        let width = base.size.w * zoom;
+        let x = pos.x - base.loc.x - (base.size.w - width) / 2.;
 
         // Consider the working area so layer-shell docks and such don't prevent scrolling.
-        let y = pos.y - self.working_area.loc.y;
-        let height = self.working_area.size.h;
+        let y = pos.y - working_area.loc.y;
+        let height = working_area.size.h;
 
         let y = y.clamp(0., height);
         let trigger_height = trigger_height.clamp(0., height / 2.);
@@ -3576,6 +3629,12 @@ impl<W: LayoutElement> Monitor<W> {
             }
         }
 
+        let (effective_view_size, effective_working_area) = if self.overview_progress.is_some() {
+            let rect = Rectangle::from_size(self.working_area.size);
+            (rect.size, rect)
+        } else {
+            (self.view_size, self.working_area)
+        };
         for workspace in &self.workspaces {
             assert_eq!(self.clock, workspace.clock);
 
@@ -3587,8 +3646,8 @@ impl<W: LayoutElement> Monitor<W> {
                 self.scale().fractional_scale(),
                 workspace.scale().fractional_scale()
             );
-            assert_eq!(self.view_size, workspace.view_size());
-            assert_eq!(self.working_area, workspace.working_area());
+            assert_eq!(effective_view_size, workspace.view_size());
+            assert_eq!(effective_working_area, workspace.working_area());
 
             assert_eq!(
                 workspace.base_options, self.options,

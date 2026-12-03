@@ -44,6 +44,7 @@ struct TestWindowInner {
     is_pending_windowed_fullscreen: Cell<bool>,
     is_minimized: Cell<bool>,
     animate_next_configure: Cell<bool>,
+    animate_config: Cell<Option<niri_config::Animation>>,
     animation_snapshot: RefCell<Option<LayoutElementRenderSnapshot>>,
     rules: ResolvedWindowRules,
 }
@@ -98,6 +99,7 @@ impl TestWindow {
             is_pending_windowed_fullscreen: Cell::new(false),
             is_minimized: Cell::new(false),
             animate_next_configure: Cell::new(false),
+            animate_config: Cell::new(None),
             animation_snapshot: RefCell::new(None),
             rules: params.rules.unwrap_or_default(),
         }))
@@ -182,13 +184,14 @@ impl LayoutElement for TestWindow {
         &mut self,
         size: Size<i32, Logical>,
         mode: SizingMode,
-        _animate: bool,
+        animate: Option<niri_config::Animation>,
         _transaction: Option<Transaction>,
     ) {
         if self.0.requested_size.get() != Some(size) {
             self.0.requested_size.set(Some(size));
             self.0.pending_configure.set(true);
             self.0.animate_next_configure.set(true);
+            self.0.animate_config.set(animate);
         }
 
         self.0.pending_sizing_mode.set(mode);
@@ -301,6 +304,10 @@ impl LayoutElement for TestWindow {
 
     fn take_animation_snapshot(&mut self) -> Option<LayoutElementRenderSnapshot> {
         self.0.animation_snapshot.take()
+    }
+
+    fn take_animate_config(&mut self) -> Option<niri_config::Animation> {
+        self.0.animate_config.take()
     }
 
     fn set_interactive_resize(&mut self, _data: Option<InteractiveResizeData>) {}
@@ -9743,6 +9750,362 @@ fn grid_mode_applies_to_workspace_that_gets_first_window() {
     assert!(monitor.is_grid_overview_open());
     assert!(monitor.workspaces[1].has_windows());
     assert!(monitor.workspaces[1].is_grid_overview_open());
+}
+
+/// Closes the overview and finishes the close animation, so the desktop layout is restored.
+fn close_overview_completely(layout: &mut Layout<TestWindow>) {
+    layout.toggle_overview();
+    layout.clock.set_complete_instantly(true);
+    layout.advance_animations();
+    layout.clock.set_complete_instantly(false);
+}
+
+#[test]
+fn overview_view_uses_working_area_without_struts() {
+    let options = Options {
+        layout: niri_config::Layout {
+            struts: Struts {
+                left: FloatOrInt(20.),
+                right: FloatOrInt(10.),
+                top: FloatOrInt(0.),
+                bottom: FloatOrInt(0.),
+            },
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let mut layout = check_ops_with_options(
+        options,
+        [
+            Op::AddOutput(1),
+            Op::AddWindow {
+                params: TestWindowParams::new(1),
+            },
+            Op::Communicate(1),
+        ],
+    );
+
+    // Simulate a layer-shell bar occupying the left 100 px of the 1280x720 output.
+    let zone = Rectangle::new(Point::from((100., 0.)), Size::from((1180., 720.)));
+    let mon = layout.monitors_mut().next().unwrap();
+    mon.set_working_area_for_test(zone);
+
+    let ws = layout.active_workspace().unwrap();
+    assert_eq!(ws.view_size(), Size::from((1280., 720.)));
+    assert_eq!(ws.working_area(), zone);
+    assert_eq!(
+        ws.scrolling().working_area(),
+        Rectangle::new(Point::from((120., 0.)), Size::from((1150., 720.))),
+        "the desktop layout applies the struts inside the working area"
+    );
+
+    // Opening the overview lays every workspace out in the working area with no struts.
+    layout.toggle_overview();
+    let mon = layout.monitors_mut().next().unwrap();
+    assert_eq!(mon.effective_view_rect(), zone);
+    for ws in &mon.workspaces {
+        assert_eq!(ws.view_size(), Size::from((1180., 720.)));
+        assert_eq!(
+            ws.working_area(),
+            Rectangle::from_size(Size::from((1180., 720.)))
+        );
+        assert_eq!(
+            ws.scrolling().working_area(),
+            Rectangle::from_size(Size::from((1180., 720.)))
+        );
+    }
+
+    // The tile starts at the bar edge, and the strip next to the bar hits no workspace.
+    let geo = mon.workspaces_render_geo().next().unwrap();
+    assert_eq!(
+        geo,
+        Rectangle::new(Point::from((100., 0.)), Size::from((1180., 720.)))
+    );
+    assert!(mon.workspace_under(Point::from((50., 360.))).is_none());
+    assert!(mon.workspace_under(Point::from((110., 360.))).is_some());
+
+    // Closing restores the desktop layout, struts included.
+    close_overview_completely(&mut layout);
+    let mon = layout.monitors_mut().next().unwrap();
+    for ws in &mon.workspaces {
+        assert_eq!(ws.view_size(), Size::from((1280., 720.)));
+        assert_eq!(ws.working_area(), zone);
+        assert_eq!(
+            ws.scrolling().working_area(),
+            Rectangle::new(Point::from((120., 0.)), Size::from((1150., 720.)))
+        );
+    }
+    layout.verify_invariants();
+}
+
+#[test]
+fn overview_view_tracks_working_area_and_strut_changes() {
+    let mut layout = check_ops([
+        Op::AddOutput(1),
+        Op::AddWindow {
+            params: TestWindowParams::new(1),
+        },
+        Op::AddWindow {
+            params: TestWindowParams::new(2),
+        },
+        Op::MoveWindowToWorkspaceDown(true),
+        Op::Communicate(1),
+        Op::Communicate(2),
+    ]);
+
+    // A working-area change updates every workspace, not just the active one.
+    let zone = Rectangle::from_size(Size::from((1000., 700.)));
+    let mon = layout.monitors_mut().next().unwrap();
+    assert!(mon.workspaces.len() >= 2);
+    mon.set_working_area_for_test(zone);
+    for ws in &mon.workspaces {
+        assert_eq!(ws.view_size(), Size::from((1280., 720.)));
+        assert_eq!(ws.working_area(), zone);
+    }
+
+    layout.toggle_overview();
+    let mon = layout.monitors_mut().next().unwrap();
+    for ws in &mon.workspaces {
+        assert_eq!(ws.view_size(), Size::from((1000., 700.)));
+        assert_eq!(
+            ws.scrolling().working_area(),
+            Rectangle::from_size(Size::from((1000., 700.)))
+        );
+    }
+
+    // A zone change while the overview is open is picked up by every workspace.
+    let zone = Rectangle::new(Point::from((0., 50.)), Size::from((1280., 650.)));
+    let mon = layout.monitors_mut().next().unwrap();
+    mon.set_working_area_for_test(zone);
+    for ws in &mon.workspaces {
+        assert_eq!(ws.view_size(), Size::from((1280., 650.)));
+        assert_eq!(
+            ws.scrolling().working_area(),
+            Rectangle::from_size(Size::from((1280., 650.)))
+        );
+    }
+
+    // Struts changed while open stay out of the overview tile, and apply after closing.
+    let mon = layout.monitors_mut().next().unwrap();
+    mon.update_layout_config(Some(niri_config::LayoutPart {
+        struts: Some(Struts {
+            right: FloatOrInt(100.),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }));
+    for ws in &mon.workspaces {
+        assert_eq!(
+            ws.scrolling().working_area(),
+            Rectangle::from_size(Size::from((1280., 650.)))
+        );
+    }
+
+    close_overview_completely(&mut layout);
+    let mon = layout.monitors_mut().next().unwrap();
+    for ws in &mon.workspaces {
+        assert_eq!(
+            ws.scrolling().working_area(),
+            Rectangle::new(Point::from((0., 50.)), Size::from((1180., 650.)))
+        );
+    }
+    layout.verify_invariants();
+}
+
+#[test]
+fn working_area_change_animates_with_overview_window_resize() {
+    use niri_config::animations::{Curve, EasingParams, Kind, OverviewWindowResizeAnim};
+
+    let anim = niri_config::Animation {
+        off: false,
+        kind: Kind::Easing(EasingParams {
+            duration_ms: 100,
+            curve: Curve::Linear,
+        }),
+    };
+    let options = Options {
+        animations: niri_config::Animations {
+            overview_window_resize: Some(OverviewWindowResizeAnim(anim)),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let mut layout = check_ops_with_options(
+        options,
+        [
+            Op::AddOutput(1),
+            Op::AddWindow {
+                params: TestWindowParams::new(1),
+            },
+            // A full-width column resizes with the working area.
+            Op::MaximizeColumn,
+            Op::Communicate(1),
+            Op::CompleteAnimations,
+        ],
+    );
+
+    // Shrinking the working area by 100 px resizes the window with the configured animation.
+    let mon = layout.monitors_mut().next().unwrap();
+    mon.set_working_area_for_test(Rectangle::from_size(Size::from((1180., 720.))));
+
+    check_ops_on_layout(
+        &mut layout,
+        [Op::Communicate(1), Op::AdvanceAnimations { msec_delta: 33 }],
+    );
+
+    let tile = layout.active_workspace().unwrap().tiles().next().unwrap();
+    let resize = tile
+        .resize_animation()
+        .expect("working-area change animates");
+    approx::assert_abs_diff_eq!(resize.value(), 0.33, epsilon = 0.05);
+}
+
+#[test]
+fn overview_resize_animation_survives_intervening_commit() {
+    use niri_config::animations::{Curve, EasingParams, Kind, OverviewWindowResizeAnim};
+
+    let anim = niri_config::Animation {
+        off: false,
+        kind: Kind::Easing(EasingParams {
+            duration_ms: 100,
+            curve: Curve::Linear,
+        }),
+    };
+    let options = Options {
+        animations: niri_config::Animations {
+            overview_window_resize: Some(OverviewWindowResizeAnim(anim)),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let mut layout = check_ops_with_options(
+        options,
+        [
+            Op::AddOutput(1),
+            Op::AddWindow {
+                params: TestWindowParams::new(1),
+            },
+            Op::MaximizeColumn,
+            Op::Communicate(1),
+            Op::CompleteAnimations,
+        ],
+    );
+
+    let mon = layout.monitors_mut().next().unwrap();
+    mon.set_working_area_for_test(Rectangle::from_size(Size::from((1180., 720.))));
+
+    // An unrelated commit before the configure for the new size must not consume the
+    // requested animation.
+    layout.update_window(&1, None);
+
+    check_ops_on_layout(
+        &mut layout,
+        [Op::Communicate(1), Op::AdvanceAnimations { msec_delta: 33 }],
+    );
+
+    let tile = layout.active_workspace().unwrap().tiles().next().unwrap();
+    let resize = tile
+        .resize_animation()
+        .expect("working-area change animates");
+    approx::assert_abs_diff_eq!(resize.value(), 0.33, epsilon = 0.05);
+}
+
+#[test]
+fn overview_rebase_keeps_column_positions_stable() {
+    for full_width in [false, true] {
+        let mut ops = vec![
+            Op::AddOutput(1),
+            Op::AddWindow {
+                params: TestWindowParams::new(1),
+            },
+        ];
+        if full_width {
+            ops.push(Op::MaximizeColumn);
+        }
+        ops.push(Op::Communicate(1));
+
+        let mut layout = check_ops(ops);
+
+        let zone = Rectangle::new(Point::from((100., 0.)), Size::from((1180., 720.)));
+        let mon = layout.monitors_mut().next().unwrap();
+        mon.set_working_area_for_test(zone);
+        // Let the desktop working-area change settle before opening the overview.
+        layout.clock.set_complete_instantly(true);
+        layout.advance_animations();
+        layout.clock.set_complete_instantly(false);
+
+        // Positions on the monitor: the workspace content position plus where the overview
+        // places the workspace tile. At the transition frame the zoom is 1.
+        let visual_positions = |layout: &Layout<TestWindow>| {
+            let mon = layout.active_monitor_ref().unwrap();
+            let geo = mon.workspaces_render_geo().next().unwrap();
+            layout
+                .active_workspace()
+                .unwrap()
+                .tiles_with_render_positions()
+                .map(|(tile, pos, _)| (*tile.window().id(), geo.loc + pos))
+                .collect::<Vec<_>>()
+        };
+
+        let before = visual_positions(&layout);
+
+        layout.toggle_overview();
+
+        let after = visual_positions(&layout);
+        assert_eq!(before.len(), after.len());
+        for ((id, before), (id2, after)) in before.iter().zip(&after) {
+            assert_eq!(id, id2);
+            approx::assert_abs_diff_eq!(before.x, after.x, epsilon = 0.001);
+            approx::assert_abs_diff_eq!(before.y, after.y, epsilon = 0.001);
+        }
+    }
+}
+
+#[test]
+fn overview_output_scale_change_snaps() {
+    let mut layout = check_ops([
+        Op::AddOutput(1),
+        Op::AddWindow {
+            params: TestWindowParams::new(1),
+        },
+        Op::MaximizeColumn,
+        Op::Communicate(1),
+        Op::CompleteAnimations,
+        Op::ToggleOverview,
+    ]);
+
+    // A scale change reflows the workspace with the new options, but it must snap like the
+    // integer scale/rotation paths, not animate with the overview resize.
+    check_ops_on_layout(&mut layout, [Op::SetOutputScale { id: 1, scale: 2. }]);
+
+    let (_, win) = layout.windows().next().unwrap();
+    assert!(
+        win.0.animate_config.get().is_none(),
+        "scale changes must not request an animated configure"
+    );
+}
+
+#[test]
+fn small_working_area_change_does_not_animate() {
+    let mut layout = check_ops([
+        Op::AddOutput(1),
+        Op::AddWindow {
+            params: TestWindowParams::new(1),
+        },
+        // A full-width column resizes with the working area.
+        Op::MaximizeColumn,
+        Op::Communicate(1),
+        Op::CompleteAnimations,
+    ]);
+
+    // Within the 10 px resize threshold: the window jumps instead of animating.
+    let mon = layout.monitors_mut().next().unwrap();
+    mon.set_working_area_for_test(Rectangle::from_size(Size::from((1275., 720.))));
+
+    check_ops_on_layout(&mut layout, [Op::Communicate(1)]);
+
+    let tile = layout.active_workspace().unwrap().tiles().next().unwrap();
+    assert!(tile.resize_animation().is_none());
 }
 
 #[cfg(feature = "navigation")]

@@ -26,6 +26,7 @@ pub struct Animations {
     pub screenshot_ui_open: ScreenshotUiOpenAnim,
     pub screen_cast_picker_open_close: ScreenCastPickerOpenCloseAnim,
     pub overview_open_close: OverviewOpenCloseAnim,
+    pub overview_window_resize: Option<OverviewWindowResizeAnim>,
     pub grid_overview_open_close: GridOverviewOpenCloseAnim,
     pub focus_ring: FocusRingAnim,
     pub magnifier: MagnifierAnim,
@@ -52,6 +53,7 @@ impl Default for Animations {
             screenshot_ui_open: Default::default(),
             screen_cast_picker_open_close: Default::default(),
             overview_open_close: Default::default(),
+            overview_window_resize: None,
             grid_overview_open_close: Default::default(),
             focus_ring: Default::default(),
             magnifier: Default::default(),
@@ -96,6 +98,8 @@ pub struct AnimationsPart {
     pub screen_cast_picker_open_close: Option<ScreenCastPickerOpenCloseAnim>,
     #[knuffel(child)]
     pub overview_open_close: Option<OverviewOpenCloseAnim>,
+    #[knuffel(child)]
+    pub overview_window_resize: Option<OverviewWindowResizeAnim>,
     #[knuffel(child)]
     pub grid_overview_open_close: Option<GridOverviewOpenCloseAnim>,
     #[knuffel(child)]
@@ -143,6 +147,7 @@ impl MergeWith<AnimationsPart> for Animations {
             recent_windows_close,
             cursor_enlarge,
         );
+        merge_clone_opt!((self, part), overview_window_resize);
     }
 }
 
@@ -461,6 +466,25 @@ impl Default for OverviewOpenCloseAnim {
                 epsilon: 0.0001,
             }),
         })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OverviewWindowResizeAnim(pub Animation);
+
+impl Default for OverviewWindowResizeAnim {
+    fn default() -> Self {
+        // Same spring as the overview open/close animation by default.
+        Self(OverviewOpenCloseAnim::default().0)
+    }
+}
+
+impl Animations {
+    /// Animation for window size changes caused by entering/leaving the overview and by
+    /// working-area changes (layer zones, struts).
+    pub fn overview_window_resize_anim(&self) -> Animation {
+        self.overview_window_resize
+            .map_or(self.overview_open_close.0, |anim| anim.0)
     }
 }
 
@@ -810,6 +834,21 @@ where
 }
 
 impl<S> knuffel::Decode<S> for OverviewOpenCloseAnim
+where
+    S: knuffel::traits::ErrorSpan,
+{
+    fn decode_node(
+        node: &knuffel::ast::SpannedNode<S>,
+        ctx: &mut knuffel::decode::Context<S>,
+    ) -> Result<Self, DecodeError<S>> {
+        let default = Self::default().0;
+        Ok(Self(Animation::decode_node(node, ctx, default, |_, _| {
+            Ok(false)
+        })?))
+    }
+}
+
+impl<S> knuffel::Decode<S> for OverviewWindowResizeAnim
 where
     S: knuffel::traits::ErrorSpan,
 {

@@ -705,6 +705,9 @@ impl<W: LayoutElement> Tile<W> {
         self.sizing_mode = self.window.focused_window().sizing_mode();
 
         if let Some(animate_from) = self.window.focused_window_mut().take_animation_snapshot() {
+            // Take the requested animation only together with the snapshot that starts it, so an
+            // unrelated commit (no new configure) cannot consume it.
+            let animate_config = self.window.focused_window_mut().take_animate_config();
             let params = if let Some(resize) = self.resize_animation.take() {
                 // Compute like in animated_window_size(), but using the snapshot geometry (since
                 // the current one is already overwritten).
@@ -796,7 +799,7 @@ impl<W: LayoutElement> Tile<W> {
                     0.,
                     1.,
                     0.,
-                    self.options.animations.window_resize.anim,
+                    animate_config.unwrap_or(self.options.animations.window_resize.anim),
                 );
 
                 let fullscreen_to = if self.sizing_mode.is_fullscreen() {
@@ -1412,7 +1415,7 @@ impl<W: LayoutElement> Tile<W> {
             self.window_size_override.set(current_size);
 
             let new_window = self.window.focused_window_mut();
-            new_window.request_size(current_size, current_mode, false, None);
+            new_window.request_size(current_size, current_mode, None, None);
             self.sizing_mode = self.window.focused_window().sizing_mode();
 
             true
@@ -1429,7 +1432,7 @@ impl<W: LayoutElement> Tile<W> {
         self.window.focus_next();
 
         let new_window = self.window.focused_window_mut();
-        new_window.request_size(current_size, current_mode, false, None);
+        new_window.request_size(current_size, current_mode, None, None);
         self.sizing_mode = self.window.focused_window().sizing_mode();
 
         self.window.focused_window()
@@ -1443,7 +1446,7 @@ impl<W: LayoutElement> Tile<W> {
         self.window.focus_prev();
 
         let new_window = self.window.focused_window_mut();
-        new_window.request_size(current_size, current_mode, false, None);
+        new_window.request_size(current_size, current_mode, None, None);
         self.sizing_mode = self.window.focused_window().sizing_mode();
 
         self.window.focused_window()
@@ -1482,7 +1485,7 @@ impl<W: LayoutElement> Tile<W> {
 
         self.window
             .focused_window_mut()
-            .request_size(current_size, current_mode, false, None);
+            .request_size(current_size, current_mode, None, None);
         self.sizing_mode = self.window.focused_window().sizing_mode();
 
         out
@@ -1517,7 +1520,7 @@ impl<W: LayoutElement> Tile<W> {
 
         self.window
             .focused_window_mut()
-            .request_size(current_size, current_mode, false, None);
+            .request_size(current_size, current_mode, None, None);
         self.sizing_mode = self.window.focused_window().sizing_mode();
 
         out
@@ -1843,7 +1846,7 @@ impl<W: LayoutElement> Tile<W> {
     pub fn request_tile_size(
         &mut self,
         mut size: Size<f64, Logical>,
-        animate: bool,
+        animate: Option<niri_config::Animation>,
         transaction: Option<Transaction>,
     ) {
         // Can't go through effective_border_width() because we might be fullscreen.
@@ -1901,7 +1904,7 @@ impl<W: LayoutElement> Tile<W> {
     pub fn request_maximized(
         &mut self,
         size: Size<f64, Logical>,
-        animate: bool,
+        animate: Option<niri_config::Animation>,
         transaction: Option<Transaction>,
     ) {
         let size = size.to_i32_round();
@@ -1917,7 +1920,11 @@ impl<W: LayoutElement> Tile<W> {
         );
     }
 
-    pub fn request_fullscreen(&mut self, animate: bool, transaction: Option<Transaction>) {
+    pub fn request_fullscreen(
+        &mut self,
+        animate: Option<niri_config::Animation>,
+        transaction: Option<Transaction>,
+    ) {
         let size = self.view_size.to_i32_round();
         let rules = self.window.focused_window().rules();
         let size = rules.apply_max_size(size);

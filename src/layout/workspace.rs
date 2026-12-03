@@ -4819,6 +4819,7 @@ impl<W: LayoutElement> Workspace<W> {
     pub fn set_window_minimized(&mut self, id: &W::Id, minimize: bool) -> bool {
         // Read before the layout changes: the grid focus is resolved through the items, and
         // minimizing shifts those underneath it.
+        #[cfg(feature = "navigation")]
         let prev_grid_focus = self.grid_focused_window_id();
 
         let in_floating = self.floating.has_window(id);

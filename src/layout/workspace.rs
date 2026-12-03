@@ -2031,14 +2031,14 @@ impl<W: LayoutElement> Workspace<W> {
     }
 
     pub fn update_config(&mut self, base_options: Rc<Options>) {
-        self.update_config_inner(base_options, true, 0.);
+        self.update_config_inner(base_options, true, false);
     }
 
     fn update_config_inner(
         &mut self,
         base_options: Rc<Options>,
         animate_working_area: bool,
-        view_offset_delta: f64,
+        rebase: bool,
     ) {
         let scale = self.scale.fractional_scale();
         let options = Rc::new(
@@ -2062,7 +2062,7 @@ impl<W: LayoutElement> Workspace<W> {
             options.clone(),
             struts,
             resize_anim,
-            view_offset_delta,
+            rebase,
         );
 
         self.floating.update_config(
@@ -2337,17 +2337,6 @@ impl<W: LayoutElement> Workspace<W> {
             )
         };
 
-        // The view offset is absolute in workspace coordinates, so a moving workspace origin (the
-        // overview rebase) must be compensated in `ScrollingSpace` to keep this frame identical.
-        let axis = self.axis();
-        let old_parent_loc = axis.rect_in(self.working_area).loc.x;
-        let new_parent_loc = axis.rect_in(working_area).loc.x;
-        let view_offset_delta = if force {
-            -(new_parent_loc - old_parent_loc)
-        } else {
-            0.
-        };
-
         if !force
             && !scale_transform_changed
             && self.view_size == view_size
@@ -2366,7 +2355,7 @@ impl<W: LayoutElement> Workspace<W> {
         if fractional_scale_changed {
             // Options need to be recomputed for the new scale. Scale and transform changes snap,
             // like the integer scale path.
-            self.update_config_inner(self.base_options.clone(), false, view_offset_delta);
+            self.update_config_inner(self.base_options.clone(), false, force);
         } else {
             let animate = if scale_transform_changed {
                 None
@@ -2381,7 +2370,7 @@ impl<W: LayoutElement> Workspace<W> {
                 self.options.clone(),
                 struts,
                 animate,
-                view_offset_delta,
+                force,
             );
             self.floating.update_config(
                 view_size,
@@ -3550,6 +3539,12 @@ impl<W: LayoutElement> Workspace<W> {
             .tiles_with_render_positions()
             .find(|(tile, _, _)| tile.has_window(&id))
             .unwrap();
+
+        // Floating tiles have no tab UI: only a single window can float. Taking a group out of
+        // floating stays allowed, so a state from an older build can be recovered.
+        if !self.floating.has_window(&id) && target_tile.windows().count() > 1 {
+            return;
+        }
 
         // The whole tile moves, and a group's background tab is not the active window. Treat the
         // move as active when the tile being moved contains the active window.

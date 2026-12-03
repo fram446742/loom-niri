@@ -190,8 +190,13 @@ impl LayoutElement for TestWindow {
         if self.0.requested_size.get() != Some(size) {
             self.0.requested_size.set(Some(size));
             self.0.pending_configure.set(true);
-            self.0.animate_next_configure.set(true);
-            self.0.animate_config.set(animate);
+            // Mirror Mapped: only an animated request starts an animation snapshot.
+            if let Some(anim) = animate {
+                self.0.animate_next_configure.set(true);
+                self.0.animate_config.set(Some(anim));
+            } else {
+                self.0.animate_config.set(None);
+            }
         }
 
         self.0.pending_sizing_mode.set(mode);
@@ -10062,6 +10067,81 @@ fn overview_rebase_keeps_column_positions_stable() {
 }
 
 #[test]
+fn overview_rebase_animates_top_strut_delta() {
+    let options = Options {
+        layout: niri_config::Layout {
+            struts: Struts {
+                top: FloatOrInt(30.),
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let mut layout = check_ops_with_options(
+        options,
+        [
+            Op::AddOutput(1),
+            Op::AddWindow {
+                params: TestWindowParams::new(1),
+            },
+            Op::Communicate(1),
+            Op::CompleteAnimations,
+        ],
+    );
+
+    let screen_rect = |layout: &Layout<TestWindow>| {
+        let mon = layout.active_monitor_ref().unwrap();
+        let (ws, geo) = mon.workspaces_with_render_geo().next().unwrap();
+        let zoom = mon.overview_zoom();
+        let (tile, pos, _) = ws.tiles_with_render_positions().next().unwrap();
+        Rectangle::new(geo.loc + pos.upscale(zoom), tile.tile_size().upscale(zoom))
+    };
+    // Unscaled position inside the workspace, unaffected by the overview zoom.
+    let workspace_tile_y = |layout: &Layout<TestWindow>| {
+        layout
+            .active_workspace()
+            .unwrap()
+            .tiles_with_render_positions()
+            .next()
+            .unwrap()
+            .1
+            .y
+    };
+
+    let desktop = screen_rect(&layout);
+    assert_eq!(desktop.loc.y, 46., "30 px strut + 16 px gap");
+
+    // Removing the strut in the overview must not jump the window up: it starts at the desktop
+    // position and animates to the working area's.
+    layout.toggle_overview();
+    let transition = screen_rect(&layout);
+    approx::assert_abs_diff_eq!(transition.loc.y, desktop.loc.y, epsilon = 0.001);
+    let column_offset = layout
+        .active_workspace()
+        .unwrap()
+        .scrolling()
+        .columns()
+        .next()
+        .unwrap()
+        .render_offset();
+    approx::assert_abs_diff_eq!(column_offset.y, 30., epsilon = 0.001);
+
+    layout.clock.set_complete_instantly(true);
+    layout.advance_animations();
+    layout.clock.set_complete_instantly(false);
+    approx::assert_abs_diff_eq!(workspace_tile_y(&layout), 16., epsilon = 0.001);
+
+    // Closing restores the desktop layout with the strut offset.
+    layout.toggle_overview();
+    layout.clock.set_complete_instantly(true);
+    layout.advance_animations();
+    layout.clock.set_complete_instantly(false);
+    approx::assert_abs_diff_eq!(workspace_tile_y(&layout), 46., epsilon = 0.001);
+    layout.verify_invariants();
+}
+
+#[test]
 fn overview_output_scale_change_snaps() {
     let mut layout = check_ops([
         Op::AddOutput(1),
@@ -14828,6 +14908,31 @@ fn grouped_two_window_layout() -> Layout<TestWindow> {
     layout
 }
 
+/// A tabbed column {1, 2} on the left and a grouped column {3, 4} on the right.
+fn tabbed_column_and_group_layout() -> Layout<TestWindow> {
+    check_ops([
+        Op::AddOutput(1),
+        Op::AddWindow {
+            params: TestWindowParams::new(1),
+        },
+        Op::AddWindow {
+            params: TestWindowParams::new(2),
+        },
+        Op::ConsumeOrExpelWindowLeft { id: None },
+        Op::CompleteAnimations,
+        Op::ToggleColumnTabbedDisplay,
+        Op::CompleteAnimations,
+        Op::AddWindow {
+            params: TestWindowParams::new(3),
+        },
+        Op::ToggleGroup,
+        Op::AddWindow {
+            params: TestWindowParams::new(4),
+        },
+        Op::CompleteAnimations,
+    ])
+}
+
 #[test]
 fn moving_a_column_over_a_placeholder_keeps_an_interactive_column_active() {
     // Randomized CI case, in grid overview: moving an interactive column left over a
@@ -14926,6 +15031,106 @@ fn consuming_a_tab_out_of_a_group_refreshes_the_source_tile() {
         Op::AddWindowWithDefaultWidth { params: second },
         Op::ConsumeOrExpelWindowRight { id: None },
     ]);
+}
+
+#[test]
+fn closing_a_tab_of_a_group_leaves_a_plain_tile() {
+    let mut layout = grouped_two_window_layout();
+    assert!(
+        layout
+            .active_workspace()
+            .unwrap()
+            .tiles()
+            .any(|tile| tile.is_grouped_tile())
+    );
+
+    let removed = layout.remove_window(&1, Transaction::new());
+    assert!(removed.is_none(), "closing a tab must keep the tile");
+
+    let ws = layout.active_workspace().unwrap();
+    let tile = ws.tiles().find(|tile| tile.has_window(&2)).unwrap();
+    assert!(!tile.is_grouped_tile(), "one window left is a plain tile");
+    assert_eq!(tile.windows().count(), 1);
+
+    // Group-gated actions must work again; minimizing a grouped tile is refused.
+    layout.set_window_minimized(&2, true);
+    let ws = layout.active_workspace().unwrap();
+    assert!(
+        ws.windows().find(|w| w.id() == &2).unwrap().is_minimized(),
+        "the remaining window must be minimizable"
+    );
+}
+
+#[test]
+fn a_group_cannot_be_floated_or_stuck() {
+    let mut layout = grouped_two_window_layout();
+
+    layout.toggle_window_floating(None);
+    {
+        let ws = layout.active_workspace().unwrap();
+        assert!(!ws.is_floating(&2), "a group must not float");
+        assert!(ws.tiles().any(|tile| tile.is_grouped_tile()));
+    }
+
+    layout.toggle_window_sticky(None);
+    {
+        let mon = layout.monitors().next().unwrap();
+        assert!(!mon.sticky_has_window(&2), "a group must not go sticky");
+        assert_eq!(mon.sticky.tiles().count(), 0);
+    }
+
+    // A single window still floats.
+    layout.remove_window(&1, Transaction::new());
+    layout.toggle_window_floating(None);
+    assert!(layout.active_workspace().unwrap().is_floating(&2));
+}
+
+#[test]
+fn a_group_swapped_into_a_tabbed_column_is_flattened() {
+    let mut layout = tabbed_column_and_group_layout();
+    layout.swap_window_in_direction(ScrollDirection::Left, false);
+    layout.verify_invariants();
+
+    let ws = layout.active_workspace().unwrap();
+    let tabbed = ws.scrolling().columns().next().unwrap();
+    assert!(
+        tabbed.tiles().all(|(tile, _)| !tile.is_grouped_tile()),
+        "groups must not nest in a tabbed column"
+    );
+    assert_eq!(tabbed.tiles().count(), 3, "the two tabs joined the column");
+}
+
+#[test]
+fn consuming_a_group_next_to_a_tabbed_column_keeps_tabs_separate() {
+    // Group-aware consume expels the active tab into its own column rather than inserting the
+    // whole grouped tile into the neighbouring tabbed column.
+    let mut layout = tabbed_column_and_group_layout();
+    layout.consume_or_expel_window_left(None);
+    layout.verify_invariants();
+
+    let ws = layout.active_workspace().unwrap();
+    let tabbed = ws.scrolling().columns().next().unwrap();
+    assert!(tabbed.tiles().all(|(tile, _)| !tile.is_grouped_tile()));
+    assert_eq!(tabbed.tiles().count(), 2);
+    assert!(
+        ws.tiles().all(|tile| !tile.is_grouped_tile()),
+        "the one-window group left behind is a plain tile"
+    );
+}
+
+#[test]
+fn a_group_dropped_into_a_tabbed_column_is_flattened() {
+    let mut layout = tabbed_column_and_group_layout();
+    let ws = layout.active_workspace_mut().unwrap();
+    let tile = ws.scrolling_mut().remove_tile(&4, Transaction::new()).tile;
+    assert_eq!(tile.windows().count(), 2, "moving the group tile");
+    ws.add_tile_to_column(0, None, tile, false);
+    layout.verify_invariants();
+
+    let ws = layout.active_workspace().unwrap();
+    let tabbed = ws.scrolling().columns().next().unwrap();
+    assert!(tabbed.tiles().all(|(tile, _)| !tile.is_grouped_tile()));
+    assert_eq!(tabbed.tiles().count(), 4);
 }
 
 #[test]

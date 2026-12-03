@@ -52,6 +52,7 @@ use wayland_client::protocol::wl_registry::{self, WlRegistry};
 use wayland_client::protocol::wl_seat::{self, WlSeat};
 use wayland_client::protocol::wl_subcompositor::WlSubcompositor;
 use wayland_client::protocol::wl_subsurface::{self, WlSubsurface};
+use wayland_client::protocol::wl_pointer::WlPointer;
 use wayland_client::protocol::wl_surface::{self, WlSurface};
 use wayland_client::{Connection, Dispatch, Proxy as _, QueueHandle};
 
@@ -138,6 +139,7 @@ pub struct LayerSurface {
 #[derive(Debug, Default)]
 pub struct Seat {
     pub keyboard: Option<Keyboard>,
+    pub pointer: Option<WlPointer>,
 }
 
 #[derive(Debug)]
@@ -355,6 +357,17 @@ impl Client {
 
     pub fn window(&mut self, surface: &WlSurface) -> &mut Window {
         self.state.window(surface)
+    }
+
+    /// Binds a pointer on every seat the client can see, like an app that handles the pointer.
+    pub fn bind_pointer(&mut self) {
+        let qh = self.state.qh.clone();
+        for (seat, data) in &mut self.state.seats {
+            if data.pointer.is_none() {
+                data.pointer = Some(seat.get_pointer(&qh, seat.clone()));
+            }
+        }
+        self.connection.flush().unwrap();
     }
 
     /// Creates a `wp_commit_timer_v1` for `surface`, like a client using commit timing would.
@@ -1010,6 +1023,16 @@ impl Dispatch<WlSeat, ()> for State {
                         keyboard.proxy.release();
                     }
                 }
+
+                if capabilities.contains(wl_seat::Capability::Pointer) {
+                    if data.pointer.is_none() {
+                        data.pointer = Some(seat.get_pointer(qh, seat.clone()));
+                    }
+                } else {
+                    if let Some(pointer) = data.pointer.take() {
+                        pointer.release();
+                    }
+                }
             }
             wl_seat::Event::Name { .. } => (),
             _ => unreachable!(),
@@ -1161,6 +1184,18 @@ impl Dispatch<ZwlrLayerShellV1, ()> for State {
 wayland_client::delegate_noop!(State: ZwlrVirtualPointerManagerV1);
 wayland_client::delegate_noop!(State: WlRegion);
 wayland_client::delegate_noop!(State: ZwlrVirtualPointerV1);
+
+impl Dispatch<WlPointer, WlSeat> for State {
+    fn event(
+        _state: &mut Self,
+        _pointer: &WlPointer,
+        _event: <WlPointer as wayland_client::Proxy>::Event,
+        _seat: &WlSeat,
+        _conn: &Connection,
+        _qhandle: &QueueHandle<Self>,
+    ) {
+    }
+}
 
 impl Dispatch<WlSurface, ()> for State {
     fn event(

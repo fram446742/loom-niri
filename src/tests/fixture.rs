@@ -60,6 +60,16 @@ impl Fixture {
             .unwrap();
     }
 
+    /// Dispatches the compositor's own event loop, waiting up to `timeout` for timers.
+    pub fn dispatch_server(&mut self, timeout: Duration) {
+        self.state
+            .server
+            .event_loop
+            .dispatch(timeout, &mut self.state.server.state)
+            .unwrap();
+        self.state.server.state.refresh_and_flush_clients();
+    }
+
     pub fn niri_state(&mut self) -> &mut crate::niri::State {
         &mut self.state.server.state
     }
@@ -96,12 +106,33 @@ impl Fixture {
     }
 
     pub fn add_client(&mut self) -> ClientId {
+        self.add_client_inner(false)
+    }
+
+    /// Connects a client through the agent socket, like an app launched for the agent.
+    #[cfg(feature = "agent")]
+    pub fn add_agent_client(&mut self) -> ClientId {
+        self.add_client_inner(true)
+    }
+
+    fn add_client_inner(&mut self, agent: bool) -> ClientId {
         let (sock1, sock2) = UnixStream::pair().unwrap();
-        self.niri().insert_client(NewClient {
+        let client = NewClient {
             client: sock1,
             restricted: false,
             credentials_unknown: false,
-        });
+        };
+        #[cfg(feature = "agent")]
+        if agent {
+            self.niri().insert_agent_client(client);
+        } else {
+            self.niri().insert_client(client);
+        }
+        #[cfg(not(feature = "agent"))]
+        {
+            let _ = agent;
+            self.niri().insert_client(client);
+        }
 
         let client = Client::new(sock2);
         let id = client.id;

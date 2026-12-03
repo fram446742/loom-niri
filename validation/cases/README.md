@@ -1,16 +1,22 @@
 # Cases
 
-One TOML file per case. The directory name is the layer:
+One TOML file per case. The directory groups cases by purpose; the `layer` field
+inside each case is the layer that goes into the result:
 
-- `static/` — manifest/schema/guard checks that need no compositor.
-- `headless/` — cases that start a Loom headless compositor with a fixture.
-- `hardware/` — cases that require DRM/KMS, HDR, VRR or physical devices.
-- `smoke/` — Phase 0 self-checks of the harness itself.
+- `smoke/` — Phase 0 self-checks of the harness itself (`layer = "static"`).
+- `headless/` — cases that start a Loom headless compositor with a probe
+  (`layer = "e2e"` or `"integration"`).
+- `identity/` — the `niri` argv[0] variant (`layer = "e2e"`).
+- `performance/` — headless performance baselines (`layer = "performance"`).
+
+Add such cases to a directory matching their purpose. A hardware case must set
+`layer = "hardware"` and `requires.drm = true`; the runner skips it unless
+`--allow-drm` is explicit.
 
 Every case must reference an existing feature id in
-`../inventory/features.toml` and an acceptance id in
-`../inventory/acceptance-criteria.md`. A hardware case must set
-`requires.drm = true`; the runner skips it unless `--allow-drm` is explicit.
+`../inventory/features.toml`. Acceptance ids live on the feature entry in the
+manifest, not in the case file; a case adds execution evidence for that
+feature.
 
 Do not add a case that uses `~/.config/niri`, a production socket or a
 system-installed binary. The guards are tested in `smoke/`.

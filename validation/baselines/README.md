@@ -12,7 +12,7 @@ Phase 6 candidate: [`B/0f5a9909a5991f5cdec04204a7f75adb5a9e3fa6/`](B/0f5a9909a59
 Baseline rules:
 
 - One directory per commit: `baselines/<machine>/<full-or-short-commit>/`.
-- Store `results.json`, `junit.xml`, `environment.json` and the binary/config
+- Store `results.json`, `junit.xml`, `fingerprint.json` and the binary/config
   hashes. Do not store full temp trees.
 - A baseline is tied to a machine fingerprint and binary SHA-256.
 - Review before replacing. Never overwrite an approved baseline automatically

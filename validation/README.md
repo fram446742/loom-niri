@@ -18,9 +18,10 @@ the current gap list without replacing that document.
   socket unless it explicitly opts into a production target.
 - DRM/KMS cases are skipped unless `--allow-drm` is given; that flag is only for
   a prepared, authorized Phase 4 run.
-- A binary is accepted only after its path, `argv[0]` identity, SHA-256,
-  `--version` commit and profile are checked. Dirty trees are refused unless
-  `--allow-dirty-binary` is explicit.
+- A binary is accepted only after its path and `argv[0]` identity are checked;
+  SHA-256, `--version` commit and profile are recorded and are enforced when a
+  caller declares an expected commit or profile. Dirty trees are refused unless
+  `--allow-dirty-binary` (runner) or `--allow-dirty` (verify-binary) is explicit.
 - Cleanup deletes only a harness-created temp directory carrying
   `.loom-validation-owner`; there are no wildcard deletions.
 
@@ -47,9 +48,13 @@ Start with [`reports/`](reports/):
 | `clipboard-2026-11-30.md` | Wayland↔X11 clipboard root cause, agent-seat fallout and single-manager inventory |
 | `desktop-fixes-2026-12-01.md` | Helper port, settings/wallpaper/config, sidepanels, Background full-output pin, CI hardening and live binary alignment at `b62ae887` |
 | `deviations-2026-12-03.md` | User-level mutation ledger (config, units, helpers, state) with hashes, rollback sources, and live/installed/packaged/source alignment |
+| `harness-2026-12-03.md` | Harness entrypoint/emitter audit, manifest/report-path check, dirty-binary and production-env fixes, doc claim corrections |
 | `unverified-2026-11-28.md` | Everything still blocked or pending |
 
-Every manifest feature carries a `report` path in `inventory/features.toml`; the harness refuses entries whose report file is missing.
+A feature may link evidence with `reports = [...]` in `inventory/features.toml`
+(file names under `reports/`); the harness refuses a declared report file that
+is missing. Linking reports is optional, so a feature without live evidence can
+still carry its source, tests and campaign status.
 
 ## Quick start (non-disruptive)
 

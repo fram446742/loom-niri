@@ -4,9 +4,9 @@
 //! shared `loom-state` event cache, so it does not poll the compositor.
 
 use std::io::{self, stdout};
-use std::path::PathBuf;
 use std::time::Duration;
 
+use crossterm::cursor::Show;
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyModifiers};
 use crossterm::execute;
 use crossterm::terminal::{
@@ -25,7 +25,6 @@ const TABS: [&str; 3] = ["Overview", "Windows", "Outputs"];
 
 struct App {
     state: Option<StateClient>,
-    socket: Option<PathBuf>,
     tab: usize,
     selected: usize,
     selected_output: usize,
@@ -35,14 +34,12 @@ struct App {
 
 impl App {
     fn new() -> Self {
-        let socket = loom_state::default_socket_path();
         let (state, message) = match StateClient::connect() {
             Ok(state) => (Some(state), String::new()),
             Err(err) => (None, err),
         };
         Self {
             state,
-            socket,
             tab: 0,
             selected: 0,
             selected_output: 0,
@@ -77,112 +74,112 @@ impl App {
         }
     }
 
+    fn refresh_outputs(&self) {
+        if let Some(state) = &self.state {
+            let _ = state.refresh_outputs();
+        }
+    }
+
+    /// Sends one request over the live compositor socket. The path is
+    /// re-discovered on every action so a compositor restart (the socket name
+    /// embeds its pid) does not leave actions pointed at a dead path.
+    fn send_action(&mut self, request: Request) -> Result<(), String> {
+        let Some(path) = loom_state::default_socket_path() else {
+            return Err("no compositor socket discovered".to_owned());
+        };
+        send_request(&path, request.clone()).or_else(
+            |first| match loom_state::default_socket_path() {
+                Some(fresh) if fresh != path => send_request(&fresh, request),
+                _ => Err(first),
+            },
+        )
+    }
+
     fn focus_selected(&mut self, state: &State) {
-        let windows = state.windows.iter().collect::<Vec<_>>();
-        let Some(window) = windows.get(self.selected) else {
+        clamp_index(&mut self.selected, state.windows.len());
+        let Some(window) = state.windows.get(self.selected) else {
+            self.message = "no windows reported".to_owned();
             return;
         };
-        let Some(path) = self.socket.clone() else {
-            self.message = "no compositor socket discovered".to_owned();
-            return;
-        };
-        match send_request(
-            &path,
-            Request::Action(niri_ipc::Action::FocusWindow { id: window.id }),
-        ) {
-            Ok(()) => self.message = format!("focused window {}", window.id),
+        let id = window.id;
+        match self.send_action(Request::Action(niri_ipc::Action::FocusWindow { id })) {
+            Ok(()) => self.message = format!("focused window {id}"),
             Err(err) => self.message = err,
         }
     }
 
-    fn selected_output_name(&self) -> Option<String> {
-        let snapshot = self.snapshot();
-        let names: Vec<&String> = snapshot.outputs.keys().collect();
-        names
-            .get(self.selected_output.min(names.len().saturating_sub(1)))
-            .map(|name| (*name).clone())
+    fn selected_output_name(&self, state: &State) -> Option<String> {
+        state.outputs.keys().nth(self.selected_output).cloned()
     }
 
     fn close_selected(&mut self, state: &State) {
-        let windows = state.windows.iter().collect::<Vec<_>>();
-        let Some(window) = windows.get(self.selected) else {
+        clamp_index(&mut self.selected, state.windows.len());
+        let Some(window) = state.windows.get(self.selected) else {
+            self.message = "no windows reported".to_owned();
             return;
         };
-        let Some(path) = self.socket.clone() else {
-            self.message = "no compositor socket discovered".to_owned();
-            return;
-        };
-        match send_request(
-            &path,
-            Request::Action(niri_ipc::Action::CloseWindow {
-                id: Some(window.id),
-            }),
-        ) {
-            Ok(()) => self.message = format!("closed window {}", window.id),
+        let id = window.id;
+        match self.send_action(Request::Action(niri_ipc::Action::CloseWindow {
+            id: Some(id),
+        })) {
+            Ok(()) => self.message = format!("closed window {id}"),
             Err(err) => self.message = err,
         }
     }
 
     fn fullscreen_selected(&mut self, state: &State) {
-        let windows = state.windows.iter().collect::<Vec<_>>();
-        let Some(window) = windows.get(self.selected) else {
+        clamp_index(&mut self.selected, state.windows.len());
+        let Some(window) = state.windows.get(self.selected) else {
+            self.message = "no windows reported".to_owned();
             return;
         };
-        let Some(path) = self.socket.clone() else {
-            self.message = "no compositor socket discovered".to_owned();
-            return;
-        };
-        match send_request(
-            &path,
-            Request::Action(niri_ipc::Action::FullscreenWindow {
-                id: Some(window.id),
-            }),
-        ) {
-            Ok(()) => self.message = format!("toggled fullscreen on {}", window.id),
+        let id = window.id;
+        match self.send_action(Request::Action(niri_ipc::Action::FullscreenWindow {
+            id: Some(id),
+        })) {
+            Ok(()) => self.message = format!("toggled fullscreen on {id}"),
             Err(err) => self.message = err,
         }
     }
 
     fn cycle_hdr(&mut self) {
-        let Some(name) = self.selected_output_name() else {
+        self.refresh_outputs();
+        let state = self.snapshot();
+        clamp_index(&mut self.selected_output, state.outputs.len());
+        let Some(name) = self.selected_output_name(&state) else {
+            self.message = "no outputs reported".to_owned();
             return;
         };
-        let state = self.snapshot();
         let Some(output) = state.outputs.get(&name) else {
             return;
         };
-        let next = match output.hdr_mode {
-            HdrModeArg::Auto => HdrModeArg::Hybrid,
-            HdrModeArg::Hybrid => HdrModeArg::On,
-            HdrModeArg::On => HdrModeArg::Off,
-            HdrModeArg::Off => HdrModeArg::Auto,
-        };
-        let Some(path) = self.socket.clone() else {
-            return;
-        };
-        let action = OutputAction::Hdr {
-            hdr: HdrToSet {
-                mode: next,
-                reference_luminance: output.hdr_reference_luminance,
+        let next = next_hdr_mode(output.hdr_mode);
+        let request = Request::Output {
+            output: name.clone(),
+            action: OutputAction::Hdr {
+                hdr: HdrToSet {
+                    mode: next,
+                    reference_luminance: output.hdr_reference_luminance,
+                },
             },
         };
-        match send_request(
-            &path,
-            Request::Output {
-                output: name.clone(),
-                action,
-            },
-        ) {
-            Ok(()) => self.message = format!("{name}: HDR {next:?}"),
+        match self.send_action(request) {
+            Ok(()) => {
+                self.refresh_outputs();
+                self.message = format!("{name}: HDR {}", hdr_mode_name(next));
+            }
             Err(err) => self.message = err,
         }
     }
 
     fn step_brightness(&mut self, up: bool) {
-        let Some(name) = self.selected_output_name() else {
+        self.refresh_outputs();
+        let state = self.snapshot();
+        clamp_index(&mut self.selected_output, state.outputs.len());
+        let Some(name) = self.selected_output_name(&state) else {
+            self.message = "no outputs reported".to_owned();
             return;
         };
-        let state = self.snapshot();
         let Some(output) = state.outputs.get(&name) else {
             return;
         };
@@ -190,43 +187,63 @@ impl App {
             self.message = format!("{name}: software brightness needs HDR");
             return;
         }
-        let current = output.hdr_reference_luminance.unwrap_or(203.0);
-        let next = if up { current + 10.0 } else { current - 10.0 };
-        let Some(path) = self.socket.clone() else {
-            return;
-        };
-        let action = OutputAction::Hdr {
-            hdr: HdrToSet {
-                mode: output.hdr_mode,
-                reference_luminance: Some(next.clamp(50.0, 1000.0)),
+        let next = next_luminance(
+            output.hdr_reference_luminance.unwrap_or(203.0),
+            up,
+            output.hdr_peak_luminance,
+        );
+        let request = Request::Output {
+            output: name.clone(),
+            action: OutputAction::Hdr {
+                hdr: HdrToSet {
+                    mode: output.hdr_mode,
+                    reference_luminance: Some(next),
+                },
             },
         };
-        match send_request(
-            &path,
-            Request::Output {
-                output: name.clone(),
-                action,
-            },
-        ) {
+        match self.send_action(request) {
             Ok(()) => {
-                self.message = format!("{name}: reference luminance {}", next.clamp(50.0, 1000.0))
+                self.refresh_outputs();
+                self.message = format!("{name}: reference luminance {next}");
             }
             Err(err) => self.message = err,
         }
     }
 
     fn reload_config(&mut self) {
-        let Some(path) = self.socket.clone() else {
-            return;
-        };
-        match send_request(
-            &path,
-            Request::Action(niri_ipc::Action::LoadConfigFile { path: None }),
-        ) {
+        match self.send_action(Request::Action(niri_ipc::Action::LoadConfigFile {
+            path: None,
+        })) {
             Ok(()) => self.message = "config reloaded".to_owned(),
             Err(err) => self.message = err,
         }
     }
+}
+
+fn clamp_index(index: &mut usize, len: usize) {
+    *index = if len == 0 { 0 } else { (*index).min(len - 1) };
+}
+
+fn next_hdr_mode(mode: HdrModeArg) -> HdrModeArg {
+    match mode {
+        HdrModeArg::Auto => HdrModeArg::Hybrid,
+        HdrModeArg::Hybrid => HdrModeArg::On,
+        HdrModeArg::On => HdrModeArg::Off,
+        HdrModeArg::Off => HdrModeArg::Auto,
+    }
+}
+
+/// Mirrors `loom brightness`: a 5% step in whole nits, clamped to 50 cd/m²
+/// and the sink's effective peak (1000 when unknown or implausibly small).
+fn next_luminance(reference: f64, up: bool, peak: Option<f64>) -> f64 {
+    let delta = reference * 5.0 / 100.0;
+    let value = if up {
+        reference + delta
+    } else {
+        reference - delta
+    };
+    let max = peak.filter(|peak| *peak > 50.0).unwrap_or(1000.0);
+    value.trunc().clamp(50.0, max)
 }
 
 fn send_request(path: &std::path::Path, request: Request) -> Result<(), String> {
@@ -256,16 +273,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let mut app = App::new();
     enable_raw_mode()?;
+    let _guard = TerminalGuard;
     let mut out = stdout();
     execute!(out, EnterAlternateScreen)?;
     let backend = CrosstermBackend::new(out);
     let mut terminal = Terminal::new(backend)?;
-    let result = run(&mut terminal, &mut app);
-    disable_raw_mode()?;
-    execute!(terminal.backend_mut(), LeaveAlternateScreen)?;
-    terminal.show_cursor()?;
-    result?;
+    run(&mut terminal, &mut app)?;
     Ok(())
+}
+
+/// Restores the terminal on normal exit, an early error, or a panic unwind.
+struct TerminalGuard;
+
+impl Drop for TerminalGuard {
+    fn drop(&mut self) {
+        let _ = disable_raw_mode();
+        let _ = execute!(stdout(), LeaveAlternateScreen, Show);
+    }
 }
 
 fn run(
@@ -273,11 +297,11 @@ fn run(
     app: &mut App,
 ) -> io::Result<()> {
     loop {
-        if let Some(state) = &app.state
-            && state.try_recv().is_some()
-        {
-            // A redraw is the next iteration.
-        }
+        while app
+            .state
+            .as_ref()
+            .is_some_and(|state| state.try_recv().is_some())
+        {}
         terminal.draw(|frame| ui(frame, app))?;
 
         if !event::poll(Duration::from_millis(100))? {
@@ -602,7 +626,6 @@ mod tests {
     fn tabs_cycle_and_selection_is_clamped() {
         let mut app = App {
             state: None,
-            socket: None,
             tab: 0,
             selected: 0,
             selected_output: 0,
@@ -623,7 +646,6 @@ mod tests {
     fn disconnected_dashboard_still_renders() {
         let app = App {
             state: None,
-            socket: None,
             tab: 0,
             selected: 0,
             selected_output: 0,
@@ -643,5 +665,39 @@ mod tests {
             serde_json::to_string(&Request::Action(action)).unwrap(),
             "{\"Action\":{\"FocusWindow\":{\"id\":9}}}"
         );
+    }
+
+    #[test]
+    fn hdr_cycle_wraps_through_all_modes() {
+        let mut mode = HdrModeArg::Auto;
+        for expected in [
+            HdrModeArg::Hybrid,
+            HdrModeArg::On,
+            HdrModeArg::Off,
+            HdrModeArg::Auto,
+        ] {
+            mode = next_hdr_mode(mode);
+            assert_eq!(mode, expected);
+        }
+    }
+
+    #[test]
+    fn luminance_steps_five_percent_and_clamps_to_peak() {
+        assert_eq!(next_luminance(200.0, true, None), 210.0);
+        assert_eq!(next_luminance(200.0, false, None), 190.0);
+        assert_eq!(next_luminance(200.0, true, Some(205.0)), 205.0);
+        assert_eq!(next_luminance(50.0, false, Some(600.0)), 50.0);
+        assert_eq!(next_luminance(990.0, true, None), 1000.0);
+        // An implausibly low peak is ignored, matching `loom brightness`.
+        assert_eq!(next_luminance(200.0, false, Some(30.0)), 190.0);
+    }
+
+    #[test]
+    fn selection_indices_clamp_to_current_list() {
+        let mut selected = 5;
+        clamp_index(&mut selected, 3);
+        assert_eq!(selected, 2);
+        clamp_index(&mut selected, 0);
+        assert_eq!(selected, 0);
     }
 }

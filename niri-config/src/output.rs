@@ -245,8 +245,10 @@ pub struct Hdr {
     pub mode: HdrMode,
     /// Luminance, in cd/m² (nits), that SDR white (the value 1.0) is mapped to while the output is
     /// in HDR mode. Defaults to 203 cd/m² (the BT.2408 reference white) when unset.
+    ///
+    /// Must be greater than 0: a value of 0 would map all SDR content to black.
     #[knuffel(child, unwrap(argument))]
-    pub reference_luminance: Option<FloatOrInt<0, 10000>>,
+    pub reference_luminance: Option<FloatOrInt<1, 10000>>,
     /// Peak luminance of the display, in cd/m² (nits), overriding the value from its EDID.
     ///
     /// Meant for displays whose EDID lacks the HDR luminance data (many TVs): niri then assumes
@@ -701,6 +703,41 @@ mod tests {
         assert_eq!("hybrid".parse::<HdrMode>().unwrap(), HdrMode::Hybrid);
         assert_eq!("off".parse::<HdrMode>().unwrap(), HdrMode::Off);
         assert!("sometimes".parse::<HdrMode>().is_err());
+    }
+
+    #[test]
+    fn parses_full_hdr_output_block() {
+        let config = Config::parse_mem(
+            r##"
+            output "DP-1" {
+                hdr mode="on" {
+                    reference-luminance 300
+                    peak-luminance 1000
+                }
+            }
+            "##,
+        )
+        .unwrap();
+
+        let hdr = config.outputs.0[0].hdr.as_ref().unwrap();
+        assert_eq!(hdr.mode, HdrMode::On);
+        assert_eq!(hdr.reference_luminance, Some(FloatOrInt(300.)));
+        assert_eq!(hdr.peak_luminance, Some(FloatOrInt(1000.)));
+    }
+
+    #[test]
+    fn rejects_zero_reference_luminance() {
+        // 0 would map SDR white to zero nits, i.e. a black image.
+        let res = Config::parse_mem(
+            r##"
+            output "DP-1" {
+                hdr {
+                    reference-luminance 0
+                }
+            }
+            "##,
+        );
+        assert!(res.is_err(), "reference-luminance 0 must be rejected");
     }
 
     #[test]

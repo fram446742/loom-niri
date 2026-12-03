@@ -233,7 +233,36 @@ where
             }
 
             match name {
-                "input" => m_merge!(input),
+                "input" => {
+                    let part: crate::input::InputPart = knuffel::Decode::decode_node(node, ctx)?;
+
+                    // Reject duplicate keyboard blocks: the unnamed block is the fallback and
+                    // named blocks match libinput device names case-insensitively, so a
+                    // duplicate would silently shadow the other block.
+                    let mut names = HashSet::new();
+                    let mut unnamed = false;
+                    for keyboard in &part.keyboards {
+                        let duplicate = match &keyboard.name {
+                            Some(name) => !names.insert(name.to_ascii_lowercase()),
+                            None => {
+                                let duplicate = unnamed;
+                                unnamed = true;
+                                duplicate
+                            }
+                        };
+                        if duplicate {
+                            ctx.emit_error(DecodeError::missing(
+                                node,
+                                match &keyboard.name {
+                                    Some(name) => format!("duplicate `keyboard {name:?}` block"),
+                                    None => String::from("duplicate unnamed `keyboard` block"),
+                                },
+                            ));
+                        }
+                    }
+
+                    config.borrow_mut().input.merge_with(&part);
+                }
                 "cursor" => m_merge!(cursor),
                 "clipboard" => m_merge!(clipboard),
                 "hotkey-overlay" => m_merge!(hotkey_overlay),
@@ -421,6 +450,10 @@ where
                         }
                     };
 
+                    // Resolve symlinks and `..` so the recursion check below compares real
+                    // files instead of textual paths.
+                    let path = path.canonicalize().unwrap_or(path);
+
                     let recursion = ctx.get::<Recursion>().unwrap().0 + 1;
                     if recursion == RECURSION_LIMIT {
                         ctx.emit_error(DecodeError::missing(
@@ -563,7 +596,8 @@ impl Config {
         let config = Rc::new(RefCell::new(Config::default()));
         let includes = Rc::new(RefCell::new(Includes(Vec::new())));
         let include_errors = Rc::new(RefCell::new(IncludeErrors(Vec::new())));
-        let include_stack = HashSet::from([path.to_path_buf()]);
+        let include_stack =
+            HashSet::from([path.canonicalize().unwrap_or_else(|_| path.to_path_buf())]);
 
         let part = knuffel::parse_with_context::<ConfigPart, knuffel::span::Span, _>(
             filename,
@@ -719,6 +753,12 @@ mod tests {
             Config::parse_mem(r#"debug { renderer "sometimes" }"#).is_err(),
             "unknown renderer values must be rejected"
         );
+    }
+
+    #[test]
+    fn debug_disable_10bit_output_parses() {
+        let config = Config::parse_mem("debug {\n    disable-10bit-output\n}").unwrap();
+        assert!(config.debug.disable_10bit_output);
     }
 
     #[test]
@@ -1056,6 +1096,28 @@ mod tests {
             config.animations.overview_window_resize_anim(),
             config.animations.overview_open_close.0
         );
+    }
+
+    #[test]
+    fn tab_indicator_title_options_parse_and_validate() {
+        let config = Config::parse_mem(
+            r#"
+            layout {
+                tab-indicator {
+                    hide-titles
+                    title-font-size 14
+                }
+            }
+            "#,
+        )
+        .unwrap();
+        assert!(config.layout.tab_indicator.hide_titles);
+        assert_eq!(config.layout.tab_indicator.title_font_size, 14.);
+
+        // The font size is bounded so a typo cannot reserve an absurd title band.
+        assert!(Config::parse_mem("layout { tab-indicator { title-font-size 0; } }").is_err());
+        assert!(Config::parse_mem("layout { tab-indicator { title-font-size 513; } }").is_err());
+        assert!(Config::parse_mem("layout { tab-indicator { title-font-size -1; } }").is_err());
     }
 
     #[test]
@@ -1745,6 +1807,8 @@ mod tests {
                 tab-indicator {
                     width 10
                     position "top"
+                    hide-titles
+                    title-font-size 14
                 }
 
                 preset-column-widths {
@@ -2415,8 +2479,8 @@ Config {
             off: false,
             hide_when_single_tab: false,
             place_within_column: false,
-            hide_titles: false,
-            title_font_size: 12,
+            hide_titles: true,
+            title_font_size: 14.0,
             gap: 5.0,
             width: 10.0,
             length: TabIndicatorLength {
@@ -4161,6 +4225,57 @@ Config {
         assert_eq!(config.input.keyboard_named("Other").xkb.layout, "de");
         assert_eq!(config.input.keyboard_named("Ext").xkb.layout, "");
         assert_eq!(config.input.fallback_keyboard().xkb.layout, "");
+    }
+
+    #[test]
+    fn duplicate_keyboard_blocks_are_rejected() {
+        assert!(
+            Config::parse_mem(
+                r#"
+                input {
+                    keyboard { }
+                    keyboard { }
+                }
+                "#,
+            )
+            .is_err(),
+            "two unnamed keyboard blocks must be rejected"
+        );
+
+        assert!(
+            Config::parse_mem(
+                r#"
+                input {
+                    keyboard "AT Translated Set 2 keyboard" { }
+                    keyboard "at translated set 2 KEYBOARD" { }
+                }
+                "#,
+            )
+            .is_err(),
+            "named keyboard blocks are matched case-insensitively, so a case-only duplicate must be rejected"
+        );
+    }
+
+    #[test]
+    fn self_include_is_reported_as_recursive() {
+        // `./config.kdl` must be recognized as the config file itself, not just hit the
+        // include depth limit.
+        let dir =
+            std::env::temp_dir().join(format!("niri-config-recursive-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.kdl");
+        let text = r#"include "./config.kdl""#;
+        std::fs::write(&path, text).unwrap();
+
+        let parsed = Config::parse(&path, text).config;
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        let err = parsed.map_err(miette::Report::new).unwrap_err();
+        let message = format!("{err:?}");
+        assert!(
+            message.contains("recursive include"),
+            "expected a recursive-include error, got: {message}"
+        );
     }
 
     #[test]

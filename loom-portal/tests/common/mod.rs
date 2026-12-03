@@ -273,6 +273,10 @@ pub struct FakeNiri {
 pub struct FakeState {
     pub calls: Vec<String>,
     pub create_session_response: u32,
+    /// When set, CreateSession blocks after exporting the session object until
+    /// the test releases it. Used to exercise cancellation while a call is in
+    /// flight.
+    pub create_session_gate: Option<async_channel::Receiver<()>>,
     pub select_sources_response: u32,
     pub start_response: u32,
     pub selected_types: Vec<u32>,
@@ -298,6 +302,7 @@ impl Default for FakeState {
         Self {
             calls: Vec::new(),
             create_session_response: RESPONSE_SUCCESS,
+            create_session_gate: None,
             select_sources_response: RESPONSE_SUCCESS,
             start_response: RESPONSE_SUCCESS,
             selected_types: Vec::new(),
@@ -373,6 +378,13 @@ impl FakeNiri {
         self.state.lock().unwrap().session_close_calls
     }
 
+    /// Blocks the next CreateSession call until the returned sender fires.
+    pub fn hold_create_session(&self) -> async_channel::Sender<()> {
+        let (tx, rx) = async_channel::bounded(1);
+        self.state.lock().unwrap().create_session_gate = Some(rx);
+        tx
+    }
+
     /// Emits a compositor-initiated `Closed` on a session object.
     pub async fn close_session(&self, session: &OwnedObjectPath) {
         let emitter = SignalEmitter::new(&self.connection, session.as_str()).unwrap();
@@ -412,6 +424,10 @@ impl FakeScreenCast {
                 },
             )
             .await;
+        let gate = { self.state.lock().unwrap().create_session_gate.take() };
+        if let Some(gate) = gate {
+            let _ = gate.recv().await;
+        }
         let mut results = HashMap::new();
         results.insert("session_id".to_owned(), owned("niri-1".to_owned()));
         Ok((response, results))

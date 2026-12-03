@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::Context as _;
@@ -54,6 +54,9 @@ const RESTORE_VENDOR: &str = "SHORINNIRI";
 /// close the corresponding portal session.
 pub type PortalCastMap = Arc<Mutex<HashMap<CastSessionId, OwnedObjectPath>>>;
 
+/// The standalone portal backend allowed to drive the external picker selection.
+const EXTERNAL_PICKER_BUS: &str = "org.freedesktop.impl.portal.desktop.loom";
+
 struct Shared {
     to_niri_cast: calloop::channel::Sender<ScreenCastToNiri>,
     to_niri_screenshot: calloop::channel::Sender<ScreenshotToNiri>,
@@ -61,6 +64,9 @@ struct Shared {
     sessions: Mutex<HashMap<OwnedObjectPath, SessionState>>,
     cast_paths: PortalCastMap,
     session_counter: AtomicU64,
+    /// The compositor's bus connection, used to resolve the external picker's
+    /// unique name for selection authorization.
+    connection: OnceLock<zbus::Connection>,
 }
 
 struct SessionState {
@@ -1049,14 +1055,48 @@ fn parse_selection_sources(sources: &[(u32, String)]) -> Result<Vec<StreamTarget
     Ok(parsed)
 }
 
+/// Whether `sender` is the unique name that currently owns the external
+/// picker's bus name.
+fn selection_sender_authorized(sender: Option<&str>, owner: Option<&str>) -> bool {
+    matches!((sender, owner), (Some(sender), Some(owner)) if sender == owner)
+}
+
+impl ScreenCastSelectionBackend {
+    /// Only the standalone Loom portal backend may drive a forced selection.
+    async fn caller_is_external_picker(&self, header: &Header<'_>) -> bool {
+        let Some(sender) = header.sender() else {
+            return false;
+        };
+        let Some(connection) = self.0.connection.get() else {
+            return false;
+        };
+        let Ok(dbus) = fdo::DBusProxy::new(connection).await else {
+            return false;
+        };
+        let Ok(name) = zbus::names::BusName::try_from(EXTERNAL_PICKER_BUS.to_owned()) else {
+            return false;
+        };
+        let Ok(owner) = dbus.get_name_owner(name).await else {
+            return false;
+        };
+        selection_sender_authorized(Some(sender.as_str()), Some(owner.as_str()))
+    }
+}
+
 #[interface(name = "org.loom.portal.ScreenCastSelection")]
 impl ScreenCastSelectionBackend {
     async fn set_selection(
         &self,
+        #[zbus(header)] header: Header<'_>,
         session_handle: OwnedObjectPath,
         sources: Vec<(u32, String)>,
         persist_mode: u32,
     ) -> fdo::Result<()> {
+        if !self.caller_is_external_picker(&header).await {
+            return Err(fdo::Error::AccessDenied(
+                "the screen cast selection API is restricted to the Loom portal backend".to_owned(),
+            ));
+        }
         let sources = parse_selection_sources(&sources)?;
         let persist_mode = PickerPersistMode::try_from(persist_mode)
             .map_err(|err| fdo::Error::InvalidArgs(err.to_owned()))?;
@@ -1068,6 +1108,9 @@ impl ScreenCastSelectionBackend {
         let Some(state) = sessions.get_mut(&session_handle) else {
             return Err(fdo::Error::Failed("no such session".to_owned()));
         };
+        if state.started {
+            return Err(fdo::Error::Failed("session was already started".to_owned()));
+        }
         state.forced_selection = Some(PickerSelection {
             sources,
             persist_mode,
@@ -1075,7 +1118,16 @@ impl ScreenCastSelectionBackend {
         Ok(())
     }
 
-    async fn clear_selection(&self, session_handle: OwnedObjectPath) -> fdo::Result<()> {
+    async fn clear_selection(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        session_handle: OwnedObjectPath,
+    ) -> fdo::Result<()> {
+        if !self.caller_is_external_picker(&header).await {
+            return Err(fdo::Error::AccessDenied(
+                "the screen cast selection API is restricted to the Loom portal backend".to_owned(),
+            ));
+        }
         let mut sessions = self
             .0
             .sessions
@@ -1084,6 +1136,9 @@ impl ScreenCastSelectionBackend {
         let Some(state) = sessions.get_mut(&session_handle) else {
             return Err(fdo::Error::Failed("no such session".to_owned()));
         };
+        if state.started {
+            return Err(fdo::Error::Failed("session was already started".to_owned()));
+        }
         state.forced_selection = None;
         Ok(())
     }
@@ -1112,6 +1167,7 @@ pub fn start(
         sessions: Mutex::new(HashMap::new()),
         cast_paths: cast_paths.clone(),
         session_counter: AtomicU64::new(0),
+        connection: OnceLock::new(),
     });
 
     let conn = zbus::blocking::Connection::session()?;
@@ -1124,6 +1180,7 @@ pub fn start(
     request_name(&conn, crate::identity::current().portal_bus, monitor)?;
 
     let async_conn = conn.inner().clone();
+    let _ = shared.connection.set(async_conn.clone());
     let future = async move {
         if let Err(err) = monitor_disappeared_clients(&async_conn, shared).await {
             warn!("error monitoring portal clients: {err:?}");
@@ -1187,6 +1244,14 @@ async fn monitor_disappeared_clients(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_external_picker_owns_the_selection_api() {
+        assert!(selection_sender_authorized(Some(":1.42"), Some(":1.42")));
+        assert!(!selection_sender_authorized(Some(":1.43"), Some(":1.42")));
+        assert!(!selection_sender_authorized(None, Some(":1.42")));
+        assert!(!selection_sender_authorized(Some(":1.42"), None));
+    }
 
     fn output(name: &str, make: &str, model: &str, serial: Option<&str>) -> niri_ipc::Output {
         niri_ipc::Output {

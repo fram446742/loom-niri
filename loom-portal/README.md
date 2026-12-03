@@ -42,16 +42,17 @@ binaries are produced in `loom-portal/target/debug/`:
 - Interface: `org.freedesktop.impl.portal.Screenshot` (version 2)
   - `Screenshot(handle, app_id, parent_window, options) -> (response, results)`
   - `PickColor(handle, app_id, parent_window, options) -> (response, results)`
-  - property `Version = 2`
+  - property `version = 2`
 - Interface: `org.freedesktop.impl.portal.ScreenCast` (version 4, proxy)
   - `CreateSession(handle, session_handle, app_id, options) -> (response, results)`
   - `SelectSources(handle, session_handle, app_id, options) -> (response, results)`
   - `Start(handle, session_handle, app_id, parent_window, options) -> (response, results)`
-  - properties `Version = 4`, `AvailableSourceTypes = 3` (monitor + window),
+  - properties `version = 4`, `AvailableSourceTypes = 3` (monitor + window),
     `AvailableCursorModes = 7` (hidden, embedded, metadata)
 - Session objects at `session_handle`:
   - `org.freedesktop.impl.portal.Session.Close()`
   - `org.freedesktop.impl.portal.Session.Closed` signal
+  - property `version = 1`
 - Request objects at `handle`:
   - `org.freedesktop.impl.portal.Request.Close()`
 
@@ -93,7 +94,10 @@ prevent `Request.Close` from ever being handled.
 2. `SelectSources` validates the requested `types` bitmask (`monitor`,
    `window`, `virtual`), rejects an unknown or already-started session, stores
    the types on success, and forwards the call.
-3. `Start` chooses the picker mode from the stored types:
+3. `Start` skips the external picker when `SelectSources` carried a
+   `restore_data` option, so the compositor can restore the previous grant
+   without prompting. Otherwise it chooses the picker mode from the stored
+   types:
    - windows only → `loom-portal-picker --screencast-window`;
    - anything that includes monitor/virtual output → `loom-portal-picker
      --screencast`.
@@ -113,8 +117,9 @@ prevent `Request.Close` from ever being handled.
 
 The source `types` bitmask supports `1` (monitor), `2` (window), and `4`
 (virtual). Only monitor and window are advertised because niri creates neither
-virtual monitors nor more than one source per pick; a virtual request is
-accepted defensively and selects an output like a monitor.
+virtual monitors nor more than one source per pick; the virtual bit is
+normalized to monitor before the call is forwarded, so such a request selects
+an output like a monitor instead of being rejected.
 
 ## Screenshot and PickColor
 
@@ -310,8 +315,9 @@ dbus-run-session -- bash -c '
 
 Expected introspection output includes the `org.freedesktop.impl.portal.Screenshot`
 and `org.freedesktop.impl.portal.ScreenCast` interfaces at
-`/org/freedesktop/portal/desktop`, with `Version = 2` and `Version = 4`
-respectively.
+`/org/freedesktop/portal/desktop`, with `version = 2` and `version = 4`
+respectively. The property names are lowercase per the impl-portal interface
+definition.
 
 ## Known limitations
 
@@ -326,7 +332,9 @@ respectively.
 - Only one source is selected per Start. `multiple` and cursor modes are
   forwarded unchanged; loom-portal does not synthesize multiple streams.
 - Persist/restore is delegated: an external-picker selection uses persist mode
-  `0`, and restore data returned by niri is forwarded untouched.
+  `0`, and restore data returned by niri is forwarded untouched. When the
+  frontend supplies restore data, the external picker is skipped so the
+  compositor can restore the previous grant instead of prompting again.
 - Virtual sources are not advertised and are not created; a requested virtual
   source selects an existing output.
 - The picker needs `wlr-layer-shell` and `wl_shm`, and must run on the same

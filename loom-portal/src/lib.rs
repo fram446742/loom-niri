@@ -414,7 +414,14 @@ fn run_picker_mode_cancellable(
             .map_err(|err| format!("reading picker output: {err}"))?;
     }
     if !status.success() {
-        return Ok(PickerOutcome::Cancelled);
+        return match status.code() {
+            // 2 is the picker's documented "user cancelled" status. Any other
+            // non-zero status is a failure, so callers can fall back to the
+            // compositor's own UI instead of reporting a cancellation.
+            Some(2) => Ok(PickerOutcome::Cancelled),
+            Some(code) => Err(format!("{} exited with status {code}", program.display())),
+            None => Err(format!("{} was terminated by a signal", program.display())),
+        };
     }
     parse_picker_output(mode, stdout.trim())
 }
@@ -658,7 +665,7 @@ impl ScreenshotBackend {
         }
     }
 
-    #[zbus(property)]
+    #[zbus(property, name = "version")]
     fn version(&self) -> u32 {
         2
     }
@@ -703,8 +710,12 @@ struct ScreenCastShared {
 
 struct SessionEntry {
     owner: Option<OwnedUniqueName>,
-    /// Source types requested by the most recent SelectSources call.
+    /// Source types requested by the most recent SelectSources call, with the
+    /// virtual bit normalized away.
     types: u32,
+    /// Whether SelectSources carried persisted `restore_data`; the external
+    /// picker is skipped so the compositor can restore without prompting.
+    restore_requested: bool,
     started: bool,
 }
 
@@ -750,6 +761,7 @@ impl ScreenCastBackend {
                 SessionEntry {
                     owner,
                     types: SOURCE_TYPE_MONITOR,
+                    restore_requested: false,
                     started: false,
                 },
             );
@@ -1005,6 +1017,11 @@ impl ProxySession {
         Ok(())
     }
 
+    #[zbus(property, name = "version")]
+    fn version(&self) -> u32 {
+        1
+    }
+
     #[zbus(signal)]
     async fn closed(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
 }
@@ -1047,6 +1064,23 @@ fn source_types_from_options(options: &HashMap<String, OwnedValue>) -> Result<u3
         return Err(format!("unsupported ScreenCast source types {types:#x}"));
     }
     Ok(types)
+}
+
+/// Rewrites a requested source mask into the mask the compositor accepts.
+///
+/// The compositor's picker only knows monitors and windows, so the virtual bit
+/// is served by an output (a monitor). A virtual-only request therefore becomes
+/// a monitor request instead of being rejected by the compositor.
+pub fn normalize_source_types(types: u32) -> u32 {
+    let mut normalized = types & (SOURCE_TYPE_MONITOR | SOURCE_TYPE_WINDOW);
+    if types & SOURCE_TYPE_VIRTUAL != 0 {
+        normalized |= SOURCE_TYPE_MONITOR;
+    }
+    if normalized == 0 {
+        SOURCE_TYPE_MONITOR
+    } else {
+        normalized
+    }
 }
 
 #[interface(name = "org.freedesktop.impl.portal.ScreenCast")]
@@ -1095,6 +1129,15 @@ impl ScreenCastBackend {
                 Ok((RESPONSE_SUCCESS, results))
             }
             Ok((RESPONSE_SUCCESS, _)) => {
+                // The compositor created a session even though the broker
+                // closed the request; close it so it does not linger until this
+                // daemon exits.
+                forward_close(
+                    &connection,
+                    &session_handle,
+                    "org.freedesktop.impl.portal.Session",
+                )
+                .await;
                 Self::unexport_session(server, &session_handle).await;
                 Ok(cancelled_result())
             }
@@ -1116,12 +1159,17 @@ impl ScreenCastBackend {
         handle: OwnedObjectPath,
         session_handle: OwnedObjectPath,
         app_id: String,
-        options: HashMap<String, OwnedValue>,
+        mut options: HashMap<String, OwnedValue>,
     ) -> fdo::Result<PortalResult> {
         let types = match source_types_from_options(&options) {
             Ok(types) => types,
             Err(err) => return Ok(other_result(err)),
         };
+        let restore_requested = options.contains_key("restore_data");
+        // The compositor rejects the virtual bit, so forward the equivalent
+        // monitor/window mask instead of the raw request.
+        let types = normalize_source_types(types);
+        options.insert("types".to_owned(), owned(types));
         {
             let sessions = self
                 .shared
@@ -1158,6 +1206,7 @@ impl ScreenCastBackend {
                     && let Some(entry) = sessions.get_mut(&session_handle)
                 {
                     entry.types = types;
+                    entry.restore_requested = restore_requested;
                 }
                 Ok((RESPONSE_SUCCESS, results))
             }
@@ -1177,7 +1226,7 @@ impl ScreenCastBackend {
         parent_window: String,
         options: HashMap<String, OwnedValue>,
     ) -> fdo::Result<PortalResult> {
-        let types = {
+        let (types, restore_requested) = {
             let sessions = self
                 .shared
                 .sessions
@@ -1190,7 +1239,7 @@ impl ScreenCastBackend {
             if entry.started {
                 return Err(fdo::Error::Failed("session was already started".to_owned()));
             }
-            entry.types
+            (entry.types, entry.restore_requested)
         };
 
         let connection = match self.connection().await {
@@ -1200,10 +1249,12 @@ impl ScreenCastBackend {
         let cancelled = Arc::new(AtomicBool::new(false));
         Self::export_request(server, &connection, &handle, cancelled.clone(), true).await;
 
-        // Prefer the external picker when available. If the compositor does not
-        // implement the selection API, fall back to its own picker.
+        // Prefer the external picker when available. Skip it when the frontend
+        // supplied persisted restore data: forcing a new selection would
+        // discard the grant and prompt on every session. If the compositor
+        // cannot resolve the restore data it shows its own picker.
         let mut forced_selection = false;
-        if let Some(program) = picker_program() {
+        if !restore_requested && let Some(program) = picker_program() {
             let mode = picker_mode_for_types(types);
             match run_picker_mode_async(program, mode, cancelled.clone()).await {
                 Ok(PickerOutcome::Cancelled) => {
@@ -1306,7 +1357,7 @@ impl ScreenCastBackend {
         CURSOR_MODE_HIDDEN | CURSOR_MODE_EMBEDDED | CURSOR_MODE_METADATA
     }
 
-    #[zbus(property)]
+    #[zbus(property, name = "version")]
     fn version(&self) -> u32 {
         4
     }
@@ -1430,6 +1481,14 @@ mod tests {
         std::fs::write(&garbage, "#!/bin/sh\necho not-json\n").unwrap();
         std::fs::set_permissions(&garbage, std::fs::Permissions::from_mode(0o755)).unwrap();
         assert!(run_picker(&garbage).is_err());
+
+        let failed = dir.join("failed");
+        std::fs::write(&failed, "#!/bin/sh\nexit 1\n").unwrap();
+        std::fs::set_permissions(&failed, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(
+            run_picker(&failed).is_err(),
+            "a picker failure must be an error so callers can fall back"
+        );
 
         assert_eq!(
             run_picker(&dir.join("missing")).unwrap(),
@@ -1597,6 +1656,31 @@ mod tests {
 
         options.insert("types".to_owned(), owned("monitor"));
         assert!(source_types_from_options(&options).is_err());
+    }
+
+    #[test]
+    fn normalizes_virtual_source_types_to_outputs() {
+        assert_eq!(
+            normalize_source_types(SOURCE_TYPE_MONITOR),
+            SOURCE_TYPE_MONITOR
+        );
+        assert_eq!(
+            normalize_source_types(SOURCE_TYPE_WINDOW),
+            SOURCE_TYPE_WINDOW
+        );
+        assert_eq!(
+            normalize_source_types(SOURCE_TYPE_VIRTUAL),
+            SOURCE_TYPE_MONITOR
+        );
+        assert_eq!(
+            normalize_source_types(SOURCE_TYPE_MONITOR | SOURCE_TYPE_VIRTUAL),
+            SOURCE_TYPE_MONITOR
+        );
+        assert_eq!(
+            normalize_source_types(SOURCE_TYPE_WINDOW | SOURCE_TYPE_VIRTUAL),
+            SOURCE_TYPE_MONITOR | SOURCE_TYPE_WINDOW
+        );
+        assert_eq!(normalize_source_types(SOURCE_TYPE_ALL), 3);
     }
 
     #[test]

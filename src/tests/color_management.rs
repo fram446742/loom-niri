@@ -84,6 +84,35 @@ fn global_advertised_to_new_clients_after_reload() {
 }
 
 #[test]
+fn global_advertised_after_runtime_hdr_override() {
+    // `niri msg output <out> hdr ...` goes through apply_transient_output_config, not a
+    // config-file reload; the advertisement must still follow it.
+    let mut f = Fixture::new();
+    f.add_output(1, (1920, 1080));
+
+    let before = f.add_client();
+    f.double_roundtrip(before);
+    assert!(f.client(before).state.color_manager.is_none());
+
+    f.niri_state().apply_transient_output_config(
+        "headless-1",
+        niri_ipc::OutputAction::Hdr {
+            hdr: niri_ipc::HdrToSet {
+                mode: niri_ipc::HdrModeArg::On,
+                reference_luminance: None,
+            },
+        },
+    );
+
+    let after = f.add_client();
+    f.double_roundtrip(after);
+    assert!(
+        f.client(after).state.color_manager.is_some(),
+        "wp_color_manager_v1 was not advertised after a runtime HDR override"
+    );
+}
+
+#[test]
 fn probe_output_image_description_like_wayland_info() {
     let mut f = fixture_with_hdr();
     f.add_output(1, (1920, 1080));
@@ -154,6 +183,7 @@ fn fixture_with_hdr_mode(mode: niri_config::output::HdrMode) -> Fixture {
             max_luminance: 800,
             min_luminance: 100,
             max_frame_avg_luminance: 600,
+            ..Default::default()
         });
     f
 }

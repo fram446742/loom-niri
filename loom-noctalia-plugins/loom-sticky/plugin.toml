@@ -3,11 +3,15 @@ name = "Loom Sticky"
 version = "1.0.0"
 plugin_api = 24
 author = "Loom"
+license = "GPL-3.0-or-later"
 description = "Stage the focused window and toggle a named scratchpad through loom-companion."
 
 [[widget]]
 id = "sticky"
 entry = "widget.luau"
+
+  [widget.actions]
+  middle = "none"
 
 [[setting]]
 key = "scratchpad"

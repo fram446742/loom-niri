@@ -32,7 +32,12 @@ function onRightClick()
     return
   end
   local slot = noctalia.getConfig("scratchpad") or "term"
-  run({ "loomctl", "call", "scratchpad", "toggle", '{"name":"' .. slot .. '"}' })
+  local params = noctalia.json.encode({ name = slot })
+  if params == nil then
+    noctalia.notifyError("Loom Sticky", "could not encode the scratchpad slot")
+    return
+  end
+  run({ "loomctl", "call", "scratchpad", "toggle", params })
 end
 
 function onMiddleClick()
@@ -41,8 +46,12 @@ end
 
 function onIpc(event)
   if event == "refresh" then
-    refresh()
+    update()
   elseif event == "click" then
     onClick()
+  elseif event == "right-click" then
+    onRightClick()
+  elseif event == "middle-click" then
+    onMiddleClick()
   end
 end

@@ -3,6 +3,7 @@ name = "Loom Sidepanels"
 version = "1.0.0"
 plugin_api = 24
 author = "Loom"
+license = "GPL-3.0-or-later"
 description = "Reload and validate loom-sidepanels from the bar."
 
 [[widget]]

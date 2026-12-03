@@ -19,15 +19,18 @@ What it does:
   already speaks that JSON protocol; no new dependency).
 - When the compositor reports `sticky: true`, `nsticky sticky add|remove|list`
   and the focused-window/app-id/title toggles delegate to the compositor's
-  native flag instead of moving windows across workspaces.
+  native flag instead of moving windows across workspaces. `stage add --all`
+  also stages the windows the compositor reports as sticky.
 - Staging and scratchpads clear the native flag while a window is parked and
   restore it when the window comes back, keeping the "sticky or staged, never
-  both" invariant.
+  both" invariant. A sticky window that goes stage → scratchpad keeps the flag
+  in its scratchpad record.
 - Reconcile ignores the stored sticky list in native mode: the compositor is the
   source of truth, and the daemon no longer resurrects a stale pin.
 - On a stock niri (or a build without native sticky) the capability query fails
   and the existing move-based fallback runs unchanged.
 
-Tests: three new cases cover add/remove/list/toggle delegation, stage/unstage
-round-trips, and reconcile ignoring stored state, all with the fake compositor
-reporting native sticky support. The full suite is 473 tests.
+Tests: five new cases cover add/remove/list/toggle delegation, stage/unstage
+round-trips, stage-all and stage→scratchpad stickiness, and reconcile ignoring
+stored state, all with the fake compositor reporting native sticky support. The
+full suite is 475 tests.

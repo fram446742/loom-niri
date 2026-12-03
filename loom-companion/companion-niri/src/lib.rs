@@ -344,6 +344,10 @@ impl Tracker {
 
         self.snapshot(parking)?;
 
+        if let Event::WindowClosed { id } = event {
+            prune_closed_window(parking, *id)?;
+        }
+
         if let Some(swallow) = &self.swallow {
             let result = (|| -> Result<(), String> {
                 match event {
@@ -410,6 +414,26 @@ impl Tracker {
             self.windows.remove(&oldest);
         }
     }
+}
+
+/// Drops per-window workflow records when niri says the window is gone.
+///
+/// Stage, parker and scratchpad lots would otherwise keep dead ids forever
+/// when a close event is the only notification (there is no automatic
+/// reconcile for `stage`).
+fn prune_closed_window(parking: &Parking, id: u64) -> Result<(), String> {
+    parking.take(STAGE_LOT, &format!("window:{id}"))?;
+    parking.take(DEFAULT_LOT, &format!("window:{id}"))?;
+    let slots: Vec<String> = parking
+        .lot(SCRATCHPAD_LOT)
+        .into_iter()
+        .filter(|(_, value)| value.get("window").and_then(Value::as_u64) == Some(id))
+        .map(|(slot, _)| slot)
+        .collect();
+    for slot in slots {
+        parking.take(SCRATCHPAD_LOT, &slot)?;
+    }
+    Ok(())
 }
 
 fn encode(err: serde_json::Error) -> String {
@@ -736,6 +760,47 @@ mod tests {
         let windows = parking.lot(AUTO_WINDOWS);
         assert!(!windows.contains_key("10"));
         assert!(windows.contains_key("11"));
+    }
+
+    #[test]
+    fn closing_a_window_prunes_stage_scratchpad_and_parker_records() {
+        let parking = parking("prune");
+        parking
+            .replace_lot(
+                STAGE_LOT,
+                [(
+                    "window:10".to_owned(),
+                    json!({ "id": 10, "title": "staged" }),
+                )]
+                .into_iter()
+                .collect(),
+            )
+            .unwrap();
+        parking
+            .replace_lot(
+                SCRATCHPAD_LOT,
+                [("term".to_owned(), json!({ "window": 10, "hidden": true }))]
+                    .into_iter()
+                    .collect(),
+            )
+            .unwrap();
+        parking
+            .replace_lot(
+                DEFAULT_LOT,
+                [("window:10".to_owned(), json!({ "id": 10 }))]
+                    .into_iter()
+                    .collect(),
+            )
+            .unwrap();
+
+        let mut tracker = Tracker::new();
+        tracker
+            .apply_event(&parking, &Event::WindowClosed { id: 10 })
+            .unwrap();
+
+        assert!(parking.lot(STAGE_LOT).is_empty());
+        assert!(parking.lot(SCRATCHPAD_LOT).is_empty());
+        assert!(parking.lot(DEFAULT_LOT).is_empty());
     }
 
     #[test]

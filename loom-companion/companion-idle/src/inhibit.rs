@@ -12,8 +12,9 @@
 //! timeouts, so a missing tool cannot silently disable idle policy.
 
 use std::collections::HashMap;
-use std::process::Command;
+use std::time::Duration;
 
+use companion_core::process;
 use companion_niri::Compositor;
 use niri_ipc::{Output, Request, Response, Transform, Window};
 use serde::{Deserialize, Serialize};
@@ -195,32 +196,38 @@ fn covers(width: f64, height: f64, output_width: f64, output_height: f64, tolera
     (width - output_width).abs() <= tolerance && (height - output_height).abs() <= tolerance
 }
 
+/// Probes are read-only, so a deadline hit kills them rather than leaving a
+/// stray process behind.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
+
 fn probe_command(kind: &str, command: &str) -> InhibitState {
-    match Command::new("sh").arg("-c").arg(command).output() {
-        Ok(output) if output.status.success() => InhibitState::Active {
+    let result = process::run_shell(command, PROBE_TIMEOUT, &[], true);
+    if result.success {
+        return InhibitState::Active {
             detail: Some(format!("{kind} probe reported active")),
-        },
-        Ok(output) => match output.status.code() {
-            Some(1) => InhibitState::Inactive,
-            code => {
-                let stderr = String::from_utf8_lossy(&output.stderr);
-                let stderr = stderr.trim();
-                let suffix = if stderr.is_empty() {
-                    String::new()
-                } else {
-                    format!(": {stderr}")
-                };
-                InhibitState::Unavailable {
-                    detail: format!(
-                        "{kind} probe exited with {}{suffix}",
-                        code.map_or_else(|| "a signal".to_owned(), |code| code.to_string())
-                    ),
-                }
+        };
+    }
+    if result.timed_out {
+        return InhibitState::Unavailable {
+            detail: format!("{kind} probe timed out after {}s", PROBE_TIMEOUT.as_secs()),
+        };
+    }
+    match result.code {
+        Some(1) => InhibitState::Inactive,
+        code => {
+            let stderr = result.stderr.trim();
+            let suffix = if stderr.is_empty() {
+                String::new()
+            } else {
+                format!(": {stderr}")
+            };
+            InhibitState::Unavailable {
+                detail: format!(
+                    "{kind} probe exited with {}{suffix}",
+                    code.map_or_else(|| "a signal".to_owned(), |code| code.to_string())
+                ),
             }
-        },
-        Err(err) => InhibitState::Unavailable {
-            detail: format!("cannot run {kind} probe: {err}"),
-        },
+        }
     }
 }
 

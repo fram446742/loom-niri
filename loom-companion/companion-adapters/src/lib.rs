@@ -355,16 +355,36 @@ impl AdapterCore {
                 Ok(json!({ "event": event, "command": command }))
             }
             "remove-hook" => {
-                let event = param_str(params, "event")?;
-                let event = normalize_event(&event);
+                let event = normalize_event(&param_str(params, "event")?);
+                let command = params.get("command").and_then(Value::as_str);
                 let mut state = self.lock_state()?;
-                let removed = state.hooks.remove(&event).is_some();
+                let removed = match command {
+                    Some(command) => {
+                        state
+                            .hooks
+                            .get(&event)
+                            .is_some_and(|current| current == command)
+                            && state.hooks.remove(&event).is_some()
+                    }
+                    None => state.hooks.remove(&event).is_some(),
+                };
                 self.save(&state)?;
                 Ok(json!({ "event": event, "removed": removed }))
             }
             "hooks" => {
                 let state = self.lock_state()?;
-                Ok(json!({ "hooks": state.hooks }))
+                let hooks: BTreeMap<_, _> = match params.get("event").and_then(Value::as_str) {
+                    Some(event) => {
+                        let event = normalize_event(event);
+                        state
+                            .hooks
+                            .get(&event)
+                            .map(|command| BTreeMap::from([(event, command.clone())]))
+                            .unwrap_or_default()
+                    }
+                    None => state.hooks.clone(),
+                };
+                Ok(json!({ "hooks": hooks }))
             }
             "subscribe" => self.subscribe(params),
             "unsubscribe" => self.unsubscribe(params),
@@ -851,6 +871,7 @@ fn apply_results(core: &AdapterCore, results: Vec<(Job, exec::CommandOutcome)>) 
             if outcome.success {
                 stats.succeeded += 1;
                 stats.consecutive_failures = 0;
+                stats.last_error = None;
             } else {
                 stats.failed += 1;
                 if outcome.timed_out {
@@ -1333,8 +1354,11 @@ fn adapter_actions() -> Vec<ActionInfo> {
             ParamInfo::string("failure_policy", false, "ignore, log or disable-after-N"),
         ])
         .with_permissions(&["shell"]),
-        ActionInfo::new("unsubscribe", "Remove subscriptions for `event`")
-            .with_params([ParamInfo::string("event", true, "event name")]),
+        ActionInfo::new("unsubscribe", "Remove subscriptions for `event`").with_params([
+            ParamInfo::string("event", true, "event name"),
+            ParamInfo::string("command", false, "only subscriptions using this command"),
+            ParamInfo::integer("index", false, "remove one subscription by index"),
+        ]),
         ActionInfo::new("subscriptions", "List event subscriptions")
             .with_params([ParamInfo::string("event", false, "filter by event")]),
         ActionInfo::new(
@@ -2194,6 +2218,51 @@ mod tests {
                 .any(|entry| entry["command"]
                     == "loom-monitor apply \"${LOOM_MONITOR_PROFILE:-default}\"")
         );
+    }
+
+    #[test]
+    fn hooks_filter_and_command_removal_are_honoured() {
+        let (adapters, _dir) = harness("hooks-filter");
+        call(
+            &adapters,
+            "audio",
+            "set-hook",
+            json!({ "event": "workspace-activated", "command": "notify-send a" }),
+        );
+        call(
+            &adapters,
+            "audio",
+            "set-hook",
+            json!({ "event": "window-focused", "command": "notify-send b" }),
+        );
+
+        let filtered = call(
+            &adapters,
+            "audio",
+            "hooks",
+            json!({ "event": "workspace-activated" }),
+        );
+        assert_eq!(filtered["hooks"].as_object().unwrap().len(), 1);
+        assert!(filtered["hooks"].get("window-focused").is_none());
+
+        let wrong = call(
+            &adapters,
+            "audio",
+            "remove-hook",
+            json!({ "event": "workspace-activated", "command": "notify-send other" }),
+        );
+        assert_eq!(wrong["removed"], false);
+
+        let removed = call(
+            &adapters,
+            "audio",
+            "remove-hook",
+            json!({ "event": "workspace-activated", "command": "notify-send a" }),
+        );
+        assert_eq!(removed["removed"], true);
+        let left = call(&adapters, "audio", "hooks", Value::Null);
+        assert!(left["hooks"].get("workspace-activated").is_none());
+        assert!(left["hooks"].get("window-focused").is_some());
     }
 
     #[test]

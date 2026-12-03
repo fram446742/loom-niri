@@ -1,0 +1,271 @@
+//! Bounded, deadline-aware external command execution.
+//!
+//! Every helper spawns the command in its own process group, drains stdout and
+//! stderr into capped buffers, and enforces a hard deadline. When a command is
+//! killed (timeout, or after its leader exits) the whole group is signalled, so
+//! background descendants that inherited the pipes cannot block the reader
+//! threads forever.
+
+use std::io::Read;
+use std::os::unix::process::CommandExt;
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// Bytes captured per stream before the output is truncated.
+pub const MAX_CAPTURE_BYTES: usize = 64 * 1024;
+
+const POLL_INTERVAL: Duration = Duration::from_millis(5);
+
+/// Outcome of one bounded command execution.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandResult {
+    pub success: bool,
+    pub code: Option<i32>,
+    pub stdout: String,
+    pub stderr: String,
+    pub timed_out: bool,
+    /// The deadline passed while `kill_on_timeout` was false; the command is
+    /// still running in the background and was not reaped.
+    pub still_running: bool,
+    pub duration_ms: u64,
+}
+
+impl CommandResult {
+    fn spawn_error(message: String, elapsed: Duration) -> Self {
+        Self {
+            success: false,
+            code: None,
+            stdout: String::new(),
+            stderr: message,
+            timed_out: false,
+            still_running: false,
+            duration_ms: elapsed.as_millis() as u64,
+        }
+    }
+}
+
+/// Runs `command` through `sh -c` with `envs` set on top of the inherited
+/// environment.
+///
+/// When `kill_on_timeout` is true, the process group is killed at the deadline.
+/// When it is false (user-configured commands that may legitimately run for a
+/// long time, such as a screen locker) the call returns `still_running` instead
+/// and the command keeps running.
+pub fn run_shell(
+    command: &str,
+    timeout: Duration,
+    envs: &[(String, String)],
+    kill_on_timeout: bool,
+) -> CommandResult {
+    let mut cmd = Command::new("sh");
+    cmd.arg("-c").arg(command);
+    run(cmd, timeout, envs, kill_on_timeout)
+}
+
+/// Runs a program with arguments, killing it at the deadline.
+pub fn run_program(program: &str, args: &[&str], timeout: Duration) -> CommandResult {
+    let mut cmd = Command::new(program);
+    cmd.args(args);
+    run(cmd, timeout, &[], true)
+}
+
+fn run(
+    mut command: Command,
+    timeout: Duration,
+    envs: &[(String, String)],
+    kill_on_timeout: bool,
+) -> CommandResult {
+    let started = Instant::now();
+    command
+        .envs(envs.iter().map(|(key, value)| (key, value)))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        // Own process group so a timeout can kill the whole tree. `sh -c
+        // 'sleep 10'` may fork the sleep instead of exec'ing it, and killing
+        // only the shell leaves the sleep holding the pipes open.
+        .process_group(0);
+
+    let mut child = match command.spawn() {
+        Ok(child) => child,
+        Err(err) => {
+            return CommandResult::spawn_error(
+                format!("cannot spawn command: {err}"),
+                started.elapsed(),
+            );
+        }
+    };
+
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let stdout_reader = thread::spawn(move || read_capped(stdout));
+    let stderr_reader = thread::spawn(move || read_capped(stderr));
+
+    let timeout = timeout.max(Duration::from_millis(1));
+    let mut timed_out = false;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                // The leader is gone. Kill anything it left behind that still
+                // holds the pipe ends, otherwise the reader joins below can
+                // block for the lifetime of a stray background process.
+                kill_group(child.id());
+                break Some(status);
+            }
+            Ok(None) if started.elapsed() >= timeout => {
+                timed_out = true;
+                if kill_on_timeout {
+                    kill_group(child.id());
+                    let _ = child.kill();
+                    let _ = child.wait();
+                }
+                break None;
+            }
+            Ok(None) => thread::sleep(POLL_INTERVAL),
+            Err(_) => {
+                kill_group(child.id());
+                let _ = child.kill();
+                break child.wait().ok();
+            }
+        }
+    };
+
+    if timed_out && !kill_on_timeout {
+        // Return without waiting for the command or its pipes. A detached
+        // reaper prevents a zombie when it eventually exits; the reader
+        // threads stop once the process closes the pipes.
+        thread::spawn(move || {
+            let _ = child.wait();
+        });
+        return CommandResult {
+            success: false,
+            code: None,
+            stdout: String::new(),
+            stderr: String::new(),
+            timed_out: true,
+            still_running: true,
+            duration_ms: started.elapsed().as_millis() as u64,
+        };
+    }
+
+    let stdout = stdout_reader.join().unwrap_or_default();
+    let stderr = stderr_reader.join().unwrap_or_default();
+    CommandResult {
+        success: status.is_some_and(|status| status.success()) && !timed_out,
+        code: status.and_then(|status| status.code()),
+        stdout,
+        stderr,
+        timed_out,
+        still_running: false,
+        duration_ms: started.elapsed().as_millis() as u64,
+    }
+}
+
+/// Kills `pid`'s process group. The leader is always the group leader because
+/// it was spawned with `process_group(0)`.
+fn kill_group(pid: u32) {
+    // SAFETY: `kill` is async-signal-safe; a negative pid targets the process
+    // group led by `pid`.
+    unsafe {
+        libc::kill(-(pid as libc::pid_t), libc::SIGKILL);
+    }
+}
+
+/// Drains a stream, keeping at most [`MAX_CAPTURE_BYTES`] and marking the rest
+/// as truncated. Draining continues past the cap so the child never blocks on
+/// a full pipe.
+fn read_capped(pipe: Option<impl Read>) -> String {
+    let Some(mut pipe) = pipe else {
+        return String::new();
+    };
+    let mut stored = Vec::with_capacity(8 * 1024);
+    let mut buffer = [0u8; 8 * 1024];
+    let mut truncated = false;
+    loop {
+        match pipe.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(read) => {
+                let room = MAX_CAPTURE_BYTES.saturating_sub(stored.len());
+                if room > 0 {
+                    stored.extend_from_slice(&buffer[..read.min(room)]);
+                }
+                if read > room {
+                    truncated = true;
+                }
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        }
+    }
+    let mut text = String::from_utf8_lossy(&stored).into_owned();
+    if truncated {
+        text.push_str("\n…[output truncated]");
+    }
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    #[test]
+    fn captures_output_and_exit_status() {
+        let result = run_shell(
+            "printf out; printf err >&2; exit 3",
+            Duration::from_secs(5),
+            &[],
+            true,
+        );
+        assert_eq!(result.stdout, "out");
+        assert_eq!(result.stderr, "err");
+        assert_eq!(result.code, Some(3));
+        assert!(!result.success);
+        assert!(!result.timed_out);
+    }
+
+    #[test]
+    fn kills_a_long_command_at_the_deadline() {
+        let started = Instant::now();
+        let result = run_shell("sleep 10", Duration::from_millis(50), &[], true);
+        assert!(result.timed_out);
+        assert!(!result.success);
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn kills_background_pipe_holders_after_the_leader_exits() {
+        let started = Instant::now();
+        let result = run_shell("sleep 10 & printf done", Duration::from_secs(5), &[], true);
+        assert!(!result.timed_out, "{result:?}");
+        assert_eq!(result.stdout, "done");
+        assert!(
+            started.elapsed() < Duration::from_secs(3),
+            "reader waited for the background child: {:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn caps_captured_output() {
+        let result = run_shell(
+            "head -c 200000 /dev/zero | tr '\\0' a",
+            Duration::from_secs(5),
+            &[],
+            true,
+        );
+        assert!(result.success);
+        assert!(result.stdout.len() <= MAX_CAPTURE_BYTES + 32);
+        assert!(result.stdout.contains("[output truncated]"));
+    }
+
+    #[test]
+    fn returns_still_running_without_killing_when_requested() {
+        let result = run_shell("sleep 1", Duration::from_millis(10), &[], false);
+        assert!(result.still_running);
+        assert!(result.timed_out);
+        assert!(!result.success);
+    }
+}

@@ -290,11 +290,17 @@ impl Rules {
     }
 
     fn matched_steps_inner(&self, window: Option<u64>) -> Result<Vec<Step>, String> {
-        Ok(self
-            .matching_rules(window)?
-            .into_iter()
-            .flat_map(|rule| rule.steps)
-            .collect())
+        // A rule that matches several windows would otherwise run its steps
+        // once per window; steps are not templated per window, so execute each
+        // matching rule once.
+        let mut seen = std::collections::BTreeSet::new();
+        let mut steps = Vec::new();
+        for matched in self.matching_rules(window)? {
+            if seen.insert(matched.name.clone()) {
+                steps.extend(matched.steps);
+            }
+        }
+        Ok(steps)
     }
 }
 
@@ -992,6 +998,37 @@ mod tests {
         });
         assert!(matches!(ran, Response::Value { .. }), "{ran:?}");
         assert_eq!(*log.lock().unwrap(), ["browser"]);
+    }
+
+    #[test]
+    fn run_executes_a_multi_window_rule_once() {
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let parking = parking_with_windows("dedupe");
+        let rules = Rules::load(temp_dir("dedupe-rules").join("rules.json"), parking).unwrap();
+
+        let mut registry = Registry::new();
+        registry.register(rules);
+        registry.register(Counter(log.clone()));
+
+        registry.handle(Request::Call {
+            namespace: "rules".into(),
+            action: "set".into(),
+            params: json!({
+                "name": "all",
+                "match": {},
+                "steps": [{ "namespace": "counter", "action": "push", "params": { "value": "once" } }]
+            }),
+            id: None,
+        });
+        let ran = registry.handle(Request::Call {
+            namespace: "rules".into(),
+            action: "run".into(),
+            params: json!({}),
+            id: None,
+        });
+        assert!(matches!(ran, Response::Value { .. }), "{ran:?}");
+        // Two windows match, but the untemplated steps run once.
+        assert_eq!(*log.lock().unwrap(), ["once"]);
     }
 
     fn with_workspaces(parking: &Parking) {

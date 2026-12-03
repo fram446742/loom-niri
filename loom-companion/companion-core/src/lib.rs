@@ -936,6 +936,10 @@ fn supports_dry_run(namespace: &str, action: &str) -> bool {
             | ("rotate", "tick")
             | ("rotate", "set")
             | ("adapters", "test")
+            // Read-only actions never execute, so a requested dry run is a no-op.
+            | ("rules", "explain")
+            | ("adapters", "explain")
+            | ("windows", "find")
             | ("session", "test")
             | ("monitor", "test")
             | ("audio", "test")

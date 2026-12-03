@@ -202,18 +202,47 @@ impl Idle {
     }
 
     /// Evaluates the policy. `execute` is only true from `idle.tick`.
-    fn evaluate(&self, execute: bool, idle_override_secs: Option<u64>) -> Result<Value, String> {
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| "idle state lock poisoned".to_owned())?;
+    ///
+    /// External probes and timeout commands never run while the state lock is
+    /// held. `dry_run` is the per-call flag and has the same effect as the
+    /// persisted policy `dry_run`: report what would run, execute nothing.
+    fn evaluate(
+        &self,
+        execute: bool,
+        idle_override_secs: Option<u64>,
+        dry_run: bool,
+    ) -> Result<Value, String> {
+        // Serialise state-changing evaluations so two ticks cannot execute the
+        // same timeout, without holding the state lock across external calls.
+        let _ops = if execute {
+            Some(
+                self.ops
+                    .lock()
+                    .map_err(|_| "idle operation lock poisoned".to_owned())?,
+            )
+        } else {
+            None
+        };
+
+        let (policy, user_inhibit, fired_before, dpms_before) = {
+            let state = self
+                .state
+                .lock()
+                .map_err(|_| "idle state lock poisoned".to_owned())?;
+            (
+                state.policy.clone(),
+                state.user_inhibit.clone(),
+                state.fired.clone(),
+                state.dpms_off,
+            )
+        };
+
         let idle_millis = idle_override_secs
             .map(|secs| secs.saturating_mul(1000))
             .unwrap_or_else(|| self.probe.idle_millis());
-        let policy = state.policy.clone();
         let now_millis = self.now.now_millis();
 
-        let user = Self::user_state(&state, now_millis);
+        let user = Self::user_state(user_inhibit.as_ref(), now_millis);
         // A disabled policy should not spawn probes on every timer tick. Status
         // (`execute == false`) still reports the real inhibitor state.
         let check_inhibitors = !execute || policy.enabled;
@@ -234,16 +263,17 @@ impl Idle {
             .iter()
             .filter(|timeout| {
                 timeout.after_secs.saturating_mul(1000) <= idle_millis
-                    && !state.fired.contains(&timeout.key())
+                    && !fired_before.contains(&timeout.key())
             })
             .cloned()
             .collect();
 
+        let dry_run = dry_run || policy.dry_run;
         let mut skipped: Option<&str> = None;
         if execute {
             if !policy.enabled {
                 skipped = Some("disabled");
-            } else if policy.dry_run {
+            } else if dry_run {
                 skipped = Some("dry-run");
             } else if inhibited {
                 skipped = Some("inhibited");
@@ -251,7 +281,19 @@ impl Idle {
         }
 
         let mut executed = Vec::new();
+        let mut powered_on = false;
+        let mut power_on_error = None;
+        let would_resume = {
+            let dpms_due = policy.timeouts.iter().any(|timeout| {
+                timeout.action == IdleAction::DpmsOff
+                    && timeout.after_secs.saturating_mul(1000) <= idle_millis
+            });
+            dpms_before && !dpms_due
+        };
+
         if execute && skipped.is_none() {
+            let mut fired = fired_before.clone();
+            let mut dpms_off = dpms_before;
             for timeout in &due {
                 let result = match timeout.action {
                     IdleAction::Lock => self.executor.lock(policy.lock_command.as_deref()),
@@ -265,9 +307,9 @@ impl Idle {
                 };
                 match result {
                     Ok(detail) => {
-                        state.fired.insert(timeout.key());
+                        fired.insert(timeout.key());
                         if timeout.action == IdleAction::DpmsOff {
-                            state.dpms_off = true;
+                            dpms_off = true;
                         }
                         executed.push(json!({
                             "after_secs": timeout.after_secs,
@@ -284,41 +326,65 @@ impl Idle {
                     })),
                 }
             }
-        }
 
-        // Resume monitors once the DPMS deadline is no longer reached. This is
-        // the counterpart to `dpms-off`, not an extra implicit command.
-        let dpms_due = policy.timeouts.iter().any(|timeout| {
-            timeout.action == IdleAction::DpmsOff
-                && timeout.after_secs.saturating_mul(1000) <= idle_millis
-        });
-        let mut powered_on = false;
-        let mut power_on_error = None;
-        let would_resume = state.dpms_off && !dpms_due;
-        if would_resume && execute && skipped.is_none() {
-            match self.executor.dpms(true) {
-                Ok(detail) => {
-                    state.dpms_off = false;
-                    powered_on = true;
-                    executed.push(json!({
-                        "after_secs": 0,
-                        "action": "dpms-on",
-                        "ok": true,
-                        "detail": detail,
-                    }));
+            // Resume monitors once the DPMS deadline is no longer reached. This
+            // is the counterpart to `dpms-off`, not an extra implicit command.
+            if would_resume {
+                match self.executor.dpms(true) {
+                    Ok(detail) => {
+                        dpms_off = false;
+                        powered_on = true;
+                        executed.push(json!({
+                            "after_secs": 0,
+                            "action": "dpms-on",
+                            "ok": true,
+                            "detail": detail,
+                        }));
+                    }
+                    Err(error) => power_on_error = Some(error),
                 }
-                Err(error) => power_on_error = Some(error),
+            }
+
+            let mut state = self
+                .state
+                .lock()
+                .map_err(|_| "idle state lock poisoned".to_owned())?;
+            let mut changed = false;
+            for key in fired.difference(&fired_before) {
+                // A configure that removed the timeout while the command ran
+                // must not leave a fired marker behind.
+                if state
+                    .policy
+                    .timeouts
+                    .iter()
+                    .any(|timeout| &timeout.key() == key)
+                    && state.fired.insert(key.to_owned())
+                {
+                    changed = true;
+                }
+            }
+            if state.dpms_off != dpms_off {
+                state.dpms_off = dpms_off;
+                changed = true;
+            }
+            if changed {
+                self.save(&state)?;
             }
         }
-        if execute && skipped.is_none() {
-            self.save(&state)?;
-        }
+
+        let (fired_now, dpms_now) = {
+            let state = self
+                .state
+                .lock()
+                .map_err(|_| "idle state lock poisoned".to_owned())?;
+            (state.fired.clone(), state.dpms_off)
+        };
 
         let timeout_values = policy
             .timeouts
             .iter()
             .map(|timeout| {
-                let fired = state.fired.contains(&timeout.key());
+                let fired = fired_now.contains(&timeout.key());
                 let status = Self::timeout_state(timeout, idle_millis, inhibited, fired);
                 let mut value = serde_json::to_value(timeout)
                     .map_err(|err| format!("cannot encode timeout: {err}"))?;
@@ -333,7 +399,7 @@ impl Idle {
             .iter()
             .filter(|timeout| {
                 timeout.after_secs.saturating_mul(1000) > idle_millis
-                    && !state.fired.contains(&timeout.key())
+                    && !fired_now.contains(&timeout.key())
             })
             .min_by_key(|timeout| timeout.after_secs)
             .map(|timeout| {
@@ -371,7 +437,7 @@ impl Idle {
             "idle_secs": idle_millis / 1000,
             "source": self.probe.source(),
             "enabled": policy.enabled,
-            "dry_run": policy.dry_run,
+            "dry_run": dry_run,
             "inhibited": inhibited,
             "inhibitors": {
                 "user": state_json(&user),
@@ -382,8 +448,8 @@ impl Idle {
             "timeouts": timeout_values,
             "due": due_values,
             "next": next,
-            "fired": state.fired,
-            "dpms_off": state.dpms_off,
+            "fired": fired_now,
+            "dpms_off": dpms_now,
             "executed": executed,
             "skipped": skipped,
             "would_resume_monitors": would_resume,
@@ -527,23 +593,35 @@ impl Idle {
     }
 
     fn reset(&self) -> Result<Value, String> {
+        // Serialise with `idle.tick` so a reset cannot interleave with the
+        // timeout commands it is clearing.
+        let _ops = self
+            .ops
+            .lock()
+            .map_err(|_| "idle operation lock poisoned".to_owned())?;
+        let (fired_cleared, dpms_before) = {
+            let state = self
+                .state
+                .lock()
+                .map_err(|_| "idle state lock poisoned".to_owned())?;
+            (!state.fired.is_empty(), state.dpms_off)
+        };
+        self.probe.reset();
+        let mut powered_on = false;
+        let mut power_on_error = None;
+        if dpms_before {
+            match self.executor.dpms(true) {
+                Ok(_) => powered_on = true,
+                Err(error) => power_on_error = Some(error),
+            }
+        }
         let mut state = self
             .state
             .lock()
             .map_err(|_| "idle state lock poisoned".to_owned())?;
-        self.probe.reset();
-        let fired_cleared = !state.fired.is_empty();
         state.fired.clear();
-        let mut powered_on = false;
-        let mut power_on_error = None;
-        if state.dpms_off {
-            match self.executor.dpms(true) {
-                Ok(_) => {
-                    state.dpms_off = false;
-                    powered_on = true;
-                }
-                Err(error) => power_on_error = Some(error),
-            }
+        if powered_on {
+            state.dpms_off = false;
         }
         self.save(&state)?;
         Ok(json!({
@@ -553,6 +631,15 @@ impl Idle {
             "powered_on": powered_on,
             "power_on_error": power_on_error,
         }))
+    }
+}
+
+fn dry_run_param(params: &Value) -> Result<bool, String> {
+    match params.get("dry_run") {
+        None | Some(Value::Null) => Ok(false),
+        Some(value) => value
+            .as_bool()
+            .ok_or_else(|| "`dry_run` must be a boolean".to_owned()),
     }
 }
 
@@ -642,7 +729,7 @@ impl Context for Idle {
 
     fn call(&self, action: &str, params: &Value) -> Result<Value, String> {
         match action {
-            "status" => self.evaluate(false, None),
+            "status" => self.evaluate(false, None, false),
             "explain" => {
                 let idle_secs = match params.get("idle_secs") {
                     None | Some(Value::Null) => None,
@@ -652,9 +739,9 @@ impl Context for Idle {
                             .ok_or_else(|| "`idle_secs` must be an integer".to_owned())?,
                     ),
                 };
-                self.evaluate(false, idle_secs)
+                self.evaluate(false, idle_secs, false)
             }
-            "tick" => self.evaluate(true, None),
+            "tick" => self.evaluate(true, None, dry_run_param(params)?),
             "configure" => self.configure(params),
             "enable" => self.set_enabled(true),
             "disable" => self.set_enabled(false),
@@ -860,6 +947,27 @@ mod tests {
         assert_eq!(calls(&harness), ["lock", "dpms-off"]);
         assert!(value["executed"].as_array().unwrap().is_empty());
         assert_eq!(value["dpms_off"], true);
+    }
+
+    #[test]
+    fn per_call_dry_run_never_executes() {
+        let harness = harness(
+            "tick-dry-run",
+            enabled_policy(vec![timeout(1, IdleAction::Lock)]),
+        );
+        harness.idle_millis.store(5_000, Ordering::SeqCst);
+
+        let value = harness
+            .idle
+            .call("tick", &json!({ "dry_run": true }))
+            .unwrap();
+        assert_eq!(value["skipped"], "dry-run");
+        assert_eq!(value["dry_run"], true);
+        assert!(calls(&harness).is_empty());
+        // Nothing was marked fired, so a real tick still runs the step.
+        let value = harness.idle.call("tick", &Value::Null).unwrap();
+        assert_eq!(calls(&harness), ["lock"]);
+        assert_eq!(value["executed"].as_array().unwrap().len(), 1);
     }
 
     #[test]

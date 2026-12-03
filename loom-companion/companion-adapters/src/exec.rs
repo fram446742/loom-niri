@@ -114,93 +114,23 @@ pub struct CommandOutcome {
     pub duration_ms: u64,
 }
 
-/// Runs one command through `sh -c`, optionally killing it after `timeout_ms`.
+/// Runs one command through `sh -c`, killing it and its process group at the
+/// deadline. Captured output is capped by [`companion_core::process`].
 pub fn run_command(command: &str, timeout_ms: u64, envs: &[(String, String)]) -> CommandOutcome {
-    let started = Instant::now();
-    let mut child = match Command::new("sh")
-        .arg("-c")
-        .arg(command)
-        .envs(envs.iter().map(|(key, value)| (key, value)))
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        // Own process group, so a timeout can kill the whole tree. `sh -c 'sleep 10'` may fork
-        // the sleep instead of exec'ing it; killing only the shell would leave the sleep holding
-        // the pipes open and block the readers below for the full command duration.
-        .process_group(0)
-        .spawn()
-    {
-        Ok(child) => child,
-        Err(err) => {
-            return CommandOutcome {
-                success: false,
-                code: None,
-                stdout: String::new(),
-                stderr: format!("cannot spawn sh: {err}"),
-                timed_out: false,
-                duration_ms: started.elapsed().as_millis() as u64,
-            };
-        }
-    };
-
-    let stdout = child.stdout.take();
-    let stderr = child.stderr.take();
-    let stdout_reader = std::thread::spawn(move || read_pipe(stdout));
-    let stderr_reader = std::thread::spawn(move || read_pipe(stderr));
-
-    let timeout = Duration::from_millis(timeout_ms.max(1));
-    let mut timed_out = false;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
-            Ok(None) if started.elapsed() >= timeout => {
-                timed_out = true;
-                kill_command_tree(&mut child);
-                break child.wait().ok();
-            }
-            Ok(None) => std::thread::sleep(Duration::from_millis(5)),
-            Err(_) => {
-                kill_command_tree(&mut child);
-                break child.wait().ok();
-            }
-        }
-    };
-
-    let stdout = stdout_reader.join().unwrap_or_default();
-    let stderr = stderr_reader.join().unwrap_or_default();
+    let result = process::run_shell(
+        command,
+        Duration::from_millis(timeout_ms.max(1)),
+        envs,
+        true,
+    );
     CommandOutcome {
-        success: status.is_some_and(|status| status.success()) && !timed_out,
-        code: status.and_then(|status| status.code()),
-        stdout,
-        stderr,
-        timed_out,
-        duration_ms: started.elapsed().as_millis() as u64,
+        success: result.success,
+        code: result.code,
+        stdout: result.stdout,
+        stderr: result.stderr,
+        timed_out: result.timed_out,
+        duration_ms: result.duration_ms,
     }
-}
-
-fn read_pipe(pipe: Option<impl Read>) -> String {
-    let Some(mut pipe) = pipe else {
-        return String::new();
-    };
-    let mut bytes = Vec::new();
-    let _ = pipe.read_to_end(&mut bytes);
-    String::from_utf8_lossy(&bytes).into_owned()
-}
-
-/// Kills the command and every process it spawned.
-///
-/// The shell leads its own process group (see the spawn above), so a negative pid reaches
-/// grandchildren that would otherwise outlive the shell and keep the stdout/stderr pipes open.
-fn kill_command_tree(child: &mut Child) {
-    let pgid = child.id() as libc::pid_t;
-
-    // SAFETY: `kill` is async-signal-safe and the child is the leader of its own process group.
-    unsafe {
-        libc::kill(-pgid, libc::SIGKILL);
-    }
-
-    // Covers the case where the group leader changed its own group before we got here.
-    let _ = child.kill();
 }
 
 /// Bounded concurrency for one adapter's command executions.
@@ -256,6 +186,8 @@ impl Gate {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Instant;
+
     use serde_json::json;
 
     use super::*;

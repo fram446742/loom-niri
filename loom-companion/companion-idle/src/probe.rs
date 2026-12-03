@@ -12,12 +12,12 @@
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use std::{io, thread};
 
-use niri_ipc::Request;
+use companion_core::process;
+use niri_ipc::{Event, Request};
 use serde_json::Value;
 
 /// Current wall-clock time in milliseconds.
@@ -186,10 +186,32 @@ pub fn track_activity_stream(path: &Path, clock: &ActivityClock) -> io::Result<u
         if line.trim().is_empty() {
             continue;
         }
-        // The event body itself is irrelevant; receiving it is the signal.
-        clock.observe();
-        observed = observed.saturating_add(1);
+        // Window titles and layouts change constantly (media players, shells);
+        // only input-like focus/workspace changes count as activity. Malformed
+        // lines are skipped without extending the idle deadline.
+        let event = match serde_json::from_str::<Event>(line.trim()) {
+            Ok(event) => event,
+            Err(_) => continue,
+        };
+        if counts_as_activity(&event) {
+            clock.observe();
+            observed = observed.saturating_add(1);
+        }
     }
+}
+
+/// Whether one niri event represents user activity.
+///
+/// `WindowOpenedOrChanged` is deliberately excluded: niri emits it for title
+/// changes of the focused window, which would otherwise keep the session awake
+/// forever. Focus changes arrive separately as `WindowFocusChanged`.
+fn counts_as_activity(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::WindowFocusChanged { .. }
+            | Event::WorkspaceActivated { .. }
+            | Event::WorkspaceActiveWindowChanged { .. }
+    )
 }
 
 /// Reconnecting activity loop used by the daemon.
@@ -208,19 +230,23 @@ pub fn run_activity_stream(path: std::path::PathBuf, clock: ActivityClock) {
 /// `Unavailable` value rather than an error that would break status.
 pub fn logind_idle_hint() -> Result<Option<bool>, String> {
     let session = std::env::var("XDG_SESSION_ID").unwrap_or_else(|_| "self".to_owned());
-    let output = Command::new("loginctl")
-        .args(["show-session", &session, "--property=IdleHint", "--value"])
-        .output()
-        .map_err(|err| format!("cannot run loginctl: {err}"))?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!(
-            "loginctl exited with {}: {}",
-            output.status,
-            stderr.trim()
-        ));
+    let result = process::run_program(
+        "loginctl",
+        &["show-session", &session, "--property=IdleHint", "--value"],
+        Duration::from_secs(5),
+    );
+    if !result.success {
+        if result.timed_out {
+            return Err("loginctl timed out after 5s".to_owned());
+        }
+        let stderr = result.stderr.trim();
+        return Err(if stderr.is_empty() {
+            format!("loginctl exited with {:?}", result.code)
+        } else {
+            format!("loginctl exited with {:?}: {stderr}", result.code)
+        });
     }
-    let value = String::from_utf8_lossy(&output.stdout);
+    let value = result.stdout;
     match value.trim().to_ascii_lowercase().as_str() {
         "yes" | "true" | "1" => Ok(Some(true)),
         "no" | "false" | "0" => Ok(Some(false)),
@@ -332,7 +358,8 @@ mod tests {
         assert_eq!(clock.idle_millis(), 10_000);
 
         let observed = track_activity_stream(&socket, &clock).unwrap();
-        assert_eq!(observed, 3);
+        // workspace activation + focus change; malformed lines are ignored.
+        assert_eq!(observed, 2);
         assert_eq!(clock.idle_millis(), 0);
         server.join().unwrap();
     }

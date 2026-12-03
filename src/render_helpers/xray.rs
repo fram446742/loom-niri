@@ -850,7 +850,7 @@ mod vulkan_tests {
                 element
                     .draw_vulkan(&mut frame, element.src(), dst, &[dst])
                     .expect("draw the xray element");
-                frame.finish().expect("finish frame");
+                let _ = frame.finish().expect("finish frame");
             }
 
             let pixels = read_back(renderer, &mut target, size);

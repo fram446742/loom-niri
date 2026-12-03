@@ -159,7 +159,7 @@ for file in "${required[@]}"; do
 done
 [ "$failures" -eq 0 ] && pass "install artifacts exist"
 
-for manifest in loom-portal loom-companion loom-monitor loom-session loom-shot loom-wallpaper loom-settings loom-audio loom-sidepanels; do
+for manifest in loom-portal loom-companion loom-monitor loom-session loom-shot loom-wallpaper loom-settings loom-audio loom-sidepanels loom-tui; do
     [ -f "$manifest/Cargo.toml" ] || fail "missing $manifest/Cargo.toml"
 done
 

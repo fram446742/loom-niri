@@ -67,7 +67,7 @@ packaging/scripts/build-profile.sh --check --with-apps full
 | --- | --- | --- | --- |
 | `minimal` | Smallest compositor; no optional modules or companion apps. | none | niri |
 | `desktop` | Daily-driver GLES build; user-facing modules and the core apps. | `agent`, `cursor`, `dbus`, `effects`, `kde`, `navigation`, `systemd`, `xdp-gnome-screencast` | niri, portal, shot, settings, monitor, session, wallpaper, audio, sidepanels |
-| `full` | Everything, including experimental and optional integration. | `agent`, `cursor`, `dbus`, `dinit`, `effects`, `kde`, `navigation`, `systemd`, `vulkan`, `xdp-gnome-screencast` | all of `desktop` plus companion |
+| `full` | Everything, including experimental and optional integration. | `agent`, `cursor`, `dbus`, `dinit`, `effects`, `kde`, `navigation`, `systemd`, `vulkan`, `xdp-gnome-screencast` | all of `desktop` plus companion and tui |
 
 `build-profile.sh` validates every feature against `cargo metadata` before
 running cargo and fails with the available feature list when a name is unknown.
@@ -154,7 +154,8 @@ packages have no such conflict.
 Each package owns its own `/usr/share/doc/<package>/` README, license and
 component files. `loom-portal` owns `loom.portal`, its systemd/D-Bus files
 and `/usr/share/doc/loom-portal/portals.conf.loom.example`;
-`loom-niri` owns `niri.portal` and `niri-portals.conf`. The `loom-desktop`
+`loom-niri` owns `loom-niri.portal` and `loom-niri-portals.conf`;
+`loom-niri-replace` owns `niri.portal` and `niri-portals.conf`. The `loom-desktop`
 package installs the `loom` selector (`loom shot`, `loom monitor`, …) and
 its `.install` script only prints instructions; it never starts or enables a
 service.

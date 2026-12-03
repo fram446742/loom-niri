@@ -33,4 +33,5 @@ apps = [
     "settings",
     "audio",
     "sidepanels",
+    "tui",
 ]

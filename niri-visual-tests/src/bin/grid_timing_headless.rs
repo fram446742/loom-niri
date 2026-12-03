@@ -1,5 +1,3 @@
-use std::fs::File;
-use std::io::BufWriter;
 use std::time::Duration;
 
 use anyhow::Context;
@@ -20,25 +18,6 @@ use smithay::output::{Mode, Output, PhysicalProperties, Subpixel};
 use smithay::reexports::gbm::Format as Fourcc;
 use smithay::utils::user_data::UserDataMap;
 use smithay::utils::{Logical, Physical, Rectangle, Scale, Size, Transform};
-
-fn save_png(path: &str, width: u32, height: u32, xrgb: &[u8]) -> anyhow::Result<()> {
-    let mut rgba = Vec::with_capacity(xrgb.len());
-    for chunk in xrgb.as_chunks::<4>().0 {
-        rgba.push(chunk[2]);
-        rgba.push(chunk[1]);
-        rgba.push(chunk[0]);
-        rgba.push(255);
-    }
-
-    let file = File::create(path)?;
-    let w = BufWriter::new(file);
-    let mut encoder = png::Encoder::new(w, width, height);
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
-    let mut writer = encoder.write_header()?;
-    writer.write_image_data(&rgba)?;
-    Ok(())
-}
 
 fn render_frame(
     renderer: &mut GlesRenderer,
@@ -77,7 +56,7 @@ fn render_frame(
         }
     }
 
-    frame.finish().context("finishing frame")?;
+    let _ = frame.finish().context("finishing frame")?;
 
     let mapping =
         copy_framebuffer(renderer, &target, Fourcc::Xrgb8888).context("copying framebuffer")?;

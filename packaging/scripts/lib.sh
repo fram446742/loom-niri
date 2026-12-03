@@ -68,6 +68,7 @@ component_manifest() {
         settings) printf '%s\n' loom-settings/Cargo.toml ;;
         audio) printf '%s\n' loom-audio/Cargo.toml ;;
         sidepanels) printf '%s\n' loom-sidepanels/Cargo.toml ;;
+        tui) printf '%s\n' loom-tui/Cargo.toml ;;
         *) return 1 ;;
     esac
 }
@@ -84,14 +85,15 @@ component_binaries() {
         wallpaper) printf '%s\n' loom-wallpaper ;;
         settings) printf '%s\n' loom-settings loom-settingsctl ;;
         audio) printf '%s\n' loom-audio ;;
-        sidepanels) printf '%s\n' loom-sidepanels ;;
+        sidepanels) printf '%s\n' loom-sidepanels loom-sidepanels-stack ;;
+        tui) printf '%s\n' loom-tui ;;
         *) return 1 ;;
     esac
 }
 
 all_components() {
     printf '%s\n' \
-        niri portal companion monitor session shot wallpaper settings audio sidepanels
+        niri portal companion monitor session shot wallpaper settings audio sidepanels tui
 }
 
 # Print the feature names declared by the niri package.

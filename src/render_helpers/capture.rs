@@ -235,7 +235,7 @@ mod vulkan_tests {
             });
             run_global_pass_vulkan(&mut frame, full, &capture, &program, &uniforms, 1.0)
                 .expect("global pass");
-            frame.finish().expect("finish");
+            let _ = frame.finish().expect("finish");
 
             let mapping = renderer
                 .copy_framebuffer(&fb, Rectangle::from_size(size), Fourcc::Argb8888)
@@ -280,7 +280,7 @@ mod vulkan_tests {
                 .clear(Color32F::new(0.0, 1.0, 0.0, 1.0), &[full])
                 .expect("clear");
             capture_framebuffer_region_vulkan(&mut frame, full, &capture).expect("capture region");
-            frame.finish().expect("finish");
+            let _ = frame.finish().expect("finish");
 
             let capture_fb = renderer.bind(&mut capture).expect("bind capture");
             let mapping = renderer

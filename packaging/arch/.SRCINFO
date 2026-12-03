@@ -1,7 +1,7 @@
 pkgbase = loom-niri
 	pkgdesc = Loom: a connected desktop ecosystem built around niri
 	pkgver = 26.4.0+loom.1
-	pkgrel = 1
+	pkgrel = 2
 	url = https://github.com/fram446742/loom-niri
 	arch = x86_64
 	arch = aarch64
@@ -28,7 +28,7 @@ pkgbase = loom-niri
 	makedepends = systemd-libs
 	makedepends = vulkan-icd-loader
 	makedepends = wayland
-	source = loom-niri::git+https://github.com/fram446742/loom-niri.git#commit=9ca9e42579683c88f665d4894237e8e682de682f
+	source = loom-niri::git+https://github.com/fram446742/loom-niri.git#commit=5c1fa8906e3fda0eed973c32962dd7bad8768a67
 	source = loom-settings.desktop
 	source = loom-desktop.README.md
 	sha256sums = SKIP
@@ -120,6 +120,8 @@ pkgname = loom-niri-replace
 	provides = xdg-desktop-portal-impl
 	conflicts = niri
 	conflicts = niri-git
+	conflicts = niri-better
+	conflicts = niri-elite-git
 	options = !strip
 
 pkgname = loom-portal
@@ -156,14 +158,20 @@ pkgname = loom-shot
 	depends = glibc
 	optdepends = satty: interactive annotation for loom-shot --annotate
 	optdepends = wl-clipboard: wl-copy/wl-paste for loom-shot --copy
+	optdepends = wf-recorder: native wlr-screencopy screen recording backend
+	optdepends = gstreamer: xdg-desktop-portal ScreenCast recording via gst-launch-1.0
+	optdepends = tesseract: OCR for loom-shot ocr/--ocr
+	optdepends = xdg-desktop-portal: portal ScreenCast backend for loom-shot record --backend=portal
 
 pkgname = loom-wallpaper
 	pkgdesc = Per-workspace wallpaper scenes for Loom
 	depends = gcc-libs
 	depends = glibc
+	depends = lcms2
 	depends = wayland
 	optdepends = swaybg: default wallpaper command for the command backend
 	optdepends = swww: alternative wallpaper daemon for the command backend
+	optdepends = ffmpeg: video wallpapers (ffmpeg decodes frames; ffprobe detects HDR)
 
 pkgname = loom-settings
 	pkgdesc = GTK4/libadwaita control center and CLI for Loom

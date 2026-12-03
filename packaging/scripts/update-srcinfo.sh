@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Regenerate .SRCINFO for every packaging recipe in this tree.
 #
-# This only writes local files; it never publishes to the AUR. For the -git
-# recipe it substitutes a real pkgver derived from main when
-# the branch is available locally, because makepkg --printsrcinfo does not run
-# pkgver() without a source checkout.
+# This only writes local files; it never publishes to the AUR. The output is
+# the canonical `makepkg --printsrcinfo` result: pkgver stays 0 for the -git
+# recipe because makepkg does not run pkgver() without a source checkout; the
+# real version is derived from the checkout at build/install time.
 set -euo pipefail
 
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -39,12 +39,3 @@ for recipe in "${recipes[@]}"; do
         mv .SRCINFO.tmp .SRCINFO
     )
 done
-
-git_recipe=$root/packaging/aur/loom-niri-git/.SRCINFO
-if git -C "$root" rev-parse --verify --quiet main >/dev/null; then
-    branch_version="r$(git -C "$root" rev-list --count main).g$(git -C "$root" rev-parse --short=7 main)"
-    sed -i "s/^\tpkgver = .*/\tpkgver = ${branch_version}/" "$git_recipe"
-    printf '==> loom-niri-git pkgver set to %s\n' "$branch_version"
-else
-    printf 'warning: main not found; leaving loom-niri-git pkgver as generated\n' >&2
-fi

@@ -905,7 +905,7 @@ impl Inner {
 mod vulkan_tests {
     use smithay::backend::allocator::Fourcc;
     use smithay::backend::renderer::vulkan::VulkanRenderer;
-    use smithay::backend::renderer::{Bind, Color32F, ExportMem, Frame as _, Offscreen, Renderer};
+    use smithay::backend::renderer::{Bind, Color32F, ExportMem, Offscreen, Renderer};
     use smithay::backend::vulkan::version::Version;
     use smithay::backend::vulkan::{Instance, PhysicalDevice};
     use smithay::utils::{Point, Rectangle, Size, Transform};
@@ -987,7 +987,7 @@ mod vulkan_tests {
             element
                 .draw_vulkan(&mut frame, src, dst, &[dst], Some(&cache))
                 .expect("vulkan background composite");
-            frame.finish().expect("finish frame");
+            let _ = frame.finish().expect("finish frame");
 
             let mapping = renderer
                 .copy_framebuffer(&fb, Rectangle::from_size(buffer_size), Fourcc::Argb8888)
@@ -1079,7 +1079,7 @@ mod vulkan_tests {
             element
                 .draw_vulkan(&mut frame, src, dst, &[dst], Some(&cache))
                 .expect("vulkan background composite");
-            frame.finish().expect("finish frame");
+            let _ = frame.finish().expect("finish frame");
 
             let mapping = renderer
                 .copy_framebuffer(&fb, Rectangle::from_size(buffer_size), Fourcc::Argb8888)
@@ -1240,7 +1240,7 @@ mod vulkan_tests {
                 .expect("vulkan popup background capture");
             elem.draw_vulkan(&mut frame, src, dst, &[dst], Some(&cache))
                 .expect("vulkan popup background composite");
-            frame.finish().expect("finish frame");
+            let _ = frame.finish().expect("finish frame");
 
             let mapping = renderer
                 .copy_framebuffer(&fb, Rectangle::from_size(buffer_size), Fourcc::Argb8888)

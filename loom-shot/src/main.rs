@@ -59,10 +59,18 @@ fn run_cli() -> Result<(), String> {
             return Ok(());
         }
     };
-    let socket = parsed
+    let socket = match parsed
         .socket
         .or_else(|| std::env::var_os("NIRI_SOCKET").map(PathBuf::from))
-        .ok_or_else(|| "NIRI_SOCKET is not set; run inside niri or pass --socket".to_owned())?;
+    {
+        Some(socket) => socket,
+        // A dry run only plans actions; it never contacts niri. The placeholder
+        // path is unused by the dry-run branches.
+        None if parsed.options.dry_run => PathBuf::new(),
+        None => {
+            return Err("NIRI_SOCKET is not set; run inside niri or pass --socket".to_owned());
+        }
+    };
     let outcome = run(&socket, &parsed.options)?;
     let captures = outcome
         .captures

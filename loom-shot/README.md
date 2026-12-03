@@ -182,10 +182,12 @@ output "eDP-1" {
 }
 ```
 
-Config lookup follows niri's precedence: `$NIRI_CONFIG` (a file or a directory
-containing `config.kdl`), `$XDG_CONFIG_HOME/niri/config.kdl`, then
-`~/.config/niri/config.kdl`; if no user config exists, `/etc/niri/config.kdl`
-is tried. `include`d files are **not** followed.
+Config lookup uses Loom's paths first, then niri's: `$LOOM_NIRI_CONFIG` or
+`$NIRI_CONFIG` (a file or a directory containing `config.kdl`),
+`$XDG_CONFIG_HOME/loom-niri/config.kdl`, `$XDG_CONFIG_HOME/niri/config.kdl`,
+then `/etc/loom-niri/config.kdl` and `/etc/niri/config.kdl`. Literal `include`
+paths are followed recursively (relative to the including file); glob includes
+are left unexpanded.
 
 Two limitations are inherent to niri's current IPC and are not worked around:
 
@@ -356,21 +358,25 @@ loom-shot history clear
 
 ```sh
 loom-shot pin /path/shot.png --no-open
+loom-shot pin /path/shot.png --layer
 loom-shot pin /path/shot.png --viewer imv
 loom-shot pin list --json
 loom-shot pin unpin pin-...
 ```
 
-A real always-on-top pin needs a Wayland layer-shell surface. niri's IPC has no
-request to create one and loom-shot does not ship a layer-shell client to fake
-it. `pin` therefore copies the image to a stable path under
-`$XDG_STATE_HOME/loom-shot/pins/<id>/`, registers it in
-`$XDG_STATE_HOME/loom-shot/pins.json`, and opens that copy with
-`$LOOM_SHOT_VIEWER`, then `xdg-open`. The viewer window is managed normally:
-it can be covered and is not guaranteed to stay on top. `--no-open` only
-registers the stable copy. If the viewer cannot be launched, the new pin is
-rolled back and the error points at `--no-open`. `pin unpin` removes the
-registry entry and the copy.
+Every pin copies the image to a stable path under
+`$XDG_STATE_HOME/loom-shot/pins/<id>/` and registers it in
+`$XDG_STATE_HOME/loom-shot/pins.json`. By default the copy is opened in an
+external viewer (`$LOOM_SHOT_VIEWER`, then `xdg-open`); that window is managed
+normally, can be covered, and is not guaranteed to stay on top. `--layer`
+instead spawns a detached `loom-shot pin-view PATH` child that renders the copy
+on a click-through `zwlr_layer_shell_v1` overlay anchored top-right; it stays
+until `pin unpin` (or a signal) terminates it. If the overlay exits
+immediately (no layer shell, no compositor connection, unreadable image) or the
+viewer cannot be launched, the new pin is rolled back and the error names the
+cause. `--no-open` only registers the stable copy without launching either.
+`pin unpin` removes the registry entry and the copy, and terminates a layer
+overlay child if one is running.
 
 ## OCR
 
@@ -479,7 +485,8 @@ loom-shot record --stop --json --dry-run
 `--socket PATH` overrides `$NIRI_SOCKET`. `--dry-run` prints the planned niri
 action without contacting niri, capturing, or writing metadata; HDR detection is
 therefore empty in dry runs. For `record`, `--dry-run` prints the resolved
-recorder command instead of starting it.
+recorder command: the focused target is queried when a niri socket is
+available, and shown as an unresolved placeholder otherwise.
 
 ## Limitations
 
@@ -511,19 +518,21 @@ recorder command instead of starting it.
 - niri always captures SDR, so `--hdr=tonemap` rejects current screenshots. The
   tone mapper is ready for high-bit-depth captures (and is unit-tested), but
   producing such a capture currently requires a niri change outside this app.
-- niri config `include` files are not scanned for `output`/`hdr` blocks.
+- niri config `include` files are followed for literal paths; glob includes are
+  not expanded when looking for `output`/`hdr` blocks.
 - Coordinates are absolute pixels; there is no scale-relative or percentage
   syntax.
 - JPEG has no alpha channel; transparency is dropped. WebP is lossless and may
   produce larger files than PNG for some content.
 - `satty` support for JPEG/WebP depends on the satty build's decoders.
-- Pins are file-backed stable copies opened in an external viewer, not
-  compositor layer surfaces. They are not guaranteed to stay on top and do not
-  restore themselves after the viewer exits. A true pin needs a niri IPC
-  extension or a layer-shell client, neither of which is faked here.
+- Default pins are file-backed stable copies opened in an external viewer, not
+  compositor surfaces, so they can be covered. `--layer` pins use a
+  click-through layer-shell overlay that survives until `pin unpin` or a
+  signal; it does not restore itself after the compositor restarts.
 - Multi-output capture is sequential and changes focus through `FocusMonitor`;
-  it restores the previous output on success. It is not an atomic snapshot
-  across outputs, and the pointer can only appear on the output it occupies.
+  it restores the previous output after success and after a failed capture. It
+  is not an atomic snapshot across outputs, and the pointer can only appear on
+  the output it occupies.
 - Stitching places captures at physical pixel size with top/left alignment and
   black padding. There is no scaling, grid layout, or overlap control.
 - The annotation log keeps the pre-edit baseline for exact undo. After redacting,

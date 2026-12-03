@@ -246,6 +246,9 @@ pub fn run(options: &AnnotateOptions) -> Result<String, String> {
         .path
         .as_ref()
         .ok_or_else(|| "`annotate` needs an image path".to_owned())?;
+    if !path.is_file() {
+        return Err(format!("{} is not a file", path.display()));
+    }
 
     if options.clear_log {
         let cleared = log::clear(path)?;

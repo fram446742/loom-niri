@@ -549,7 +549,11 @@ fn validate_ellipse(
     if rx == 0 || ry == 0 {
         return Err("ellipse has a zero radius".to_owned());
     }
-    if cx < rx || cy < ry || cx + rx >= width || cy + ry >= height {
+    if cx < rx
+        || cy < ry
+        || cx as u64 + rx as u64 >= width as u64
+        || cy as u64 + ry as u64 >= height as u64
+    {
         return Err(format!(
             "ellipse {cx},{cy},{rx},{ry} lies outside the {width}x{height} capture"
         ));
@@ -1221,6 +1225,16 @@ mod tests {
             .draw(&mut image)
             .unwrap_err();
         assert!(err.contains("outside"));
+    }
+
+    #[test]
+    fn huge_ellipse_values_do_not_overflow() {
+        let mut image = canvas();
+        let err = Annotation::parse("ellipse:4000000000,10,3000000000,1")
+            .unwrap()
+            .draw(&mut image)
+            .unwrap_err();
+        assert!(err.contains("outside"), "{err}");
     }
 
     #[test]

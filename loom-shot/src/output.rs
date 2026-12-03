@@ -55,15 +55,6 @@ impl OutputFormat {
         }
     }
 
-    /// MIME type used for the clipboard.
-    pub fn mime(self) -> &'static str {
-        match self {
-            Self::Png => "image/png",
-            Self::Jpeg => "image/jpeg",
-            Self::WebP => "image/webp",
-        }
-    }
-
     /// Encodes an RGBA image into this format.
     ///
     /// `quality` is only used by JPEG. WebP is always encoded losslessly.

@@ -518,7 +518,7 @@ fn spawn_overlay(path: &Path) -> Result<u64, String> {
     }
     let executable = std::env::current_exe()
         .map_err(|err| format!("cannot locate the loom-shot executable: {err}"))?;
-    let child = Command::new(executable)
+    let mut child = Command::new(executable)
         .arg("pin-view")
         .arg(path)
         .stdin(Stdio::null())
@@ -526,7 +526,17 @@ fn spawn_overlay(path: &Path) -> Result<u64, String> {
         .stderr(Stdio::null())
         .spawn()
         .map_err(|err| format!("cannot launch layer pin overlay: {err}"))?;
-    Ok(u64::from(child.id()))
+    let pid = u64::from(child.id());
+    // Surface an immediate overlay failure (no layer shell, no compositor
+    // connection, unreadable image) instead of registering a dead pin.
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    match child.try_wait() {
+        Ok(None) => Ok(pid),
+        Ok(Some(status)) => Err(format!(
+            "the layer pin overlay exited immediately ({status}); the pin was not registered"
+        )),
+        Err(err) => Err(format!("cannot check the layer pin overlay: {err}")),
+    }
 }
 
 fn spawn_viewer(command: &mut Command) -> std::io::Result<std::process::Child> {

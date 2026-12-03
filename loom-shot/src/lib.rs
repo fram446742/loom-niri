@@ -827,32 +827,35 @@ fn run_multi(
 
     let mut captures = Vec::with_capacity(paths.len());
     let mut actions = Vec::new();
-    for (path, output) in paths.iter().zip(&options.outputs) {
-        let focus = Action::FocusMonitor {
-            output: output.clone(),
-        };
-        send(socket, Request::Action(focus.clone()))?;
-        actions.push(focus);
-        let hdr = detect_hdr(socket);
-        let action = Action::ScreenshotScreen {
-            write_to_disk: true,
-            show_pointer: options.show_pointer,
-            stdout: false,
-            path: Some(path.to_string_lossy().into_owned()),
-        };
-        actions.push(action.clone());
-        captures.push(capture_file(
-            socket,
-            options,
-            action,
-            path,
-            format,
-            hdr,
-            timestamp,
-            annotations,
-            Some(output.clone()),
-        )?);
-    }
+    let capture_result = (|| -> Result<(), String> {
+        for (path, output) in paths.iter().zip(&options.outputs) {
+            let focus = Action::FocusMonitor {
+                output: output.clone(),
+            };
+            send(socket, Request::Action(focus.clone()))?;
+            actions.push(focus);
+            let hdr = detect_hdr(socket);
+            let action = Action::ScreenshotScreen {
+                write_to_disk: true,
+                show_pointer: options.show_pointer,
+                stdout: false,
+                path: Some(path.to_string_lossy().into_owned()),
+            };
+            actions.push(action.clone());
+            captures.push(capture_file(
+                socket,
+                options,
+                action,
+                path,
+                format,
+                hdr,
+                timestamp,
+                annotations,
+                Some(output.clone()),
+            )?);
+        }
+        Ok(())
+    })();
     if let Some(output) = &original_output {
         let restore = Action::FocusMonitor {
             output: output.clone(),
@@ -863,6 +866,7 @@ fn run_multi(
             actions.push(restore);
         }
     }
+    capture_result?;
 
     let mut history_files = Vec::new();
     if !options.no_history {
@@ -1533,6 +1537,60 @@ mod tests {
             "unexpected stitch path {stitched:?}"
         );
         assert_eq!(outcome.actions.len(), 4);
+    }
+
+    #[test]
+    fn restores_focus_when_a_multi_output_capture_fails() {
+        let dir = temp_dir("multi-restore");
+        let socket = dir.join("niri.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        let capture = white_png(10, 10);
+        let server = std::thread::spawn(move || {
+            let mut requests = Vec::new();
+            for index in 0..6 {
+                let (stream, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                let request: Request = serde_json::from_str(line.trim()).unwrap();
+                if let Request::Action(niri_ipc::Action::ScreenshotScreen {
+                    path: Some(path),
+                    ..
+                }) = &request
+                {
+                    std::fs::write(path, &capture).unwrap();
+                }
+                let response = match index {
+                    0 | 2 => json!({"Ok": Response::FocusedOutput(Some(fake_output()))}),
+                    4 => json!({"Err": "cannot focus DP-2"}),
+                    _ => json!({"Ok": "Handled"}),
+                };
+                let mut stream = stream;
+                stream.write_all(response.to_string().as_bytes()).unwrap();
+                stream.write_all(b"\n").unwrap();
+                stream.flush().unwrap();
+                requests.push(request);
+            }
+            requests
+        });
+
+        let options = Options {
+            mode: Mode::Screen,
+            path: Some(dir.join("shot-{output}.png")),
+            outputs: vec!["DP-1".to_owned(), "DP-2".to_owned()],
+            no_history: true,
+            ..Options::default()
+        };
+        let err = run_test(&socket, &options, &dir.join("history.json")).unwrap_err();
+        assert!(err.contains("cannot focus DP-2"), "{err}");
+        let requests = server.join().unwrap();
+        assert!(
+            requests.last().is_some_and(|request| matches!(
+                request,
+                Request::Action(niri_ipc::Action::FocusMonitor { output }) if output == "TEST-OUTPUT-1"
+            )),
+            "last request was not the focus restore: {requests:?}"
+        );
     }
 
     #[test]

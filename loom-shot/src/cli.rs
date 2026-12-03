@@ -313,6 +313,16 @@ fn validate_options(options: &Options) -> Result<(), String> {
     {
         return Err("--path needs a `{output}` placeholder for multiple outputs".to_owned());
     }
+    if let (Some(format), Some(path)) = (options.format, options.path.as_deref())
+        && let Some(inferred) = OutputFormat::from_path(path)
+        && inferred != format
+    {
+        return Err(format!(
+            "--path ends in .{} but --format={} was requested",
+            inferred.extension(),
+            format.name()
+        ));
+    }
     Ok(())
 }
 
@@ -434,7 +444,7 @@ mod tests {
             "screen",
             "--socket",
             "/run/niri.sock",
-            "--path=/tmp/a.png",
+            "--path=/tmp/a.webp",
             "--no-pointer",
             "--copy",
             "--hdr",
@@ -455,7 +465,7 @@ mod tests {
         assert_eq!(cli.options.mode, Mode::Screen);
         assert_eq!(
             cli.options.path.as_deref(),
-            Some(std::path::Path::new("/tmp/a.png"))
+            Some(std::path::Path::new("/tmp/a.webp"))
         );
         assert!(!cli.options.show_pointer);
         assert!(cli.options.copy);
@@ -486,6 +496,15 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn rejects_a_format_that_contradicts_the_path() {
+        let err = parse(["screen", "--path", "/tmp/a.png", "--format", "jpeg"]).unwrap_err();
+        assert!(err.contains("--format=jpeg"), "{err}");
+        // A matching pair and a path without a known extension still parse.
+        assert!(parse(["screen", "--path", "/tmp/a.webp", "--format", "webp"]).is_ok());
+        assert!(parse(["screen", "--path", "/tmp/a.bin", "--format", "png"]).is_ok());
     }
 
     #[test]

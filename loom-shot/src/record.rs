@@ -1111,17 +1111,20 @@ pub fn build_plan(
     };
     match &options.target {
         Target::FocusedOutput => {
-            if let Some(socket) = &socket
-                && resolve_target
-            {
-                resolved_output = Some(focused_output_name(socket)?);
-            }
-            if resolved_output.is_none() && resolve_target {
-                return Err(
-                    "cannot resolve the focused output: NIRI_SOCKET is not set. Pass \
-                     --output NAME, --socket PATH, or set NIRI_SOCKET"
-                        .to_owned(),
-                );
+            if resolve_target {
+                match &socket {
+                    Some(socket) => resolved_output = Some(focused_output_name(socket)?),
+                    // A dry run can still print the planned command without
+                    // knowing the focused output.
+                    None if options.dry_run => {}
+                    None => {
+                        return Err(
+                            "cannot resolve the focused output: NIRI_SOCKET is not set. Pass \
+                             --output NAME, --socket PATH, or set NIRI_SOCKET"
+                                .to_owned(),
+                        );
+                    }
+                }
             }
         }
         Target::Output(name) => resolved_output = Some(name.clone()),
@@ -1135,24 +1138,31 @@ pub fn build_plan(
         }
         Target::FocusedWindow => {
             if resolve_target {
-                let socket = socket.as_ref().ok_or_else(|| {
-                    "cannot resolve the focused window: NIRI_SOCKET is not set. Pass \
-                     --window ID, --socket PATH, or set NIRI_SOCKET"
-                        .to_owned()
-                })?;
-                let window = focused_window(socket)?;
-                if looks_like_niri_ui(&window) {
-                    return Err(format!(
-                        "refusing to record the focused window {}: it is niri's \
-                         screenshot/screencast UI",
-                        window
-                            .title
-                            .as_deref()
-                            .or(window.app_id.as_deref())
-                            .unwrap_or("untitled")
-                    ));
+                match socket.as_ref() {
+                    Some(socket) => {
+                        let window = focused_window(socket)?;
+                        if looks_like_niri_ui(&window) {
+                            return Err(format!(
+                                "refusing to record the focused window {}: it is niri's \
+                                 screenshot/screencast UI",
+                                window
+                                    .title
+                                    .as_deref()
+                                    .or(window.app_id.as_deref())
+                                    .unwrap_or("untitled")
+                            ));
+                        }
+                        resolved_window = Some(window.id);
+                    }
+                    None if options.dry_run => {}
+                    None => {
+                        return Err(
+                            "cannot resolve the focused window: NIRI_SOCKET is not set. Pass \
+                             --window ID, --socket PATH, or set NIRI_SOCKET"
+                                .to_owned(),
+                        );
+                    }
                 }
-                resolved_window = Some(window.id);
             }
         }
     }
@@ -1181,14 +1191,17 @@ pub fn build_plan(
             args.push(codec.encoder().to_owned());
             match &options.target {
                 Target::FocusedOutput | Target::Output(_) => {
-                    let output = resolved_output.as_deref().unwrap_or("");
-                    if output.is_empty() {
-                        return Err(
-                            "wf-recorder needs an output name, but the focused output could not \
-                             be resolved; pass --output NAME"
-                                .to_owned(),
-                        );
-                    }
+                    let output = match resolved_output.as_deref() {
+                        Some(output) => output,
+                        None if options.dry_run => "<focused-output>",
+                        None => {
+                            return Err(
+                                "wf-recorder needs an output name, but the focused output could \
+                                 not be resolved; pass --output NAME"
+                                    .to_owned(),
+                            );
+                        }
+                    };
                     args.push("-o".to_owned());
                     args.push(output.to_owned());
                 }
@@ -1556,7 +1569,7 @@ pub fn run(env: &Env, options: &RecordOptions) -> Result<RecordOutcome, String> 
         return Ok(RecordOutcome::Stopped(stop_recording(env, options)?));
     }
     let timestamp = unix_secs();
-    let plan = build_plan(env, options, timestamp, !options.dry_run)?;
+    let plan = build_plan(env, options, timestamp, true)?;
     if options.dry_run {
         return Ok(RecordOutcome::Recorded(plan.report(None, None, None, true)));
     }
@@ -1629,12 +1642,18 @@ fn execute(options: &RecordOptions, mut plan: Plan) -> Result<RecordOutcome, Str
     let elapsed = started.elapsed();
     let stderr = read_log_tail(&plan.log_path);
 
-    if !status.success() {
+    let stopped_intentionally = matches!(reason, ExitReason::Duration | ExitReason::Signal);
+    if !status.success() && !stopped_intentionally {
         return Err(format_backend_failure(&plan, &status, &stderr));
     }
     if !file_has_content(&plan.path) {
+        let how = if stopped_intentionally {
+            "was stopped"
+        } else {
+            "exited successfully"
+        };
         return Err(format!(
-            "{} exited successfully but wrote no data to {}{} (log: {})",
+            "{} {how} but wrote no data to {}{} (log: {})",
             plan.backend.name(),
             plan.path.display(),
             stderr_suffix(&stderr),
@@ -1834,9 +1853,9 @@ fn read_log_tail(path: &Path) -> String {
     if file.seek(SeekFrom::Start(start)).is_err() {
         return String::new();
     }
-    let mut text = String::new();
-    let _ = file.read_to_string(&mut text);
-    text
+    let mut bytes = Vec::new();
+    let _ = file.read_to_end(&mut bytes);
+    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 fn write_state(path: &Path, plan: &Plan, pid: u32) -> Result<(), String> {
@@ -3006,6 +3025,83 @@ mod tests {
         assert_eq!(json["recording"]["dry_run"], false);
         assert_eq!(json["recording"]["stopped"], false);
         assert_eq!(json["recording"]["target"]["kind"], "output");
+    }
+
+    #[test]
+    fn duration_stop_of_a_non_trapping_recorder_is_clean() {
+        let fixture = fixture("duration-nonzero");
+        fixture.wf_recorder(
+            "#!/bin/sh\n\
+             printf x > \"$LOOM_SHOT_RECORD_PATH\"\n\
+             trap 'exit 130' INT\n\
+             while :; do sleep 0.02; done\n",
+        );
+        let env = fixture.env();
+        let path = fixture.dir.join("clip.mp4");
+        let options = RecordOptions {
+            path: Some(path.clone()),
+            target: Target::Output("DP-1".to_owned()),
+            duration: Some(Duration::from_millis(250)),
+            ..RecordOptions::default()
+        };
+        let outcome = run(&env, &options).unwrap();
+        let RecordOutcome::Recorded(report) = outcome else {
+            panic!("expected a recording");
+        };
+        assert_eq!(report.stopped_by, Some("duration"));
+        assert!(report.duration_seconds.unwrap() >= 0.2);
+        assert_eq!(std::fs::read(&path).unwrap(), b"x");
+        assert!(fixture.state_files().is_empty());
+    }
+
+    #[test]
+    fn dry_run_without_a_socket_prints_an_unresolved_output() {
+        let fixture = fixture("dry-focus");
+        fixture.wf_recorder("#!/bin/sh\nexit 0\n");
+        let options = RecordOptions {
+            dry_run: true,
+            ..RecordOptions::default()
+        };
+        let outcome = run(&fixture.env(), &options).unwrap();
+        let RecordOutcome::Recorded(report) = outcome else {
+            panic!("expected a dry run report");
+        };
+        assert!(report.dry_run);
+        assert!(
+            report.command.iter().any(|arg| arg == "<focused-output>"),
+            "{:?}",
+            report.command
+        );
+    }
+
+    #[test]
+    fn dry_run_resolves_the_focused_output_from_a_socket() {
+        let fixture = fixture("dry-focus-socket");
+        fixture.wf_recorder("#!/bin/sh\nexit 0\n");
+        let socket = fixture.dir.join("niri.sock");
+        let server = fake_niri(
+            &socket,
+            vec![json!({"Ok": niri_ipc::Response::FocusedOutput(Some(fake_output()))})],
+        );
+        let env = Env {
+            niri_socket: Some(socket),
+            ..fixture.env()
+        };
+        let options = RecordOptions {
+            dry_run: true,
+            ..RecordOptions::default()
+        };
+        let outcome = run(&env, &options).unwrap();
+        let RecordOutcome::Recorded(report) = outcome else {
+            panic!("expected a dry run report");
+        };
+        assert!(
+            report.command.iter().any(|arg| arg == "TEST-OUTPUT-1"),
+            "{:?}",
+            report.command
+        );
+        let requests = server.join().unwrap();
+        assert!(matches!(requests[0], Request::FocusedOutput));
     }
 
     #[test]

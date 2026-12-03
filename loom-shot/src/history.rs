@@ -579,30 +579,6 @@ fn now_unix() -> u64 {
         .map_or(0, |duration| duration.as_secs())
 }
 
-/// Convenience constructor used by capture.
-pub fn entry(
-    path: PathBuf,
-    source: String,
-    width: Option<u32>,
-    height: Option<u32>,
-    format: &'static str,
-    annotations: Vec<String>,
-) -> HistoryEntry {
-    HistoryEntry {
-        path,
-        source,
-        timestamp_unix: now_unix(),
-        width,
-        height,
-        format: Some(format.to_owned()),
-        hdr_requested: "keep".to_owned(),
-        hdr_output: None,
-        max_bpc: None,
-        annotations,
-        metadata: None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

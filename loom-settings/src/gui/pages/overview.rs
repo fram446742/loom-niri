@@ -1,4 +1,4 @@
-//! Overview: compositor/health summary and safe quick actions.
+//! Overview: state at a glance, navigation and safe quick actions.
 
 use std::rc::Rc;
 
@@ -6,226 +6,181 @@ use gtk4 as gtk;
 use libadwaita::prelude::*;
 use loom_settings::integrations;
 
-use crate::gui::{App, widgets};
+use crate::gui::App;
+use crate::gui::pages::Page;
+use crate::gui::widgets::{self, Tone};
 
 pub fn build(app: &Rc<App>) -> gtk::Widget {
     let text = app.config_text();
-    let page = gtk::Box::new(gtk::Orientation::Vertical, 18);
+    let page = widgets::preferences_page();
     let portals_conf = integrations::portal_config_path(None);
     let status = integrations::overview_status(app.runner.as_ref(), &portals_conf);
 
-    page.append(&widgets::intro(
-        "Loom Niri",
-        "One control center for the compositor, displays, sessions, audio and automation.",
-    ));
-    page.append(&widgets::stat_grid(vec![
-        (status.compositor.outputs.to_string(), "outputs"),
-        (status.profiles.to_string(), "monitor profiles"),
-        (status.contexts.to_string(), "session contexts"),
-        (status.scenes.to_string(), "wallpaper scenes"),
-    ]));
-
-    let summary = widgets::group(
+    let system = widgets::group("System", None);
+    let compositor_ready = status.compositor.error.is_none();
+    let version = status
+        .compositor
+        .compositor_version
+        .as_deref()
+        .unwrap_or("not running");
+    system.add(&widgets::status_row(
         "Compositor",
-        Some("Live state from `niri msg` and the companion CLIs; actions below are explicit."),
-    );
-    summary.add(&widgets::info_row(
-        "Version",
-        &format!(
-            "compositor {} / CLI {}",
-            status
-                .compositor
-                .compositor_version
-                .as_deref()
-                .unwrap_or("unknown"),
-            status
-                .compositor
-                .cli_version
-                .as_deref()
-                .unwrap_or("unknown")
-        ),
+        version,
+        if compositor_ready {
+            "Ready"
+        } else {
+            "Unavailable"
+        },
+        if compositor_ready {
+            Tone::Ok
+        } else {
+            Tone::Error
+        },
     ));
-    summary.add(&widgets::info_row(
-        "Renderer",
-        &format!(
-            "{}; HDR support {}",
-            status.compositor.renderer(),
-            if status.compositor.hdr { "yes" } else { "no" }
-        ),
-    ));
-    summary.add(&widgets::info_row(
-        "Outputs",
-        &format!(
-            "{} connected, {} HDR capable, {} signalling HDR",
-            status.compositor.outputs, status.compositor.hdr_outputs, status.compositor.hdr_active
-        ),
-    ));
-    if let Some(error) = &status.compositor.error {
-        let row = widgets::info_row("Compositor probe", error);
-        row.add_css_class("error");
-        summary.add(&row);
-    }
-    summary.add(&widgets::info_row(
-        "Config",
-        &format!("{} ({} bytes)", app.active_path().display(), text.len()),
-    ));
-    page.append(&summary);
 
-    let validation = widgets::group(
-        "Validation",
-        Some("Structural KDL checks and catalog round-trips."),
-    );
-    validation.add(&widgets::info_row(
-        "Status",
-        &crate::gui::validation_message(&text),
+    let portal_active = status.portal.active.as_deref() == Some("active");
+    system.add(&widgets::status_row(
+        "Portal",
+        "Screenshots and screen sharing",
+        if portal_active { "Active" } else { "Inactive" },
+        if portal_active {
+            Tone::Ok
+        } else {
+            Tone::Neutral
+        },
     ));
-    page.append(&validation);
 
-    let actions = widgets::group(
-        "Quick actions",
-        Some("Explicit actions only; no automatic writes."),
-    );
+    let companion_status = status.companion.status.to_lowercase();
+    let companion_running = status.companion.error.is_none()
+        && (companion_status.contains("run") || companion_status.contains("active"));
+    system.add(&widgets::status_row(
+        "Automation",
+        "Idle, rotate and window-rule daemon",
+        if status.companion.error.is_some() {
+            "Unavailable"
+        } else if companion_running {
+            "Running"
+        } else {
+            "Stopped"
+        },
+        if status.companion.error.is_some() {
+            Tone::Error
+        } else if companion_running {
+            Tone::Ok
+        } else {
+            Tone::Neutral
+        },
+    ));
+
+    let report = loom_settings::validate(&text);
+    system.add(&widgets::status_row(
+        "Configuration",
+        &app.active_path().display().to_string(),
+        if report.ok() {
+            "Valid".to_owned()
+        } else {
+            format!("{} problems", report.errors.len())
+        }
+        .as_str(),
+        if report.ok() { Tone::Ok } else { Tone::Warn },
+    ));
+    page.add(&system);
+
+    let glance = widgets::group("At a glance", None);
     {
         let app = app.clone();
-        actions.add(&widgets::button_row(
-            "Validate config",
-            "Check KDL structure and every catalog value.",
-            "Validate",
-            false,
+        glance.add(&widgets::action_row(
+            "Outputs",
+            &format!(
+                "{} connected, {} HDR capable",
+                plural(status.compositor.outputs, "output", "outputs"),
+                status.compositor.hdr_outputs
+            ),
+            "video-display-symbolic",
+            move || app.select_page(Page::Displays),
+        ));
+    }
+    {
+        let app = app.clone();
+        glance.add(&widgets::action_row(
+            "Monitor profiles",
+            &format!("{} saved", plural(status.profiles, "profile", "profiles")),
+            "view-list-symbolic",
+            move || app.select_page(Page::Displays),
+        ));
+    }
+    {
+        let app = app.clone();
+        glance.add(&widgets::action_row(
+            "Session contexts",
+            &format!(
+                "{} saved, {} snapshots",
+                plural(status.contexts, "context", "contexts"),
+                status.sessions_history
+            ),
+            "view-restore-symbolic",
+            move || app.select_page(Page::Sessions),
+        ));
+    }
+    {
+        let app = app.clone();
+        glance.add(&widgets::action_row(
+            "Wallpaper scenes",
+            &format!("{} saved", plural(status.scenes, "scene", "scenes")),
+            "preferences-desktop-wallpaper-symbolic",
+            move || app.select_page(Page::Wallpaper),
+        ));
+    }
+    page.add(&glance);
+
+    let actions = widgets::group("Quick actions", None);
+    {
+        let app = app.clone();
+        actions.add(&widgets::action_row(
+            "Validate configuration",
+            "Check the structure and every value",
+            "emblem-ok-symbolic",
             move || app.validate(),
         ));
     }
     {
         let app = app.clone();
-        actions.add(&widgets::button_row(
-            "Open config",
-            "Open the KDL file in $VISUAL, $EDITOR or the desktop opener.",
-            "Open",
-            false,
+        actions.add(&widgets::action_row(
+            "Open configuration file",
+            "Edit the file in your text editor",
+            "document-open-symbolic",
             move || app.open_config(),
         ));
     }
     {
         let app = app.clone();
-        actions.add(&widgets::button_row(
-            "Reload compositor config",
-            "Ask the running compositor to reread its config (msg action load-config-file).",
-            "Reload",
-            true,
+        actions.add(&widgets::action_row(
+            "Reload compositor",
+            "Apply the saved file to the running session",
+            "view-refresh-symbolic",
             move || match integrations::reload_config(app.runner.as_ref()) {
-                Ok(()) => app.toast("niri reloaded the config"),
+                Ok(()) => app.toast("Compositor reloaded the configuration"),
                 Err(err) => app.report("Reload failed", &err.to_string()),
             },
         ));
     }
     {
         let app = app.clone();
-        actions.add(&widgets::button_row(
-            "Run doctor",
-            "Check compositor IPC, config, tools, services, HDR, PipeWire and portals.",
-            "Run",
-            false,
+        actions.add(&widgets::action_row(
+            "Run diagnostics",
+            "Check IPC, tools, HDR, audio and portals",
+            "utilities-system-monitor-symbolic",
             move || match integrations::doctor_report(app.runner.as_ref()) {
                 Ok(text) => app.report("Loom doctor", &text),
                 Err(err) => app.report("Doctor failed", &err.to_string()),
             },
         ));
     }
-    page.append(&actions);
+    page.add(&actions);
 
-    let outputs_group = widgets::group(
-        "Outputs",
-        Some("HDR capability and signalling reported by the compositor."),
-    );
-    match integrations::display_hdr_outputs(app.runner.as_ref()) {
-        Ok(outputs) if !outputs.is_empty() => {
-            for output in outputs {
-                let subtitle = format!(
-                    "{}, mode {}{}",
-                    if output.supported {
-                        "HDR capable"
-                    } else {
-                        "SDR"
-                    },
-                    output.mode,
-                    if output.active {
-                        ", signalling HDR"
-                    } else {
-                        ""
-                    }
-                );
-                outputs_group.add(&widgets::info_row(&output.name, &subtitle));
-            }
-        }
-        Ok(_) => outputs_group.add(&widgets::info_row(
-            "No connected outputs",
-            "The compositor reported none; connect a monitor or start niri.",
-        )),
-        Err(err) => {
-            let row = widgets::info_row("Output state unavailable", &err.to_string());
-            row.add_css_class("error");
-            outputs_group.add(&row);
-        }
-    }
-    page.append(&outputs_group);
+    page.upcast()
+}
 
-    let counts = widgets::group(
-        "Saved state",
-        Some("Read-only counts from loom-monitor, loom-session and loom-wallpaper."),
-    );
-    counts.add(&widgets::info_row(
-        "Monitor profiles",
-        &format!("{} profile(s) in loom-monitor", status.profiles),
-    ));
-    counts.add(&widgets::info_row(
-        "Session contexts",
-        &format!(
-            "{} context(s), {} history snapshot(s)",
-            status.contexts, status.sessions_history
-        ),
-    ));
-    counts.add(&widgets::info_row(
-        "Wallpaper scenes",
-        &format!("{} scene(s) in loom-wallpaper", status.scenes),
-    ));
-    page.append(&counts);
-
-    let companion = widgets::group(
-        "Automation",
-        Some("loom-companion daemon and its action registry."),
-    );
-    app.view_group(&companion, &status.companion);
-    page.append(&companion);
-
-    let portal = widgets::group(
-        "Portal",
-        Some("loom-portal unit and xdg-desktop-portal frontend selection."),
-    );
-    portal.add(&widgets::info_row(
-        "Unit",
-        &format!(
-            "{}: {} ({})",
-            status.portal.unit,
-            status.portal.active.as_deref().unwrap_or("unknown"),
-            status.portal.enabled.as_deref().unwrap_or("unknown")
-        ),
-    ));
-    portal.add(&widgets::info_row(
-        "Frontend selection",
-        &if status.portal.selected {
-            format!("{} names the Loom backend", status.portal.config)
-        } else {
-            format!("{} does not name the Loom backend", status.portal.config)
-        },
-    ));
-    page.append(&portal);
-
-    let tools = widgets::group(
-        "Companion tools",
-        Some("Installed CLIs and their versions."),
-    );
-    app.view_group(&tools, &status.tools);
-    page.append(&tools);
-
-    widgets::custom_page(page).upcast()
+fn plural(count: usize, one: &str, many: &str) -> String {
+    format!("{count} {}", if count == 1 { one } else { many })
 }

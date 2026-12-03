@@ -20,26 +20,43 @@ struct ArrangementState {
 
 pub fn build(app: &Rc<App>) -> gtk::Widget {
     let page = widgets::preferences_page();
-    let editing = widgets::group(
-        "Editing included files",
-        Some(&format!(
-            "Editing {}. Use the file selector in the header to switch to cfg/display.kdl or another include.",
-            app.active_path().display()
-        )),
-    );
-    page.add(&editing);
     page.add(&profiles_group(app));
-    page.add(&app.json_editor(
-        &integrations::monitor_profiles_path(),
-        "Profiles JSON",
-        "Saved loom-monitor profiles. Preview/Apply above reads this file; saving does not change the compositor.",
-    ));
     page.add(&rules_group(app));
-    page.add(&app.json_editor(
+    let profiles_json = app.json_editor(
+        &integrations::monitor_profiles_path(),
+        "Profiles file",
+        "Raw JSON store used by loom-monitor.",
+    );
+    let rules_json = app.json_editor(
         &integrations::monitor_rules_path(),
-        "Rules JSON",
-        "Output matching rules for loom-monitor. Validate the schema with `loom-monitor rules explain`.",
-    ));
+        "Rules file",
+        "Raw JSON store used by loom-monitor.",
+    );
+    profiles_json.set_visible(false);
+    rules_json.set_visible(false);
+
+    let advanced_group = widgets::group("Advanced", None);
+    let advanced = libadwaita::SwitchRow::new();
+    advanced.set_title("Show raw editors and recovery tools");
+    advanced.set_subtitle("Direct JSON editing, migration and rollback controls.");
+    advanced_group.add(&advanced);
+    page.add(&advanced_group);
+    let recovery = recovery_group(app);
+    recovery.set_visible(false);
+    page.add(&recovery);
+    {
+        let profiles_json = profiles_json.clone();
+        let rules_json = rules_json.clone();
+        let recovery = recovery.clone();
+        advanced.connect_active_notify(move |row| {
+            let active = row.is_active();
+            profiles_json.set_visible(active);
+            rules_json.set_visible(active);
+            recovery.set_visible(active);
+        });
+    }
+    page.add(&profiles_json);
+    page.add(&rules_json);
     page.add(&arrangement_group(app));
     let (runtime, permanent) = hdr_groups(app);
     page.add(&runtime);
@@ -47,10 +64,110 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     page.upcast()
 }
 
+/// Rarely used rollback, migration and inspection actions.
+fn recovery_group(app: &Rc<App>) -> libadwaita::PreferencesGroup {
+    let group = widgets::group(
+        "Recovery",
+        Some("Restore, cancel or migrate stored layouts."),
+    );
+    {
+        let app = app.clone();
+        group.add(&widgets::button_row(
+            "Restore previous layout",
+            "Return to the layout stored before the last apply.",
+            "Restore",
+            false,
+            move || {
+                let preview = match integrations::display_restore_preview(app.runner.as_ref()) {
+                    Ok(plan) if plan.errors.is_empty() => format::display_plan(&plan),
+                    Ok(plan) => {
+                        app.report("Preview has errors", &format::display_plan(&plan));
+                        return;
+                    }
+                    Err(err) => {
+                        app.report("Preview failed", &err.to_string());
+                        return;
+                    }
+                };
+                match integrations::display_restore(app.runner.as_ref()) {
+                    Ok(plan) => app.report(
+                        "Restored previous layout",
+                        &format!("{preview}\n\nRestored:\n{}", format::display_plan(&plan)),
+                    ),
+                    Err(err) => app.report("Restore failed", &format!("{preview}\n\nerror: {err}")),
+                }
+            },
+        ));
+    }
+    {
+        let app = app.clone();
+        group.add(&widgets::button_row(
+            "Confirm pending apply",
+            "Keep the current layout and cancel the rollback timer.",
+            "Confirm",
+            false,
+            move || match integrations::display_confirm(app.runner.as_ref()) {
+                Ok(value) => app.toast(format!("Confirmed: {}", format::pretty(&value))),
+                Err(err) => app.report("Confirm failed", &err.to_string()),
+            },
+        ));
+    }
+    {
+        let app = app.clone();
+        group.add(&widgets::button_row(
+            "Cancel pending apply",
+            "Roll back immediately to the previous layout.",
+            "Cancel apply",
+            false,
+            move || {
+                let app = app.clone();
+                app.clone().confirm(
+                    "Cancel the pending apply?",
+                    "The layout stored before the pending apply is restored.",
+                    "Cancel apply",
+                    move || match integrations::display_cancel(app.runner.as_ref()) {
+                        Ok(value) => {
+                            app.toast(format!("Rolled back: {}", format::pretty(&value)));
+                        }
+                        Err(err) => app.report("Cancel failed", &err.to_string()),
+                    },
+                );
+            },
+        ));
+    }
+    {
+        let app = app.clone();
+        group.add(&widgets::button_row(
+            "Migrate stores",
+            "Rewrite profiles and rules in the current schema.",
+            "Migrate",
+            false,
+            move || {
+                let app_for_confirm = app.clone();
+                let app = app.clone();
+                app_for_confirm.confirm(
+                    "Migrate the display stores?",
+                    "Both the profiles and rules files are rewritten in the current schema.",
+                    "Migrate",
+                    move || match integrations::display_migrate(app.runner.as_ref()) {
+                        Ok(value) => {
+                            app.toast(format!("Migrated: {}", format::pretty(&value)));
+                            let app = app.clone();
+                            gtk::glib::idle_add_local_once(move || app.rebuild());
+                        }
+                        Err(err) => app.report("Migrate failed", &err.to_string()),
+                    },
+                );
+            },
+        ));
+    }
+    group
+}
+
 fn profiles_group(app: &Rc<App>) -> libadwaita::PreferencesGroup {
     let group = widgets::group(
         "Monitor profiles",
-        Some("Profiles live in loom-monitor. Preview is a dry run; Apply changes the compositor."),
+        Some("Apply a saved output layout. A rollback profile is kept."),
     );
     let profiles = match integrations::display_profiles(app.runner.as_ref()) {
         Ok(profiles) => profiles,
@@ -65,7 +182,7 @@ fn profiles_group(app: &Rc<App>) -> libadwaita::PreferencesGroup {
     if profiles.is_empty() {
         group.add(&widgets::info_row(
             "No saved profiles",
-            "Save the current outputs below, or with `loom-monitor save NAME`.",
+            "Save the current outputs as a profile below.",
         ));
         save_and_migrate_rows(app, &group);
         return group;
@@ -85,7 +202,7 @@ fn profiles_group(app: &Rc<App>) -> libadwaita::PreferencesGroup {
         let items = items.clone();
         group.add(&widgets::button_row(
             "Preview apply",
-            "Run `loom-monitor apply NAME --dry-run` and show the plan.",
+            "Show the plan without changing the session.",
             "Preview",
             false,
             move || {
@@ -105,7 +222,7 @@ fn profiles_group(app: &Rc<App>) -> libadwaita::PreferencesGroup {
         let items = items.clone();
         group.add(&widgets::button_row(
             "Apply profile",
-            "Preview first, then apply with loom-monitor. A rollback profile is stored by the tool.",
+            "Preview, then switch to this layout.",
             "Apply",
             true,
             move || {
@@ -138,36 +255,8 @@ fn profiles_group(app: &Rc<App>) -> libadwaita::PreferencesGroup {
         let combo = combo.clone();
         let items = items.clone();
         group.add(&widgets::button_row(
-            "Show profile details",
-            "Reads the stored outputs from `loom-monitor show NAME`.",
-            "Show profile",
-            false,
-            move || {
-                let Some(name) = widgets::selected(&combo, &items) else {
-                    return;
-                };
-                match integrations::display_profile(app.runner.as_ref(), &name) {
-                    Ok(profile) => app.report(
-                        "Display profile",
-                        &format!(
-                            "{}: {} output(s)\n{}",
-                            profile.name,
-                            profile.outputs.len(),
-                            profile.outputs.join("\n")
-                        ),
-                    ),
-                    Err(err) => app.report("Show profile failed", &err.to_string()),
-                }
-            },
-        ));
-    }
-    {
-        let app = app.clone();
-        let combo = combo.clone();
-        let items = items.clone();
-        group.add(&widgets::button_row(
             "Delete selected profile",
-            "Removes the profile from the loom-monitor store.",
+            "Remove it from the stored profiles.",
             "Delete profile",
             false,
             move || {
@@ -178,11 +267,11 @@ fn profiles_group(app: &Rc<App>) -> libadwaita::PreferencesGroup {
                 let app = app.clone();
                 app_for_confirm.confirm(
                     "Delete this display profile?",
-                    &format!("`{name}` is removed from the loom-monitor store."),
+                    &format!("\"{name}\" is removed from the stored profiles."),
                     "Delete profile",
                     move || match integrations::display_delete(app.runner.as_ref(), &name) {
                         Ok(_) => {
-                            app.toast(format!("Deleted profile `{name}`"));
+                            app.toast(format!("Deleted profile \"{name}\""));
                             let app = app.clone();
                             gtk::glib::idle_add_local_once(move || app.rebuild());
                         }
@@ -192,90 +281,12 @@ fn profiles_group(app: &Rc<App>) -> libadwaita::PreferencesGroup {
             },
         ));
     }
-    {
-        let app = app.clone();
-        group.add(&widgets::button_row(
-            "Preview restore",
-            "Preview restoring the previous layout.",
-            "Preview",
-            false,
-            move || match integrations::display_restore_preview(app.runner.as_ref()) {
-                Ok(plan) => app.report("Restore preview", &format::display_plan(&plan)),
-                Err(err) => app.report("Preview failed", &err.to_string()),
-            },
-        ));
-    }
-    {
-        let app = app.clone();
-        group.add(&widgets::button_row(
-            "Restore previous layout",
-            "Preview, then restore the layout stored before the last apply.",
-            "Restore",
-            false,
-            move || {
-                let preview = match integrations::display_restore_preview(app.runner.as_ref()) {
-                    Ok(plan) if plan.errors.is_empty() => format::display_plan(&plan),
-                    Ok(plan) => {
-                        app.report("Preview has errors", &format::display_plan(&plan));
-                        return;
-                    }
-                    Err(err) => {
-                        app.report("Preview failed", &err.to_string());
-                        return;
-                    }
-                };
-                match integrations::display_restore(app.runner.as_ref()) {
-                    Ok(plan) => app.report(
-                        "Restored previous layout",
-                        &format!("{preview}\n\nRestored:\n{}", format::display_plan(&plan)),
-                    ),
-                    Err(err) => app.report("Restore failed", &format!("{preview}\n\nerror: {err}")),
-                }
-            },
-        ));
-    }
-    {
-        let app = app.clone();
-        group.add(&widgets::button_row(
-            "Confirm pending apply",
-            "Keep the layout applied by a safe apply and cancel the rollback timer.",
-            "Confirm",
-            false,
-            move || match integrations::display_confirm(app.runner.as_ref()) {
-                Ok(value) => app.toast(format!("Confirmed: {}", format::pretty(&value))),
-                Err(err) => app.report("Confirm failed", &err.to_string()),
-            },
-        ));
-    }
-    {
-        let app = app.clone();
-        group.add(&widgets::button_row(
-            "Cancel pending apply",
-            "Roll back to the previous layout.",
-            "Cancel apply",
-            false,
-            move || {
-                let app = app.clone();
-                app.clone().confirm(
-                    "Cancel the pending apply?",
-                    "loom-monitor will restore the layout stored before the pending apply.",
-                    "Cancel apply",
-                    move || match integrations::display_cancel(app.runner.as_ref()) {
-                        Ok(value) => {
-                            app.toast(format!("Rolled back: {}", format::pretty(&value)));
-                        }
-                        Err(err) => app.report("Cancel failed", &err.to_string()),
-                    },
-                );
-            },
-        ));
-    }
     save_and_migrate_rows(app, &group);
     group
 }
 
-/// Save-current and migrate rows, shared by the empty and populated profile
-/// groups because neither needs a selected profile.
+/// Save-current row, shared by the empty and populated profile groups because
+/// neither needs a selected profile.
 fn save_and_migrate_rows(app: &Rc<App>, group: &libadwaita::PreferencesGroup) {
     let name_row = libadwaita::EntryRow::new();
     name_row.set_title("New profile name");
@@ -286,9 +297,9 @@ fn save_and_migrate_rows(app: &Rc<App>, group: &libadwaita::PreferencesGroup) {
         let app = app.clone();
         group.add(&widgets::button_row(
             "Save current outputs as profile",
-            "Snapshots every connected output with `loom-monitor save NAME`; replaces an existing name.",
+            "Store every connected output under this name.",
             "Save profile",
-            false,
+            true,
             move || {
                 let name = name_row.text().trim().to_owned();
                 if name.is_empty() {
@@ -299,41 +310,15 @@ fn save_and_migrate_rows(app: &Rc<App>, group: &libadwaita::PreferencesGroup) {
                 let app = app.clone();
                 app_for_confirm.confirm(
                     "Save current outputs as a profile?",
-                    &format!("This writes `{name}`, replacing it if it already exists."),
+                    &format!("This writes \"{name}\", replacing it if it already exists."),
                     "Save profile",
                     move || match integrations::display_save(app.runner.as_ref(), &name) {
                         Ok(_) => {
-                            app.toast(format!("Saved profile `{name}`"));
+                            app.toast(format!("Saved profile \"{name}\""));
                             let app = app.clone();
                             gtk::glib::idle_add_local_once(move || app.rebuild());
                         }
                         Err(err) => app.report("Save profile failed", &err.to_string()),
-                    },
-                );
-            },
-        ));
-    }
-    {
-        let app = app.clone();
-        group.add(&widgets::button_row(
-            "Migrate profiles and rules",
-            "Rewrites both stores in the current schema with `loom-monitor migrate`.",
-            "Migrate",
-            false,
-            move || {
-                let app_for_confirm = app.clone();
-                let app = app.clone();
-                app_for_confirm.confirm(
-                    "Migrate the display stores?",
-                    "Both profiles.json and rules.json are rewritten in schema v2.",
-                    "Migrate",
-                    move || match integrations::display_migrate(app.runner.as_ref()) {
-                        Ok(value) => {
-                            app.toast(format!("Migrated: {}", format::pretty(&value)));
-                            let app = app.clone();
-                            gtk::glib::idle_add_local_once(move || app.rebuild());
-                        }
-                        Err(err) => app.report("Migrate failed", &err.to_string()),
                     },
                 );
             },
@@ -344,17 +329,19 @@ fn save_and_migrate_rows(app: &Rc<App>, group: &libadwaita::PreferencesGroup) {
 fn rules_group(app: &Rc<App>) -> libadwaita::PreferencesGroup {
     let group = widgets::group(
         "Output matching rules",
-        Some(
-            "Rules pick a profile per connected output. Validate reads the store; Apply changes the compositor.",
-        ),
+        Some("Pick a profile for each connected output."),
     );
     match integrations::monitor_rules(app.runner.as_ref()) {
         Ok(rules) if rules.is_empty() => group.add(&widgets::info_row(
             "No matching rules",
-            "Add rules in the JSON editor below or with `loom-monitor rules add`.",
+            "Add rules under Advanced, then apply them here.",
         )),
         Ok(rules) => group.add(&widgets::info_row(
-            &format!("{} rule(s)", rules.len()),
+            &format!(
+                "{} {}",
+                rules.len(),
+                if rules.len() == 1 { "rule" } else { "rules" }
+            ),
             &rules.join(", "),
         )),
         Err(err) => {
@@ -367,11 +354,15 @@ fn rules_group(app: &Rc<App>) -> libadwaita::PreferencesGroup {
         let app = app.clone();
         group.add(&widgets::button_row(
             "Validate rules",
-            "Reloads the rules store; a schema error is reported here.",
+            "Report schema errors in the stored rules.",
             "Validate",
             false,
             move || match integrations::monitor_rules(app.runner.as_ref()) {
-                Ok(rules) => app.toast(format!("{} rule(s) valid", rules.len())),
+                Ok(rules) => app.toast(format!(
+                    "{} {} valid",
+                    rules.len(),
+                    if rules.len() == 1 { "rule" } else { "rules" }
+                )),
                 Err(err) => app.report("Rules invalid", &err.to_string()),
             },
         ));
@@ -380,7 +371,7 @@ fn rules_group(app: &Rc<App>) -> libadwaita::PreferencesGroup {
         let app = app.clone();
         group.add(&widgets::button_row(
             "Explain rules",
-            "Shows which rule wins per output and the resulting plan.",
+            "Show which rule wins for each output.",
             "Explain",
             false,
             move || match integrations::monitor_rules_explain(app.runner.as_ref()) {
@@ -521,8 +512,7 @@ fn arrangement_group(app: &Rc<App>) -> libadwaita::PreferencesGroup {
     info.set_hexpand(true);
     editor.append(&actions);
     editor.append(&widgets::note(&format!(
-        "Snap threshold {} px, grid {GRID} px. Invalid arrangements are refused before any command runs.",
-        SNAP_THRESHOLD
+        "Snap {SNAP_THRESHOLD} px · grid {GRID} px"
     )));
     group.add(&editor);
 
@@ -850,8 +840,8 @@ fn arrangement_group(app: &Rc<App>) -> libadwaita::PreferencesGroup {
 
 fn hdr_groups(app: &Rc<App>) -> (libadwaita::PreferencesGroup, libadwaita::PreferencesGroup) {
     let runtime = widgets::group(
-        "HDR (runtime)",
-        Some("Applied through `niri msg output OUTPUT hdr MODE`. The config file is untouched."),
+        "HDR (this session)",
+        Some("Changes apply immediately and are not written to the config file."),
     );
     let outputs: Vec<HdrOutput> = integrations::display_hdr_outputs(app.runner.as_ref())
         .unwrap_or_default()
@@ -1004,7 +994,7 @@ fn hdr_groups(app: &Rc<App>) -> (libadwaita::PreferencesGroup, libadwaita::Prefe
             let app = app.clone();
             runtime.add(&widgets::button_row(
                 "Refresh HDR outputs",
-                "Re-reads `niri msg --json outputs` and rebuilds the page.",
+                "Re-read the connected outputs from the compositor.",
                 "Refresh",
                 false,
                 move || {
@@ -1019,7 +1009,7 @@ fn hdr_groups(app: &Rc<App>) -> (libadwaita::PreferencesGroup, libadwaita::Prefe
             let output_combo = output_combo.clone();
             runtime.add(&widgets::button_row(
                 "Disable HDR on the selected output",
-                "Sets runtime mode `off` through `niri msg output OUTPUT hdr off`.",
+                "Switch this output back to SDR for the current session.",
                 "Disable HDR",
                 false,
                 move || {
@@ -1036,10 +1026,8 @@ fn hdr_groups(app: &Rc<App>) -> (libadwaita::PreferencesGroup, libadwaita::Prefe
     }
 
     let permanent = widgets::group(
-        "HDR (permanent, selected file)",
-        Some(
-            "Writes `output \"NAME\" { hdr { ... } }` to the selected config file through the text-preserving patcher. Save applies it to that file.",
-        ),
+        "HDR (saved configuration)",
+        Some("Saved to the selected config file; press Save to apply it."),
     );
     let text = app.config_text();
     let mut count = 0;

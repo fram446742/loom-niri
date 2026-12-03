@@ -1,4 +1,4 @@
-//! Services: companion tool installation, portal backend, Noctalia source and diagnostics.
+//! Services: companion tools, portal backend, Noctalia source and diagnostics.
 
 use std::rc::Rc;
 
@@ -6,93 +6,120 @@ use gtk4 as gtk;
 use libadwaita::prelude::*;
 use loom_settings::integrations;
 
-use crate::gui::{App, widgets};
+use crate::gui::App;
+use crate::gui::widgets::{self, Tone};
 
 pub fn build(app: &Rc<App>) -> gtk::Widget {
     let page = widgets::preferences_page();
 
-    let tools = widgets::group(
-        "Companion tools",
-        Some(
-            "Every companion stays the authority for its own data; installed CLIs are probed with --version.",
-        ),
-    );
     let statuses = integrations::tool_statuses(app.runner.as_ref());
     let installed = statuses.iter().filter(|status| status.installed).count();
-    tools.add(&widgets::info_row(
-        "Installed",
-        &format!("{installed}/{} companion CLIs", statuses.len()),
-    ));
+    let tools = widgets::group(
+        "Companion tools",
+        Some(&format!(
+            "{installed} of {} installed. Each tool owns its data.",
+            statuses.len()
+        )),
+    );
     for status in &statuses {
-        let detail = if status.installed {
-            match (&status.version, &status.detail) {
-                (Some(version), _) => format!("{} · {version}", status.program),
-                (None, Some(detail)) => format!("{} · {detail}", status.program),
-                (None, None) => format!("{} · version unknown", status.program),
-            }
+        let subtitle = if status.installed {
+            status
+                .version
+                .clone()
+                .or_else(|| status.detail.clone())
+                .unwrap_or_else(|| "Installed".to_owned())
         } else {
-            format!("not installed · {}", status.program)
+            "Not installed".to_owned()
         };
-        let row = widgets::info_row(status.tool.program(), &detail);
-        let icon = gtk::Image::from_icon_name(if status.installed {
-            "emblem-ok-symbolic"
-        } else {
-            "action-unavailable-symbolic"
-        });
-        if status.installed {
-            icon.add_css_class("success");
-        } else {
-            icon.add_css_class("dim-label");
-        }
-        row.add_suffix(&icon);
+        let row = widgets::status_row(
+            status.tool.program(),
+            &subtitle,
+            if status.installed {
+                "Installed"
+            } else {
+                "Missing"
+            },
+            if status.installed {
+                Tone::Ok
+            } else {
+                Tone::Neutral
+            },
+        );
+        row.set_tooltip_text(Some(&status.program));
         tools.add(&row);
     }
     page.add(&tools);
 
     let portals_conf = integrations::portal_config_path(None);
-    let portal = widgets::group(
-        "Portal",
-        Some(
-            "loom-portal is a standalone xdg-desktop-portal backend for screenshots and ScreenCast.",
-        ),
-    );
-    let view = integrations::portal_view(app.runner.as_ref(), &portals_conf);
-    app.view_group(&portal, &view);
+    let portal = widgets::group("Portal", Some("Screenshots and screen sharing."));
+    let status = integrations::portal_status(app.runner.as_ref(), &portals_conf);
+    let active = status.active.as_deref() == Some("active");
+    portal.add(&widgets::status_row(
+        "Service",
+        &status.unit,
+        if active { "Active" } else { "Inactive" },
+        if active { Tone::Ok } else { Tone::Neutral },
+    ));
+    portal.add(&widgets::status_row(
+        "Backend",
+        &format!("Selection in {}", status.config),
+        if status.selected {
+            "Selected"
+        } else {
+            "Not selected"
+        },
+        if status.selected {
+            Tone::Ok
+        } else {
+            Tone::Neutral
+        },
+    ));
     page.add(&portal);
 
     let noctalia_path = integrations::noctalia_source(None);
-    let noctalia = widgets::group(
-        "Noctalia plugins",
-        Some(
-            "The plugin source is a Luau tree; loom-settings only reports whether it is installed.",
-        ),
-    );
-    let view = integrations::noctalia_view(&noctalia_path);
-    app.view_group(&noctalia, &view);
+    let source = integrations::read_noctalia_source(&noctalia_path);
+    let noctalia = widgets::group("Noctalia plugins", None);
+    noctalia.add(&widgets::status_row(
+        "Plugin source",
+        &source.path,
+        if source.exists {
+            "Installed"
+        } else {
+            "Missing"
+        },
+        if source.exists {
+            Tone::Ok
+        } else {
+            Tone::Neutral
+        },
+    ));
+    noctalia.add(&widgets::info_row(
+        "Plugins",
+        &if source.plugins.is_empty() {
+            "None".to_owned()
+        } else {
+            source.plugins.join(", ")
+        },
+    ));
     page.add(&noctalia);
 
-    let diagnostics = widgets::group(
-        "Diagnostics",
-        Some("Collect versions, paths and live status into one report you can copy."),
-    );
+    let diagnostics = widgets::group("Diagnostics", None);
     {
         let app = app.clone();
         let portals_conf = portals_conf.clone();
-        diagnostics.add(&widgets::button_row(
+        diagnostics.add(&widgets::action_row(
             "Collect diagnostics",
-            "niri version/capabilities, tool versions, portal unit, plugin source and config path.",
-            "Collect",
-            false,
+            "Versions, paths and live status in one report",
+            "edit-copy-symbolic",
             move || app.report("Diagnostics", &diagnostics_text(&app, &portals_conf)),
         ));
     }
     {
         let app = app.clone();
-        diagnostics.add(&widgets::button_row(
+        diagnostics.add(&widgets::action_row(
             "Run loom doctor",
-            "Basic and full desktop checks: IPC, config, tools, services, HDR, audio and portals.",
-            "Run doctor",
-            false,
+            "Full IPC, config, tools, HDR, audio and portal checks",
+            "utilities-system-monitor-symbolic",
             move || match integrations::doctor_report(app.runner.as_ref()) {
                 Ok(text) => app.report("Loom doctor", &text),
                 Err(err) => app.report("Doctor failed", &err.to_string()),

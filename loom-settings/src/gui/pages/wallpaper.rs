@@ -88,11 +88,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     {
         let app = app.clone();
         let active = status.as_ref().map(|status| status.enabled).unwrap_or(true);
-        let (row, switch) = toggle_row(
-            "Enabled",
-            "When off, `apply`/`watch` paint nothing and the command backend spawns no process.",
-            active,
-        );
+        let (row, switch) = toggle_row("Enabled", "When off, the backend paints nothing.", active);
         let guard = Rc::new(Cell::new(false));
         {
             let app = app.clone();
@@ -255,7 +251,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             let items = items.clone();
             scenes_group.add(&widgets::button_row(
                 "Bind selected scene to a session",
-                "Sessions select their scene with `--session` or $LOOM_WALLPAPER_SESSION.",
+                "Sessions choose their scene by name.",
                 "Bind",
                 false,
                 move || {
@@ -306,7 +302,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         let app = app.clone();
         scenes_group.add(&widgets::button_row(
             "Preview apply",
-            "Run `loom-wallpaper apply --dry-run` for the active scene.",
+            "Show the plan without painting.",
             "Preview",
             false,
             move || match integrations::wallpaper_preview(app.runner.as_ref()) {
@@ -319,7 +315,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         let app = app.clone();
         scenes_group.add(&widgets::button_row(
             "Apply active scene",
-            "Preview, then start `loom-wallpaper apply` detached so the native backend stays on screen.",
+            "Preview, then start the wallpaper backend.",
             "Apply",
             true,
             move || {
@@ -332,9 +328,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                 };
                 match integrations::wallpaper_apply_detached() {
                     Ok(text) => app.report("Wallpaper applied", &format!("{preview}\n\n{text}")),
-                    Err(err) => {
-                        app.report("Apply failed", &format!("{preview}\n\nerror: {err}"))
-                    }
+                    Err(err) => app.report("Apply failed", &format!("{preview}\n\nerror: {err}")),
                 }
             },
         ));
@@ -403,7 +397,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         let session_name = session_name.clone();
         sessions_group.add(&widgets::button_row(
             "Unbind session",
-            "Clears `scene session <session> none` so the active scene is used.",
+            "Remove this session's scene so the active scene is used.",
             "Unbind",
             false,
             move || {
@@ -428,7 +422,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     let edit_group = widgets::group(
         "Create or update a scene",
         Some(
-            "Saving an image creates the scene when it does not exist. `default` applies to every workspace without an override.",
+            "Saving an image creates the scene if needed. \"default\" covers every workspace without an override.",
         ),
     );
     let scene_name = adw::EntryRow::new();
@@ -461,7 +455,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         let image = image.clone();
         edit_group.add(&widgets::button_row(
             "Save image",
-            "Calls `loom-wallpaper scene set <scene> <workspace|default> <image>`.",
+            "Save this image for the workspace.",
             "Save",
             true,
             move || {
@@ -572,7 +566,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         let import_name = import_name.clone();
         transfer_group.add(&widgets::button_row(
             "Import scene file",
-            "Calls `loom-wallpaper scene import <path> [name]`.",
+            "Import a scene bundle from a file.",
             "Import",
             false,
             move || {
@@ -646,12 +640,23 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         Err(err) => bindings.add(&widgets::info_row("Bindings unavailable", &err.to_string())),
     }
     page.add(&bindings);
-    page.add(&app.json_editor_with_default(
+    let scenes_json = app.json_editor_with_default(
         &state_path,
-        "Scenes JSON",
-        "Scenes, per-workspace images and session selections. Reset writes an empty store (`{\"scenes\":{}}`), which is different from Disable. Save then choose Apply to start the backend.",
+        "Saved scenes",
+        "Written by loom-wallpaper; the daemon reads it on the next apply.",
         "{\"scenes\":{}}",
-    ));
+    );
+    scenes_json.set_visible(false);
+    let advanced_group = widgets::group("Advanced", None);
+    let advanced = libadwaita::SwitchRow::new();
+    advanced.set_title("Show the raw scenes file");
+    advanced_group.add(&advanced);
+    page.add(&advanced_group);
+    {
+        let scenes_json = scenes_json.clone();
+        advanced.connect_active_notify(move |row| scenes_json.set_visible(row.is_active()));
+    }
+    page.add(&scenes_json);
 
     page.upcast()
 }
@@ -674,9 +679,7 @@ const EASINGS: [&str; 4] = ["linear", "in", "out", "in-out"];
 fn scene_editor(app: &Rc<App>, scenes: &[String]) -> adw::PreferencesGroup {
     let group = widgets::group(
         "Scene appearance and rotation",
-        Some(
-            "Edits apply to the selected scene through `loom-wallpaper scene …`; the daemon picks them up without a restart.",
-        ),
+        Some("Edits apply to the selected scene; the daemon picks them up without a restart."),
     );
 
     let combo = adw::ComboRow::new();
@@ -948,7 +951,7 @@ fn scene_editor(app: &Rc<App>, scenes: &[String]) -> adw::PreferencesGroup {
         let refresh = refresh.clone();
         group.add(&widgets::button_row(
             "Save transition",
-            "Cross-fade duration used by the native backend; `none` disables it.",
+            "Cross-fade duration; none disables it.",
             "Save",
             false,
             move || {

@@ -24,7 +24,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
 
     let status_group = widgets::group(
         "Backend",
-        Some("loom-audio picks a native or command backend; this page only reports and routes."),
+        Some("Audio routing backend and its current state."),
     );
     match integrations::audio_status(app.runner.as_ref()) {
         Ok(status) => {
@@ -93,11 +93,22 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         ));
     }
     page.add(&status_group);
-    page.add(&app.json_editor(
+    let audio_json = app.json_editor(
         &integrations::audio_config_path(),
-        "Rules JSON",
-        "Routing rules, default sink/source and profiles. Save then Preview/Apply to use the new rules. An empty document is `{}` (no rules, no profiles).",
-    ));
+        "Routing configuration",
+        "Read by loom-audio. Save, then preview or apply from this page.",
+    );
+    audio_json.set_visible(false);
+    let advanced_group = widgets::group("Advanced", None);
+    let advanced = libadwaita::SwitchRow::new();
+    advanced.set_title("Show the raw configuration file");
+    advanced_group.add(&advanced);
+    page.add(&advanced_group);
+    {
+        let audio_json = audio_json.clone();
+        advanced.connect_active_notify(move |row| audio_json.set_visible(row.is_active()));
+    }
+    page.add(&audio_json);
 
     let devices_result = integrations::audio_devices(app.runner.as_ref());
     let devices = match devices_result {
@@ -371,7 +382,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         } else {
             profiles_group.add(&widgets::info_row(
                 "No profiles",
-                "No named profiles are configured (empty state); add `profiles` to the rules JSON.",
+                "No named profiles yet. Add them under Advanced.",
             ));
         }
     } else {
@@ -412,7 +423,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                 let app = app.clone();
                 app.clone().confirm(
                     "Apply this audio profile?",
-                    &format!("loom-audio will switch defaults and device levels to `{name}`."),
+                    &format!("Switch defaults and device levels to \"{name}\"."),
                     "Apply profile",
                     move || match integrations::audio_profile_apply(app.runner.as_ref(), &name) {
                         Ok(value) => app.report(
@@ -454,7 +465,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
 
     let rules_group = widgets::group(
         "Routing rules",
-        Some("Rules route matching apps to a sink; `unchanged` leaves that field alone."),
+        Some("Route matching apps to an output; leave a field empty to keep it."),
     );
     match integrations::audio_rules(app.runner.as_ref()) {
         Ok(rules) if !rules.is_empty() => {
@@ -539,7 +550,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         let rule_mute = rule_mute.clone();
         rules_group.add(&widgets::button_row(
             "Add routing rule",
-            "Calls `loom-audio rules add <app> <sink> [--priority] [--volume] [--mute]`.",
+            "Route matching app names or patterns to this output.",
             "Add rule",
             true,
             move || {
@@ -552,7 +563,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                 if pattern.starts_with('-') {
                     app.report(
                         "Invalid app pattern",
-                        "App patterns cannot start with `-`: loom-audio parses it as an option (`-h` even prints usage and exits successfully). Use the app name or a glob instead.",
+                        "App patterns cannot start with \"-\": it would be read as an option. Use the app name or a glob instead.",
                     );
                     return;
                 }
@@ -760,7 +771,7 @@ fn default_group(
                 let app = app.clone();
                 app.clone().confirm(
                     "Set this device as the default?",
-                    &format!("loom-audio will store `{name}` as its configured default."),
+                    &format!("Store \"{name}\" as the configured default."),
                     "Set default",
                     move || {
                         let result = match kind {

@@ -52,6 +52,11 @@ loom-wallpaper scene disable              # no active scene: apply draws nothing
 loom-wallpaper scene session work office    # per-session scene
 loom-wallpaper scene fit work contain        # cover (default), contain, stretch, tile
 loom-wallpaper scene backdrop work '#101014' # behind letterboxed images/empty outputs
+loom-wallpaper scene color work space display-p3   # srgb (default), display-p3, bt2020
+loom-wallpaper scene color work transfer pq        # srgb (default), extended-srgb, pq, hlg, linear
+loom-wallpaper scene color work depth 10           # 8 (default) or 10 bits per channel
+loom-wallpaper scene color work alpha true         # Argb buffers instead of Xrgb
+loom-wallpaper scene icc work ~/profiles/camera.icc # source profile; `none` clears it
 loom-wallpaper scene playlist work add ~/Pictures/a.png
 loom-wallpaper scene playlist work interval 300
 loom-wallpaper scene playlist work shuffle on
@@ -112,6 +117,8 @@ loop.
   "wallpapers": { "main": "/wallpapers/main.png" },
   "fit": "contain",
   "backdrop": "#101014",
+  "color": { "space": "display-p3", "transfer": "pq", "depth": 10, "alpha": false },
+  "icc": "/home/me/profiles/camera.icc",
   "transition": { "duration_ms": 600, "easing": "in-out" },
   "playlist": {
     "images": ["/wallpapers/a.png", "/wallpapers/b.png"],
@@ -139,6 +146,25 @@ backend's buffers are opaque); when unset, empty outputs and letterboxing use
 the built-in dark fallback. `fit` and `backdrop` are native-backend settings;
 `playlist`, `time_rules` and `random` also drive the command backend's image
 choice, while transitions belong to the native renderer.
+
+`color` controls how the native backend encodes still images and the backdrop
+(the HDR video path is unchanged). The default — sRGB primaries with the sRGB
+transfer, 8 bits and no alpha — produces `Xrgb8888` with no image description,
+exactly like earlier versions. Non-default combinations select `Argb8888`,
+`Xrgb2101010` or `Argb2101010` from the compositor's `wl_shm` formats and attach
+a parametric `wp_color_manager_v1` description with the matching named primaries
+and transfer function; 10-bit falls back to 8-bit with a warning when the
+compositor does not advertise the format. Unknown combinations are described
+with 8-bit sRGB for that draw when the compositor advertises no matching
+primaries/transfer, and the watch keeps running. `depth: 10` is only useful
+with `wp_color_manager_v1`; `alpha: true` leaves the image's alpha channel in
+the buffer (the background layer still shows through to whatever is behind it).
+
+`icc` names a source profile for the image pixels (ICC version 2 or 4, RGB
+input/display/output). It is validated when set with `scene icc` and again on
+every render; an invalid or missing profile logs a warning and keeps the
+previous image instead of stopping `watch`. Without a profile, image pixels are
+assumed to be sRGB.
 
 ### Per-session scenes
 
@@ -174,8 +200,9 @@ allocated at `logical size × output scale` and advertised with
 `wl_surface.set_buffer_scale`, and the compositor applies output rotation.
 
 Requirements: a Wayland session whose compositor implements
-`zwlr_layer_shell_v1` (niri does), plus `wl_compositor` and `wl_shm`. `probe`
-checks those globals before anything is drawn; `status` reports the result:
+`zwlr_layer_shell_v1` (niri does), plus `wl_compositor` and `wl_shm`; ICC
+profiles are decoded through the system `liblcms2`. `probe` checks the
+protocol globals before anything is drawn; `status` reports the result:
 
 ```console
 $ loom-wallpaper status
@@ -198,6 +225,8 @@ Behaviour:
 | New output / monitor plugged in | background surface created for it |
 | Output mode or scale change | buffer is re-rendered at the new geometry |
 | Output HDR mode toggles (video playing) | decoder restarts within a second in 10-bit PQ or SDR |
+| Scene asks for an unsupported colour/transfer | warning once, draws that scene as sRGB 8-bit |
+| 10-bit requested but no 10-bit `wl_shm` format | warning once, falls back to 8-bit |
 | Output removed | surface is dropped; the process keeps running |
 | Focused workspace changes (`watch`) | each output re-resolves its workspace image |
 | Output has no named workspace | scene `default` is used |

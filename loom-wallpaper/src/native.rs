@@ -55,6 +55,7 @@ use wayland_protocols::wp::color_management::v1::client::wp_image_description_v1
     self, WpImageDescriptionV1,
 };
 
+use crate::color::{self, ColorSpec, IccProfile, PixelFormat};
 use crate::geom::{Rotation, Size};
 use crate::images::{self, FileStamp, ImageCache, needs_reload};
 use crate::schedule::{FRAME_MS, TransitionState};
@@ -78,6 +79,60 @@ const MAX_BUFFERS: usize = 2;
 fn debug_log(args: std::fmt::Arguments<'_>) {
     if std::env::var_os("LOOM_WALLPAPER_DEBUG").is_some() {
         eprintln!("loom-wallpaper: {args}");
+    }
+}
+
+/// Which `wp_image_description_v1` a surface commit attaches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ImageDesc {
+    /// The shared PQ/BT.2020 description used by the HDR video path.
+    Hdr,
+    /// The description built from the scene's colour specification.
+    Scene,
+}
+
+/// How one still-image draw encodes its pixels.
+struct DrawPlan {
+    format: PixelFormat,
+    desc: Option<ImageDesc>,
+    spec: ColorSpec,
+}
+
+/// What a scene-description change requires of one surface.
+///
+/// Kept separate from the Wayland calls so the lifecycle rules are testable:
+/// a description that was attached must be unset eagerly (the next commit may
+/// carry no description at all, in which case a lazy comparison would skip the
+/// unset), and an in-flight cross-fade must not continue across descriptions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SceneDescriptionActions {
+    detach: bool,
+    abort_transition: bool,
+}
+
+impl SceneDescriptionActions {
+    fn for_change(attached: Option<ImageDesc>, in_transition: bool) -> Self {
+        Self {
+            detach: attached.is_some(),
+            abort_transition: in_transition,
+        }
+    }
+}
+
+/// Which image descriptions are currently usable for a commit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct DescriptionReadiness {
+    hdr: bool,
+    scene: bool,
+}
+
+impl DescriptionReadiness {
+    fn usable(self, desc: Option<ImageDesc>) -> bool {
+        match desc {
+            None => true,
+            Some(ImageDesc::Hdr) => self.hdr,
+            Some(ImageDesc::Scene) => self.scene,
+        }
     }
 }
 
@@ -197,8 +252,12 @@ struct Wallpaper {
     active: BTreeMap<String, String>,
     /// Whether niri reports the output as currently signalling HDR.
     hdr: BTreeMap<String, bool>,
-    /// `wp_color_manager_v1` state, `None` when HDR content is not usable.
+    /// `wp_color_manager_v1` state, `None` when the compositor lacks it.
     color: Option<Color>,
+    /// Handle used to create image descriptions from draw callbacks.
+    qh: QueueHandle<Wallpaper>,
+    /// Warnings already printed, so per-draw fallbacks do not spam the log.
+    warned: Vec<String>,
     cache: ImageCache,
     surfaces: Vec<Surface>,
     frame_sender: Sender<()>,
@@ -215,9 +274,19 @@ struct Color {
     luminances: bool,
     pq: bool,
     bt2020: bool,
+    /// Transfer functions and primaries the compositor accepts (fatal to
+    /// request anything else, so every description is checked first).
+    transfers: Vec<TransferFunction>,
+    primaries: Vec<Primaries>,
     done: bool,
+    /// Shared PQ/BT.2020 description for the HDR video path.
     description: Option<WpImageDescriptionV1>,
     ready: bool,
+    /// Description for the scene's colour specification.
+    scene: Option<WpImageDescriptionV1>,
+    scene_key: Option<(Primaries, TransferFunction)>,
+    scene_ready: bool,
+    scene_failed: bool,
 }
 
 impl Color {
@@ -229,15 +298,30 @@ impl Color {
             luminances: false,
             pq: false,
             bt2020: false,
+            transfers: Vec::new(),
+            primaries: Vec::new(),
             done: false,
             description: None,
             ready: false,
+            scene: None,
+            scene_key: None,
+            scene_ready: false,
+            scene_failed: false,
         }
     }
 
     /// The compositor advertised everything the PQ/BT.2020 description needs.
     fn supported(&self) -> bool {
         self.done && self.perceptual && self.parametric && self.pq && self.bt2020
+    }
+
+    /// Whether a parametric description with these properties can be built
+    /// without provoking a fatal protocol error.
+    fn supports(&self, primaries: Primaries, transfer: TransferFunction) -> bool {
+        self.done
+            && self.parametric
+            && self.transfers.contains(&transfer)
+            && self.primaries.contains(&primaries)
     }
 }
 
@@ -268,10 +352,14 @@ struct Surface {
     video_format: DecodeFormat,
     /// The 10-bit buffer could not be created; keep this output on SDR.
     hdr_failed: bool,
+    /// Buffer layout of the current still image (transitions reuse it).
+    image_format: PixelFormat,
+    /// Description kind attached to the still image, if any.
+    image_desc: Option<ImageDesc>,
     /// The colour management object for this surface, when available.
     color_surface: Option<WpColorManagementSurfaceV1>,
-    /// Whether the PQ description is currently attached (pending or committed).
-    color_set: bool,
+    /// Description currently attached (pending or committed), if any.
+    color_set: Option<ImageDesc>,
     /// Last frame committed, so a 30 Hz timer does not recopy a slower video.
     last_frame: Option<Arc<Vec<u8>>>,
 }
@@ -282,7 +370,7 @@ impl Surface {
         if let Some(color_surface) = self.color_surface.take() {
             color_surface.destroy();
         }
-        self.color_set = false;
+        self.color_set = None;
     }
 }
 
@@ -341,6 +429,17 @@ fn session_run(
         None => BTreeMap::new(),
     };
 
+    // An invalid source profile must not stop `watch`; start in the scene's
+    // declared space without it. A profile added or fixed later is picked up
+    // by the reload path.
+    let mut scene = scene.clone();
+    if let Some(icc) = &scene.icc
+        && let Err(err) = IccProfile::load(icc)
+    {
+        eprintln!("loom-wallpaper: {err}; rendering without the ICC profile");
+        scene.icc = None;
+    }
+
     let (frame_sender, frame_receiver) = channel::<()>();
     let mut state = Wallpaper {
         registry_state: RegistryState::new(&globals),
@@ -348,13 +447,15 @@ fn session_run(
         shm,
         layer_shell,
         output_state,
-        scene: scene.clone(),
+        scene,
         state: state.map(Path::to_path_buf),
         session: session_name.map(str::to_owned),
         socket: socket.map(Path::to_path_buf),
         active,
         hdr,
         color,
+        qh: qh.clone(),
+        warned: Vec::new(),
         cache: ImageCache::new(),
         surfaces: Vec::new(),
         frame_sender,
@@ -366,19 +467,26 @@ fn session_run(
         .roundtrip(&mut state)
         .map_err(|err| NativeError::Failed(format!("initial roundtrip: {err}")))?;
     state.setup_color(&qh);
-    // The image description becomes usable only after the compositor answers
+    state.sync_scene_description();
+    // The image descriptions become usable only after the compositor answers
     // with `ready`; block here, before anything is drawn, so every later commit
-    // can trust `color_ready()`.
+    // can trust them.
     queue
         .roundtrip(&mut state)
         .map_err(|err| NativeError::Failed(format!("colour roundtrip: {err}")))?;
-    if !state.color_ready() {
+    if !state.hdr_color_ready() {
         if state.color.is_some() {
             debug_log(format_args!(
                 "no parametric PQ/BT.2020 image description; HDR video will be tone-mapped"
             ));
         }
-        state.drop_color();
+        state.drop_hdr_description();
+    }
+    if state.scene_description_failed() {
+        eprintln!(
+            "loom-wallpaper: the compositor cannot describe the scene colour; \
+             using sRGB 8-bit"
+        );
     }
     let outputs: Vec<_> = state.output_state.outputs().collect();
     for output in outputs {
@@ -620,11 +728,74 @@ impl Wallpaper {
             .is_some_and(|name| self.hdr.get(&name).copied().unwrap_or(false))
     }
 
+    /// Prints a warning once per distinct message.
+    fn warn_once(&mut self, message: String) {
+        if self.warned.iter().any(|seen| seen == &message) {
+            return;
+        }
+        eprintln!("loom-wallpaper: {message}");
+        self.warned.push(message);
+    }
+
     /// Whether a ready PQ/BT.2020 image description can be attached.
-    fn color_ready(&self) -> bool {
+    fn hdr_color_ready(&self) -> bool {
         self.color
             .as_ref()
             .is_some_and(|color| color.supported() && color.ready && color.description.is_some())
+    }
+
+    /// Which descriptions may be attached to a surface right now.
+    fn description_readiness(&self) -> DescriptionReadiness {
+        DescriptionReadiness {
+            hdr: self.hdr_color_ready(),
+            scene: self
+                .color
+                .as_ref()
+                .is_some_and(|color| color.scene_ready && color.scene.is_some()),
+        }
+    }
+
+    /// Whether the compositor rejected the description the scene needs.
+    fn scene_description_failed(&self) -> bool {
+        self.color.as_ref().is_some_and(|color| color.scene_failed)
+    }
+
+    /// Resolves the buffer format and description for a still image.
+    ///
+    /// `None` means the description is still being created; the draw is
+    /// retried when its `ready` (or `failed`) event arrives.
+    fn scene_plan(&mut self) -> Option<DrawPlan> {
+        let requested = self.scene.color;
+        let mut spec = requested;
+        let needing_description = color::description(requested).is_some();
+        let desc = if needing_description {
+            let usable = self
+                .color
+                .as_ref()
+                .is_some_and(|color| color.scene_ready && color.scene.is_some());
+            if usable {
+                Some(ImageDesc::Scene)
+            } else if self.color.as_ref().is_none_or(|color| color.scene_failed) {
+                self.warn_once(
+                    "the compositor cannot describe the requested colour; using sRGB 8-bit"
+                        .to_owned(),
+                );
+                spec = ColorSpec {
+                    alpha: requested.alpha,
+                    ..ColorSpec::default()
+                };
+                None
+            } else {
+                return None;
+            }
+        } else {
+            None
+        };
+        let (format, warning) = color::select_format(spec, self.shm.formats());
+        if let Some(warning) = warning {
+            self.warn_once(warning);
+        }
+        Some(DrawPlan { format, desc, spec })
     }
 
     /// Creates the shared parametric description once the manager's advertised
@@ -642,21 +813,86 @@ impl Wallpaper {
         if color.luminances {
             creator.set_luminances(hdr::MIN_LUMINANCE, hdr::MAX_LUMINANCE, hdr::REFERENCE_WHITE);
         }
-        color.description = Some(creator.create(qh, ()));
+        color.description = Some(creator.create(qh, ImageDesc::Hdr));
     }
 
-    /// Drops every colour management object and falls back to SDR.
-    fn drop_color(&mut self) {
-        let Some(mut color) = self.color.take() else {
+    /// Drops only the HDR video description, leaving scene colour management
+    /// available when the compositor supports that.
+    fn drop_hdr_description(&mut self) {
+        let Some(color) = self.color.as_mut() else {
             return;
         };
         if let Some(description) = color.description.take() {
             description.destroy();
         }
+        color.ready = false;
         for surface in &mut self.surfaces {
-            surface.destroy_color();
+            if surface.color_set.is_some() {
+                if let Some(color_surface) = surface.color_surface.as_ref() {
+                    color_surface.unset_image_description();
+                }
+                surface.color_set = None;
+            }
+            surface.pending = true;
         }
-        color.manager.destroy();
+    }
+
+    /// Rebuilds the scene description when its colour specification changes.
+    /// The `ready` event arrives on a later dispatch; drawing waits for it.
+    fn sync_scene_description(&mut self) {
+        let desired = color::description(self.scene.color);
+        let Some(color) = self.color.as_mut() else {
+            return;
+        };
+        if color.scene_key == desired {
+            return;
+        }
+        if let Some(description) = color.scene.take() {
+            description.destroy();
+        }
+        color.scene_key = desired;
+        color.scene_ready = false;
+        color.scene_failed = false;
+        for surface in &mut self.surfaces {
+            let actions = SceneDescriptionActions::for_change(
+                surface.color_set,
+                surface.transition.is_some(),
+            );
+            if actions.detach {
+                // Unset eagerly: if the next commit carries no description
+                // (`None == None`), the lazy attach/unset comparison would
+                // otherwise leave the old description in surface state.
+                if let Some(color_surface) = surface.color_surface.as_ref() {
+                    color_surface.unset_image_description();
+                }
+                surface.color_set = None;
+            }
+            surface.image_desc = None;
+            if actions.abort_transition {
+                // A fade encoded under the old description cannot be committed
+                // under the new one, and must not reference a not-yet-ready
+                // description.
+                surface.transition = None;
+                surface.last_pixels = None;
+            }
+            surface.pending = true;
+        }
+        let Some((primaries, transfer)) = desired else {
+            return;
+        };
+        if !color.supports(primaries, transfer) {
+            color.scene_failed = true;
+            return;
+        }
+        let creator = color.manager.create_parametric_creator(&self.qh, ());
+        creator.set_tf_named(transfer);
+        creator.set_primaries_named(primaries);
+        if color.luminances
+            && let Some((min, max, reference)) = color::luminances(transfer)
+        {
+            creator.set_luminances(min, max, reference);
+        }
+        color.scene = Some(creator.create(&self.qh, ImageDesc::Scene));
     }
 
     /// Re-reads per-output HDR state; cheap enough to run with a video active.
@@ -729,8 +965,10 @@ impl Wallpaper {
             video: None,
             video_format: DecodeFormat::Sdr,
             hdr_failed: false,
+            image_format: PixelFormat::Xrgb8888,
+            image_desc: None,
             color_surface,
-            color_set: false,
+            color_set: None,
             last_frame: None,
         });
     }
@@ -755,6 +993,7 @@ impl Wallpaper {
     }
 
     fn draw_all(&mut self) {
+        self.sync_scene_description();
         for index in 0..self.surfaces.len() {
             let Some((logical, scale, path)) = self.plan(index) else {
                 continue;
@@ -797,7 +1036,11 @@ impl Wallpaper {
                     &fallback
                 }
             };
-            self.commit(index, scale, buffer, pixels, path, format);
+            let (format, desc) = match format {
+                DecodeFormat::Hdr => (PixelFormat::Xrgb2101010, Some(ImageDesc::Hdr)),
+                DecodeFormat::Sdr => (PixelFormat::Xrgb8888, None),
+            };
+            self.commit(index, scale, buffer, pixels, path, format, desc);
             if let Some(surface) = self.surfaces.get_mut(index) {
                 surface.transition = None;
                 surface.last_pixels = None;
@@ -814,10 +1057,25 @@ impl Wallpaper {
             surface.video = None;
             surface.last_frame = None;
         }
+        let Some(plan) = self.scene_plan() else {
+            return;
+        };
+        let icc = match self.scene.icc.as_deref() {
+            Some(path) => match IccProfile::load(path) {
+                Ok(profile) => Some(profile),
+                Err(err) => {
+                    // Keep the previous image; the tick retries, so fixing the
+                    // profile file recovers without restarting the watch.
+                    self.warn_once(format!("{err}; keeping the previous image"));
+                    return;
+                }
+            },
+            None => None,
+        };
         let fit = self.scene.fit;
-        let pixels = match path.as_deref() {
+        let mut pixels = match path.as_deref() {
             Some(path) => match self.cache.get(path) {
-                Ok(image) => match images::render(image, buffer, fit, backdrop) {
+                Ok(image) => match images::render(image, buffer, fit, backdrop, plan.spec.alpha) {
                     Ok(pixels) => pixels,
                     Err(err) => {
                         eprintln!("loom-wallpaper: {err}");
@@ -831,6 +1089,26 @@ impl Wallpaper {
             },
             None => images::render_solid(buffer, backdrop),
         };
+        if icc.is_some() || color::description(plan.spec).is_some() || plan.format.ten_bit() {
+            pixels = match color::convert(&pixels, plan.spec, plan.format, icc.as_ref()) {
+                Ok(converted) => converted,
+                Err(err) => {
+                    self.warn_once(format!("{err}; keeping the previous image"));
+                    return;
+                }
+            };
+        }
+        {
+            let surface = &mut self.surfaces[index];
+            if surface.image_format != plan.format || surface.image_desc != plan.desc {
+                // Encoded bytes, and a description, from another layout are
+                // not a valid cross-fade start.
+                surface.last_pixels = None;
+                surface.transition = None;
+            }
+            surface.image_format = plan.format;
+            surface.image_desc = plan.desc;
+        }
         let switching = self.surfaces[index].current != path;
         let transition = if switching {
             self.scene.transition
@@ -857,14 +1135,14 @@ impl Wallpaper {
                 return;
             }
         }
-        self.commit(index, scale, buffer, &pixels, path, DecodeFormat::Sdr);
+        self.commit(index, scale, buffer, &pixels, path, plan.format, plan.desc);
         if let Some(surface) = self.surfaces.get_mut(index) {
             surface.last_pixels = Some(pixels);
         }
     }
 
     fn ensure_video(&mut self, index: usize, path: &Path, size: Size) {
-        let color_ready = self.color_ready();
+        let color_ready = self.hdr_color_ready();
         let ten_bit = self.shm.formats().contains(&wl_shm::Format::Xrgb2101010);
         let output = self
             .surfaces
@@ -921,7 +1199,11 @@ impl Wallpaper {
             let Some(frame) = self.surfaces[index].video.as_ref().and_then(Video::frame) else {
                 continue;
             };
-            self.commit(index, scale, buffer, &frame, path, format);
+            let (format, desc) = match format {
+                DecodeFormat::Hdr => (PixelFormat::Xrgb2101010, Some(ImageDesc::Hdr)),
+                DecodeFormat::Sdr => (PixelFormat::Xrgb8888, None),
+            };
+            self.commit(index, scale, buffer, &frame, path, format, desc);
         }
         self.schedule_frames();
     }
@@ -944,6 +1226,7 @@ impl Wallpaper {
     /// Advances every active cross-fade by one frame and commits the blend.
     fn step_transitions(&mut self) {
         self.frame_pending = false;
+        let readiness = self.description_readiness();
         for index in 0..self.surfaces.len() {
             if self.surfaces[index].transition.is_none() {
                 continue;
@@ -951,6 +1234,8 @@ impl Wallpaper {
             let buffer = self.surfaces[index].current_buffer;
             let scale = self.surfaces[index].current_scale;
             let path = self.surfaces[index].current.clone();
+            let format = self.surfaces[index].image_format;
+            let desc = self.surfaces[index].image_desc;
             let frame = self.surfaces[index]
                 .transition
                 .as_mut()
@@ -958,7 +1243,13 @@ impl Wallpaper {
             let Some(frame) = frame else {
                 continue;
             };
-            self.commit(index, scale, buffer, &frame, path, DecodeFormat::Sdr);
+            if !readiness.usable(desc) {
+                // The description was rebuilt by a colour edit; retry once its
+                // `ready` event has been dispatched rather than attaching a
+                // non-ready proxy (a fatal protocol error).
+                continue;
+            }
+            self.commit(index, scale, buffer, &frame, path, format, desc);
             let Some(surface) = self.surfaces.get_mut(index) else {
                 continue;
             };
@@ -972,6 +1263,7 @@ impl Wallpaper {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn commit(
         &mut self,
         index: usize,
@@ -979,15 +1271,26 @@ impl Wallpaper {
         buffer_size: Size,
         pixels: &[u8],
         path: Option<PathBuf>,
-        format: DecodeFormat,
+        format: PixelFormat,
+        desc: Option<ImageDesc>,
     ) {
-        let hdr = format == DecodeFormat::Hdr;
-        let shm_format = if hdr {
-            wl_shm::Format::Xrgb2101010
-        } else {
-            wl_shm::Format::Xrgb8888
+        if !self.description_readiness().usable(desc) {
+            // Never attach a description the compositor has not marked ready.
+            if let Some(surface) = self.surfaces.get_mut(index) {
+                surface.pending = true;
+            }
+            return;
+        }
+        let hdr = desc == Some(ImageDesc::Hdr);
+        let shm_format = format.shm();
+        let description = match desc {
+            Some(ImageDesc::Hdr) => self
+                .color
+                .as_ref()
+                .and_then(|color| color.description.clone()),
+            Some(ImageDesc::Scene) => self.color.as_ref().and_then(|color| color.scene.clone()),
+            None => None,
         };
-        let color = if hdr { self.color.as_ref() } else { None };
         let Some(surface) = self.surfaces.get_mut(index) else {
             return;
         };
@@ -1049,19 +1352,18 @@ impl Wallpaper {
 
         // The description travels with the surface commit, so switch it in the
         // same commit as the pixel format.
-        if hdr {
-            if !surface.color_set
-                && let (Some(color), Some(color_surface)) = (color, surface.color_surface.as_ref())
-                && let Some(description) = color.description.as_ref()
-            {
-                color_surface.set_image_description(description, RenderIntent::Perceptual);
-                surface.color_set = true;
+        if surface.color_set != desc {
+            match (surface.color_surface.as_ref(), description.as_ref()) {
+                (Some(color_surface), Some(description)) => {
+                    color_surface.set_image_description(description, RenderIntent::Perceptual);
+                    surface.color_set = desc;
+                }
+                (Some(color_surface), None) if desc.is_none() => {
+                    color_surface.unset_image_description();
+                    surface.color_set = None;
+                }
+                _ => {}
             }
-        } else if surface.color_set {
-            if let Some(color_surface) = surface.color_surface.as_ref() {
-                color_surface.unset_image_description();
-            }
-            surface.color_set = false;
         }
 
         let wl_surface = surface.layer.wl_surface().clone();
@@ -1367,11 +1669,21 @@ impl Dispatch<WpColorManagerV1, ()> for Wallpaper {
                 WEnum::Value(Feature::SetLuminances) => color.luminances = true,
                 _ => {}
             },
-            wp_color_manager_v1::Event::SupportedTfNamed { tf } => {
-                color.pq |= matches!(tf, WEnum::Value(TransferFunction::St2084Pq));
+            wp_color_manager_v1::Event::SupportedTfNamed {
+                tf: WEnum::Value(tf),
+            } => {
+                color.pq |= tf == TransferFunction::St2084Pq;
+                if !color.transfers.contains(&tf) {
+                    color.transfers.push(tf);
+                }
             }
-            wp_color_manager_v1::Event::SupportedPrimariesNamed { primaries } => {
-                color.bt2020 |= matches!(primaries, WEnum::Value(Primaries::Bt2020));
+            wp_color_manager_v1::Event::SupportedPrimariesNamed {
+                primaries: WEnum::Value(primaries),
+            } => {
+                color.bt2020 |= primaries == Primaries::Bt2020;
+                if !color.primaries.contains(&primaries) {
+                    color.primaries.push(primaries);
+                }
             }
             wp_color_manager_v1::Event::Done => color.done = true,
             _ => {}
@@ -1391,25 +1703,53 @@ impl Dispatch<WpImageDescriptionCreatorParamsV1, ()> for Wallpaper {
     }
 }
 
-impl Dispatch<WpImageDescriptionV1, ()> for Wallpaper {
+impl smithay_client_toolkit::dispatch2::Dispatch2<WpImageDescriptionV1, Wallpaper> for ImageDesc {
     fn event(
-        state: &mut Self,
+        &self,
+        state: &mut Wallpaper,
         _: &WpImageDescriptionV1,
         event: <WpImageDescriptionV1 as Proxy>::Event,
-        _: &(),
         _: &Connection,
-        _: &QueueHandle<Self>,
+        _: &QueueHandle<Wallpaper>,
     ) {
-        let Some(color) = state.color.as_mut() else {
-            return;
-        };
-        match event {
-            wp_image_description_v1::Event::Ready { .. } => color.ready = true,
-            wp_image_description_v1::Event::Failed { cause, msg } => {
-                eprintln!("loom-wallpaper: HDR image description rejected ({cause:?}): {msg}");
-                color.ready = false;
+        let mut redraw = false;
+        {
+            let Some(color) = state.color.as_mut() else {
+                return;
+            };
+            match event {
+                wp_image_description_v1::Event::Ready { .. } => match self {
+                    Self::Hdr => color.ready = true,
+                    Self::Scene => {
+                        color.scene_ready = true;
+                        redraw = true;
+                    }
+                },
+                wp_image_description_v1::Event::Failed { cause, msg } => match self {
+                    Self::Hdr => {
+                        eprintln!(
+                            "loom-wallpaper: HDR image description rejected ({cause:?}): {msg}"
+                        );
+                        color.ready = false;
+                    }
+                    Self::Scene => {
+                        eprintln!(
+                            "loom-wallpaper: scene colour description rejected ({cause:?}): \
+                             {msg}; using sRGB 8-bit"
+                        );
+                        color.scene_ready = false;
+                        color.scene_failed = true;
+                        redraw = true;
+                    }
+                },
+                _ => {}
             }
-            _ => {}
+        }
+        if redraw {
+            for surface in &mut state.surfaces {
+                surface.pending = true;
+            }
+            state.draw_all();
         }
     }
 }
@@ -1442,6 +1782,61 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir.join("scenes.json")
+    }
+
+    #[test]
+    fn description_change_detaches_eagerly_even_when_going_default() {
+        // Leaving a described scene (or disabling it) must unset the attached
+        // description before the next commit. Otherwise that commit carries
+        // `desc: None`, compares equal to the cleared state, and skips the
+        // unset, leaving sRGB bytes under the old PQ/BT.2020 description.
+        let leaving = SceneDescriptionActions::for_change(Some(ImageDesc::Scene), false);
+        assert!(leaving.detach);
+        assert!(!leaving.abort_transition);
+
+        let hdr_to_scene = SceneDescriptionActions::for_change(Some(ImageDesc::Hdr), false);
+        assert!(hdr_to_scene.detach);
+
+        let nothing_attached = SceneDescriptionActions::for_change(None, false);
+        assert!(!nothing_attached.detach);
+    }
+
+    #[test]
+    fn colour_change_aborts_a_running_cross_fade() {
+        // Frames blended under the old description cannot be committed under
+        // the new one, and the new proxy may not be ready yet.
+        assert!(SceneDescriptionActions::for_change(Some(ImageDesc::Scene), true).abort_transition);
+        assert!(SceneDescriptionActions::for_change(None, true).abort_transition);
+        assert!(
+            !SceneDescriptionActions::for_change(Some(ImageDesc::Scene), false).abort_transition
+        );
+    }
+
+    #[test]
+    fn commits_never_use_an_unready_description() {
+        let pending = DescriptionReadiness {
+            hdr: true,
+            scene: false,
+        };
+        assert!(pending.usable(None));
+        assert!(pending.usable(Some(ImageDesc::Hdr)));
+        assert!(
+            !pending.usable(Some(ImageDesc::Scene)),
+            "a colour edit during a fade must not attach a non-ready scene description"
+        );
+
+        let no_hdr = DescriptionReadiness {
+            hdr: false,
+            scene: true,
+        };
+        assert!(!no_hdr.usable(Some(ImageDesc::Hdr)));
+        assert!(no_hdr.usable(Some(ImageDesc::Scene)));
+
+        let ready = DescriptionReadiness {
+            hdr: true,
+            scene: true,
+        };
+        assert!(ready.usable(Some(ImageDesc::Scene)));
     }
 
     #[test]

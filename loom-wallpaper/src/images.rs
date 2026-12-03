@@ -123,8 +123,9 @@ fn load(path: &Path) -> Result<Entry, String> {
 }
 
 /// Renders `image` into an XRGB8888 buffer of `dest` pixels, scaled to cover
-/// `dest` and centered (aspect-fill).
-pub fn render_cover(image: &RgbaImage, dest: Size) -> Result<Vec<u8>, String> {
+/// `dest` and centered (aspect-fill). `alpha` keeps the source alpha channel
+/// (for `Argb` buffers); otherwise every pixel is opaque.
+pub fn render_cover(image: &RgbaImage, dest: Size, alpha: bool) -> Result<Vec<u8>, String> {
     let source = Size::new(image.width(), image.height());
     let plan = cover(source, dest).ok_or_else(|| "cannot cover an empty destination".to_owned())?;
     let cropped = imageops::crop_imm(
@@ -141,7 +142,7 @@ pub fn render_cover(image: &RgbaImage, dest: Size) -> Result<Vec<u8>, String> {
         plan.dest.height,
         imageops::FilterType::Triangle,
     );
-    Ok(to_xrgb(&scaled))
+    Ok(to_xrgb(&scaled, alpha))
 }
 
 /// Renders `image` into an XRGB8888 buffer of `dest` pixels according to
@@ -151,12 +152,13 @@ pub fn render(
     dest: Size,
     fit: Fit,
     backdrop: [u8; 3],
+    alpha: bool,
 ) -> Result<Vec<u8>, String> {
     if image.width() == 0 || image.height() == 0 || dest.is_empty() {
         return Err("cannot render an empty image or destination".to_owned());
     }
     match fit {
-        Fit::Cover => render_cover(image, dest),
+        Fit::Cover => render_cover(image, dest, alpha),
         Fit::Contain => {
             let rect = contain(Size::new(image.width(), image.height()), dest)
                 .ok_or_else(|| "cannot contain an image in an empty destination".to_owned())?;
@@ -167,46 +169,49 @@ pub fn render(
                 imageops::FilterType::Triangle,
             );
             let mut buffer = render_solid(dest, backdrop);
-            blit(&scaled, rect.x, rect.y, dest, &mut buffer);
+            blit(&scaled, rect.x, rect.y, dest, &mut buffer, alpha);
             Ok(buffer)
         }
-        Fit::Stretch => Ok(to_xrgb(&imageops::resize(
-            image,
-            dest.width,
-            dest.height,
-            imageops::FilterType::Triangle,
-        ))),
-        Fit::Tile => Ok(tile(image, dest)),
+        Fit::Stretch => Ok(to_xrgb(
+            &imageops::resize(
+                image,
+                dest.width,
+                dest.height,
+                imageops::FilterType::Triangle,
+            ),
+            alpha,
+        )),
+        Fit::Tile => Ok(tile(image, dest, alpha)),
     }
 }
 
 /// Copies `image` to `(x, y)` in an XRGB8888 buffer, clipping to `dest`.
-fn blit(image: &RgbaImage, x: u32, y: u32, dest: Size, out: &mut [u8]) {
+fn blit(image: &RgbaImage, x: u32, y: u32, dest: Size, out: &mut [u8], alpha: bool) {
     for (px, py, pixel) in image.enumerate_pixels() {
         let (dx, dy) = (x + px, y + py);
         if dx >= dest.width || dy >= dest.height {
             continue;
         }
         let offset = (dy as usize * dest.width as usize + dx as usize) * 4;
-        let [r, g, b, _] = pixel.0;
+        let [r, g, b, a] = pixel.0;
         out[offset] = b;
         out[offset + 1] = g;
         out[offset + 2] = r;
-        out[offset + 3] = 0xFF;
+        out[offset + 3] = if alpha { a } else { 0xFF };
     }
 }
 
 /// Repeats `image` at its native pixel size from the top-left corner.
-fn tile(image: &RgbaImage, dest: Size) -> Vec<u8> {
+fn tile(image: &RgbaImage, dest: Size, alpha: bool) -> Vec<u8> {
     let mut out = vec![0u8; dest.width as usize * dest.height as usize * 4];
     for y in 0..dest.height {
         for x in 0..dest.width {
-            let [r, g, b, _] = image.get_pixel(x % image.width(), y % image.height()).0;
+            let [r, g, b, a] = image.get_pixel(x % image.width(), y % image.height()).0;
             let offset = (y as usize * dest.width as usize + x as usize) * 4;
             out[offset] = b;
             out[offset + 1] = g;
             out[offset + 2] = r;
-            out[offset + 3] = 0xFF;
+            out[offset + 3] = if alpha { a } else { 0xFF };
         }
     }
     out
@@ -225,14 +230,14 @@ pub fn render_solid(dest: Size, rgb: [u8; 3]) -> Vec<u8> {
 }
 
 /// Converts RGBA pixels to the little-endian XRGB8888 layout used by `wl_shm`.
-fn to_xrgb(image: &RgbaImage) -> Vec<u8> {
+fn to_xrgb(image: &RgbaImage, alpha: bool) -> Vec<u8> {
     let mut out = vec![0u8; image.width() as usize * image.height() as usize * 4];
     for (pixel, out) in image.pixels().zip(out.as_chunks_mut::<4>().0) {
-        let [r, g, b, _] = pixel.0;
+        let [r, g, b, a] = pixel.0;
         out[0] = b;
         out[1] = g;
         out[2] = r;
-        out[3] = 0xFF;
+        out[3] = if alpha { a } else { 0xFF };
     }
     out
 }
@@ -323,7 +328,7 @@ mod tests {
         let mut image = RgbaImage::new(2, 1);
         image.put_pixel(0, 0, Rgba([255, 0, 0, 255]));
         image.put_pixel(1, 0, Rgba([0, 0, 255, 255]));
-        let buffer = render_cover(&image, Size::new(4, 2)).unwrap();
+        let buffer = render_cover(&image, Size::new(4, 2), false).unwrap();
         assert_eq!(buffer.len(), 4 * 2 * 4);
         assert_eq!(&buffer[0..3], &[0, 0, 255]); // XRGB8888 is BGR in memory
         let last = (4 + 3) * 4;
@@ -335,6 +340,16 @@ mod tests {
                 .iter()
                 .all(|pixel| pixel[3] == 0xFF)
         );
+    }
+
+    #[test]
+    fn render_keeps_source_alpha_only_when_requested() {
+        let mut image = RgbaImage::new(1, 1);
+        image.put_pixel(0, 0, Rgba([1, 2, 3, 0x40]));
+        let opaque = render(&image, Size::new(1, 1), Fit::Stretch, [0, 0, 0], false).unwrap();
+        assert_eq!(opaque, vec![3, 2, 1, 0xFF]);
+        let translucent = render(&image, Size::new(1, 1), Fit::Stretch, [0, 0, 0], true).unwrap();
+        assert_eq!(translucent, vec![3, 2, 1, 0x40]);
     }
 
     #[test]
@@ -358,7 +373,14 @@ mod tests {
     #[test]
     fn render_contain_letterboxes_with_the_backdrop() {
         // 2:1 image onto a 4x4 surface: scaled to 4x2, centered vertically.
-        let buffer = render(&red_blue(), Size::new(4, 4), Fit::Contain, [0, 255, 0]).unwrap();
+        let buffer = render(
+            &red_blue(),
+            Size::new(4, 4),
+            Fit::Contain,
+            [0, 255, 0],
+            false,
+        )
+        .unwrap();
         let green = [0, 255, 0, 0xFF];
         assert_eq!(pixel(&buffer, 4, 0, 0), green);
         assert_eq!(pixel(&buffer, 4, 3, 0), green);
@@ -371,7 +393,7 @@ mod tests {
 
     #[test]
     fn render_stretch_fills_without_preserving_aspect() {
-        let buffer = render(&red_blue(), Size::new(4, 4), Fit::Stretch, [0, 0, 0]).unwrap();
+        let buffer = render(&red_blue(), Size::new(4, 4), Fit::Stretch, [0, 0, 0], false).unwrap();
         assert_eq!(pixel(&buffer, 4, 0, 3), [0, 0, 255, 0xFF]);
         assert_eq!(pixel(&buffer, 4, 3, 3), [255, 0, 0, 0xFF]);
     }
@@ -381,7 +403,7 @@ mod tests {
         let mut image = RgbaImage::new(2, 2);
         image.put_pixel(0, 0, Rgba([255, 0, 0, 255]));
         image.put_pixel(1, 1, Rgba([0, 0, 255, 255]));
-        let buffer = render(&image, Size::new(4, 3), Fit::Tile, [0, 0, 0]).unwrap();
+        let buffer = render(&image, Size::new(4, 3), Fit::Tile, [0, 0, 0], false).unwrap();
         // x=2 wraps to x=0 and y=2 wraps to y=0.
         assert_eq!(pixel(&buffer, 4, 0, 0), pixel(&buffer, 4, 2, 2));
         assert_eq!(pixel(&buffer, 4, 0, 0), [0, 0, 255, 0xFF]);
@@ -390,7 +412,16 @@ mod tests {
 
     #[test]
     fn render_rejects_empty_sizes() {
-        assert!(render(&red_blue(), Size::new(0, 4), Fit::Contain, [0, 0, 0]).is_err());
-        assert!(render(&RgbaImage::new(0, 0), Size::new(4, 4), Fit::Tile, [0, 0, 0]).is_err());
+        assert!(render(&red_blue(), Size::new(0, 4), Fit::Contain, [0, 0, 0], false).is_err());
+        assert!(
+            render(
+                &RgbaImage::new(0, 0),
+                Size::new(4, 4),
+                Fit::Tile,
+                [0, 0, 0],
+                false
+            )
+            .is_err()
+        );
     }
 }

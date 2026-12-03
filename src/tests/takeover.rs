@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use niri_config::Config;
 use niri_ipc::agent::{AgentAction, AgentButton};
 use smithay::backend::input::{ButtonState, InputTime};
-use smithay::input::pointer::{Focus, GrabStartData};
+use smithay::input::pointer::{ButtonEvent, Focus, GrabStartData, MotionEvent};
 use smithay::reexports::wayland_protocols::xdg::shell::client::xdg_toplevel::XdgToplevel;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Point, SERIAL_COUNTER};
@@ -303,4 +303,126 @@ fn only_dialogs_of_the_operated_window_may_take_focus() {
     f.niri_state()
         .agent_start_takeover(taken_over.wl_surface().clone());
     assert!(!f.niri_state().agent_opened(&dialog));
+}
+
+/// Puts the user's pointer on the agent window and returns its server-side surface.
+fn point_user_pointer_at(f: &mut Fixture, surface: &WlSurface) -> WlSurface {
+    f.niri_state().niri.pointer_contents.surface = Some((surface.clone(), Point::from((10., 10.))));
+    let pointer = f.niri_state().niri.seat.get_pointer().unwrap();
+    pointer.motion(
+        f.niri_state(),
+        Some((surface.clone(), Point::from((0., 0.)))),
+        &MotionEvent {
+            location: Point::from((10., 10.)),
+            serial: SERIAL_COUNTER.next_serial(),
+            time: InputTime::now(),
+        },
+    );
+    pointer.frame(f.niri_state());
+    surface.clone()
+}
+
+#[test]
+fn mouse_press_and_drag_reach_agent_takeover() {
+    let mut f = Fixture::new();
+    f.add_output(1, (1920, 1080));
+
+    let id = f.add_agent_client();
+    map_agent_window(&mut f, id);
+    f.client(id).bind_pointer();
+    f.double_roundtrip(id);
+    let surface = server_surface(&mut f);
+    let surface = point_user_pointer_at(&mut f, &surface);
+
+    // on_pointer_button() presses before it forwards to the agent seat; Smithay then installs
+    // its implicit click grab, which must not hide the press from takeover.
+    let pointer = f.niri_state().niri.seat.get_pointer().unwrap();
+    pointer.button(
+        f.niri_state(),
+        &ButtonEvent {
+            serial: SERIAL_COUNTER.next_serial(),
+            time: InputTime::now(),
+            button: 0x110,
+            state: ButtonState::Pressed,
+        },
+    );
+    pointer.frame(f.niri_state());
+    assert!(
+        pointer.is_grabbed(),
+        "a plain press installs the implicit click grab"
+    );
+
+    f.niri_state()
+        .agent_user_button(0x110, ButtonState::Pressed, InputTime::now());
+    assert!(
+        f.niri_state().agent_check_takeover().is_err(),
+        "a press on an agent window must take it over"
+    );
+
+    // Dragging with the button held still drives the agent pointer.
+    let location = Point::from((12., 12.));
+    let event = MotionEvent {
+        location,
+        serial: SERIAL_COUNTER.next_serial(),
+        time: InputTime::now(),
+    };
+    pointer.motion(
+        f.niri_state(),
+        Some((surface.clone(), Point::from((0., 0.)))),
+        &event,
+    );
+    pointer.frame(f.niri_state());
+    f.niri_state().agent_user_motion(
+        Some((surface, Point::from((0., 0.)))),
+        location,
+        InputTime::now(),
+    );
+    assert!(
+        f.niri_state().agent_user_drives_pointer(),
+        "dragging on a taken-over window must drive the agent pointer"
+    );
+}
+
+#[test]
+fn delayed_click_replies_when_the_window_closed_first() {
+    let mut f = Fixture::new();
+    f.add_output(1, (1920, 1080));
+
+    let id = f.add_agent_client();
+    let client_surface = map_agent_window(&mut f, id);
+    f.client(id).bind_pointer();
+    f.double_roundtrip(id);
+    let window_id = last_window_id(&mut f);
+
+    // The click is delayed after the pointer enters; close the window before it lands.
+    let (tx, rx) = async_channel::bounded(1);
+    f.niri_state().agent_action(
+        AgentAction::Click {
+            id: window_id,
+            x: 10.,
+            y: 10.,
+            button: AgentButton::Left,
+            count: 1,
+        },
+        tx,
+    );
+    {
+        let window = f.client(id).window(&client_surface);
+        window.xdg_toplevel.destroy();
+        window.surface.destroy();
+    }
+    f.double_roundtrip(id);
+
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        f.dispatch_server(Duration::from_millis(20));
+        if let Ok(reply) = rx.try_recv() {
+            assert!(
+                matches!(&reply, Err(err) if err.contains("closed")),
+                "{reply:?}"
+            );
+            return;
+        }
+        assert!(Instant::now() < deadline, "no reply from the delayed click");
+    }
 }

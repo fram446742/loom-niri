@@ -93,6 +93,11 @@ impl AgentCursor {
         idle >= IDLE && idle < IDLE + FADE
     }
 
+    /// Time until the cursor starts fading out; zero once it fades.
+    pub fn time_until_fade(&self) -> Duration {
+        IDLE.saturating_sub(self.active_at.elapsed())
+    }
+
     pub fn render<R: NiriRenderer>(
         &self,
         renderer: &mut R,

@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use smithay::backend::input::{ButtonState, InputTime, KeyState};
 use smithay::input::Seat;
 use smithay::input::keyboard::{FilterResult, Keycode, Keysym};
-use smithay::input::pointer::{AxisFrame, ButtonEvent, MotionEvent};
+use smithay::input::pointer::{AxisFrame, ButtonEvent, MotionEvent, PointerGrab as _};
 use smithay::reexports::wayland_server::Resource as _;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{IsAlive, Logical, Point, SERIAL_COUNTER};
@@ -74,6 +74,31 @@ struct Mirror {
     /// Seat that holds the mirror; it passes on the other seat's selection.
     on: Side,
     ty: SelectionTarget,
+}
+
+/// Whether something other than takeover forwarding owns the user's pointer.
+///
+/// Smithay installs its implicit click grab on every press. A press on an agent window must still
+/// reach takeover, so that grab doesn't count; a press that began on a user window, or any real
+/// compositor grab (move, resize, pickers, DnD), does.
+fn compositor_owns_pointer(state: &State) -> bool {
+    use crate::input::click_grab::ClickGrab;
+
+    let pointer = state.niri.seat.get_pointer().unwrap();
+    pointer
+        .with_grab(|_, grab| {
+            let grab = grab.as_any();
+            match grab.downcast_ref::<ClickGrab<State>>() {
+                Some(click) => {
+                    let focus = &click.start_data().focus;
+                    !focus
+                        .as_ref()
+                        .is_some_and(|(surface, _)| is_agent_surface(surface))
+                }
+                None => true,
+            }
+        })
+        .unwrap_or(false)
 }
 
 impl State {
@@ -207,6 +232,7 @@ impl State {
             return;
         }
         debug!("the user handed an agent window back");
+        agent.takeover.pointer = false;
 
         let seat = agent.seat.clone();
         let keys = std::mem::take(&mut agent.takeover.keys);
@@ -351,8 +377,9 @@ impl State {
             return;
         };
         // A compositor grab (move, resize, a picker, DnD) owns this pointer; its motion is not
-        // the user pointing at the app.
-        if self.niri.seat.get_pointer().unwrap().is_grabbed() {
+        // the user pointing at the app. The implicit click grab of a press on the app doesn't
+        // count, so that dragging and pressing keep reaching it.
+        if compositor_owns_pointer(self) {
             return;
         }
         let takeover = &agent.takeover;
@@ -401,8 +428,9 @@ impl State {
             return;
         }
         // A button press that started or happens under a compositor grab (Mod+LMB move, resize,
-        // pickers) belongs to the compositor, not to the app.
-        if self.niri.seat.get_pointer().unwrap().is_grabbed() {
+        // pickers) belongs to the compositor, not to the app. The implicit click grab from this
+        // very press is not one of them.
+        if compositor_owns_pointer(self) {
             return;
         }
 
@@ -451,13 +479,35 @@ impl State {
 
     /// Passes the user's scrolling on to the agent app under the pointer.
     pub fn agent_user_axis(&mut self, frame: AxisFrame) {
-        if !self.agent_user_drives_pointer() {
+        let Some(agent) = &self.niri.agent else {
             return;
-        }
+        };
         // A compositor grab owns the pointer, including its scroll.
-        if self.niri.seat.get_pointer().unwrap().is_grabbed() {
+        if compositor_owns_pointer(self) {
             return;
         }
+
+        // Scroll goes to the app the user points at, even after a keyboard-started takeover
+        // (where no motion has set `pointer` yet), unless the agent is busy elsewhere.
+        let target = self
+            .niri
+            .pointer_contents
+            .surface
+            .as_ref()
+            .and_then(|(surface, _)| self.agent_user_target(surface));
+        let takeover = &agent.takeover;
+        let idle = takeover
+            .last_action
+            .is_none_or(|at| at.elapsed() >= HOVER_AFTER);
+        let forward = match (&takeover.window, &target) {
+            (Some(window), Some(target)) => window == target || takeover.pointer,
+            (None, Some(_)) => takeover.pointer || idle,
+            (_, None) => takeover.pointer,
+        };
+        if !forward {
+            return;
+        }
+
         let seat = self.agent_seat();
         let pointer = seat.get_pointer().unwrap();
         pointer.axis(self, frame);

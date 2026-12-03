@@ -210,7 +210,10 @@ impl State {
 
         if watch.ping_sent.is_none() {
             match watch.shell.send_ping(SERIAL_COUNTER.next_serial()) {
-                Ok(()) | Err(PingError::PingAlreadyPending(_)) => watch.ping_sent = Some(now),
+                Ok(()) => watch.ping_sent = Some(now),
+                // Another watch for this client already has a ping out. Its pong answers that
+                // ping, not ours, so don't claim it; try again once it is answered.
+                Err(PingError::PingAlreadyPending(_)) => (),
                 // Nothing to wait for.
                 Err(PingError::DeadSurface) => watch.answered = Some(now),
             }

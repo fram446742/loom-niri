@@ -1,0 +1,5 @@
+[build]
+# The root workspace and every excluded tool workspace share one target dir, so identical
+# dependencies are compiled once. Cargo locks the dir, so parallel app builds serialize instead
+# of rebuilding the same crates into per-app targets.
+target-dir = "target"

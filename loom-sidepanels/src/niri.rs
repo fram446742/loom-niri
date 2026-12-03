@@ -13,13 +13,11 @@ use serde_json::{Value, json};
 
 use crate::system::{read_reply, write_request};
 
-/// niri's IPC socket from the environment, falling back to the runtime dir.
+/// niri's IPC socket, using the shared discovery helper: `NIRI_SOCKET` /
+/// `LOOM_NIRI_SOCKET`, then the runtime dir, preferring the `WAYLAND_DISPLAY`
+/// socket and accepting both Loom and upstream niri socket names.
 pub fn socket_path() -> Option<PathBuf> {
-    std::env::var_os("NIRI_SOCKET")
-        .map(PathBuf::from)
-        .or_else(|| {
-            std::env::var_os("XDG_RUNTIME_DIR").map(|dir| PathBuf::from(dir).join("niri.sock"))
-        })
+    loom_state::default_socket_path()
 }
 
 /// Sends one request to the default socket.

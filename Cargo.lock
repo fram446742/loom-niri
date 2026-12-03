@@ -2278,6 +2278,7 @@ dependencies = [
  "libc",
  "libdisplay-info",
  "log",
+ "loom-state",
  "niri-config",
  "niri-ipc",
  "ordered-float",

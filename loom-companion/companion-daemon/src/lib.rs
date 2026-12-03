@@ -94,6 +94,10 @@ pub struct Runtime {
     pub parking: companion_parking::Parking,
     pub adapters: companion_adapters::Adapters,
     pub bus: EventBus,
+    /// The same swallow tracker registered as the `swallow` context; the niri
+    /// tracker must consume events through this instance so live config edits
+    /// are honoured.
+    pub swallow: companion_niri::Swallow,
     pub history: Arc<companion_history::History>,
     pub marks: companion_niri::Marks,
     pub rules: Arc<companion_rules::Rules>,
@@ -195,10 +199,11 @@ pub fn build_runtime(
     registry.register(companion_niri::Nsticky::new(stage, scratchpad, windows));
     registry.register(companion_niri::Compositor::from_env());
     registry.register(rules.clone());
-    registry.register(companion_niri::Swallow::from_state_dir(
+    let swallow = companion_niri::Swallow::from_state_dir(
         parking.clone(),
         companion_niri::Compositor::from_env(),
-    )?);
+    )?;
+    registry.register(swallow.clone());
     registry.register(companion_idle::Idle::with_activity(
         companion_idle::state_path(),
         activity,
@@ -220,6 +225,7 @@ pub fn build_runtime(
         parking,
         adapters,
         bus,
+        swallow,
         history,
         marks,
         rules,

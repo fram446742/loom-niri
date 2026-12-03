@@ -17,6 +17,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub mod process;
+
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Name of the daemon socket protocol. Clients can compare this and
@@ -791,6 +793,17 @@ impl Registry {
     }
 
     fn call(&self, namespace: &str, action: &str, params: &Value) -> ContextResult {
+        // `dry_run` is a safety promise, not an advisory field: refuse it for
+        // actions that would execute anyway instead of silently ignoring it.
+        if params.get("dry_run").and_then(Value::as_bool) == Some(true)
+            && !supports_dry_run(namespace, action)
+        {
+            return Err(format!(
+                "`dry_run` is not supported by `{namespace}.{action}`; \
+                 it only applies to automation.run, rules.run, idle.tick, \
+                 rotate.tick, rotate.set and adapter tests"
+            ));
+        }
         // Automation sequences dispatch other actions through the same registry,
         // so `automation.run` is the one cross-context builtin.
         if namespace == "automation" && action == "run" {
@@ -912,6 +925,22 @@ impl Registry {
         }
         Ok(results)
     }
+}
+
+fn supports_dry_run(namespace: &str, action: &str) -> bool {
+    matches!(
+        (namespace, action),
+        ("automation", "run")
+            | ("rules", "run")
+            | ("idle", "tick")
+            | ("rotate", "tick")
+            | ("rotate", "set")
+            | ("adapters", "test")
+            | ("session", "test")
+            | ("monitor", "test")
+            | ("audio", "test")
+            | ("wallpaper", "test")
+    )
 }
 
 fn error_code(message: &str) -> &'static str {
@@ -1228,6 +1257,39 @@ mod tests {
         }) {
             Response::Error { code, .. } => {
                 assert_eq!(code.as_deref(), Some("unknown_action"));
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn dry_run_is_refused_for_actions_that_would_execute_anyway() {
+        let mut registry = Registry::new();
+        registry.register(Echo);
+
+        match registry.handle(Request::Call {
+            namespace: "echo".into(),
+            action: "say".into(),
+            params: serde_json::json!({ "text": "hi", "dry_run": true }),
+            id: Some(1),
+        }) {
+            Response::Error { message, id, .. } => {
+                assert!(message.contains("not supported"), "{message}");
+                assert_eq!(id, Some(1));
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+
+        // Supported actions keep receiving the flag.
+        let response = registry.handle(Request::Call {
+            namespace: "automation".into(),
+            action: "run".into(),
+            params: serde_json::json!({ "name": "missing", "dry_run": true }),
+            id: None,
+        });
+        match response {
+            Response::Error { message, .. } => {
+                assert!(!message.contains("not supported"), "{message}");
             }
             other => panic!("unexpected: {other:?}"),
         }

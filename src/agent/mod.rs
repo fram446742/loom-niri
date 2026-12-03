@@ -235,12 +235,16 @@ pub fn hides_agent_seat(stream: &UnixStream, config: &Config) -> bool {
         return false;
     };
 
-    let hide =
-        HIDE_SEAT_FROM.contains(&name.as_str()) || config.agent.hide_seat_from.contains(&name);
+    let hide = hides_agent_seat_name(&name, config);
     if hide {
         debug!("hiding the agent seat from {name}");
     }
     hide
+}
+
+/// Whether a client executable must not see the agent seat.
+fn hides_agent_seat_name(name: &str, config: &Config) -> bool {
+    HIDE_SEAT_FROM.contains(&name) || config.agent.hide_seat_from.iter().any(|n| n == name)
 }
 
 /// The agent launch a process came from, by its environment.
@@ -1265,6 +1269,18 @@ fn parse_keys(keys: &str) -> Result<Vec<Keysym>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hides_agent_seat_builtin_and_configured_names() {
+        let mut config = Config::default();
+        assert!(hides_agent_seat_name("xwayland-satellite", &config));
+        assert!(hides_agent_seat_name("fcitx5", &config));
+        assert!(!hides_agent_seat_name("zen", &config));
+
+        config.agent.hide_seat_from.push("zen".to_owned());
+        assert!(hides_agent_seat_name("zen", &config));
+        assert!(!hides_agent_seat_name("foot", &config));
+    }
 
     #[test]
     fn parse_key_combinations() {

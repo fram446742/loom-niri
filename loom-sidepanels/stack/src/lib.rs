@@ -1,6 +1,7 @@
 pub mod commands;
 pub mod config;
 pub mod niri;
+pub mod spacer;
 pub mod state;
 pub mod struts;
 pub mod window_rules;

@@ -2,12 +2,13 @@
 #
 # The tool supports two independent panels: a left panel and a right panel.
 # Each one has its own width, margins, peek behavior, and window rules.
-# Disable either by setting `enabled = false` in its section.
+# Disable either by setting `enabled = false` in its section. The top-level
+# `enabled` switch turns both panels off without losing the daemon.
+enabled = true
 
 # Vertical space niri's working area excludes from the output — typically
-# layer-shell bars (waybar, etc.) plus any user-configured struts in your
-# niri config. loom-sidepanels-stack can't detect these dynamically, so set them
-# manually here. Defaults to 0 / 0 if omitted.
+# layer-shell bars (waybar, etc.). loom-sidepanels-stack can't detect these
+# dynamically, so set them manually here. Defaults to 0 / 0 if omitted.
 # [bars]
 # top = 30
 # bottom = 0
@@ -35,12 +36,11 @@ peek = 10
 focus_peek = 50
 # Whether the panel follows you when you switch workspaces.
 sticky = false
-# Optional managed-strut base value, in pixels. When set, loom-sidepanels-stack
-# keeps `layout.struts.left` in your `niri/config.kdl` in sync with this
-# panel's occupancy (empty panel → `strut`; non-empty → `strut + width`).
-# Omit to leave struts on this side untouched. Negative values are
-# allowed (niri permits them — they extend the working area past the
-# edge). Comment out to disable managed struts on this side.
+# Optional reserved-width base, in pixels. When set, loom-sidepanels-stack
+# reserves this edge with a transparent layer-shell spacer (empty panel →
+# `strut`; non-empty → `strut + width`; hidden → the peek). The zone dies
+# with the daemon, so a crash cannot leave a stale gutter. Comment out (or
+# set 0) for overlay mode on this side.
 # strut = 20
 
 [left.margins]

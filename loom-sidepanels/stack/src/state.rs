@@ -102,7 +102,10 @@ pub fn save_state(state: &AppState, base_dir: &Path) -> Result<()> {
     let mut path = base_dir.to_path_buf();
     path.push("state.json");
     let content = serde_json::to_string_pretty(state)?;
-    fs::write(path, content)?;
+    // Atomic replace: SIGTERM/SIGKILL must not leave a truncated state file.
+    let tmp = base_dir.join("state.json.tmp");
+    fs::write(&tmp, content)?;
+    fs::rename(tmp, path)?;
     Ok(())
 }
 

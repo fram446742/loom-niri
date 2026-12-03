@@ -74,11 +74,11 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     {
         let app = app.clone();
         status_group.add(&widgets::button_row(
-            "Reload daemon (SIGHUP)",
-            "Ask a running loom-sidepanels to reload its config and session state.",
+            "Reload daemons (SIGHUP)",
+            "Signal the running bar and stack by exact PID; each component is reported separately.",
             "Reload",
             false,
-            move || match integrations::sidepanels_reload() {
+            move || match integrations::sidepanels_reload(app.runner.as_ref()) {
                 Ok(text) => app.toast(text),
                 Err(err) => app.report("Reload failed", &err.to_string()),
             },
@@ -113,6 +113,106 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         ));
     }
     page.add(&status_group);
+
+    // Enable/reserve switches for both components. Each edit is written to the
+    // owning config and only that daemon is signalled (by exact PID).
+    let stack_path = integrations::stack_config_path();
+    let toggles_group = widgets::group(
+        "Enable and reserve",
+        Some(
+            "Disabling a component releases its reserved space but keeps the process alive. \
+             Reserve keeps tiled windows clear; overlay lets them slide underneath.",
+        ),
+    );
+    match integrations::read_sidepanels_toggles(&path, &stack_path) {
+        Ok(toggles) => {
+            {
+                let app = app.clone();
+                let path = path.clone();
+                toggles_group.add(&switch_row(
+                    "Bar enabled",
+                    "Destroy the bar's layer surfaces (releases its exclusive zone) without exiting.",
+                    toggles.bar_enabled,
+                    move |enabled| {
+                        if let Err(err) = integrations::set_bar_enabled(&path, enabled) {
+                            app.report("Cannot update bar config", &err.to_string());
+                            return;
+                        }
+                        match integrations::reload_bar(app.runner.as_ref()) {
+                            Ok(text) => app.toast(text),
+                            Err(err) => app.report("Bar reload failed", &err.to_string()),
+                        }
+                    },
+                ));
+            }
+            {
+                let app = app.clone();
+                let path = path.clone();
+                toggles_group.add(&switch_row(
+                    "Bar reserve space",
+                    "Off = overlay (`floating: true`): tiled windows may use the bar's width.",
+                    toggles.bar_reserve,
+                    move |reserve| {
+                        if let Err(err) = integrations::set_bar_reserve(&path, reserve) {
+                            app.report("Cannot update bar config", &err.to_string());
+                            return;
+                        }
+                        match integrations::reload_bar(app.runner.as_ref()) {
+                            Ok(text) => app.toast(text),
+                            Err(err) => app.report("Bar reload failed", &err.to_string()),
+                        }
+                    },
+                ));
+            }
+            {
+                let app = app.clone();
+                let stack = stack_path.clone();
+                toggles_group.add(&switch_row(
+                    "Stack enabled",
+                    "Stop managing floating panel windows and release the reserved edges.",
+                    toggles.stack_enabled,
+                    move |enabled| {
+                        if let Err(err) = integrations::set_stack_enabled(&stack, enabled) {
+                            app.report("Cannot update stack config", &err.to_string());
+                            return;
+                        }
+                        match integrations::reload_stack(app.runner.as_ref()) {
+                            Ok(text) => app.toast(text),
+                            Err(err) => app.report("Stack reload failed", &err.to_string()),
+                        }
+                    },
+                ));
+            }
+            {
+                let app = app.clone();
+                let stack = stack_path.clone();
+                toggles_group.add(&switch_row(
+                    "Stack reserve space",
+                    "On = set a `strut` base (layer-shell spacer); off = overlay, no reservation.",
+                    toggles.stack_reserve,
+                    move |reserve| {
+                        if let Err(err) = integrations::set_stack_reserve(&stack, reserve) {
+                            app.report("Cannot update stack config", &err.to_string());
+                            return;
+                        }
+                        match integrations::reload_stack(app.runner.as_ref()) {
+                            Ok(text) => app.toast(text),
+                            Err(err) => app.report("Stack reload failed", &err.to_string()),
+                        }
+                    },
+                ));
+            }
+            toggles_group.add(&widgets::info_row(
+                "Stack config path",
+                &stack_path.display().to_string(),
+            ));
+        }
+        Err(err) => toggles_group.add(&widgets::info_row(
+            "Toggle state unavailable",
+            &err.to_string(),
+        )),
+    }
+    page.add(&toggles_group);
     page.add(&app.json_editor(
         &path,
         "Config JSON",
@@ -199,9 +299,11 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                         state_path.display()
                     ),
                     "Clear profile",
-                    move || match integrations::clear_sidepanels_profile() {
-                        Ok(text) => app.toast(text),
-                        Err(err) => app.report("Clear profile failed", &err.to_string()),
+                    move || {
+                        match integrations::clear_sidepanels_profile(app.runner.as_ref()) {
+                            Ok(text) => app.toast(text),
+                            Err(err) => app.report("Clear profile failed", &err.to_string()),
+                        }
                     },
                 );
             },
@@ -250,4 +352,20 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     page.add(&panels_group);
 
     page.upcast()
+}
+
+/// A row with a suffix switch and a change callback.
+fn switch_row<F>(title: &str, subtitle: &str, active: bool, on_change: F) -> adw::ActionRow
+where
+    F: Fn(bool) + 'static,
+{
+    let row = widgets::info_row(title, subtitle);
+    let switch = gtk::Switch::new();
+    switch.set_active(active);
+    switch.set_valign(gtk::Align::Center);
+    switch.connect_notify_local(Some("active"), move |switch, _| {
+        on_change(switch.is_active());
+    });
+    row.add_suffix(&switch);
+    row
 }

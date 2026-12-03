@@ -72,6 +72,13 @@ fn main() -> Result<()> {
         return config::init_config();
     }
 
+    // Install the signal mask before migration/config/connect so SIGHUP can
+    // never terminate the daemon during startup; `listen` calls it again
+    // (idempotent).
+    if matches!(&cli.command, Commands::Listen) {
+        commands::install_signal_handlers()?;
+    }
+
     let cache_dir = get_default_cache_dir()?;
     let mut lock_path = cache_dir.clone();
     lock_path.push("instance.lock");
@@ -86,7 +93,22 @@ fn main() -> Result<()> {
     } else {
         load_state(&cache_dir)?
     };
-    let socket = connect()?;
+    let mut socket = connect()?;
+
+    // One-shot cleanup of struts older releases wrote into niri's config.
+    // Errors are reported, never fatal: the spacers replace them either way.
+    if let Err(err) =
+        loom_sidepanels_stack::struts::migrate_legacy_struts(&config, &cache_dir, &mut socket)
+    {
+        eprintln!("loom-sidepanels-stack: legacy strut migration failed: {err:#}");
+    }
+
+    if !config.enabled && !matches!(&cli.command, Commands::Listen | Commands::Init) {
+        anyhow::bail!(
+            "loom-sidepanels-stack is disabled (`enabled = false` in config.toml); \
+             set `enabled = true` to manage panels again"
+        );
+    }
 
     let mut ctx = Ctx {
         state,

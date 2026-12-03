@@ -1,9 +1,9 @@
-//! Manages the `layout { struts { left N right N } }` block in the user's niri
-//! `config.kdl` so that the niri tape's reserved width tracks the sidepanels'
-//! occupancy. The pure KDL manipulation (`update_struts_in_kdl`) is below;
-//! `sync_struts_to_niri_config` is the daemon-side wrapper that reads the
-//! file, computes desired values from current panel state, writes if the
-//! result differs, and asks niri to reload its config.
+//! Reservation values for the panel edges.
+//!
+//! The values are applied through transparent layer-shell spacers owned by the
+//! `listen` daemon (`crate::spacer`), so they die with the client and never
+//! touch the user's niri config. The KDL editor below survives only for the
+//! one-time migration that zeroes struts written by older releases.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -12,13 +12,12 @@ use anyhow::{Context, Result};
 use kdl::{KdlDocument, KdlDocumentFormat, KdlEntry};
 use niri_ipc::Action;
 
-use crate::Ctx;
 use crate::config::{Panel, Side};
 use crate::niri::NiriClient;
 
-/// Suffix used for the one-time backup of the user's niri config the first
-/// time we touch it.
-const BACKUP_SUFFIX: &str = ".loom-sidepanels-stack.bak";
+/// Marker in the stack cache dir recording that old managed KDL struts were
+/// cleaned up. Migration runs at most once per user.
+const MIGRATION_MARKER: &str = "struts-migrated-v1";
 
 /// Apply strut updates to a niri KDL config string and return the new string.
 ///
@@ -327,24 +326,6 @@ fn config_with_struts(root: &Path) -> Option<PathBuf> {
     visit(root, 0, &mut layout_fallback).or(layout_fallback)
 }
 
-/// Make a single one-time backup of `path` at `path + BACKUP_SUFFIX` if no
-/// backup exists yet. Idempotent — subsequent calls are no-ops, so we never
-/// overwrite the user's untouched original.
-pub fn backup_if_first_time(path: &Path) -> Result<()> {
-    let mut backup = path.as_os_str().to_owned();
-    backup.push(BACKUP_SUFFIX);
-    let backup = PathBuf::from(backup);
-    if backup.exists() {
-        return Ok(());
-    }
-    if !path.exists() {
-        // Nothing to back up; the caller is creating the config from scratch.
-        return Ok(());
-    }
-    fs::copy(path, &backup).with_context(|| format!("failed to back up {path:?} to {backup:?}"))?;
-    Ok(())
-}
-
 /// Write `content` to `path` atomically: write to a sibling temp file then
 /// rename over the destination. Avoids leaving a half-written niri config if
 /// the process is killed mid-write.
@@ -362,13 +343,14 @@ pub fn atomic_write(path: &Path, content: &str) -> Result<()> {
     Ok(())
 }
 
-/// Compute the desired strut values for each managed side.
+/// Compute the desired reserved-width values for each managed side.
 ///
 /// `visible` counts the panel windows laid out on the *current* workspace, so
 /// a non-sticky panel releases its reserved space when you switch away from
 /// it instead of leaving a dead gutter on every workspace.
 ///
-/// - Side with `panel.strut == None` → not managed, no entry in result.
+/// - Master switch off or side with `panel.enabled == false` → not managed.
+/// - Side with `panel.strut == None` → overlay, no entry in result.
 /// - Hidden side → the peeking sliver only (`base` or `peek`, whichever is wider), so the tape can
 ///   expand without running under the peek.
 /// - Side with no visible windows → `panel.strut`.
@@ -378,9 +360,15 @@ pub(crate) fn desired_struts(
     visible: [usize; 2],
     hidden: [bool; 2],
 ) -> Vec<(Side, i32)> {
+    if !config.enabled {
+        return Vec::new();
+    }
     let mut out = Vec::new();
     for side in Side::ALL {
         let panel: &Panel = config.panel(side);
+        if !panel.enabled {
+            continue;
+        }
         let Some(base) = panel.strut else { continue };
         let index = side as usize;
         let value = if hidden[index] {
@@ -393,68 +381,66 @@ pub(crate) fn desired_struts(
         } else {
             base + panel.width
         };
-        out.push((side, value));
+        // A layer-shell zone cannot be negative; such a value used to extend
+        // the working area past the edge, which has no layer-shell equivalent.
+        if value > 0 {
+            out.push((side, value));
+        }
     }
     out
 }
 
-/// Read the user's niri config, compute the desired strut block from
-/// current panel state, write it back if different, and ask niri to
-/// reload. No-op when no side has `strut` configured (the user hasn't
-/// opted in to managed struts at all).
+/// Zero the left/right struts older releases wrote into the user's niri
+/// config, once. Only sides the stack manages (`strut` set) are touched;
+/// top/bottom and hand-written struts are preserved.
 ///
-/// Best-effort throughout: locate / read / write / reload errors are
-/// surfaced via `Result` but the daemon's caller can choose to log and
-/// continue rather than abort the whole reorder.
-/// Returns `true` when the niri config was rewritten, so the caller can drop
-/// stale layout baselines: niri stores floating positions as fractions of the
-/// working area, so a strut change rescales every floating window and would
-/// otherwise look like user drift.
-pub fn sync_struts_to_niri_config<C: NiriClient>(
-    ctx: &mut Ctx<C>,
-    visible: [usize; 2],
-    hidden: [bool; 2],
+/// Returns whether the config file was rewritten.
+pub fn migrate_legacy_struts<C: NiriClient>(
+    config: &crate::config::Config,
+    cache_dir: &Path,
+    socket: &mut C,
 ) -> Result<bool> {
-    let updates = desired_struts(&ctx.config, visible, hidden);
-    if updates.is_empty() {
-        return Ok(false); // No side opted in.
-    }
-
     let path = locate_niri_config()?;
-    let current = if path.exists() {
-        fs::read_to_string(&path)
-            .with_context(|| format!("failed to read niri config at {path:?}"))?
-    } else {
-        String::new()
-    };
+    migrate_legacy_struts_at(config, cache_dir, &path, socket)
+}
 
-    let new_content = update_struts_in_kdl(&current, &updates)?;
-    if new_content == current {
-        return Ok(false); // Already correct; no write, no reload.
+pub(crate) fn migrate_legacy_struts_at<C: NiriClient>(
+    config: &crate::config::Config,
+    cache_dir: &Path,
+    path: &Path,
+    socket: &mut C,
+) -> Result<bool> {
+    let marker = cache_dir.join(MIGRATION_MARKER);
+    if marker.exists() {
+        return Ok(false);
     }
 
-    backup_if_first_time(&path)?;
-    // If the config didn't exist before (fresh install), make sure the
-    // parent directory does.
-    if let Some(parent) = path.parent()
-        && !parent.exists()
-    {
-        fs::create_dir_all(parent)
-            .with_context(|| format!("failed to create niri config dir {parent:?}"))?;
+    let updates: Vec<(Side, i32)> = Side::ALL
+        .iter()
+        .filter(|side| config.panel(**side).strut.is_some())
+        .map(|side| (*side, 0))
+        .collect();
+    let mut wrote = false;
+    if !updates.is_empty() && path.exists() {
+        let current = fs::read_to_string(path)
+            .with_context(|| format!("failed to read niri config at {path:?}"))?;
+        // Only touch an existing multi-line `struts { ... }` block: never
+        // scaffold a node, reflow the document, or reload niri for a no-op.
+        if let Some(new_content) = update_existing_struts_block(&current, &updates)
+            && new_content != current
+        {
+            atomic_write(path, &new_content)?;
+            wrote = true;
+        }
     }
-    atomic_write(&path, &new_content)?;
 
-    // Ask niri to reload the file we just wrote. Errors here mean niri's
-    // socket rejected the action — log and continue rather than failing
-    // the user's command. (Most likely cause: niri isn't running, in which
-    // case the next start will pick up the updated config anyway.)
-    if let Err(e) = ctx
-        .socket
-        .send_action(Action::LoadConfigFile { path: None })
-    {
+    if wrote && let Err(e) = socket.send_action(Action::LoadConfigFile { path: None }) {
         eprintln!("loom-sidepanels-stack: failed to ask niri to reload config: {e}");
     }
-    Ok(true)
+
+    // Written last so an interrupted migration simply runs again next time.
+    fs::write(&marker, b"").with_context(|| format!("failed to write {marker:?}"))?;
+    Ok(wrote)
 }
 
 #[cfg(test)]
@@ -848,37 +834,110 @@ binds {
     }
 
     #[test]
-    fn test_backup_first_time_creates_bak_file() {
-        // Given: an existing niri config file with no backup yet.
+    fn migration_zeroes_only_managed_legacy_struts_once() {
+        // Given: the shape an older release left behind, with the right side
+        // managed and a hand-written left strut.
         let dir = tempdir().unwrap();
         let cfg = dir.path().join("config.kdl");
-        fs::write(&cfg, "original content").unwrap();
+        let cache = dir.path().join("cache");
+        fs::create_dir_all(&cache).unwrap();
+        fs::write(
+            &cfg,
+            "layout {\n    struts {\n        left 5\n        right 10\n        top 30\n    }\n}\n",
+        )
+        .unwrap();
+        let config = Config {
+            right: Panel {
+                enabled: true,
+                strut: Some(10),
+                ..Panel::default()
+            },
+            ..Config::default()
+        };
+        let mut socket = crate::test_utils::MockNiri::default();
 
-        // When: we run the first-time backup.
-        backup_if_first_time(&cfg).unwrap();
+        // When: the one-time migration runs.
+        assert!(migrate_legacy_struts_at(&config, &cache, &cfg, &mut socket).unwrap());
 
-        // Then: the .loom-sidepanels-stack.bak sibling exists with the original content.
-        let bak = dir.path().join("config.kdl.loom-sidepanels-stack.bak");
-        assert!(bak.exists());
-        assert_eq!(fs::read_to_string(&bak).unwrap(), "original content");
+        // Then: right is zeroed, the user's left/top survive, and niri was
+        // asked to reload.
+        let text = fs::read_to_string(&cfg).unwrap();
+        assert!(text.contains("right 0"));
+        assert!(text.contains("left 5"));
+        assert!(text.contains("top 30"));
+        assert_eq!(socket.sent_actions.len(), 1);
+        assert!(cache.join(MIGRATION_MARKER).exists());
+
+        // A later user edit is never fought: the marker stops migration.
+        fs::write(&cfg, text.replace("right 0", "right 7")).unwrap();
+        assert!(!migrate_legacy_struts_at(&config, &cache, &cfg, &mut socket).unwrap());
+        assert!(fs::read_to_string(&cfg).unwrap().contains("right 7"));
     }
 
     #[test]
-    fn test_backup_does_not_overwrite_existing_bak() {
-        // Given: a config that has already been edited (current content
-        // differs from the existing .bak).
+    fn migration_leaves_unmanaged_sides_alone() {
         let dir = tempdir().unwrap();
         let cfg = dir.path().join("config.kdl");
-        let bak = dir.path().join("config.kdl.loom-sidepanels-stack.bak");
-        fs::write(&bak, "pristine original").unwrap();
-        fs::write(&cfg, "now-edited content").unwrap();
+        let cache = dir.path().join("cache");
+        fs::create_dir_all(&cache).unwrap();
+        let original = "layout {\n    struts {\n        left 40\n        right 40\n    }\n}\n";
+        fs::write(&cfg, original).unwrap();
+        let config = Config::default(); // no strut configured anywhere
+        let mut socket = crate::test_utils::MockNiri::default();
 
-        // When: backup_if_first_time runs again.
-        backup_if_first_time(&cfg).unwrap();
+        assert!(!migrate_legacy_struts_at(&config, &cache, &cfg, &mut socket).unwrap());
+        assert_eq!(fs::read_to_string(&cfg).unwrap(), original);
+        assert!(cache.join(MIGRATION_MARKER).exists());
+        assert!(socket.sent_actions.is_empty());
+    }
 
-        // Then: the .bak still holds the pristine version — we must never
-        // clobber the one snapshot of the user's untouched config.
-        assert_eq!(fs::read_to_string(&bak).unwrap(), "pristine original");
+    #[test]
+    fn migration_does_not_scaffold_a_config_without_struts() {
+        let dir = tempdir().unwrap();
+        let cfg = dir.path().join("config.kdl");
+        let cache = dir.path().join("cache");
+        fs::create_dir_all(&cache).unwrap();
+        let original = "layout {\n    gaps 16 // keep me\n    background-color \"transparent\" // trailing\n}\n";
+        fs::write(&cfg, original).unwrap();
+        let config = Config {
+            right: Panel {
+                enabled: true,
+                strut: Some(10),
+                ..Panel::default()
+            },
+            ..Config::default()
+        };
+        let mut socket = crate::test_utils::MockNiri::default();
+
+        // No `struts` block exists, so migration must not create one, reflow
+        // the document, or reload niri.
+        assert!(!migrate_legacy_struts_at(&config, &cache, &cfg, &mut socket).unwrap());
+        assert_eq!(fs::read_to_string(&cfg).unwrap(), original);
+        assert!(socket.sent_actions.is_empty());
+        assert!(cache.join(MIGRATION_MARKER).exists());
+    }
+
+    #[test]
+    fn migration_is_a_no_op_when_the_managed_strut_is_already_zero() {
+        let dir = tempdir().unwrap();
+        let cfg = dir.path().join("config.kdl");
+        let cache = dir.path().join("cache");
+        fs::create_dir_all(&cache).unwrap();
+        let original = "layout {\n    struts {\n        right 0 // already clean\n    }\n}\n";
+        fs::write(&cfg, original).unwrap();
+        let config = Config {
+            right: Panel {
+                enabled: true,
+                strut: Some(10),
+                ..Panel::default()
+            },
+            ..Config::default()
+        };
+        let mut socket = crate::test_utils::MockNiri::default();
+
+        assert!(!migrate_legacy_struts_at(&config, &cache, &cfg, &mut socket).unwrap());
+        assert_eq!(fs::read_to_string(&cfg).unwrap(), original);
+        assert!(socket.sent_actions.is_empty());
     }
 
     #[test]
@@ -1197,11 +1256,48 @@ binds {
             vec![(Side::Right, 400)]
         );
 
-        // And: negative base, empty → write the negative value through.
+        // And: a negative base cannot be a layer-shell zone, so it releases
+        // the edge instead of extending past it.
         config.right.strut = Some(-50);
+        assert!(desired_struts(&config, [0, 0], [false, false]).is_empty());
+    }
+
+    #[test]
+    fn test_desired_struts_disabled_panel_releases_the_edge() {
+        let mut config = Config::default();
+        config.right = Panel {
+            enabled: true,
+            width: 400,
+            strut: Some(10),
+            ..Panel::default()
+        };
         assert_eq!(
-            desired_struts(&config, [0, 0], [false, false]),
-            vec![(Side::Right, -50)]
+            desired_struts(&config, [0, 1], [false, false]),
+            vec![(Side::Right, 410)]
         );
+
+        config.right.enabled = false;
+        assert!(desired_struts(&config, [0, 1], [false, false]).is_empty());
+    }
+
+    #[test]
+    fn test_desired_struts_master_switch_releases_both_edges() {
+        let mut config = Config::default();
+        config.left = Panel {
+            enabled: true,
+            width: 400,
+            strut: Some(0),
+            ..Panel::default()
+        };
+        config.right = Panel {
+            enabled: true,
+            width: 400,
+            strut: Some(0),
+            ..Panel::default()
+        };
+        assert_eq!(desired_struts(&config, [1, 1], [false, false]).len(), 2);
+
+        config.enabled = false;
+        assert!(desired_struts(&config, [1, 1], [false, false]).is_empty());
     }
 }

@@ -298,16 +298,29 @@ impl App {
         title: &str,
         description: &str,
     ) -> adw::PreferencesGroup {
+        self.json_editor_with_default(path, title, description, "{}")
+    }
+
+    /// Like [`App::json_editor`], but Reset writes `default` (an empty store
+    /// such as `{"scenes":{}}` for tools whose empty document is not `{}`).
+    pub fn json_editor_with_default(
+        self: &Rc<Self>,
+        path: &Path,
+        title: &str,
+        description: &str,
+        default: &str,
+    ) -> adw::PreferencesGroup {
         let group = widgets::group(title, Some(description));
         group.add(&widgets::info_row("File", &path.display().to_string()));
-        let initial = read(path).unwrap_or_else(|_| "{}".to_owned());
+        let initial = read(path).unwrap_or_else(|_| default.to_owned());
         let initial = if initial.trim().is_empty() {
-            "{}".to_owned()
+            default.to_owned()
         } else {
             initial
         };
         let buffer = gtk::TextBuffer::new(None);
         buffer.set_text(&initial);
+        let default = default.to_owned();
         let view = gtk::TextView::with_buffer(&buffer);
         view.set_monospace(true);
         view.set_editable(true);
@@ -369,12 +382,86 @@ impl App {
             let app = self.clone();
             let buffer = buffer.clone();
             let path = path.to_path_buf();
+            let default = default.clone();
             button.connect_clicked(move |_| match read(&path) {
                 Ok(text) => {
-                    buffer.set_text(if text.trim().is_empty() { "{}" } else { &text });
+                    buffer.set_text(if text.trim().is_empty() {
+                        &default
+                    } else {
+                        &text
+                    });
                     app.toast(format!("Reloaded {}", path.display()));
                 }
                 Err(err) => app.report("Cannot reload", &err),
+            });
+            actions.append(&button);
+        }
+        {
+            let button = gtk::Button::with_label("Copy path");
+            let app = self.clone();
+            let path = path.to_path_buf();
+            button.connect_clicked(move |_| match gtk::gdk::Display::default() {
+                Some(display) => {
+                    display.clipboard().set_text(&path.display().to_string());
+                    app.toast("Copied the file path");
+                }
+                None => app.report("Cannot copy path", "no display is available"),
+            });
+            actions.append(&button);
+        }
+        {
+            let button = gtk::Button::with_label("Open folder");
+            let app = self.clone();
+            let path = path.to_path_buf();
+            button.connect_clicked(move |_| match open_folder(&path) {
+                Ok(()) => app.toast(format!("Opened {}", path.display())),
+                Err(err) => app.report("Cannot open folder", &err),
+            });
+            actions.append(&button);
+        }
+        {
+            let button = gtk::Button::with_label("Reset");
+            button.add_css_class("destructive-action");
+            let app = self.clone();
+            let path = path.to_path_buf();
+            let buffer = buffer.clone();
+            let read = buffer_text.clone();
+            let default = default.clone();
+            button.connect_clicked(move |_| {
+                let current = read();
+                let unchanged = current.trim().is_empty() || current == default;
+                let app_for_reset = app.clone();
+                let path_for_reset = path.clone();
+                let buffer_for_reset = buffer.clone();
+                let default_for_reset = default.clone();
+                let reset = move || {
+                    match save_json_text(&path_for_reset, &default_for_reset) {
+                        Ok(_) => {
+                            buffer_for_reset.set_text(&default_for_reset);
+                            app_for_reset.toast(format!(
+                                "Reset {} to the empty document",
+                                path_for_reset.display()
+                            ));
+                        }
+                        Err(err) => app_for_reset.report(
+                            "Cannot reset the file",
+                            &format!("{}: {err}", path_for_reset.display()),
+                        ),
+                    }
+                };
+                if unchanged {
+                    reset();
+                } else {
+                    app.confirm(
+                        "Reset this file?",
+                        &format!(
+                            "{} will be replaced with the default empty document; a timestamped backup is kept.",
+                            path.display()
+                        ),
+                        "Reset",
+                        reset,
+                    );
+                }
             });
             actions.append(&button);
         }
@@ -454,6 +541,20 @@ pub(crate) fn read(path: &Path) -> Result<String, String> {
         Ok(text) => Ok(text),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
         Err(err) => Err(format!("cannot read {}: {err}", path.display())),
+    }
+}
+
+/// Opens the directory holding `path` with the desktop opener.
+fn open_folder(path: &Path) -> Result<(), String> {
+    let folder = path.parent().unwrap_or_else(|| Path::new("/"));
+    let status = std::process::Command::new("xdg-open")
+        .arg(folder)
+        .status()
+        .map_err(|err| format!("cannot run xdg-open: {err}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("xdg-open exited with {status}"))
     }
 }
 
@@ -926,6 +1027,36 @@ mod tests {
         count
     }
 
+    /// Every button label in a page, recursively (used to prove that the new
+    /// controls are constructed by the headless build).
+    fn button_labels(widget: &gtk::Widget) -> Vec<String> {
+        fn walk(widget: &gtk::Widget, out: &mut Vec<String>) {
+            if let Some(button) = widget.downcast_ref::<gtk::Button>() {
+                if let Some(label) = button.label() {
+                    out.push(label.to_string());
+                }
+            }
+            let mut child = widget.first_child();
+            while let Some(current) = child {
+                walk(&current, out);
+                child = current.next_sibling();
+            }
+        }
+        let mut labels = Vec::new();
+        walk(widget, &mut labels);
+        labels
+    }
+
+    fn assert_labels(page: &gtk::Widget, expected: &[&str]) {
+        let labels = button_labels(page);
+        for label in expected {
+            assert!(
+                labels.iter().any(|candidate| candidate == label),
+                "missing button `{label}` (have {labels:?})"
+            );
+        }
+    }
+
     #[test]
     fn page_catalog_is_complete_and_unique() {
         let mut names = std::collections::BTreeSet::new();
@@ -1067,6 +1198,16 @@ mod tests {
                 response("loom-audio", &["sources"], "audio-sources.json"),
             )
             .on(
+                "loom-audio",
+                &["profile", "list"],
+                CommandResult::output("loom-audio", ["profile", "list"], 0, "{}", ""),
+            )
+            .on(
+                "loom-audio",
+                &["rules"],
+                response("loom-audio", &["rules"], "audio-rules.json"),
+            )
+            .on(
                 "loom-sidepanels",
                 &["--version"],
                 CommandResult::output("loom-sidepanels", ["--version"], 0, "1\n", ""),
@@ -1163,6 +1304,43 @@ mod tests {
                 "missing page {}",
                 page.name()
             );
+        }
+
+        // The wall/sidepanel/audio redesigns add controls; building the pages
+        // must construct them, and the pickers are buttons too.
+        if let Some(wallpaper) = app.stack.child_by_name(Page::Wallpaper.name()) {
+            assert_labels(
+                &wallpaper,
+                &[
+                    "Choose image…",
+                    "Choose file…",
+                    "Save",
+                    "Show",
+                    "Delete",
+                    "Export",
+                    "Import",
+                    "Clear all",
+                ],
+            );
+        }
+        if let Some(audio) = app.stack.child_by_name(Page::Audio.name()) {
+            assert_labels(
+                &audio,
+                &[
+                    "Add rule",
+                    "Remove",
+                    "Diagnose",
+                    "Show",
+                    "Set default",
+                    "Set default source",
+                    "Clear",
+                    "Reset",
+                    "Restore",
+                ],
+            );
+        }
+        if let Some(sidepanels) = app.stack.child_by_name(Page::Sidepanels.name()) {
+            assert_labels(&sidepanels, &["Init", "Reload", "Clear profile"]);
         }
 
         // Switching pages updates the title and visible child.

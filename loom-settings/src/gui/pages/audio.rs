@@ -1,4 +1,4 @@
-//! Audio: backend status, mixer, default sink and routing rules.
+//! Audio: backend status, mixer, defaults, profiles, rules and diagnostics.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -58,6 +58,10 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                     status.configured_default.as_deref().unwrap_or("(none)")
                 ),
             ));
+            status_group.add(&widgets::info_row(
+                "Restore entries",
+                &status.restore_count.to_string(),
+            ));
         }
         Err(err) => {
             let row = widgets::info_row("Backend unavailable", &err.to_string());
@@ -65,22 +69,53 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             status_group.add(&row);
         }
     }
+    {
+        let app = app.clone();
+        status_group.add(&widgets::button_row(
+            "Diagnose",
+            "Report backend attempts, devices, links and why each rule matched.",
+            "Diagnose",
+            false,
+            move || match integrations::audio_diagnose(app.runner.as_ref()) {
+                Ok(value) => app.report("Audio diagnostics", &format::pretty(&value)),
+                Err(err) => app.report("Diagnose failed", &err.to_string()),
+            },
+        ));
+    }
+    {
+        let app = app.clone();
+        status_group.add(&widgets::button_row(
+            "Refresh status",
+            "Re-read the backend, devices, profiles and rules.",
+            "Refresh",
+            false,
+            move || app.rebuild(),
+        ));
+    }
     page.add(&status_group);
     page.add(&app.json_editor(
         &integrations::audio_config_path(),
         "Rules JSON",
-        "Routing rules, default sink/source and profiles. Save then Preview/Apply to use the new rules.",
+        "Routing rules, default sink/source and profiles. Save then Preview/Apply to use the new rules. An empty document is `{}` (no rules, no profiles).",
     ));
 
-    let devices = match integrations::audio_devices(app.runner.as_ref()) {
+    let devices_result = integrations::audio_devices(app.runner.as_ref());
+    let devices = match devices_result {
         Ok(devices) => devices,
         Err(err) => {
-            let group = widgets::group("Mixer", Some("Sinks and sources reported by loom-audio."));
-            let row = widgets::info_row("Mixer unavailable", &err.to_string());
+            let group =
+                widgets::group("Devices", Some("Sinks and sources reported by loom-audio."));
+            let row = widgets::info_row("Devices unavailable", &err.to_string());
             row.add_css_class("error");
             group.add(&row);
             page.add(&group);
-            return page.upcast();
+            integrations::AudioDevices {
+                backend: "unavailable".to_owned(),
+                default_sink: None,
+                default_source: None,
+                sinks: Vec::new(),
+                sources: Vec::new(),
+            }
         }
     };
 
@@ -273,67 +308,148 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             },
         ));
     }
+    {
+        let rows = rows.clone();
+        mixer.add(&widgets::button_row(
+            "Reset mixer changes",
+            "Revert every slider and mute switch to the baseline from the last load or successful Apply.",
+            "Reset",
+            false,
+            move || {
+                for row in rows.borrow().iter() {
+                    row.scale.set_value(row.initial_volume);
+                    row.mute.set_active(row.initial_mute);
+                }
+            },
+        ));
+    }
     page.add(&mixer);
 
-    let default_group = widgets::group(
+    let sink_names = devices
+        .sinks
+        .iter()
+        .map(|sink| sink.name.clone())
+        .collect::<Vec<_>>();
+    let source_names = devices
+        .sources
+        .iter()
+        .map(|source| source.name.clone())
+        .collect::<Vec<_>>();
+
+    page.add(&default_group(
+        app,
         "Default sink",
-        Some("Changes loom-audio's configured default sink (explicit apply)."),
+        "Used by the routing rules and the default-sink fallback.",
+        "Set default",
+        AudioDeviceKind::Sink,
+        &sink_names,
+        devices.default_sink.as_deref(),
+    ));
+    page.add(&default_group(
+        app,
+        "Default source",
+        "Used by the capture default and the routing rules.",
+        "Set default source",
+        AudioDeviceKind::Source,
+        &source_names,
+        devices.default_source.as_deref(),
+    ));
+
+    let profiles = integrations::audio_profiles(app.runner.as_ref()).unwrap_or_default();
+    let profiles_group = widgets::group(
+        "Profiles",
+        Some("Named sink/source/volume sets from the rules file."),
     );
-    let sinks = integrations::audio_sinks(app.runner.as_ref())
-        .map(|sinks| {
-            sinks
-                .sinks
-                .into_iter()
-                .map(|sink| sink.name)
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
-    if sinks.is_empty() {
-        default_group.add(&widgets::info_row(
-            "No sinks",
-            "No output devices were reported.",
+    if profiles.is_empty() {
+        profiles_group.add(&widgets::info_row(
+            "No profiles",
+            "No named profiles are configured (empty state); add `profiles` to the rules JSON.",
         ));
     } else {
         let combo = adw::ComboRow::new();
-        combo.set_title("Sink");
-        combo.set_subtitle("Used by the routing rules and the default-sink fallback.");
-        let model = gtk::StringList::new(&sinks.iter().map(String::as_str).collect::<Vec<_>>());
+        combo.set_title("Profile");
+        combo.set_subtitle("Apply switches defaults, volumes and mute states.");
+        let model = gtk::StringList::new(&profiles.iter().map(String::as_str).collect::<Vec<_>>());
         combo.set_model(Some(&model));
-        let items = Rc::new(sinks);
+        let items = Rc::new(profiles.clone());
         {
             let app = app.clone();
             let selected_combo = combo.clone();
             let items = items.clone();
-            let button = gtk::Button::with_label("Set default");
+            let button = gtk::Button::with_label("Show");
             button.set_valign(gtk::Align::Center);
             button.connect_clicked(move |_| {
-                let Some(sink) = widgets::selected(&selected_combo, &items) else {
+                let Some(name) = widgets::selected(&selected_combo, &items) else {
+                    return;
+                };
+                match integrations::audio_profile_show(app.runner.as_ref(), &name) {
+                    Ok(value) => app.report(&format!("Profile `{name}`"), &format::pretty(&value)),
+                    Err(err) => app.report("Show profile failed", &err.to_string()),
+                }
+            });
+            combo.add_suffix(&button);
+        }
+        {
+            let app = app.clone();
+            let selected_combo = combo.clone();
+            let items = items.clone();
+            let button = gtk::Button::with_label("Apply");
+            button.add_css_class("suggested-action");
+            button.set_valign(gtk::Align::Center);
+            button.connect_clicked(move |_| {
+                let Some(name) = widgets::selected(&selected_combo, &items) else {
                     return;
                 };
                 let app = app.clone();
                 app.clone().confirm(
-                    "Set the configured default sink?",
-                    &format!("loom-audio will store `{sink}` as its default sink."),
-                    "Set default",
-                    move || match integrations::audio_set_default(app.runner.as_ref(), &sink) {
-                        Ok(value) => app.toast(format!("Default sink: {}", format::pretty(&value))),
-                        Err(err) => app.report("Set default failed", &err.to_string()),
+                    "Apply this audio profile?",
+                    &format!("loom-audio will switch defaults and device levels to `{name}`."),
+                    "Apply profile",
+                    move || match integrations::audio_profile_apply(app.runner.as_ref(), &name) {
+                        Ok(value) => app.report(
+                            &format!("Profile `{name}` applied"),
+                            &format::pretty(&value),
+                        ),
+                        Err(err) => app.report("Apply profile failed", &err.to_string()),
                     },
                 );
             });
             combo.add_suffix(&button);
         }
-        default_group.add(&combo);
+        profiles_group.add(&combo);
     }
-    page.add(&default_group);
+    {
+        let app = app.clone();
+        profiles_group.add(&widgets::button_row(
+            "Restore profile defaults",
+            "Move defaults and levels back to what loom-audio captured before the last profile.",
+            "Restore",
+            false,
+            move || {
+                let app = app.clone();
+                app.clone().confirm(
+                    "Restore the pre-profile defaults?",
+                    "loom-audio restores the defaults and levels saved before the active profile.",
+                    "Restore",
+                    move || match integrations::audio_profile_restore(app.runner.as_ref()) {
+                        Ok(value) => {
+                            app.report("Profile defaults restored", &format::pretty(&value))
+                        }
+                        Err(err) => app.report("Restore profile failed", &err.to_string()),
+                    },
+                );
+            },
+        ));
+    }
+    page.add(&profiles_group);
 
-    let routing = widgets::group(
-        "Routing rules and restore",
-        Some("Apply and restore are previewed first; loom-audio keeps its own rollback history."),
+    let rules_group = widgets::group(
+        "Routing rules",
+        Some("Rules route matching apps to a sink; `unchanged` leaves that field alone."),
     );
     match integrations::audio_rules(app.runner.as_ref()) {
         Ok(rules) if !rules.is_empty() => {
-            for rule in rules {
+            for (index, rule) in rules.iter().enumerate() {
                 let subtitle = format!(
                     "sink {} · priority {} · volume {} · mute {}",
                     rule.sink,
@@ -345,15 +461,144 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                         .map(|mute| mute.to_string())
                         .unwrap_or_else(|| "unchanged".to_owned())
                 );
-                routing.add(&widgets::info_row(&rule.app, &subtitle));
+                let app = app.clone();
+                rules_group.add(&widgets::button_row(
+                    &format!("{index}: {}", rule.app),
+                    &subtitle,
+                    "Remove",
+                    false,
+                    move || {
+                        let app = app.clone();
+                        app.clone().confirm(
+                            "Remove this routing rule?",
+                            &format!("Rule {index} is removed from the rules file."),
+                            "Remove rule",
+                            move || match integrations::audio_rules_remove(
+                                app.runner.as_ref(),
+                                index,
+                            ) {
+                                Ok(value) => {
+                                    app.toast(format!("Rule removed: {}", format::pretty(&value)));
+                                    // Rebuild so the per-row indices are regenerated;
+                                    // a stale index would remove the wrong rule next.
+                                    app.rebuild();
+                                }
+                                Err(err) => app.report("Remove rule failed", &err.to_string()),
+                            },
+                        );
+                    },
+                ));
             }
         }
-        Ok(_) => routing.add(&widgets::info_row(
+        Ok(_) => rules_group.add(&widgets::info_row(
             "No rules",
-            "No per-app routing rules are configured.",
+            "No per-app routing rules are configured (empty state).",
         )),
-        Err(err) => routing.add(&widgets::info_row("Rules unavailable", &err.to_string())),
+        Err(err) => rules_group.add(&widgets::info_row("Rules unavailable", &err.to_string())),
     }
+    let rule_app = adw::EntryRow::new();
+    rule_app.set_title("App pattern");
+    rule_app.set_tooltip_text(Some("Case-insensitive substring or glob (`*`, `?`)"));
+    rules_group.add(&rule_app);
+    let rule_sink = adw::ComboRow::new();
+    rule_sink.set_title("Sink");
+    rule_sink.set_subtitle("Target playback device for matching streams.");
+    let sink_model =
+        gtk::StringList::new(&sink_names.iter().map(String::as_str).collect::<Vec<_>>());
+    rule_sink.set_model(Some(&sink_model));
+    let rule_sinks = Rc::new(sink_names.clone());
+    rules_group.add(&rule_sink);
+    let rule_priority = adw::EntryRow::new();
+    rule_priority.set_title("Priority (optional)");
+    rule_priority.set_tooltip_text(Some("Higher wins when several rules match"));
+    rules_group.add(&rule_priority);
+    let rule_volume = adw::EntryRow::new();
+    rule_volume.set_title("Volume (optional, 0.00–1.00)");
+    rules_group.add(&rule_volume);
+    let rule_mute = adw::ComboRow::new();
+    rule_mute.set_title("Mute");
+    let mute_model = gtk::StringList::new(&["unchanged", "mute", "unmute"]);
+    rule_mute.set_model(Some(&mute_model));
+    rules_group.add(&rule_mute);
+    {
+        let app = app.clone();
+        let rule_app = rule_app.clone();
+        let rule_sink = rule_sink.clone();
+        let rule_sinks = rule_sinks.clone();
+        let rule_priority = rule_priority.clone();
+        let rule_volume = rule_volume.clone();
+        let rule_mute = rule_mute.clone();
+        rules_group.add(&widgets::button_row(
+            "Add routing rule",
+            "Calls `loom-audio rules add <app> <sink> [--priority] [--volume] [--mute]`.",
+            "Add rule",
+            true,
+            move || {
+                let pattern = rule_app.text().to_string();
+                let pattern = pattern.trim();
+                if pattern.is_empty() {
+                    app.toast("Enter an app pattern");
+                    return;
+                }
+                if pattern.starts_with('-') {
+                    app.report(
+                        "Invalid app pattern",
+                        "App patterns cannot start with `-`: loom-audio parses it as an option (`-h` even prints usage and exits successfully). Use the app name or a glob instead.",
+                    );
+                    return;
+                }
+                let sink = rule_sinks.get(rule_sink.selected() as usize).cloned();
+                let Some(sink) = sink else {
+                    app.toast("No sink is available to route to");
+                    return;
+                };
+                let priority_text = rule_priority.text();
+                let priority = match priority_text.trim() {
+                    "" => None,
+                    text => match text.parse::<i32>() {
+                        Ok(value) => Some(value),
+                        Err(_) => {
+                            app.toast("Priority must be an integer");
+                            return;
+                        }
+                    },
+                };
+                let volume_text = rule_volume.text();
+                let volume = match volume_text.trim() {
+                    "" => None,
+                    text => match text.parse::<f64>() {
+                        Ok(value) if (0.0..=1.0).contains(&value) => Some(value),
+                        _ => {
+                            app.toast("Volume must be between 0.00 and 1.00");
+                            return;
+                        }
+                    },
+                };
+                let mute = match rule_mute.selected() {
+                    1 => Some(true),
+                    2 => Some(false),
+                    _ => None,
+                };
+                match integrations::audio_rules_add(
+                    app.runner.as_ref(),
+                    pattern,
+                    &sink,
+                    priority,
+                    volume,
+                    mute,
+                ) {
+                    Ok(value) => app.toast(format!("Rule added: {}", format::pretty(&value))),
+                    Err(err) => app.report("Add rule failed", &err.to_string()),
+                }
+            },
+        ));
+    }
+    page.add(&rules_group);
+
+    let routing = widgets::group(
+        "Apply and restore",
+        Some("Apply and restore are previewed first; loom-audio keeps its own rollback history."),
+    );
     {
         let app = app.clone();
         routing.add(&widgets::button_row(
@@ -432,5 +677,130 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     }
     page.add(&routing);
 
+    let diagnostics = widgets::group(
+        "Diagnostics",
+        Some("Read-only views from loom-audio; nothing is changed."),
+    );
+    {
+        let app = app.clone();
+        diagnostics.add(&widgets::button_row(
+            "Streams",
+            "Playback streams and their current sink.",
+            "Show",
+            false,
+            move || match integrations::audio_streams(app.runner.as_ref()) {
+                Ok(value) => app.report("Audio streams", &format::pretty(&value)),
+                Err(err) => app.report("Streams failed", &err.to_string()),
+            },
+        ));
+    }
+    {
+        let app = app.clone();
+        diagnostics.add(&widgets::button_row(
+            "Links",
+            "PipeWire links reported by the backend.",
+            "Show",
+            false,
+            move || match integrations::audio_links(app.runner.as_ref()) {
+                Ok(value) => app.report("PipeWire links", &format::pretty(&value)),
+                Err(err) => app.report("Links failed", &err.to_string()),
+            },
+        ));
+    }
+    page.add(&diagnostics);
+
     page.upcast()
+}
+
+/// One sink/source default group with Set and Clear actions.
+fn default_group(
+    app: &Rc<App>,
+    title: &str,
+    description: &str,
+    set_label: &str,
+    kind: AudioDeviceKind,
+    names: &[String],
+    current: Option<&str>,
+) -> adw::PreferencesGroup {
+    let group = widgets::group(title, Some(description));
+    group.add(&widgets::info_row(
+        "Current default",
+        current.unwrap_or("(none)"),
+    ));
+    if names.is_empty() {
+        group.add(&widgets::info_row(
+            "No devices",
+            "The backend reported no devices of this kind.",
+        ));
+    } else {
+        let combo = adw::ComboRow::new();
+        combo.set_title("Device");
+        let model = gtk::StringList::new(&names.iter().map(String::as_str).collect::<Vec<_>>());
+        combo.set_model(Some(&model));
+        let items = Rc::new(names.to_vec());
+        {
+            let app = app.clone();
+            let selected_combo = combo.clone();
+            let items = items.clone();
+            let button = gtk::Button::with_label(set_label);
+            button.set_valign(gtk::Align::Center);
+            button.connect_clicked(move |_| {
+                let Some(name) = widgets::selected(&selected_combo, &items) else {
+                    return;
+                };
+                let app = app.clone();
+                app.clone().confirm(
+                    "Set this device as the default?",
+                    &format!("loom-audio will store `{name}` as its configured default."),
+                    "Set default",
+                    move || {
+                        let result = match kind {
+                            AudioDeviceKind::Sink => {
+                                integrations::audio_set_default(app.runner.as_ref(), &name)
+                            }
+                            AudioDeviceKind::Source => {
+                                integrations::audio_set_default_source(app.runner.as_ref(), &name)
+                            }
+                        };
+                        match result {
+                            Ok(value) => app.toast(format!(
+                                "Default {}: {}",
+                                kind.as_str(),
+                                format::pretty(&value)
+                            )),
+                            Err(err) => app.report("Set default failed", &err.to_string()),
+                        }
+                    },
+                );
+            });
+            combo.add_suffix(&button);
+        }
+        group.add(&combo);
+    }
+    {
+        let app = app.clone();
+        group.add(&widgets::button_row(
+            "Clear default",
+            "Remove the configured default; the backend's own default applies.",
+            "Clear",
+            false,
+            move || {
+                let app = app.clone();
+                app.clone().confirm(
+                    "Clear the configured default?",
+                    &format!("loom-audio will stop pinning a default {}.", kind.as_str()),
+                    "Clear",
+                    move || match integrations::audio_clear_default(app.runner.as_ref(), kind) {
+                        Ok(value) => app.toast(format!(
+                            "Default {} cleared: {}",
+                            kind.as_str(),
+                            format::pretty(&value)
+                        )),
+                        Err(err) => app.report("Clear default failed", &err.to_string()),
+                    },
+                );
+            },
+        ));
+    }
+    group
 }

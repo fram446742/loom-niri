@@ -12,6 +12,7 @@ use crate::gui::{App, widgets};
 pub fn build(app: &Rc<App>) -> gtk::Widget {
     let page = widgets::preferences_page();
     let path = integrations::sidepanels_path(None);
+    let state_path = integrations::sidepanels_state_path();
 
     let status_group = widgets::group(
         "Configuration",
@@ -25,6 +26,64 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         "Config path",
         &path.display().to_string(),
     ));
+    let state = integrations::read_sidepanels_state(&state_path);
+    match &state {
+        Ok(state) => {
+            let profile = state
+                .get("profile")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("(default: none)");
+            status_group.add(&widgets::info_row("Active layout profile", profile));
+            status_group.add(&widgets::info_row(
+                "State path",
+                &state_path.display().to_string(),
+            ));
+        }
+        Err(err) => {
+            let row = widgets::info_row("State unavailable", &err.to_string());
+            row.add_css_class("error");
+            status_group.add(&row);
+        }
+    }
+    {
+        let app = app.clone();
+        let path = path.clone();
+        status_group.add(&widgets::button_row(
+            "Init default config",
+            "Run `loom-sidepanels --init` to write the built-in default bar. Overwrites the file.",
+            "Init",
+            false,
+            move || {
+                let app = app.clone();
+                let path = path.clone();
+                app.clone().confirm(
+                    "Write the default side panels config?",
+                    &format!(
+                        "{} is replaced with the built-in default configuration; save a copy first if you edited it.",
+                        path.display()
+                    ),
+                    "Init default",
+                    move || match integrations::sidepanels_init(app.runner.as_ref(), &path) {
+                        Ok(text) => app.report("Default config written", &text),
+                        Err(err) => app.report("Init failed", &err.to_string()),
+                    },
+                );
+            },
+        ));
+    }
+    {
+        let app = app.clone();
+        status_group.add(&widgets::button_row(
+            "Reload daemon (SIGHUP)",
+            "Ask a running loom-sidepanels to reload its config and session state.",
+            "Reload",
+            false,
+            move || match integrations::sidepanels_reload() {
+                Ok(text) => app.toast(text),
+                Err(err) => app.report("Reload failed", &err.to_string()),
+            },
+        ));
+    }
     {
         let app = app.clone();
         let path = path.clone();
@@ -122,7 +181,38 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         }
         layouts_group.add(&combo);
     }
+    {
+        let app = app.clone();
+        let state_path = state_path.clone();
+        layouts_group.add(&widgets::button_row(
+            "Clear layout profile",
+            "Remove the remembered profile from the session state so the next reload uses the config default.",
+            "Clear profile",
+            false,
+            move || {
+                let app = app.clone();
+                let state_path = state_path.clone();
+                app.clone().confirm(
+                    "Clear the active layout profile?",
+                    &format!(
+                        "The `profile` key is removed from {}; the config default applies after reload.",
+                        state_path.display()
+                    ),
+                    "Clear profile",
+                    move || match integrations::clear_sidepanels_profile() {
+                        Ok(text) => app.toast(text),
+                        Err(err) => app.report("Clear profile failed", &err.to_string()),
+                    },
+                );
+            },
+        ));
+    }
     page.add(&layouts_group);
+    page.add(&app.json_editor(
+        &state_path,
+        "Session state JSON",
+        "Active layout profile and per-output visibility; a missing file means the default layout. Use Clear layout profile above instead of hand-editing `profile`.",
+    ));
 
     let panels_group = widgets::group(
         "Panels",

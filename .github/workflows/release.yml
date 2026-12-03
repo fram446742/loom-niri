@@ -13,10 +13,12 @@ concurrency:
 
 env:
   RUN_SLOW_TESTS: 1
+  # Matches CI: proptest and CLI tests overflow the default 8 MiB main-thread stack.
+  RUST_MIN_STACK: "8388608"
 
 jobs:
   prepare-release:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
 
     permissions:
       contents: write

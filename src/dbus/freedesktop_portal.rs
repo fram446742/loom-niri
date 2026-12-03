@@ -496,9 +496,16 @@ impl ScreenshotBackend {
         handle: OwnedObjectPath,
         app_id: String,
         _parent_window: String,
-        _options: HashMap<String, OwnedValue>,
+        options: HashMap<String, OwnedValue>,
     ) -> fdo::Result<(u32, ScreenshotResults)> {
         debug!(app_id, "portal Screenshot");
+
+        // The XDG portal defaults `interactive` to false: scripts expect a screenshot without a
+        // picker. Only an explicit true opens the UI.
+        let interactive = options
+            .get("interactive")
+            .and_then(|value| bool::try_from(value).ok())
+            .unwrap_or_default();
 
         let on_close = {
             let to_niri = self.0.to_niri_screenshot.clone();
@@ -509,10 +516,15 @@ impl ScreenshotBackend {
         let request_exported = export_request(server, &handle, Box::new(on_close)).await;
 
         let (reply_tx, reply_rx) = async_channel::bounded(1);
-        let send_res = self
-            .0
-            .to_niri_screenshot
-            .send(ScreenshotToNiri::InteractiveScreenshot(reply_tx));
+        let request = if interactive {
+            ScreenshotToNiri::InteractiveScreenshot(reply_tx)
+        } else {
+            ScreenshotToNiri::TakeScreenshot {
+                include_cursor: false,
+                reply: reply_tx,
+            }
+        };
+        let send_res = self.0.to_niri_screenshot.send(request);
 
         let result = match send_res {
             Ok(()) => reply_rx.recv().await,

@@ -1481,6 +1481,17 @@ impl<W: LayoutElement> Layout<W> {
         window: &W::Id,
         transaction: Transaction,
     ) -> Option<RemovedTile<W>> {
+        // Closing a background tab of a group that is being moved keeps the move going.
+        if let Some(InteractiveMoveState::Moving(move_)) = &mut self.interactive_move
+            && move_.tile.has_window(window)
+            && move_.tile.focused_window().id() != window
+        {
+            if move_.tile.remove_window(window) != 0 {
+                move_.tile.update_window();
+            }
+            return None;
+        }
+
         if let Some(state) = &self.interactive_move {
             match state {
                 InteractiveMoveState::Starting { window_id, .. } => {
@@ -1489,7 +1500,7 @@ impl<W: LayoutElement> Layout<W> {
                     }
                 }
                 InteractiveMoveState::Moving(move_) => {
-                    if move_.tile.window().id() == window {
+                    if move_.tile.focused_window().id() == window {
                         let Some(InteractiveMoveState::Moving(move_)) =
                             self.interactive_move.take()
                         else {
@@ -1633,8 +1644,19 @@ impl<W: LayoutElement> Layout<W> {
 
     pub fn update_window(&mut self, window: &W::Id, serial: Option<Serial>) {
         if let Some(InteractiveMoveState::Moving(move_)) = &mut self.interactive_move
-            && move_.tile.window().id() == window
+            && move_.tile.has_window(window)
         {
+            // Only the active tab of a group affects the layout; a background window's commit
+            // just gets its transaction acked.
+            if move_.tile.focused_window().id() != window {
+                if let Some(serial) = serial
+                    && let Some(w) = move_.tile.window_mut_by_id(window)
+                {
+                    w.on_commit(serial);
+                }
+                return;
+            }
+
             // Do this before calling update_window() so it can get up-to-date info.
             if let Some(serial) = serial {
                 move_.tile.window_mut().on_commit(serial);
@@ -6928,7 +6950,7 @@ impl<W: LayoutElement> Layout<W> {
                         if let Some((_, tile_offset)) = mon
                             .sticky
                             .tiles_with_render_positions()
-                            .find(|(tile, _)| tile.window().id() == window)
+                            .find(|(tile, _)| tile.has_window(window))
                         {
                             let ws_geo = mon
                                 .workspace_under(pointer_pos_within_output)
@@ -6942,7 +6964,7 @@ impl<W: LayoutElement> Layout<W> {
                     {
                         let (_, _tile_offset, _) = ws
                             .tiles_with_render_positions()
-                            .find(|(tile, _, _)| tile.window().id() == window)
+                            .find(|(tile, _, _)| tile.has_window(window))
                             .unwrap();
 
                         let zoom = mon.overview_zoom();
@@ -6953,7 +6975,7 @@ impl<W: LayoutElement> Layout<W> {
                         } else {
                             let (_, tile_offset, _) = ws
                                 .tiles_with_render_positions()
-                                .find(|(tile, _, _)| tile.window().id() == window)
+                                .find(|(tile, _, _)| tile.has_window(window))
                                 .unwrap();
                             ws_geo.loc + tile_offset.upscale(zoom)
                         };
@@ -6991,7 +7013,20 @@ impl<W: LayoutElement> Layout<W> {
                     is_full_width,
                     is_floating,
                     is_sticky,
-                } = self.remove_window(window, Transaction::new()).unwrap();
+                } = {
+                    // A tab group moves as one tile; remove_window() would keep the tile in place
+                    // and return None for a grouped window.
+                    let mut grouped = None;
+                    for ws in self.workspaces_mut() {
+                        if ws.has_window(window) {
+                            if ws.is_window_grouped(window) {
+                                grouped = Some(ws.remove_tile(window, Transaction::new()));
+                            }
+                            break;
+                        }
+                    }
+                    grouped.unwrap_or_else(|| self.remove_window(window, Transaction::new()).unwrap())
+                };
 
                 tile.stop_move_animations();
                 tile.interactive_move_offset = Point::from((0., 0.));

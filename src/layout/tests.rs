@@ -7456,7 +7456,7 @@ fn grid_window_point(
     let (tile_pos, scale) = ws.grid_window_visual_transform(&window).unwrap();
     let tile_size = ws
         .tiles_with_render_positions()
-        .find(|(tile, _, _)| tile.window().id() == &window)
+        .find(|(tile, _, _)| tile.has_window(&window))
         .map(|(tile, _, _)| tile.tile_size())
         .unwrap();
     let offset = Point::from((tile_size.w * scale * x_frac, tile_size.h * scale * y_frac));
@@ -7469,7 +7469,7 @@ fn grid_window_visual_rect(layout: &Layout<TestWindow>, window: usize) -> Rectan
     let (tile_pos, scale) = ws.grid_window_visual_transform(&window).unwrap();
     let tile_size = ws
         .tiles_with_render_positions()
-        .find(|(tile, _, _)| tile.window().id() == &window)
+        .find(|(tile, _, _)| tile.has_window(&window))
         .map(|(tile, _, _)| tile.tile_size())
         .unwrap();
 
@@ -10678,6 +10678,66 @@ fn grid_interactive_move_starts_with_small_drag() {
     let delta = Point::from((40., 0.));
     assert!(layout.interactive_move_begin(3, &output, start));
     assert!(layout.interactive_move_update(&3, delta, output, start + delta));
+
+    assert!(matches!(
+        layout.interactive_move,
+        Some(InteractiveMoveState::Moving(_))
+    ));
+}
+
+#[test]
+fn interactive_move_of_a_group_takes_the_whole_tile() {
+    // Dragging a background tab of a group must move the group, not look the tile up by the
+    // focused window id (which used to panic with a None unwrap).
+    let mut layout = grouped_two_window_layout();
+    let output = layout.outputs().next().unwrap().clone();
+    let start = Point::from((100., 100.));
+    assert!(layout.interactive_move_begin(1, &output, start));
+    assert!(layout.interactive_move_update(
+        &1,
+        Point::from((300., 0.)),
+        output,
+        start + Point::from((300., 0.))
+    ));
+
+    {
+        let Some(InteractiveMoveState::Moving(moving)) = &layout.interactive_move else {
+            panic!("expected a moving tile");
+        };
+        assert_eq!(moving.tile.windows().count(), 2);
+    }
+
+    // A background tab's commit is acked without disturbing the move.
+    layout.update_window(&1, None);
+
+    // Closing a background tab of the moving group keeps the move and the other tab.
+    layout.remove_window(&1, Transaction::new());
+    {
+        let Some(InteractiveMoveState::Moving(moving)) = &layout.interactive_move else {
+            panic!("expected the move to continue");
+        };
+        assert_eq!(moving.tile.windows().count(), 1);
+        assert!(moving.tile.has_window(&2));
+    }
+}
+
+#[cfg(feature = "navigation")]
+#[test]
+fn grid_interactive_move_starts_from_a_group_tab() {
+    let mut layout = grouped_two_window_layout();
+    layout.toggle_grid_overview();
+    check_ops_on_layout(&mut layout, [Op::CompleteAnimations]);
+    assert!(
+        layout
+            .active_workspace_mut()
+            .unwrap()
+            .set_grid_focus_for_window(&2)
+    );
+
+    let (output, start, _) = grid_window_point(&layout, 2, 0.5, 0.5);
+    let delta = Point::from((40., 0.));
+    assert!(layout.interactive_move_begin(2, &output, start));
+    assert!(layout.interactive_move_update(&2, delta, output, start + delta));
 
     assert!(matches!(
         layout.interactive_move,

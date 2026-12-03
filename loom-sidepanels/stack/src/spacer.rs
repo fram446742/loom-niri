@@ -9,6 +9,7 @@
 //! loop in `listen` can keep driving layout updates; values arrive over a
 //! calloop channel.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use anyhow::{Context as _, Result};
@@ -42,6 +43,9 @@ pub struct SpacerHandle {
     /// the next niri event.
     last: Mutex<([usize; 2], [bool; 2])>,
     sent: Mutex<[i32; 2]>,
+    /// Set after reporting that the spacer thread is gone, so the journal is
+    /// not spammed on every reorder.
+    failed: AtomicBool,
 }
 
 impl SpacerHandle {
@@ -68,9 +72,24 @@ impl SpacerHandle {
         if *sent == values {
             return false;
         }
-        *sent = values;
-        let _ = self.tx.send(values);
-        true
+        // Latch only values the spacer thread actually received; otherwise the
+        // daemon would keep believing a dead thread holds the reservation.
+        match self.tx.send(values) {
+            Ok(()) => {
+                *sent = values;
+                self.failed.store(false, Ordering::Relaxed);
+                true
+            }
+            Err(_) => {
+                if !self.failed.swap(true, Ordering::Relaxed) {
+                    eprintln!(
+                        "loom-sidepanels-stack: spacer thread is not running; \
+                         panel space is not reserved"
+                    );
+                }
+                false
+            }
+        }
     }
 }
 
@@ -101,6 +120,7 @@ pub fn install() -> Result<()> {
         tx,
         last: Mutex::new(([0; 2], [false; 2])),
         sent: Mutex::new([0; 2]),
+        failed: AtomicBool::new(false),
     });
     Ok(())
 }
@@ -320,7 +340,11 @@ impl OutputHandler for State {
     fn output_state(&mut self) -> &mut OutputState {
         &mut self.outputs
     }
-    fn new_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
+    fn new_output(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: wl_output::WlOutput) {
+        // A monitor plugged in after startup must get its spacers without
+        // waiting for an unrelated reorder event.
+        self.apply(qh, self.values);
+    }
     fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
     fn output_destroyed(
         &mut self,
@@ -406,6 +430,7 @@ mod tests {
             tx,
             last: Mutex::new(([0; 2], [false; 2])),
             sent: Mutex::new([0; 2]),
+            failed: AtomicBool::new(false),
         };
         let mut config = Config::default();
         config.right = crate::config::Panel {
@@ -417,5 +442,26 @@ mod tests {
         assert_eq!(*handle.last.lock().unwrap(), ([0, 1], [false, false]));
         assert!(!handle.update(&config, [0, 1], [false, false]));
         assert!(!installed());
+    }
+
+    #[test]
+    fn a_dead_spacer_thread_does_not_latch_unapplied_values() {
+        // Given: a handle whose receiver thread has already exited.
+        let (tx, channel) = channel::<[i32; 2]>();
+        drop(channel);
+        let handle = SpacerHandle {
+            tx,
+            last: Mutex::new(([0; 2], [false; 2])),
+            sent: Mutex::new([0; 2]),
+            failed: AtomicBool::new(false),
+        };
+
+        // When: new values are published.
+        assert!(!handle.send([20, 0]));
+
+        // Then: the sent latch still reflects what the compositor has, so a
+        // later successful send retries instead of being suppressed.
+        assert_eq!(*handle.sent.lock().unwrap(), [0, 0]);
+        assert!(handle.failed.load(Ordering::Relaxed));
     }
 }

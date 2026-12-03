@@ -5,9 +5,10 @@
 //! lets the Wayland daemon share one implementation.
 
 use std::io::{BufRead, BufReader, Write};
+use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 
@@ -53,14 +54,58 @@ impl RealEnv {
     }
 }
 
+/// Rows are refreshed on the Wayland event loop, so a helper command that
+/// never exits would freeze the whole panel. Kill it after this long.
+const COMMAND_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Runs `sh -c command` and returns its first output line. The command runs
+/// in its own process group so a hung helper (and anything it spawned) can be
+/// killed without leaving the bar blocked on a pipe.
+fn command_first_line(command: &str, timeout: Duration) -> Option<String> {
+    let mut child = Command::new("sh")
+        .arg("-c")
+        .arg(command)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
+        .ok()?;
+    let pid = child.id() as i32;
+    let deadline = Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                let output = child.wait_with_output().ok()?;
+                if !status.success() {
+                    return None;
+                }
+                return String::from_utf8_lossy(&output.stdout)
+                    .lines()
+                    .next()
+                    .map(|line| line.trim().to_owned());
+            }
+            Ok(None) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Ok(None) => {
+                // Not reaped yet, so the pid is still our process group.
+                unsafe { libc::kill(-pid, libc::SIGKILL) };
+                let _ = child.wait();
+                return None;
+            }
+            Err(_) => {
+                unsafe { libc::kill(-pid, libc::SIGKILL) };
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+}
+
 impl Env for RealEnv {
     fn command_line(&mut self, command: &str) -> Option<String> {
-        let output = Command::new("sh").arg("-c").arg(command).output().ok()?;
-        if !output.status.success() {
-            return None;
-        }
-        let text = String::from_utf8_lossy(&output.stdout);
-        text.lines().next().map(|line| line.trim().to_owned())
+        command_first_line(command, COMMAND_TIMEOUT)
     }
 
     fn spawn(&mut self, command: &str) -> Result<(), String> {
@@ -258,5 +303,31 @@ pub(crate) mod mock {
         fn utc_offset_secs(&mut self, _unix: i64) -> i64 {
             self.offset
         }
+    }
+}
+
+#[cfg(test)]
+mod command_tests {
+    use super::*;
+
+    #[test]
+    fn returns_the_first_line_of_short_commands() {
+        assert_eq!(
+            command_first_line("printf 'hello\\nworld\\n'", Duration::from_secs(1)),
+            Some("hello".to_owned())
+        );
+        assert_eq!(command_first_line("exit 3", Duration::from_secs(1)), None);
+    }
+
+    #[test]
+    fn kills_a_hung_command_instead_of_blocking_the_panel() {
+        let start = Instant::now();
+        let result = command_first_line("sleep 60", Duration::from_millis(150));
+        assert_eq!(result, None);
+        assert!(
+            start.elapsed() < Duration::from_secs(2),
+            "timed-out command took {:?}",
+            start.elapsed()
+        );
     }
 }

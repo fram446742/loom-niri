@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::Side;
+
 /// Mutable state saved across daemon runs.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -18,7 +20,9 @@ pub struct SessionState {
     /// Named panel layout/profile selected at runtime.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub profile: Option<String>,
-    /// Per-output auto-hide state: `true` means the panel was left visible.
+    /// Auto-hide state keyed by `"<output>:<side>"`: `true` means that panel
+    /// was left visible. A legacy `"<output>"` key is still read as a fallback
+    /// and is dropped on the next write.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub visible: BTreeMap<String, bool>,
 }
@@ -43,18 +47,30 @@ impl SessionState {
         std::fs::write(path, bytes).map_err(|err| format!("cannot write {}: {err}", path.display()))
     }
 
-    /// Whether an auto-hide panel on `output` should start visible.
-    pub fn is_visible(&self, output: &str) -> bool {
-        self.visible.get(output).copied().unwrap_or(false)
+    fn visibility_key(output: &str, side: Side) -> String {
+        format!("{output}:{}", side.as_str())
     }
 
-    pub fn set_visible(&mut self, output: impl Into<String>, visible: bool) -> bool {
+    /// Whether the auto-hide panel on `side`/`output` should start visible.
+    pub fn is_visible(&self, output: &str, side: Side) -> bool {
+        self.visible
+            .get(&Self::visibility_key(output, side))
+            .or_else(|| self.visible.get(output))
+            .copied()
+            .unwrap_or(false)
+    }
+
+    pub fn set_visible(&mut self, output: impl Into<String>, side: Side, visible: bool) -> bool {
         let output = output.into();
-        let previous = self.is_visible(&output);
+        let previous = self.is_visible(&output, side);
+        // Migrate away from the old per-output key, which cannot distinguish
+        // two auto-hide panels on the same output.
+        self.visible.remove(&output);
+        let key = Self::visibility_key(&output, side);
         if visible {
-            self.visible.insert(output, true);
+            self.visible.insert(key, true);
         } else {
-            self.visible.remove(&output);
+            self.visible.remove(&key);
         }
         previous != visible
     }
@@ -90,19 +106,21 @@ mod tests {
             profile: Some("work".to_owned()),
             ..SessionState::default()
         };
-        assert!(!state.is_visible("DP-1"));
-        assert!(state.set_visible("DP-1", true));
-        assert!(state.is_visible("DP-1"));
-        assert!(!state.set_visible("DP-1", true));
-        assert!(state.set_visible("DP-1", false));
-        assert!(!state.is_visible("DP-1"));
+        assert!(!state.is_visible("DP-1", Side::Left));
+        assert!(state.set_visible("DP-1", Side::Left, true));
+        assert!(state.is_visible("DP-1", Side::Left));
+        assert!(!state.is_visible("DP-1", Side::Right));
+        assert!(!state.set_visible("DP-1", Side::Left, true));
+        assert!(state.set_visible("DP-1", Side::Left, false));
+        assert!(!state.is_visible("DP-1", Side::Left));
 
-        state.set_visible("HDMI-A-1", true);
+        state.set_visible("HDMI-A-1", Side::Right, true);
         state.save(&path).unwrap();
         let loaded = SessionState::load(&path).unwrap();
         assert_eq!(loaded, state);
         assert_eq!(loaded.profile.as_deref(), Some("work"));
-        assert!(loaded.is_visible("HDMI-A-1"));
+        assert!(loaded.is_visible("HDMI-A-1", Side::Right));
+        assert!(!loaded.is_visible("HDMI-A-1", Side::Left));
     }
 
     #[test]
@@ -120,6 +138,18 @@ mod tests {
         );
         std::fs::write(&path, br#"{"profile": 7}"#).unwrap();
         assert!(SessionState::load(&path).is_err());
+    }
+
+    #[test]
+    fn legacy_output_visibility_is_read_then_migrated() {
+        let mut state: SessionState = serde_json::from_str(r#"{"visible":{"DP-1":true}}"#).unwrap();
+        assert!(state.is_visible("DP-1", Side::Left));
+        assert!(state.is_visible("DP-1", Side::Right));
+
+        // The first write drops the ambiguous per-output key.
+        assert!(!state.set_visible("DP-1", Side::Right, true));
+        assert!(state.is_visible("DP-1", Side::Right));
+        assert!(!state.is_visible("DP-1", Side::Left));
     }
 
     #[test]

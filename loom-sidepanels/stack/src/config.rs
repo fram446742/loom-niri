@@ -184,8 +184,11 @@ pub struct Panel {
     /// - Hidden panel → the peek sliver only.
     ///
     /// `None` (the field omitted) → overlay mode: no reservation on this side.
-    /// `enabled = false` releases it too. Zero or negative values release the
-    /// edge (layer-shell cannot extend the working area past the output).
+    /// `enabled = false` releases it too. `Some(0)` reserves no base padding
+    /// but still reserves the panel width while windows are laid out; a
+    /// negative base keeps its value when added to the width (layer-shell
+    /// cannot extend the working area past the output, so a non-positive
+    /// total releases the edge).
     pub strut: Option<i32>,
 }
 
@@ -211,7 +214,7 @@ impl Panel {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Margins {
     #[serde(default)]
     pub top: i32,
@@ -221,17 +224,6 @@ pub struct Margins {
     pub left: i32,
     #[serde(default)]
     pub bottom: i32,
-}
-
-impl Default for Margins {
-    fn default() -> Self {
-        Self {
-            top: 0,
-            right: 0,
-            left: 0,
-            bottom: 0,
-        }
-    }
 }
 
 fn default_right_panel() -> Panel {
@@ -286,12 +278,12 @@ pub fn load_config() -> Config {
     };
     path.push("config.toml");
 
-    if path.exists() {
-        if let Ok(content) = fs::read_to_string(&path) {
-            match toml::from_str(&content) {
-                Ok(cfg) => return cfg,
-                Err(e) => eprintln!("Error parsing config.toml: {}. Using defaults.", e),
-            }
+    if path.exists()
+        && let Ok(content) = fs::read_to_string(&path)
+    {
+        match toml::from_str(&content) {
+            Ok(cfg) => return cfg,
+            Err(e) => eprintln!("Error parsing config.toml: {}. Using defaults.", e),
         }
     }
     toml::from_str(DEFAULT_CONFIG_STR).expect("Default config file is invalid TOML")

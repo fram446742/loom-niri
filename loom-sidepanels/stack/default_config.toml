@@ -39,8 +39,9 @@ sticky = false
 # Optional reserved-width base, in pixels. When set, loom-sidepanels-stack
 # reserves this edge with a transparent layer-shell spacer (empty panel →
 # `strut`; non-empty → `strut + width`; hidden → the peek). The zone dies
-# with the daemon, so a crash cannot leave a stale gutter. Comment out (or
-# set 0) for overlay mode on this side.
+# with the daemon, so a crash cannot leave a stale gutter. Comment out for
+# overlay mode on this side (0 keeps occupancy-based reservation with no base
+# padding).
 # strut = 20
 
 [left.margins]

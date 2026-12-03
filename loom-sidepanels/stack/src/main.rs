@@ -3,13 +3,14 @@ use clap::{Parser, Subcommand};
 use fslock::LockFile;
 use loom_sidepanels_stack::commands::Target;
 use loom_sidepanels_stack::config::{Side, load_config};
-use loom_sidepanels_stack::niri::connect;
+use loom_sidepanels_stack::niri::{connect, connect_waiting};
 use loom_sidepanels_stack::state::{get_default_cache_dir, load_state};
 use loom_sidepanels_stack::{AppState, Ctx, Direction, commands, config};
 
 #[derive(Parser)]
 #[command(name = "loom-sidepanels-stack")]
 #[command(about = "A dual floating sidepanel manager for Niri")]
+#[command(version)]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
@@ -93,7 +94,13 @@ fn main() -> Result<()> {
     } else {
         load_state(&cache_dir)?
     };
-    let mut socket = connect()?;
+    // The listener waits for niri (a compositor restart must not end panel
+    // management); one-shot commands fail fast instead.
+    let mut socket = if matches!(cli.command, Commands::Listen) {
+        connect_waiting()
+    } else {
+        connect()?
+    };
 
     // One-shot cleanup of struts older releases wrote into niri's config.
     // Errors are reported, never fatal: the spacers replace them either way.

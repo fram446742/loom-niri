@@ -73,14 +73,15 @@ struct Sidepanels {
     /// Last window niri reported as focused. Kept across the moment the
     /// pointer sits on the bar, where niri clears keyboard focus.
     last_focused: Option<u64>,
-    exit: bool,
 }
 
 fn usage() -> &'static str {
     "loom-sidepanels [--config PATH] [--profile NAME] [--check|--validate|--init]\n\n\
      Creates persistent layer-shell panels on every output. Without a config\n\
-     file, a default bar (workspaces, window title, media, cpu, memory, battery,\n\
-     network, volume, clock) is used.\n\n\
+     file, the built-in left utility dock is used (workspaces, window title,\n\
+     stack shortcuts, launcher rows, volume).\n\n\
+     tray-list           Print the current SNI tray items as JSON and exit.\n\
+     tray-click SERVICE PATH [left|right|middle]  Activate one tray item.\n\n\
      --profile NAME  Start with a named layout from `profiles`/`layouts`\n\
                      (also remembered across runs). `--layout` is an alias.\n\
      --validate      Parse and validate the configuration, then exit.\n\
@@ -168,7 +169,6 @@ fn main() -> Result<()> {
     });
     let explicit_profile = profile.clone();
     let wanted = profile.as_deref().or(session.profile.as_deref());
-    let mut config = config;
     if let Some(name) = wanted {
         if config.select_profile(name) {
             session.profile = Some(name.to_owned());
@@ -234,9 +234,8 @@ fn run(
         session,
         session_path,
         reload: ReloadSignal::install(),
-        state_client: socket_path().map(|_| StateClient::connect().ok()).flatten(),
+        state_client: socket_path().and_then(|_| StateClient::connect().ok()),
         last_focused: None,
-        exit: false,
     };
     if let Err(err) = state.save_session() {
         eprintln!("loom-sidepanels: cannot save session state: {err}");
@@ -265,8 +264,6 @@ fn run(
     let mut event_loop: EventLoop<Sidepanels> =
         EventLoop::try_new().map_err(|err| anyhow::anyhow!("calloop: {err}"))?;
     let handle = event_loop.handle();
-    let signal = event_loop.get_signal();
-
     // Module refresh and config-watch tick; a bounded timer wakes the loop
     // while the panel idles.
     let qh_tick = qh.clone();
@@ -313,12 +310,11 @@ fn run(
         .insert(handle.clone())
         .map_err(|err| anyhow::anyhow!("calloop wayland source: {err}"))?;
 
+    // Run until the Wayland connection goes away. A closed layer surface
+    // (e.g. the only output was removed) is not a reason to exit: `new_output`
+    // recreates the panels when the output comes back.
     event_loop
-        .run(None, &mut state, move |state| {
-            if state.exit {
-                signal.stop();
-            }
-        })
+        .run(None, &mut state, |_| {})
         .map_err(|err| anyhow::anyhow!("calloop: {err}"))?;
     Ok(())
 }
@@ -444,7 +440,7 @@ impl Sidepanels {
         );
         let visible = output_name
             .as_deref()
-            .is_some_and(|name| self.session.is_visible(name));
+            .is_some_and(|name| self.session.is_visible(name, config.side));
         let hidden = config.auto_hide && !visible;
         configure_layer(&layer, &config, hidden);
         let scale = self
@@ -628,13 +624,14 @@ impl Sidepanels {
             return;
         }
         let config = surface.panel.config.clone();
+        let side = config.side;
         configure_layer(&surface.layer, &config, hidden);
         surface.layer.commit();
         surface.configured = false;
         surface.size = (0, 0);
         let output = surface.output_name.clone();
         if let Some(output) = output {
-            self.session.set_visible(output, !hidden);
+            self.session.set_visible(output, side, !hidden);
             if let Err(err) = self.save_session() {
                 eprintln!("loom-sidepanels: cannot save session state: {err}");
             }
@@ -811,13 +808,11 @@ impl OutputHandler for Sidepanels {
 
 impl LayerShellHandler for Sidepanels {
     fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
-        // A dismissed surface is gone for good; drop it and stop when nothing
-        // is left. Config reloads never take this path.
+        // The compositor closed this surface (e.g. its output was removed).
+        // Drop it but keep running: `new_output` recreates panels when the
+        // output returns. Config reloads never take this path.
         if let Some(index) = self.index_of(layer.wl_surface()) {
             self.surfaces.remove(index);
-        }
-        if self.surfaces.is_empty() {
-            self.exit = true;
         }
     }
 

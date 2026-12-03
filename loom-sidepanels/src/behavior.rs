@@ -9,8 +9,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
 
+use crate::Row;
 use crate::modules::ModuleKind;
-use crate::{Row, Side};
 
 /// The focused application/workspace context used by [`AppRule`]s.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -227,25 +227,6 @@ impl PeekState {
         self.hidden
     }
 
-    /// Pointer entered the panel/reveal strip: reveal it.
-    pub fn enter(&mut self) -> bool {
-        let changed = self.hidden;
-        self.hidden = false;
-        changed
-    }
-
-    /// Pointer left: hide again.
-    pub fn leave(&mut self) -> bool {
-        let changed = !self.hidden;
-        self.hidden = true;
-        changed
-    }
-
-    /// A click keeps an auto-hidden panel visible for this interaction.
-    pub fn click(&mut self) -> bool {
-        self.enter()
-    }
-
     /// Restores persisted session state.
     pub fn set_hidden(&mut self, hidden: bool) -> bool {
         let changed = self.hidden != hidden;
@@ -256,40 +237,6 @@ impl PeekState {
 
 /// Size of a hidden panel along its stacking axis.
 pub const DEFAULT_REVEAL: u32 = 6;
-
-impl Side {
-    /// Surface extent when hidden: the reveal strip runs along the edge.
-    pub fn reveal_size(self, reveal: u32) -> u32 {
-        reveal.max(1)
-    }
-}
-
-/// The size a layer surface should request.
-///
-/// `configured` is the compositor-provided size for the full panel; a hidden
-/// panel only keeps a thin strip on the screen edge.
-pub fn surface_size(
-    side: Side,
-    width: u32,
-    bar_height: u32,
-    reveal: u32,
-    hidden: bool,
-    configured: Option<(u32, u32)>,
-) -> (u32, u32) {
-    let reveal = side.reveal_size(reveal);
-    match side {
-        Side::Left | Side::Right => {
-            let height = configured.map(|(_, height)| height).unwrap_or(0);
-            let width = if hidden { reveal } else { width };
-            (width, height)
-        }
-        Side::Top | Side::Bottom => {
-            let width = configured.map(|(width, _)| width).unwrap_or(0);
-            let height = if hidden { reveal } else { bar_height };
-            (width, height)
-        }
-    }
-}
 
 /// A SIGHUP reload latch shared with a signal handler.
 ///
@@ -425,40 +372,14 @@ mod tests {
     }
 
     #[test]
-    fn peek_hides_and_reveals_once() {
+    fn peek_state_restores_persisted_visibility() {
         let mut peek = PeekState::new(true);
         assert!(peek.hidden());
-        assert!(peek.enter());
+        assert!(peek.set_hidden(false));
         assert!(!peek.hidden());
-        assert!(!peek.enter());
-        assert!(peek.leave());
-        assert!(peek.hidden());
-        assert!(!peek.leave());
-        assert!(peek.click());
-        assert!(!peek.hidden());
+        assert!(!peek.set_hidden(false));
         assert!(peek.set_hidden(true));
-        assert!(!peek.set_hidden(true));
-    }
-
-    #[test]
-    fn surface_size_uses_the_reveal_strip_when_hidden() {
-        assert_eq!(
-            surface_size(Side::Left, 260, 46, 6, false, Some((260, 900))),
-            (260, 900)
-        );
-        assert_eq!(
-            surface_size(Side::Left, 260, 46, 6, true, Some((260, 900))),
-            (6, 900)
-        );
-        assert_eq!(
-            surface_size(Side::Top, 1920, 46, 8, false, Some((1920, 46))),
-            (1920, 46)
-        );
-        assert_eq!(
-            surface_size(Side::Top, 1920, 46, 8, true, Some((1920, 46))),
-            (1920, 8)
-        );
-        assert_eq!(surface_size(Side::Left, 260, 46, 0, true, None), (1, 0));
+        assert!(peek.hidden());
     }
 
     #[test]

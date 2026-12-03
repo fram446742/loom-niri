@@ -10,7 +10,7 @@ use crate::commands::reorder;
 use crate::commands::reorder::{LayoutCheck, check_layout, now_ms};
 use crate::commands::togglewindow::add_to_panel;
 use crate::config::{Side, load_config};
-use crate::niri::connect;
+use crate::niri::{connect, connect_waiting};
 use crate::state::{get_default_cache_dir, load_state, save_state};
 use crate::window_rules::resolve_auto_add_side;
 use crate::{Ctx, NiriClient};
@@ -90,6 +90,16 @@ pub fn install_signal_handlers() -> Result<()> {
 
 pub fn listen(mut ctx: Ctx<Socket>) -> Result<()> {
     install_signal_handlers()?;
+    // One listener per cache dir: two daemons would install two spacer sets
+    // (double reservation) and fight over the same windows. This is a
+    // separate lock file so the per-event `instance.lock` below can still be
+    // taken while this process holds the daemon lock.
+    let cache_dir = get_default_cache_dir()?;
+    let mut daemon_lock = LockFile::open(&cache_dir.join("daemon.lock"))?;
+    if !daemon_lock.try_lock()? {
+        anyhow::bail!("another loom-sidepanels-stack listener is already running");
+    }
+
     if let Err(err) = crate::spacer::install() {
         eprintln!("loom-sidepanels-stack: cannot reserve panel space: {err:#}");
     }
@@ -110,7 +120,12 @@ pub fn listen(mut ctx: Ctx<Socket>) -> Result<()> {
             }
             Err(err) => eprintln!("loom-sidepanels-stack: reorder skipped: {err:#}"),
         }
-        let _ = ctx.socket.send(Request::EventStream)?;
+        if let Err(err) = ctx.socket.send(Request::EventStream) {
+            eprintln!("loom-sidepanels-stack: cannot subscribe to niri events: {err}; retrying");
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            ctx.socket = connect_waiting();
+            continue;
+        }
         let mut read_event = ctx.socket.read_events();
         println!("loom-sidepanels-stack: Listening for window events...");
 
@@ -127,7 +142,7 @@ pub fn listen(mut ctx: Ctx<Socket>) -> Result<()> {
 
         eprintln!("loom-sidepanels-stack: niri event stream ended; reconnecting");
         std::thread::sleep(std::time::Duration::from_secs(1));
-        ctx.socket = connect()?;
+        ctx.socket = connect_waiting();
     }
 }
 
@@ -269,6 +284,11 @@ pub fn process_window_layouts_changed<C: NiriClient>(
 
     let now = now_ms();
     let mut to_eject: Vec<(Side, u64)> = Vec::new();
+    // A tracked window with no `last_applied` baseline has never been placed
+    // by us yet (freshly added, or the spacer zone just changed so the
+    // baselines were cleared). Re-run the layout after niri reports the new
+    // settled position instead of waiting for an unrelated event.
+    let mut needs_reposition = false;
     for (id, reported) in changes {
         let Some(side) = ctx.state.side_of(*id) else {
             continue;
@@ -283,6 +303,9 @@ pub fn process_window_layouts_changed<C: NiriClient>(
         let last_applied = w_state.and_then(|w| w.last_applied);
         let is_settling = cooldown_until.is_some_and(|deadline| deadline > now);
         let Some(baseline) = last_applied else {
+            if !is_settling {
+                needs_reposition = true;
+            }
             continue;
         };
         if is_settling {
@@ -298,6 +321,9 @@ pub fn process_window_layouts_changed<C: NiriClient>(
     }
 
     if to_eject.is_empty() {
+        if needs_reposition {
+            reorder(ctx)?;
+        }
         return Ok(());
     }
 

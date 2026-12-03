@@ -1149,6 +1149,125 @@ pub fn wallpaper_unset(
     )
 }
 
+/// Creates a scene (when missing) or replaces one image: `default` or a
+/// workspace key.
+pub fn wallpaper_set(
+    runner: &dyn CommandRunner,
+    scene: &str,
+    workspace: &str,
+    image: &Path,
+) -> Result<Value, IntegrationError> {
+    let image = image.display().to_string();
+    tool_json(
+        runner,
+        Tool::Wallpaper,
+        &["scene", "set", scene, workspace, &image],
+    )
+}
+
+/// Prints one scene's images, rotation and metadata.
+pub fn wallpaper_show(runner: &dyn CommandRunner, scene: &str) -> Result<Value, IntegrationError> {
+    tool_json(runner, Tool::Wallpaper, &["scene", "show", scene])
+}
+
+/// Deletes a scene and clears it from the active selection.
+pub fn wallpaper_delete(
+    runner: &dyn CommandRunner,
+    scene: &str,
+) -> Result<Value, IntegrationError> {
+    tool_json(runner, Tool::Wallpaper, &["scene", "delete", scene])
+}
+
+/// Binds a scene to a session name (`--session` selects it).
+pub fn wallpaper_session(
+    runner: &dyn CommandRunner,
+    session: &str,
+    scene: &str,
+) -> Result<Value, IntegrationError> {
+    tool_json(
+        runner,
+        Tool::Wallpaper,
+        &["scene", "session", session, scene],
+    )
+}
+
+/// Exports a scene. With a path the tool writes the file; without one the
+/// scene JSON is printed and returned.
+pub fn wallpaper_export(
+    runner: &dyn CommandRunner,
+    scene: &str,
+    path: Option<&Path>,
+) -> Result<String, IntegrationError> {
+    let path_text = path.map(|path| path.display().to_string());
+    let mut args = vec!["scene", "export", scene];
+    if let Some(path) = &path_text {
+        args.push(path);
+    }
+    let result = run_tool(runner, Tool::Wallpaper, &args);
+    ensure_success(&result, Tool::Wallpaper)?;
+    Ok(result.stdout.trim().to_owned())
+}
+
+/// Imports a scene JSON file, optionally under a new name.
+pub fn wallpaper_import(
+    runner: &dyn CommandRunner,
+    path: &Path,
+    name: Option<&str>,
+) -> Result<Value, IntegrationError> {
+    let path_text = path.display().to_string();
+    let mut args = vec!["scene", "import", path_text.as_str()];
+    if let Some(name) = name {
+        args.push(name);
+    }
+    tool_json(runner, Tool::Wallpaper, &args)
+}
+
+/// Clears every scene (and the active/session selections).
+///
+/// This is distinct from `scene disable`, which keeps the scenes and only
+/// clears the active selection: here the state file becomes an empty store.
+pub fn wallpaper_clear_store(path: &Path) -> Result<String, IntegrationError> {
+    let empty = serde_json::json!({ "scenes": {} });
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|err| {
+            IntegrationError::new(
+                Tool::Wallpaper,
+                format!("cannot create {}: {err}", parent.display()),
+            )
+        })?;
+    }
+    let bytes = serde_json::to_vec_pretty(&empty).map_err(|err| {
+        IntegrationError::new(Tool::Wallpaper, format!("cannot encode state: {err}"))
+    })?;
+    if path.exists() {
+        let millis = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis();
+        let backup = path.with_extension(format!("json.bak-{millis}"));
+        std::fs::copy(path, &backup).map_err(|err| {
+            IntegrationError::new(
+                Tool::Wallpaper,
+                format!("cannot back up to {}: {err}", backup.display()),
+            )
+        })?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, bytes).map_err(|err| {
+        IntegrationError::new(
+            Tool::Wallpaper,
+            format!("cannot write {}: {err}", tmp.display()),
+        )
+    })?;
+    std::fs::rename(&tmp, path).map_err(|err| {
+        IntegrationError::new(
+            Tool::Wallpaper,
+            format!("cannot replace {}: {err}", path.display()),
+        )
+    })?;
+    Ok(format!("Cleared all scenes in {}", path.display()))
+}
+
 fn wallpaper_plan(value: Value) -> Result<WallpaperPlan, IntegrationError> {
     let images = value
         .get("images")
@@ -1497,6 +1616,111 @@ pub fn audio_set_default(
     tool_json(runner, Tool::Audio, &["default", sink])
 }
 
+/// Sets the configured default source.
+pub fn audio_set_default_source(
+    runner: &dyn CommandRunner,
+    source: &str,
+) -> Result<Value, IntegrationError> {
+    tool_json(runner, Tool::Audio, &["default-source", source])
+}
+
+/// Clears the configured default sink or source (`default[‑source] none`).
+pub fn audio_clear_default(
+    runner: &dyn CommandRunner,
+    kind: AudioDeviceKind,
+) -> Result<Value, IntegrationError> {
+    let command = match kind {
+        AudioDeviceKind::Sink => "default",
+        AudioDeviceKind::Source => "default-source",
+    };
+    tool_json(runner, Tool::Audio, &[command, "none"])
+}
+
+/// Appends a routing rule; `None` options are left out so the CLI defaults
+/// apply.
+pub fn audio_rules_add(
+    runner: &dyn CommandRunner,
+    app: &str,
+    sink: &str,
+    priority: Option<i32>,
+    volume: Option<f64>,
+    mute: Option<bool>,
+) -> Result<Value, IntegrationError> {
+    let mut args = vec![
+        "rules".to_owned(),
+        "add".to_owned(),
+        app.to_owned(),
+        sink.to_owned(),
+    ];
+    if let Some(priority) = priority {
+        args.push("--priority".to_owned());
+        args.push(priority.to_string());
+    }
+    if let Some(volume) = volume {
+        args.push("--volume".to_owned());
+        args.push(volume_argument(volume));
+    }
+    if let Some(mute) = mute {
+        args.push("--mute".to_owned());
+        args.push(if mute { "on" } else { "off" }.to_owned());
+    }
+    let refs = args.iter().map(String::as_str).collect::<Vec<_>>();
+    tool_json(runner, Tool::Audio, &refs)
+}
+
+/// Removes the rule at `index` (the order `loom-audio rules` reports).
+pub fn audio_rules_remove(
+    runner: &dyn CommandRunner,
+    index: usize,
+) -> Result<Value, IntegrationError> {
+    let index = index.to_string();
+    tool_json(runner, Tool::Audio, &["rules", "remove", &index])
+}
+
+/// Named profile store keys, sorted for display.
+pub fn audio_profiles(runner: &dyn CommandRunner) -> Result<Vec<String>, IntegrationError> {
+    let value = tool_json(runner, Tool::Audio, &["profile", "list"])?;
+    let mut names: Vec<String> = value
+        .as_object()
+        .map(|profiles| profiles.keys().cloned().collect())
+        .unwrap_or_default();
+    names.sort();
+    Ok(names)
+}
+
+pub fn audio_profile_show(
+    runner: &dyn CommandRunner,
+    name: &str,
+) -> Result<Value, IntegrationError> {
+    tool_json(runner, Tool::Audio, &["profile", "show", name])
+}
+
+pub fn audio_profile_apply(
+    runner: &dyn CommandRunner,
+    name: &str,
+) -> Result<Value, IntegrationError> {
+    tool_json(runner, Tool::Audio, &["profile", "apply", name])
+}
+
+pub fn audio_profile_restore(runner: &dyn CommandRunner) -> Result<Value, IntegrationError> {
+    tool_json(runner, Tool::Audio, &["profile", "restore"])
+}
+
+/// Backend/devices/links/rules diagnostic report.
+pub fn audio_diagnose(runner: &dyn CommandRunner) -> Result<Value, IntegrationError> {
+    tool_json(runner, Tool::Audio, &["diagnose"])
+}
+
+/// Playback streams and their current sink.
+pub fn audio_streams(runner: &dyn CommandRunner) -> Result<Value, IntegrationError> {
+    tool_json(runner, Tool::Audio, &["streams"])
+}
+
+/// PipeWire links (read-only diagnostics).
+pub fn audio_links(runner: &dyn CommandRunner) -> Result<Value, IntegrationError> {
+    tool_json(runner, Tool::Audio, &["links"])
+}
+
 pub fn audio_apply_preview(runner: &dyn CommandRunner) -> Result<Value, IntegrationError> {
     tool_json(runner, Tool::Audio, &["apply", "--dry-run"])
 }
@@ -1751,6 +1975,114 @@ pub fn validate_sidepanels(
     })
 }
 
+/// Writes the app's built-in default configuration (`--init`).
+pub fn sidepanels_init(
+    runner: &dyn CommandRunner,
+    path: &Path,
+) -> Result<String, IntegrationError> {
+    let path_text = path.display().to_string();
+    let result = run_tool(
+        runner,
+        Tool::Sidepanels,
+        &["--init", "--config", &path_text],
+    );
+    ensure_success(&result, Tool::Sidepanels)?;
+    Ok(if result.stdout.trim().is_empty() {
+        format!("wrote {path_text}")
+    } else {
+        result.stdout.trim().to_owned()
+    })
+}
+
+/// Reads the daemon session state (`profile`, per-output visibility).
+pub fn read_sidepanels_state(path: &Path) -> Result<Value, IntegrationError> {
+    match std::fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|err| {
+            IntegrationError::new(
+                Tool::Sidepanels,
+                format!("cannot parse {}: {err}", path.display()),
+            )
+        }),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(serde_json::json!({})),
+        Err(err) => Err(IntegrationError::new(
+            Tool::Sidepanels,
+            format!("cannot read {}: {err}", path.display()),
+        )),
+    }
+}
+
+/// Removes the active layout profile from the session state.
+fn clear_sidepanels_profile_at(path: &Path) -> Result<bool, IntegrationError> {
+    let mut state = read_sidepanels_state(path)?;
+    let object = state.as_object_mut().ok_or_else(|| {
+        IntegrationError::new(
+            Tool::Sidepanels,
+            format!("{} must contain a JSON object", path.display()),
+        )
+    })?;
+    let had_profile = object.remove("profile").is_some();
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|err| {
+            IntegrationError::new(
+                Tool::Sidepanels,
+                format!("cannot create {}: {err}", parent.display()),
+            )
+        })?;
+    }
+    let bytes = serde_json::to_vec_pretty(&state).map_err(|err| {
+        IntegrationError::new(Tool::Sidepanels, format!("cannot encode state: {err}"))
+    })?;
+    std::fs::write(path, bytes).map_err(|err| {
+        IntegrationError::new(
+            Tool::Sidepanels,
+            format!("cannot write {}: {err}", path.display()),
+        )
+    })?;
+    Ok(had_profile)
+}
+
+/// Clears the remembered layout so the daemon falls back to the config
+/// default, then reloads it.
+pub fn clear_sidepanels_profile() -> Result<String, IntegrationError> {
+    let path = sidepanels_state_path();
+    clear_sidepanels_profile_at(&path)?;
+    let reload = sidepanels_reload()?;
+    Ok(format!(
+        "Layout profile cleared from {}. {reload}",
+        path.display()
+    ))
+}
+
+fn sidepanels_running() -> bool {
+    std::process::Command::new("pgrep")
+        .args(["-x", "loom-sidepanels"])
+        .output()
+        .map(|output| output.status.success())
+        .unwrap_or(false)
+}
+
+/// Sends SIGHUP so a running daemon reloads its config and session state.
+pub fn sidepanels_reload() -> Result<String, IntegrationError> {
+    if !sidepanels_running() {
+        return Ok(
+            "loom-sidepanels is not running; the config will load on next start.".to_owned(),
+        );
+    }
+    let status = std::process::Command::new("pkill")
+        .args(["-HUP", "-x", "loom-sidepanels"])
+        .status()
+        .map_err(|err| {
+            IntegrationError::new(Tool::Sidepanels, format!("cannot signal the daemon: {err}"))
+        })?;
+    if !status.success() {
+        return Err(IntegrationError::new(
+            Tool::Sidepanels,
+            format!("cannot send SIGHUP to loom-sidepanels ({status})"),
+        ));
+    }
+    Ok("loom-sidepanels reloaded.".to_owned())
+}
+
 /// The command used to open the config in the user's editor. `$VISUAL` and
 /// `$EDITOR` win; otherwise the desktop opener.
 pub fn sidepanels_open_command(path: &Path) -> (String, Vec<String>) {
@@ -1826,12 +2158,7 @@ fn apply_sidepanels_layout_at(
         )
     })?;
 
-    let running = std::process::Command::new("pgrep")
-        .args(["-x", "loom-sidepanels"])
-        .output()
-        .map(|output| output.status.success())
-        .unwrap_or(false);
-    if !running {
+    if !sidepanels_running() {
         return Ok(format!(
             "Layout `{layout}` saved to {}; the daemon is not running, so it will apply on next start.",
             path.display()
@@ -4593,5 +4920,397 @@ mod tests {
         assert!(is_section("noctalia"));
         assert!(is_section("overview"));
         assert!(usage().contains("companion idle|rotate"));
+    }
+
+    #[test]
+    fn wallpaper_scene_crud_export_import_and_session_reach_the_cli() {
+        let image = "/home/user/Pictures/night.png";
+        let runner = ScriptedRunner::new()
+            .on(
+                "loom-wallpaper",
+                &["scene", "set", "night", "default", image],
+                result(
+                    "loom-wallpaper",
+                    &["scene", "set", "night", "default", image],
+                    &serde_json::json!({ "scene": "night", "workspace": "default", "image": image }),
+                ),
+            )
+            .on(
+                "loom-wallpaper",
+                &["scene", "show", "night"],
+                result(
+                    "loom-wallpaper",
+                    &["scene", "show", "night"],
+                    &serde_json::json!({ "default": image, "wallpapers": { "1": image } }),
+                ),
+            )
+            .on(
+                "loom-wallpaper",
+                &["scene", "delete", "night"],
+                result(
+                    "loom-wallpaper",
+                    &["scene", "delete", "night"],
+                    &serde_json::json!({ "deleted": "night" }),
+                ),
+            )
+            .on(
+                "loom-wallpaper",
+                &["scene", "session", "work", "night"],
+                result(
+                    "loom-wallpaper",
+                    &["scene", "session", "work", "night"],
+                    &serde_json::json!({ "session": "work", "scene": "night" }),
+                ),
+            )
+            .on(
+                "loom-wallpaper",
+                &["scene", "export", "night", "/tmp/night.json"],
+                CommandResult::output(
+                    "loom-wallpaper",
+                    ["scene", "export", "night", "/tmp/night.json"],
+                    0,
+                    r#"{"exported":"night","path":"/tmp/night.json"}"#,
+                    "",
+                ),
+            )
+            .on(
+                "loom-wallpaper",
+                &["scene", "export", "night"],
+                CommandResult::output(
+                    "loom-wallpaper",
+                    ["scene", "export", "night"],
+                    0,
+                    r#"{"default":"/home/user/Pictures/night.png"}"#,
+                    "",
+                ),
+            )
+            .on(
+                "loom-wallpaper",
+                &["scene", "import", "/tmp/office.json", "office"],
+                result(
+                    "loom-wallpaper",
+                    &["scene", "import", "/tmp/office.json", "office"],
+                    &serde_json::json!({ "imported": "office" }),
+                ),
+            );
+
+        assert_eq!(
+            wallpaper_set(&runner, "night", "default", Path::new(image)).unwrap()["image"],
+            image
+        );
+        assert_eq!(wallpaper_show(&runner, "night").unwrap()["default"], image);
+        assert_eq!(
+            wallpaper_delete(&runner, "night").unwrap()["deleted"],
+            "night"
+        );
+        assert_eq!(
+            wallpaper_session(&runner, "work", "night").unwrap()["session"],
+            "work"
+        );
+        assert_eq!(
+            wallpaper_export(&runner, "night", Some(Path::new("/tmp/night.json"))).unwrap(),
+            r#"{"exported":"night","path":"/tmp/night.json"}"#
+        );
+        assert!(
+            wallpaper_export(&runner, "night", None)
+                .unwrap()
+                .contains("night.png")
+        );
+        assert_eq!(
+            wallpaper_import(&runner, Path::new("/tmp/office.json"), Some("office")).unwrap()["imported"],
+            "office"
+        );
+        assert_eq!(
+            runner.calls(),
+            vec![
+                format!("loom-wallpaper scene set night default {image}"),
+                "loom-wallpaper scene show night".to_owned(),
+                "loom-wallpaper scene delete night".to_owned(),
+                "loom-wallpaper scene session work night".to_owned(),
+                "loom-wallpaper scene export night /tmp/night.json".to_owned(),
+                "loom-wallpaper scene export night".to_owned(),
+                "loom-wallpaper scene import /tmp/office.json office".to_owned(),
+            ]
+        );
+    }
+
+    #[test]
+    fn wallpaper_clear_store_writes_an_empty_store() {
+        let dir = std::env::temp_dir().join(format!(
+            "loom-settings-wallpaper-clear-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("nested/scenes.json");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, r#"{"scenes":{"day":{}}}"#).unwrap();
+
+        wallpaper_clear_store(&path).unwrap();
+        let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(value, serde_json::json!({ "scenes": {} }));
+        assert!(!path.with_extension("json.tmp").exists());
+        let keep = std::fs::read_dir(dir.join("nested"))
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .find(|path| {
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.starts_with("scenes.json.bak-"))
+            })
+            .expect("clear must keep a timestamped backup");
+        assert_eq!(
+            std::fs::read_to_string(keep).unwrap(),
+            r#"{"scenes":{"day":{}}}"#
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn audio_rules_add_and_remove_build_exact_arguments() {
+        let runner = ScriptedRunner::new()
+            .on(
+                "loom-audio",
+                &[
+                    "rules",
+                    "add",
+                    "firefox",
+                    "alsa_output.speakers",
+                    "--priority",
+                    "5",
+                    "--volume",
+                    "0.5",
+                    "--mute",
+                    "on",
+                ],
+                result(
+                    "loom-audio",
+                    &[
+                        "rules",
+                        "add",
+                        "firefox",
+                        "alsa_output.speakers",
+                        "--priority",
+                        "5",
+                        "--volume",
+                        "0.5",
+                        "--mute",
+                        "on",
+                    ],
+                    &serde_json::json!({ "app": "firefox", "sink": "alsa_output.speakers" }),
+                ),
+            )
+            .on(
+                "loom-audio",
+                &["rules", "add", "spotify", "alsa_output.speakers"],
+                result(
+                    "loom-audio",
+                    &["rules", "add", "spotify", "alsa_output.speakers"],
+                    &serde_json::json!({ "app": "spotify" }),
+                ),
+            )
+            .on(
+                "loom-audio",
+                &["rules", "remove", "1"],
+                result(
+                    "loom-audio",
+                    &["rules", "remove", "1"],
+                    &serde_json::json!({ "app": "old" }),
+                ),
+            );
+
+        audio_rules_add(
+            &runner,
+            "firefox",
+            "alsa_output.speakers",
+            Some(5),
+            Some(0.5),
+            Some(true),
+        )
+        .unwrap();
+        audio_rules_add(&runner, "spotify", "alsa_output.speakers", None, None, None).unwrap();
+        audio_rules_remove(&runner, 1).unwrap();
+        assert_eq!(
+            runner.calls(),
+            vec![
+                "loom-audio rules add firefox alsa_output.speakers --priority 5 --volume 0.5 --mute on",
+                "loom-audio rules add spotify alsa_output.speakers",
+                "loom-audio rules remove 1",
+            ]
+        );
+    }
+
+    #[test]
+    fn audio_defaults_profiles_and_diagnostics_reach_the_cli() {
+        let runner = ScriptedRunner::new()
+            .on(
+                "loom-audio",
+                &["default-source", "alsa_input.usb-mic"],
+                result(
+                    "loom-audio",
+                    &["default-source", "alsa_input.usb-mic"],
+                    &serde_json::json!({ "default_source": "alsa_input.usb-mic" }),
+                ),
+            )
+            .on(
+                "loom-audio",
+                &["default", "none"],
+                result(
+                    "loom-audio",
+                    &["default", "none"],
+                    &serde_json::json!({ "default_sink": null }),
+                ),
+            )
+            .on(
+                "loom-audio",
+                &["default-source", "none"],
+                result(
+                    "loom-audio",
+                    &["default-source", "none"],
+                    &serde_json::json!({ "default_source": null }),
+                ),
+            )
+            .on(
+                "loom-audio",
+                &["profile", "list"],
+                result(
+                    "loom-audio",
+                    &["profile", "list"],
+                    &serde_json::json!({ "work": {}, "headset": {} }),
+                ),
+            )
+            .on(
+                "loom-audio",
+                &["profile", "show", "headset"],
+                result(
+                    "loom-audio",
+                    &["profile", "show", "headset"],
+                    &serde_json::json!({ "name": "headset" }),
+                ),
+            )
+            .on(
+                "loom-audio",
+                &["profile", "apply", "headset"],
+                result(
+                    "loom-audio",
+                    &["profile", "apply", "headset"],
+                    &serde_json::json!({ "profile": "headset" }),
+                ),
+            )
+            .on(
+                "loom-audio",
+                &["profile", "restore"],
+                result(
+                    "loom-audio",
+                    &["profile", "restore"],
+                    &serde_json::json!({ "restored": "headset" }),
+                ),
+            )
+            .on(
+                "loom-audio",
+                &["diagnose"],
+                result(
+                    "loom-audio",
+                    &["diagnose"],
+                    &serde_json::json!({ "backend": { "active": "native" } }),
+                ),
+            )
+            .on(
+                "loom-audio",
+                &["streams"],
+                result(
+                    "loom-audio",
+                    &["streams"],
+                    &serde_json::json!({ "streams": [] }),
+                ),
+            )
+            .on(
+                "loom-audio",
+                &["links"],
+                result(
+                    "loom-audio",
+                    &["links"],
+                    &serde_json::json!({ "links": [] }),
+                ),
+            );
+
+        audio_set_default_source(&runner, "alsa_input.usb-mic").unwrap();
+        audio_clear_default(&runner, AudioDeviceKind::Sink).unwrap();
+        audio_clear_default(&runner, AudioDeviceKind::Source).unwrap();
+        assert_eq!(
+            audio_profiles(&runner).unwrap(),
+            vec!["headset".to_owned(), "work".to_owned()]
+        );
+        audio_profile_show(&runner, "headset").unwrap();
+        audio_profile_apply(&runner, "headset").unwrap();
+        audio_profile_restore(&runner).unwrap();
+        audio_diagnose(&runner).unwrap();
+        audio_streams(&runner).unwrap();
+        audio_links(&runner).unwrap();
+        assert_eq!(
+            runner.calls(),
+            vec![
+                "loom-audio default-source alsa_input.usb-mic",
+                "loom-audio default none",
+                "loom-audio default-source none",
+                "loom-audio profile list",
+                "loom-audio profile show headset",
+                "loom-audio profile apply headset",
+                "loom-audio profile restore",
+                "loom-audio diagnose",
+                "loom-audio streams",
+                "loom-audio links",
+            ]
+        );
+    }
+
+    #[test]
+    fn sidepanels_init_and_state_helpers() {
+        let dir = std::env::temp_dir().join(format!(
+            "loom-settings-sidepanels-state-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let config = dir.join("config.json");
+        let config_text = config.display().to_string();
+        let runner = ScriptedRunner::new().on(
+            "loom-sidepanels",
+            &["--init", "--config", &config_text],
+            CommandResult::output(
+                "loom-sidepanels",
+                ["--init", "--config", &config_text],
+                0,
+                format!("wrote {config_text}\n"),
+                "",
+            ),
+        );
+        assert_eq!(
+            sidepanels_init(&runner, &config).unwrap(),
+            format!("wrote {config_text}")
+        );
+        assert_eq!(
+            runner.calls(),
+            vec![format!("loom-sidepanels --init --config {config_text}")]
+        );
+
+        let state = dir.join("state.json");
+        assert_eq!(
+            read_sidepanels_state(&state).unwrap(),
+            serde_json::json!({})
+        );
+        std::fs::write(&state, r#"{"profile":"work","visible":{"DP-1":true}}"#).unwrap();
+        let value = read_sidepanels_state(&state).unwrap();
+        assert_eq!(value["profile"], "work");
+
+        assert!(clear_sidepanels_profile_at(&state).unwrap());
+        let value = read_sidepanels_state(&state).unwrap();
+        assert!(value.get("profile").is_none());
+        assert_eq!(value["visible"]["DP-1"], true);
+        assert!(!clear_sidepanels_profile_at(&state).unwrap());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

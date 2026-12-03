@@ -19,56 +19,50 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     let status_group = widgets::group("Status", Some("Read-only state from loom-wallpaper."));
     match &status {
         Ok(status) => {
-            status_group.add(&widgets::info_row(
-                "Enabled",
-                if status.enabled {
-                    "yes"
+            let backend = widgets::status_row(
+                "Backend",
+                &status.backend,
+                if status.native_available {
+                    "Native"
                 } else {
-                    "no (suspended)"
+                    "Command"
+                },
+                if status.native_available {
+                    widgets::Tone::Ok
+                } else {
+                    widgets::Tone::Neutral
+                },
+            );
+            if let Some(template) = &status.template {
+                backend.set_tooltip_text(Some(template));
+            }
+            status_group.add(&backend);
+            status_group.add(&widgets::status_row(
+                "Enabled",
+                "Background surfaces follow this switch.",
+                if status.enabled { "On" } else { "Paused" },
+                if status.enabled {
+                    widgets::Tone::Ok
+                } else {
+                    widgets::Tone::Neutral
                 },
             ));
             status_group.add(&widgets::info_row(
-                "Fallback colour",
-                status.fallback.as_deref().unwrap_or("built-in"),
-            ));
-            status_group.add(&widgets::info_row(
                 "Active scene",
-                status.active.as_deref().unwrap_or("(none)"),
-            ));
-            status_group.add(&widgets::info_row(
-                "Default image",
-                status
-                    .active
-                    .as_ref()
-                    .and_then(|active| status.scenes.iter().find(|scene| &scene.name == active))
-                    .and_then(|scene| scene.default.as_deref())
-                    .unwrap_or("(none)"),
+                status.active.as_deref().unwrap_or("None"),
             ));
             status_group.add(&widgets::info_row(
                 "Scenes",
                 &if status.scenes.is_empty() {
-                    "none configured (empty store)".to_owned()
+                    "None configured".to_owned()
                 } else {
                     format!("{} configured", status.scenes.len())
                 },
             ));
-            status_group.add(&widgets::info_row(
-                "Backend",
-                &format!(
-                    "{} (native {})",
-                    status.backend,
-                    if status.native_available {
-                        "available"
-                    } else {
-                        "unavailable"
-                    }
-                ),
-            ));
             if let Some(error) = &status.native_error {
-                status_group.add(&widgets::info_row("Native backend", error));
-            }
-            if let Some(template) = &status.template {
-                status_group.add(&widgets::info_row("Command template", template));
+                let row = widgets::info_row("Native backend", error);
+                row.add_css_class("error");
+                status_group.add(&row);
             }
         }
         Err(err) => {
@@ -81,9 +75,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
 
     let daemon_group = widgets::group(
         "Daemon",
-        Some(
-            "Disabling releases the background surfaces but keeps every scene; re-enabling repaints without a restart. The fallback colour fills outputs with no image unless the scene sets a backdrop.",
-        ),
+        Some("Turn the wallpaper backend on or off; scenes and their state are kept."),
     );
     {
         let app = app.clone();

@@ -27,6 +27,7 @@ pub mod native;
 pub mod schedule;
 pub mod video;
 
+use geom::{Color, Fit};
 use schedule::{Playlist, TimeRule, TransitionSpec};
 
 pub const DEFAULT_COMMAND: &str = "swaybg -i {image}";
@@ -37,6 +38,14 @@ pub struct Scene {
     pub default: Option<String>,
     #[serde(default)]
     pub wallpapers: BTreeMap<String, String>,
+    /// How the image is fitted to each output (native backend; omitted when
+    /// `cover`, the default).
+    #[serde(default, skip_serializing_if = "Fit::is_cover")]
+    pub fit: Fit,
+    /// Colour painted behind the image (letterboxing, tiling) and on outputs
+    /// with no image.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backdrop: Option<Color>,
     /// Cross-fade used by the native backend (command backends have their own
     /// flags; see the README).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -749,6 +758,47 @@ mod tests {
             reloaded.active_scene().unwrap().wallpapers["main"],
             "/main.png"
         );
+    }
+
+    #[test]
+    fn old_scenes_json_loads_with_default_fit_and_backdrop() {
+        let dir = temp_dir("oldschema");
+        let path = dir.join("scenes.json");
+        std::fs::write(
+            &path,
+            br#"{"active":"work","scenes":{"work":{"default":"/old.png","wallpapers":{"main":"/main.png"}}},"session_scenes":{"game":"work"}}"#,
+        )
+        .unwrap();
+        let store = Store::load(&path).unwrap();
+        let scene = &store.scenes["work"];
+        assert_eq!(scene.fit, crate::geom::Fit::Cover);
+        assert!(scene.backdrop.is_none());
+        assert_eq!(scene.default.as_deref(), Some("/old.png"));
+        // Saving an untouched old scene keeps its shape: cover/None are omitted.
+        store.save(&path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("\"fit\""), "{text}");
+        assert!(!text.contains("\"backdrop\""), "{text}");
+        assert_eq!(Store::load(&path).unwrap().scenes["work"], *scene);
+    }
+
+    #[test]
+    fn scene_export_round_trips_fit_and_backdrop() {
+        use crate::geom::{Color, Fit};
+        let mut store = Store::default();
+        let scene = Scene {
+            fit: Fit::Contain,
+            backdrop: Some(Color::new(0x11, 0x22, 0x33, 0x80)),
+            ..Scene::default()
+        };
+        store.scenes.insert("work".to_owned(), scene.clone());
+        let exported = store.export_scene("work").unwrap();
+        assert!(exported.contains("\"fit\": \"contain\""), "{exported}");
+        assert!(exported.contains("\"#11223380\""), "{exported}");
+
+        let mut other = Store::default();
+        other.import_scene(&exported, None).unwrap();
+        assert_eq!(other.scenes["work"], scene);
     }
 
     #[test]

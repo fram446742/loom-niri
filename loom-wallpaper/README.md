@@ -19,6 +19,8 @@ own lockfile and build.
   wrap midnight) and **random** scene selection.
 - A configurable CPU **cross-fade** on the native backend (`transition`:
   duration and easing), driven by a frame timer only while an animation runs.
+- Per-scene **fit** (`cover`, `contain`, `stretch`, `tile`) and a **backdrop**
+  colour (`#RRGGBB`/`#RRGGBBAA`) behind letterboxed images and empty outputs.
 - **Per-session scenes**: `scene session <name> <scene>` binds a session, read
   from `LOOM_WALLPAPER_SESSION`, `LOOM_SESSION_CONTEXT` (loom-session's
   hook variable), `LOOM_WALLPAPER_SESSION_FILE` or `--session`.
@@ -48,6 +50,15 @@ loom-wallpaper scene unset work default   # remove one image again
 loom-wallpaper scene use work
 loom-wallpaper scene disable              # no active scene: apply draws nothing
 loom-wallpaper scene session work office    # per-session scene
+loom-wallpaper scene fit work contain        # cover (default), contain, stretch, tile
+loom-wallpaper scene backdrop work '#101014' # behind letterboxed images/empty outputs
+loom-wallpaper scene playlist work add ~/Pictures/a.png
+loom-wallpaper scene playlist work interval 300
+loom-wallpaper scene playlist work shuffle on
+loom-wallpaper scene rule work add 07:00 19:00 ~/Pictures/day.png
+loom-wallpaper scene rule work list
+loom-wallpaper scene transition work 600 in-out
+loom-wallpaper scene random work on
 loom-wallpaper scene export work ~/work-scene.json
 loom-wallpaper scene import ~/work-scene.json copy
 loom-wallpaper status
@@ -78,8 +89,9 @@ export LOOM_WALLPAPER_COMMAND='swww img {image} --outputs {output}'
 loom-wallpaper watch --backend=command
 ```
 
-Transitions and playlists belong to the native backend; the command backend is
-an external program, so its own flags implement them. For example:
+Transitions belong to the native backend; the command backend is an external
+program, so its own flags implement them. Playlists, time rules and random
+selection are resolved by `loom-wallpaper` for both backends. For example:
 
 ```sh
 # swww: built-in transition types/durations
@@ -98,6 +110,8 @@ loop.
 {
   "default": "/wallpapers/default.png",
   "wallpapers": { "main": "/wallpapers/main.png" },
+  "fit": "contain",
+  "backdrop": "#101014",
   "transition": { "duration_ms": 600, "easing": "in-out" },
   "playlist": {
     "images": ["/wallpapers/a.png", "/wallpapers/b.png"],
@@ -117,7 +131,14 @@ Resolution order: the first matching `time_rules` range, the workspace image,
 the playlist slot, random scene image, then `default`. Time ranges wrap around
 midnight when `end` is before `start`. `random` changes at most once per
 five-minute slot, so redraws do not flicker. `easing` is `linear`, `in`, `out`
-or `in-out`.
+or `in-out`. `fit` defaults to `cover` and is omitted from saved scenes while it
+keeps that value; `contain` letterboxes, `stretch` fills without preserving the
+aspect ratio and `tile` repeats the image at its native pixel size. `backdrop`
+accepts `#RRGGBB` or `#RRGGBBAA` (the alpha channel is stored but the native
+backend's buffers are opaque); when unset, empty outputs and letterboxing use
+the built-in dark fallback. `fit` and `backdrop` are native-backend settings;
+`playlist`, `time_rules` and `random` also drive the command backend's image
+choice, while transitions belong to the native renderer.
 
 ### Per-session scenes
 
@@ -145,9 +166,11 @@ single-workspace result).
 
 Each output gets one layer-shell surface on the **background** layer, anchored
 to all four edges with an exclusive zone of `0`, so it covers the output without
-reserving space for windows. The configured image is scaled to **cover** the
-surface and centered (aspect-fill: no letterboxing, edges cropped); the buffer
-is allocated at `logical size × output scale` and advertised with
+reserving space for windows. The configured image is fitted with the scene's
+`fit` mode — **cover** by default (aspect-fill: no letterboxing, edges
+cropped), `contain` (letterboxed against `backdrop`), `stretch` or `tile` — and
+the scene `backdrop` fills whatever the image does not cover. The buffer is
+allocated at `logical size × output scale` and advertised with
 `wl_surface.set_buffer_scale`, and the compositor applies output rotation.
 
 Requirements: a Wayland session whose compositor implements
@@ -183,9 +206,9 @@ Behaviour:
 | Image switches (workspace/playlist/time rule) | cross-fades when `transition` is set; immediate swap otherwise |
 | niri IPC drops or restarts | event watcher reconnects every second |
 | Compositor disconnects | session is rebuilt every second until it is back |
-| Image missing or undecodable | dark fallback colour, retried when the file changes |
+| Image missing or undecodable | `backdrop` colour, else the dark fallback; retried when the file changes |
 | Scenes file edited or `scene disable` | native `watch` re-reads it every second and redraws |
-| No active scene | dark fallback colour; `apply` keeps running without images |
+| No active scene | `backdrop` colour, else the dark fallback; `apply` keeps running without images |
 
 The native backend commits 8-bit `Xrgb8888` for images and SDR video. HDR video
 gets a 10-bit `Xrgb2101010` surface with a parametric PQ/BT.2020 image
@@ -242,10 +265,11 @@ cargo fmt --check
 cargo clippy --all-targets
 ```
 
-The 42 unit tests cover scene resolution (including time rules, playlists,
-random selection and session mappings), scene import/export and metadata,
-JSON parsing, aspect-fill geometry, rotation/scale, image reload stamps,
-rendering to XRGB8888, cross-fade/easing math, backend selection and
-degradation, and the command watcher/`watch` IPC loop against a fake niri
-socket. No test needs a running compositor: Wayland is only probed by `status`,
-and the native session is exercised manually.
+The unit tests cover scene resolution (including time rules, playlists, random
+selection and session mappings), scene import/export and metadata, JSON parsing
+(old and new scene schemas), fit geometry and colour parsing, rotation/scale,
+image reload stamps, rendering to XRGB8888 in every fit mode, cross-fade/easing
+math, backend selection and degradation, the CLI scene-extras commands, and the
+command watcher/`watch` IPC loop against a fake niri socket. No test needs a
+running compositor: Wayland is only probed by `status`, and the native session
+is exercised manually.

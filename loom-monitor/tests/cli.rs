@@ -410,3 +410,137 @@ fn default_dry_run_prints_actions_and_validation_errors() {
     assert!(stderr.contains("refused"), "stderr: {stderr}");
     assert!(fake.recorded().is_empty());
 }
+
+/// Waits for `check` while `child` runs; killing it on drop keeps a failed
+/// assertion from leaking a watch daemon into the rest of the test binary.
+struct KillOnDrop(std::process::Child);
+
+impl Drop for KillOnDrop {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn wait_until(timeout: std::time::Duration, mut check: impl FnMut() -> bool) -> bool {
+    let deadline = std::time::Instant::now() + timeout;
+    while std::time::Instant::now() < deadline {
+        if check() {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    check()
+}
+
+#[test]
+fn watch_once_json_reports_a_refusal_in_the_ok_field() {
+    let fake = FakeNiri::start(
+        "cli-watch-refused",
+        vec![output_at("eDP-1", "BOE", "Panel", None, 0, 1.0)],
+    );
+    let temp = TempState::new("cli-watch-refused");
+    let mut profile = Profile::new();
+    profile.outputs.insert(
+        "eDP-1".to_owned(),
+        OutputProfile {
+            off: true,
+            ..OutputProfile::default()
+        },
+    );
+    save_store(&temp, "off", profile);
+
+    let output = run(
+        &args(&["--json", "watch", "--once", "--profile", "off"], &temp),
+        Some(&fake.path),
+    );
+    assert!(!output.status.success(), "a refused apply must fail");
+    let json = stdout_json(&output);
+    assert_eq!(json["ok"], false);
+    assert_eq!(json["data"]["reports"][0]["status"], "refused");
+}
+
+#[test]
+fn continuous_watch_keeps_profiles_saved_while_it_runs() {
+    let fake = FakeNiri::start(
+        "cli-watch-stale",
+        vec![output_at("eDP-1", "BOE", "Panel", None, 0, 1.0)],
+    );
+    let temp = TempState::new("cli-watch-stale");
+    save_store(&temp, "desk", profile_for("eDP-1", 2.0));
+
+    let mut command = Command::new(binary());
+    command
+        .args(args(
+            &[
+                "watch",
+                "--profile",
+                "desk",
+                "--poll-ms",
+                "50",
+                "--debounce-ms",
+                "50",
+                "--cooldown-ms",
+                "50",
+            ],
+            &temp,
+        ))
+        .env_remove("NIRI_SOCKET")
+        .env_remove("LOOM_MONITOR_STATE")
+        .env_remove("LOOM_MONITOR_RULES")
+        .env("NIRI_SOCKET", &fake.path)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    let watch = KillOnDrop(command.spawn().unwrap());
+
+    assert!(
+        wait_until(std::time::Duration::from_secs(5), || {
+            Store::load(&temp.profiles)
+                .map(|store| store.get("__previous").is_some())
+                .unwrap_or(false)
+        }),
+        "watch never applied the profile"
+    );
+    // `__previous` is written before the actions, so wait for the first apply
+    // to finish before changing the store.
+    assert!(
+        wait_until(std::time::Duration::from_secs(5), || {
+            fake.output("eDP-1").logical.map(|logical| logical.scale) == Some(2.0)
+        }),
+        "watch did not finish the first apply"
+    );
+    let applied_actions = fake.recorded().len();
+
+    // A separate process saves a profile while watch is running.
+    let output = run(
+        &args(&["--json", "save", "user-added"], &temp),
+        Some(&fake.path),
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert!(
+        Store::load(&temp.profiles)
+            .unwrap()
+            .get("user-added")
+            .is_some()
+    );
+
+    // Reset the fake output to force a second watch apply. Wait until that
+    // apply reaches the compositor, which also means its store save ran.
+    fake.set_outputs(vec![output_at("eDP-1", "BOE", "Panel", None, 0, 1.0)]);
+    assert!(
+        wait_until(std::time::Duration::from_secs(5), || {
+            fake.recorded().len() > applied_actions
+                && fake.output("eDP-1").logical.map(|logical| logical.scale) == Some(2.0)
+        }),
+        "watch did not re-apply after the topology change"
+    );
+    drop(watch);
+
+    let store = Store::load(&temp.profiles).unwrap();
+    assert!(
+        store.get("user-added").is_some(),
+        "watch overwrote a profile saved while it was running"
+    );
+    assert!(store.get("desk").is_some());
+}

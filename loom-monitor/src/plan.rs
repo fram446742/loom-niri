@@ -3,12 +3,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use niri_ipc::{
-    ConfiguredMode, ConfiguredPosition, ModeToSet, Output, OutputAction, PositionToSet, ScaleToSet,
-    Transform, VrrToSet,
+    ConfiguredMode, ConfiguredPosition, HdrModeArg, HdrToSet, ModeToSet, Output, OutputAction,
+    PositionToSet, ScaleToSet, Transform, VrrToSet,
 };
 use serde::Serialize;
 
-use crate::schema::{OutputProfile, Profile};
+use crate::schema::{HdrMode, HdrProfile, OutputProfile, Profile};
 
 /// Phase of an output action. Actions are sent in this order so an output is
 /// enabled and configured before any output is disabled.
@@ -22,6 +22,7 @@ pub enum ActionPhase {
     Position,
     Vrr,
     MaxBpc,
+    Hdr,
     Off,
 }
 
@@ -175,6 +176,12 @@ pub fn snapshot(outputs: &BTreeMap<String, Output>) -> Profile {
         entry.max_bpc = output
             .max_bpc
             .and_then(|bpc| niri_ipc::MaxBpc::try_from(bpc).ok());
+        if output.hdr_supported {
+            entry.hdr = Some(HdrProfile {
+                mode: hdr_mode_from(output.hdr_mode),
+                reference_luminance: output.hdr_reference_luminance,
+            });
+        }
         profile.outputs.insert(name.clone(), entry);
     }
     profile
@@ -578,6 +585,18 @@ fn actions_for_desired(desired: &BTreeMap<String, OutputProfile>) -> Vec<Planned
                 action: OutputAction::MaxBpc { max_bpc },
             });
         }
+        if let Some(hdr) = &entry.hdr {
+            actions.push(PlannedAction {
+                output: name.clone(),
+                phase: ActionPhase::Hdr,
+                action: OutputAction::Hdr {
+                    hdr: HdrToSet {
+                        mode: hdr_mode_arg(hdr.mode),
+                        reference_luminance: hdr.reference_luminance,
+                    },
+                },
+            });
+        }
     }
 
     actions.sort_by(|a, b| a.phase.cmp(&b.phase).then_with(|| a.output.cmp(&b.output)));
@@ -587,15 +606,6 @@ fn actions_for_desired(desired: &BTreeMap<String, OutputProfile>) -> Vec<Planned
 fn config_only_notes(desired: &BTreeMap<String, OutputProfile>) -> Vec<ConfigOnlyNote> {
     let mut notes = Vec::new();
     for (output, entry) in desired {
-        if entry.hdr.is_some() {
-            notes.push(ConfigOnlyNote {
-                output: output.clone(),
-                field: "hdr".to_owned(),
-                detail: format!(
-                    "HDR is not exposed over niri IPC; add `output \"{output}\" {{ hdr {{ ... }} }}` to the niri config. The IPC apply skips this field."
-                ),
-            });
-        }
         if entry.focus_at_startup.is_some() {
             notes.push(ConfigOnlyNote {
                 output: output.clone(),
@@ -625,6 +635,24 @@ fn config_only_notes(desired: &BTreeMap<String, OutputProfile>) -> Vec<ConfigOnl
         }
     }
     notes
+}
+
+fn hdr_mode_from(mode: HdrModeArg) -> HdrMode {
+    match mode {
+        HdrModeArg::Auto => HdrMode::Auto,
+        HdrModeArg::Hybrid => HdrMode::Hybrid,
+        HdrModeArg::On => HdrMode::On,
+        HdrModeArg::Off => HdrMode::Off,
+    }
+}
+
+fn hdr_mode_arg(mode: HdrMode) -> HdrModeArg {
+    match mode {
+        HdrMode::Auto => HdrModeArg::Auto,
+        HdrMode::Hybrid => HdrModeArg::Hybrid,
+        HdrMode::On => HdrModeArg::On,
+        HdrMode::Off => HdrModeArg::Off,
+    }
 }
 
 #[cfg(test)]
@@ -980,7 +1008,53 @@ mod tests {
             .iter()
             .map(|note| note.field.as_str())
             .collect();
-        assert_eq!(fields, ["hdr", "focus_at_startup", "isolated"]);
+        assert_eq!(fields, ["focus_at_startup", "isolated"]);
+    }
+
+    #[test]
+    fn hdr_is_snapshotted_and_planned_over_ipc() {
+        let mut output = positioned("DP-1", 0, 0, 1.);
+        output.hdr_supported = true;
+        output.hdr_mode = HdrModeArg::Hybrid;
+        output.hdr_reference_luminance = Some(300.);
+        let outputs = map(vec![("DP-1", output)]);
+
+        let profile = snapshot(&outputs);
+        let hdr = profile.outputs["DP-1"].hdr.as_ref().expect("hdr captured");
+        assert_eq!(hdr.mode, crate::schema::HdrMode::Hybrid);
+        assert_eq!(hdr.reference_luminance, Some(300.));
+
+        let plan = plan_profile(&profile, &outputs, None);
+        assert!(plan.ok(), "{:?}", plan.errors);
+        assert!(
+            plan.config_only.iter().all(|note| note.field != "hdr"),
+            "HDR must not be reported as config-only: {:?}",
+            plan.config_only
+        );
+        let action = plan
+            .actions
+            .iter()
+            .find(|action| matches!(action.action, OutputAction::Hdr { .. }))
+            .expect("HDR action planned");
+        assert_eq!(action.phase, ActionPhase::Hdr);
+        match &action.action {
+            OutputAction::Hdr { hdr } => {
+                assert_eq!(hdr.mode, HdrModeArg::Hybrid);
+                assert_eq!(hdr.reference_luminance, Some(300.));
+            }
+            other => panic!("unexpected action {other:?}"),
+        }
+        let max_phase = plan
+            .actions
+            .iter()
+            .position(|action| action.phase == ActionPhase::MaxBpc);
+        let hdr_phase = plan
+            .actions
+            .iter()
+            .position(|action| action.phase == ActionPhase::Hdr);
+        if let (Some(max), Some(hdr)) = (max_phase, hdr_phase) {
+            assert!(max < hdr, "max BPC is sent before HDR");
+        }
     }
 
     #[test]

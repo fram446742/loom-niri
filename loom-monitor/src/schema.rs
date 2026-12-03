@@ -2,8 +2,8 @@
 //!
 //! Profiles are JSON snapshots of niri output settings. Version 1 stored only
 //! the IPC-visible fields under `outputs`. Version 2 adds a profile-level
-//! `match` block plus per-output fields for bit depth, HDR (config-only),
-//! adaptive sync, startup focus, isolation and mirroring (config-only).
+//! `match` block plus per-output fields for bit depth, HDR, adaptive sync,
+//! startup focus, isolation and mirroring (the last three config-only).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -31,16 +31,6 @@ pub fn state_dir() -> PathBuf {
 /// Default profile store: `$XDG_STATE_HOME/loom-monitor/profiles.json`.
 pub fn state_path() -> PathBuf {
     state_dir().join("profiles.json")
-}
-
-/// Default rules store: `$XDG_STATE_HOME/loom-monitor/rules.json`.
-pub fn rules_path() -> PathBuf {
-    state_dir().join("rules.json")
-}
-
-/// Default watch lock: `$XDG_STATE_HOME/loom-monitor/watch.lock`.
-pub fn lock_path() -> PathBuf {
-    state_dir().join("watch.lock")
 }
 
 /// Matching predicate for an output.
@@ -157,7 +147,8 @@ pub enum HdrMode {
     Off,
 }
 
-/// HDR settings. These are config-only: niri does not expose HDR over IPC.
+/// HDR settings. Applied with `OutputAction::Hdr` on outputs that report
+/// `hdr_supported`.
 #[derive(Debug, Default, Clone, Copy, Serialize, Deserialize, PartialEq)]
 pub struct HdrProfile {
     #[serde(default)]
@@ -203,7 +194,7 @@ pub struct OutputProfile {
         skip_serializing_if = "Option::is_none"
     )]
     pub max_bpc: Option<MaxBpc>,
-    /// HDR settings. Config-only.
+    /// HDR settings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hdr: Option<HdrProfile>,
     /// Focus this output at startup. Config-only.
@@ -371,11 +362,28 @@ pub(crate) fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> std::io
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let tmp = path.with_extension("json.tmp");
+    let tmp = temp_path(path);
     let bytes = serde_json::to_vec_pretty(value)
         .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
     std::fs::write(&tmp, bytes)?;
     std::fs::rename(tmp, path)
+}
+
+/// Sibling temp path unique to this write.
+///
+/// A fixed temp name lets two processes (the watch daemon and a manual `save`,
+/// for example) truncate and rewrite the same file; the longer writer's tail
+/// can survive a shorter overwrite and the rename then publishes invalid JSON.
+fn temp_path(path: &Path) -> PathBuf {
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "state".to_owned());
+    let unique = COUNTER.fetch_add(1, Ordering::Relaxed);
+    path.with_file_name(format!(".{name}.{}.{unique}.tmp", std::process::id()))
 }
 
 #[cfg(test)]
@@ -554,6 +562,53 @@ mod tests {
         assert!(reloaded.remove("old"));
         reloaded.save(&path).unwrap();
         assert!(Store::load(&path).unwrap().get("old").is_none());
+    }
+
+    #[test]
+    fn temp_paths_are_unique_siblings() {
+        let path = std::path::Path::new("/tmp/store/profiles.json");
+        let first = temp_path(path);
+        let second = temp_path(path);
+        assert_ne!(first, second);
+        assert_eq!(first.parent(), second.parent());
+        assert_eq!(first.parent(), path.parent());
+        assert!(
+            first
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .ends_with(".tmp")
+        );
+    }
+
+    #[test]
+    fn concurrent_atomic_writes_publish_valid_json() {
+        let path = super::tests_support::temp_path("concurrent-writes");
+        let mut handles = Vec::new();
+        for index in 0..8 {
+            let path = path.clone();
+            handles.push(std::thread::spawn(move || {
+                let mut store = Store::default();
+                store.insert(format!("profile-{index}"), Profile::new());
+                store.save(&path).unwrap();
+            }));
+        }
+        for handle in handles {
+            handle.join().unwrap();
+        }
+
+        let store = Store::load(&path).expect("the published store is valid JSON");
+        assert_eq!(store.profiles.len(), 1);
+
+        let leftovers: Vec<_> = std::fs::read_dir(path.parent().unwrap())
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(
+            leftovers.is_empty(),
+            "temp files left behind: {leftovers:?}"
+        );
     }
 
     #[test]

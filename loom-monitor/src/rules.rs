@@ -76,13 +76,6 @@ impl RuleStore {
         self.rules.retain(|rule| rule.name != name);
         self.rules.len() != before
     }
-
-    pub fn save_migrated(&mut self, path: &Path) -> std::io::Result<()> {
-        if self.version < SCHEMA_VERSION {
-            self.version = SCHEMA_VERSION;
-        }
-        self.save(path)
-    }
 }
 
 /// One rule considered for an output.

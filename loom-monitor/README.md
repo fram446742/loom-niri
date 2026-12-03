@@ -6,20 +6,22 @@ Output profiles, rules and watch mode for niri, with validation, safe apply and
 rollback. It is its own Cargo workspace with its own lockfile and build.
 
 `loom-monitor` talks to niri through the IPC socket only. Fields that niri
-does not expose over IPC (HDR, startup focus, isolation) are stored, validated
-and reported as **config-only**; a profile `mirror` is applied by the external
+does not expose over IPC (startup focus and isolation) are stored, validated
+and reported as **config-only**; HDR, max BPC and VRR are applied with
+`OutputAction`s, and a profile `mirror` is applied by the external
 `wl-mirror` client. See
 [IPC-visible vs config-only fields](#ipc-visible-vs-config-only-fields).
 
 ## Features
 
 - Snapshot the current output settings into a named profile: on/off, mode,
-  scale, transform, position, VRR/adaptive sync and max BPC.
+  scale, transform, position, VRR/adaptive sync, max BPC and HDR mode/reference
+  luminance.
 - Schema v2 adds per-output `max_bpc`, `hdr`, `focus_at_startup`, `isolated` and
   `mirror`, plus a profile-level `match` so one profile can follow a monitor by
   make/model/serial/name.
 - Apply through niri's IPC (`Request::Output`) as an ordered action list:
-  on → mode → scale → transform → position → VRR → max BPC → off.
+  on → mode → scale → transform → position → VRR → max BPC → HDR → off.
 - Apply `mirror` relations with the external `wl-mirror` client
   (`wl-mirror <source> --fullscreen-output <target>`). Children are tracked in
   `mirrors.json` so a later apply, restore or watch cycle stops exactly the
@@ -159,7 +161,8 @@ Profiles and rules default to `$XDG_STATE_HOME/loom-monitor/` (see
   (`"10"`); a plain number (`10`) is also accepted when reading.
 - `transform` is one of `Normal`, `90`, `180`, `270`, `Flipped`, `Flipped90`,
   `Flipped180`, `Flipped270`.
-- `hdr.mode` is `auto` or `on`; `reference_luminance` is in cd/m².
+- `hdr.mode` is `auto`, `hybrid`, `on` or `off`; `reference_luminance` is in
+  cd/m² and is the SDR white level used while HDR is active.
 - `mirror` names another output (a profile key or connector) whose content is
   shown on this output. It is validated as a relationship and applied with the
   external `wl-mirror` client (see [Mirroring](#mirroring)).
@@ -190,17 +193,17 @@ apply report contains a warning; add `name` or `serial` to disambiguate.
 | `position` | yes | `OutputAction::Position` |
 | `vrr`, `vrr_on_demand` | yes | `OutputAction::Vrr` |
 | `max_bpc` | yes | `OutputAction::MaxBpc` |
-| `hdr` | **no** | config file only |
+| `hdr` | yes | `OutputAction::Hdr` (mode + reference luminance) |
 | `focus_at_startup` | **no** | startup behaviour, config only |
 | `isolated` | **no** | config file only |
 | `mirror` | **no** (niri IPC) | applied through `wl-mirror`, see [Mirroring](#mirroring) |
 
 IPC output changes are temporary: niri does not write them into the config.
-`save` can only capture IPC-visible fields, so HDR, startup focus, isolation
-and mirror have to be added to a profile by hand. Apply sends the IPC-visible
-subset; every config-only field produces a `config_only` note in the report
-(and a `config-only:` line on stderr in the default output). To make those
-fields persistent, add or edit the niri config:
+`save` captures every IPC-visible field, including HDR, but startup focus,
+isolation and mirror relations have to be added to a profile by hand. Apply
+sends the IPC-visible subset; every config-only field produces a
+`config_only` note in the report (and a `config-only:` line on stderr in the
+default output). To make those fields persistent, add or edit the niri config:
 
 ```kdl
 output "DP-1" {
@@ -368,6 +371,9 @@ winning rules. It uses:
 - **process lock**: `$XDG_STATE_HOME/loom-monitor/watch.lock` contains the
   PID. A second `watch` refuses to start; a lock whose PID no longer exists is
   removed automatically.
+- **reload per apply**: `profiles.json` and `rules.json` are re-read right
+  before each apply, so a manual `save`/`delete`/`migrate` while watch runs is
+  never overwritten by a startup snapshot.
 - **`--once`**: evaluate the current outputs immediately (no debounce wait, no
   event thread, no process lock) and exit. This is the supported integration
   point for tests and adapters.
@@ -466,9 +472,9 @@ use a temporary file and rename.
 - **Output topology events do not exist in niri's IPC event stream here.** Watch
   polls `Request::Outputs`; the event stream only wakes it earlier. On a niri
   version with output events, the poll can be increased or removed.
-- **Config-only fields are not applied.** HDR, `focus_at_startup` and
-  `isolated` require config edits or are unsupported in this tree. They are
-  stored, validated where possible and reported, never faked.
+- **Config-only fields are not applied.** `focus_at_startup` and `isolated`
+  require config edits. They are stored, validated where possible and
+  reported, never faked.
 - **Mirroring needs `wl-mirror`.** niri here has no mirror primitive, so
   `mirror` is delegated to the external `wl-mirror` client. Without it the
   apply still succeeds but the mirror step is reported `failed`.
@@ -481,8 +487,6 @@ use a temporary file and rename.
 - **Overlap detection needs known geometry.** An output that is newly connected
   and has no mode/position yet cannot be checked; niri will place it. Check with
   `--dry-run` after the output appears.
-- **HDR reference luminance is not readable over IPC.** It can be written to a
-  profile and migrated, but applying only reports it as config-only.
 - **Custom modes are restored as standard modes.** The snapshot keeps the
   width, height and refresh rate (and `is_custom_mode` is not part of the
   profile), so a custom modeline is re-applied as a regular mode entry. Use the

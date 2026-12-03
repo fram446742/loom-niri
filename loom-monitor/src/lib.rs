@@ -27,7 +27,7 @@ pub use ipc::{
     ApplyReport, ApplyStatus, apply_actions, apply_named, apply_profile_object, query_outputs,
     restore, send_action,
 };
-pub use mirror::{MirrorChild, MirrorRelation, MirrorStatus, MirrorStep};
+pub use mirror::MirrorStep;
 pub use plan::{
     ActionPhase, ConfigOnlyNote, Plan, PlannedAction, action_description, plan_profile,
     plan_snapshot, snapshot, validate_layout,
@@ -40,8 +40,7 @@ pub use safe::{
     load_pending, pending_path, watch_pending, write_pending,
 };
 pub use schema::{
-    HdrMode, HdrProfile, OutputMatch, OutputProfile, Profile, SCHEMA_VERSION, Store, lock_path,
-    rules_path, state_dir, state_path,
+    HdrMode, HdrProfile, OutputMatch, OutputProfile, Profile, SCHEMA_VERSION, Store, state_path,
 };
 pub use watch::{
     OutputSummary, WatchCycle, WatchDecision, WatchLock, WatchOptions, WatchState, run_watch,

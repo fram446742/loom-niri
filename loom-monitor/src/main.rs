@@ -22,6 +22,8 @@ fn usage() -> &'static str {
        save <name> [output...]      Snapshot current outputs into <name>\n\
        apply <name> [--dry-run]     Apply <name> (stores __previous first)\n\
        restore [--dry-run]          Re-apply __previous\n\
+       confirm                      Keep the last --confirm-timeout apply\n\
+       cancel                       Roll back the last --confirm-timeout apply\n\
        position                     Print current logical output geometry\n\
        position <output> <x> <y>    Move one output (stores __previous first)\n\
        arrange --plan JSON          Apply logical positions from a JSON plan\n\
@@ -35,9 +37,10 @@ fn usage() -> &'static str {
        watch [--once]               Watch outputs, apply --profile or the rules\n\n\
      Options:\n\
        --socket PATH                niri IPC socket (default $NIRI_SOCKET)\n\
-       --state PATH                 profile store (default $LOOM_MONITOR_STATE)\n\
+       --state PATH                 profile store (default $XDG_STATE_HOME/loom-monitor/profiles.json)\n\
        --rules-file PATH            rules store (sibling rules.json by default)\n\
        --plan JSON                  Position plan for `arrange` (`@file` or `-` for stdin)\n\
+       --confirm-timeout SECS       Roll back unless `confirm` runs within SECS\n\
        --json                       Machine-readable JSON envelope output\n\
        --dry-run                    Plan without changing the compositor\n\
        --once                       Evaluate watch once and exit\n\
@@ -263,7 +266,14 @@ fn run(cli: &mut Cli) -> Result<bool, String> {
 
     match command.as_str() {
         "list" => {
-            let names: Vec<_> = store.profiles.keys().cloned().collect();
+            // `__previous` is recovery state, not a user profile; `show` and
+            // `delete` still accept it by name.
+            let names: Vec<_> = store
+                .profiles
+                .keys()
+                .filter(|name| !name.starts_with("__"))
+                .cloned()
+                .collect();
             if cli.json {
                 emit(
                     cli,
@@ -401,13 +411,13 @@ fn run(cli: &mut Cli) -> Result<bool, String> {
         "position" => run_position(cli, &mut store),
         "arrange" => run_arrange(cli, &mut store),
         "migrate" => {
+            let mut rules =
+                RuleStore::load(&cli.rules).map_err(|err| format!("cannot load rules: {err}"))?;
             let migrated = store.migrate();
+            rules.version = SCHEMA_VERSION;
             store
                 .save(&cli.state)
                 .map_err(|err| format!("cannot save state: {err}"))?;
-            let mut rules =
-                RuleStore::load(&cli.rules).map_err(|err| format!("cannot load rules: {err}"))?;
-            rules.version = SCHEMA_VERSION;
             rules
                 .save(&cli.rules)
                 .map_err(|err| format!("cannot save rules: {err}"))?;
@@ -677,20 +687,21 @@ fn run_watch_command(cli: &Cli, store: &mut Store) -> Result<bool, String> {
 
     if cli.once {
         let cycle = watch_once(socket, store, &rules, &cli.state, &options)?;
-        emit(cli, "watch", true, serde_json::to_value(&cycle).unwrap());
-        return Ok(cycle.reports.iter().all(|report| report.status.is_ok()));
+        let ok = cycle.reports.iter().all(|report| report.status.is_ok());
+        emit(cli, "watch", ok, serde_json::to_value(&cycle).unwrap());
+        return Ok(ok);
     }
 
     run_watch(
         socket,
-        store,
-        &rules,
         &cli.state,
+        &cli.rules,
         &options,
         &cli.lock,
         |cycle| {
             if cli.json {
-                emit(cli, "watch", true, serde_json::to_value(cycle).unwrap());
+                let ok = cycle.reports.iter().all(|report| report.status.is_ok());
+                emit(cli, "watch", ok, serde_json::to_value(cycle).unwrap());
             } else {
                 println!(
                     "[watch] decision={} changed={} outputs={}",

@@ -167,8 +167,9 @@ pub fn watch_pending(
     }
 }
 
-/// Milliseconds since the Unix epoch, exposed for tests and CLI messages.
-pub fn now_unix_ms() -> u64 {
+/// Milliseconds since the Unix epoch, used by pending-expiry tests.
+#[cfg(test)]
+fn now_unix_ms() -> u64 {
     now_ms()
 }
 

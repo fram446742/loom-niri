@@ -7,7 +7,7 @@ observable state.
 | Probe | Used by | What it drives |
 |---|---|---|
 | `headless_session.py` | `cases/headless` | Real Loom headless compositor, real `foot` clients, public IPC, agent seat, screenshots, companion, monitor, session and TUI |
-| `fingerprint.py` | fingerprint command/case | OS, kernel, GPU, DRM/EDID, Rust, Git and binary hashes |
+| `harness/fingerprint.py` | fingerprint command/case (not a probe under this directory) | OS, kernel, GPU, DRM/EDID, Rust, Git and binary hashes |
 | `drm_gamma_dump.sh` | manual HDR check | Connected connector Colorspace/max bpc/HDR metadata and every CRTC GAMMA_LUT; read-only, no root |
 | `idle_notify_probe.sh` | manual idle diagnosis | ext-idle-notify-v1 `idled`/`resumed` transitions against the current Wayland session |
 

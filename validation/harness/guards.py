@@ -114,11 +114,11 @@ def verify_binary(
             raise GuardError(
                 f"binary commit {commit} does not match expected {wanted}"
             )
-        if dirty and not allow_dirty:
-            raise GuardError(
-                f"binary reports dirty tree ({commit}-modified); "
-                "refusing unless --allow-dirty is explicit"
-            )
+    if dirty and not allow_dirty:
+        raise GuardError(
+            f"binary reports dirty tree ({commit}-modified); "
+            "refusing unless --allow-dirty is explicit"
+        )
 
     profile = "unknown"
     if "/release/" in str(resolved):

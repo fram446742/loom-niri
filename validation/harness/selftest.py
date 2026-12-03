@@ -173,6 +173,11 @@ class HarnessSelfTests(unittest.TestCase):
                 str(stub), identity="niri", expected_commit="0123456789ab"
             )
 
+    def test_binary_rejects_dirty_without_commit(self) -> None:
+        stub = make_stub(self.tmp / "niri", dirty=True)
+        with self.assertRaises(guards.GuardError):
+            guards.verify_binary(str(stub), identity="niri")
+
     def test_binary_rejects_system_path(self) -> None:
         with self.assertRaises(guards.GuardError):
             guards.verify_binary("/usr/bin/true", identity="niri")
@@ -300,6 +305,31 @@ class HarnessSelfTests(unittest.TestCase):
         result = runner.run_case(case, self._config(self.tmp / "drm", allow_drm=False))
         self.assertEqual(result["status"], "skipped")
         self.assertIn("guard", result["message"])
+
+    def test_runner_inherits_production_env_only_when_authorized(self) -> None:
+        case = {
+            "id": "SELFTEST-PRODUCTION",
+            "feature": "infra.execution-guards",
+            "layer": "static",
+            "machine": "any",
+            "description": "self test production opt-in",
+            "requires": {"production": True},
+            "command": [PYTHON, "-c", "import os; print(os.environ.get('NIRI_SOCKET'))"],
+            "assertions": [{"kind": "exit_code", "equals": 0}],
+        }
+        saved = os.environ.get("NIRI_SOCKET")
+        os.environ["NIRI_SOCKET"] = "/run/user/1000/loom-test.sock"
+        try:
+            config = self._config(self.tmp / "production")
+            config.allow_production = True
+            result = runner.run_case(dict(case), config)
+            self.assertEqual(result["status"], "passed")
+            self.assertIn("/run/user/1000/loom-test.sock", result["stdout_tail"])
+        finally:
+            if saved is None:
+                del os.environ["NIRI_SOCKET"]
+            else:
+                os.environ["NIRI_SOCKET"] = saved
 
     def test_junit_is_well_formed(self) -> None:
         out = self.tmp / "junit.xml"

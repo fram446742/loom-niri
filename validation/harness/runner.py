@@ -183,6 +183,19 @@ def run_case(case: dict, config: RunConfig) -> dict:
     result["temp_dir"] = str(temp)
     timed_out = False
     env = _prepare_env(case, temp)
+    # A production case is still isolated unless --allow-production was given;
+    # then the explicitly requested live session variables are inherited.
+    if case.get("requires", {}).get("production") and config.allow_production:
+        for key in (
+            "NIRI_SOCKET",
+            "LOOM_NIRI_SOCKET",
+            "WAYLAND_DISPLAY",
+            "DISPLAY",
+            "DBUS_SESSION_BUS_ADDRESS",
+            "XDG_RUNTIME_DIR",
+        ):
+            if key in os.environ:
+                env[key] = os.environ[key]
     env["PYTHONPATH"] = str(config.repo_root)
 
     try:

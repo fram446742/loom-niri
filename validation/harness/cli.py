@@ -6,7 +6,7 @@ Run from the repository root:
     python3 -m validation.harness.cli manifest
     python3 -m validation.harness.cli fingerprint --machine A --out /tmp/fp.json
     python3 -m validation.harness.cli verify-binary --binary target/debug/niri ...
-    python3 -m validation.harness.cli run-suite validation/cases/smoke --out /tmp/report
+    python3 -m validation.harness.cli run-suite --case-dir validation/cases/smoke --out /tmp/report
 """
 
 from __future__ import annotations

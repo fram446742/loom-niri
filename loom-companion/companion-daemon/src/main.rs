@@ -84,15 +84,12 @@ fn run(
         parking,
         adapters,
         bus,
+        swallow,
         ..
     } = runtime;
     adapters.start_worker();
     if track && let Some(niri_socket) = companion_niri::socket_from_env() {
         let parking = parking.clone();
-        let swallow = companion_niri::Swallow::from_state_dir(
-            parking.clone(),
-            companion_niri::Compositor::from_env(),
-        )?;
         let tracker_socket = niri_socket.clone();
         let tracker_adapters = adapters.clone();
         std::thread::spawn(move || {

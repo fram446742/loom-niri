@@ -6,13 +6,11 @@
 //! single argument instead of becoming shell syntax.
 
 use std::collections::BTreeMap;
-use std::io::Read;
-use std::os::unix::process::CommandExt;
-use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use companion_core::process;
 use serde_json::Value;
 
 #[derive(Debug, Clone, PartialEq, Eq)]

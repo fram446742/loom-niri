@@ -97,6 +97,9 @@ struct Candidate {
 pub struct Rotate {
     path: PathBuf,
     state: Mutex<State>,
+    /// Serialises applying operations without holding the state lock across
+    /// sensor commands and niri IPC.
+    ops: Mutex<()>,
     candidate: Mutex<Option<Candidate>>,
     source: Box<dyn OrientationSource>,
     outputs: Box<dyn OutputController>,
@@ -129,6 +132,7 @@ impl Rotate {
         Ok(Self {
             path,
             state: Mutex::new(state),
+            ops: Mutex::new(()),
             candidate: Mutex::new(None),
             source,
             outputs,

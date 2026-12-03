@@ -97,6 +97,9 @@ struct UserInhibit {
 pub struct Idle {
     path: PathBuf,
     state: Mutex<State>,
+    /// Serialises state-changing evaluations (tick/reset) without holding the
+    /// state lock while probes and commands run.
+    ops: Mutex<()>,
     probe: Box<dyn ActivityProbe>,
     executor: Box<dyn IdleExecutor>,
     audio: Box<dyn Inhibitor>,
@@ -152,6 +155,7 @@ impl Idle {
         Ok(Self {
             path,
             state: Mutex::new(state),
+            ops: Mutex::new(()),
             probe,
             executor,
             audio,
@@ -164,8 +168,8 @@ impl Idle {
         save_json(&self.path, state).map_err(|err| format!("cannot save idle state: {err}"))
     }
 
-    fn user_state(state: &State, now_millis: u64) -> InhibitState {
-        match &state.user_inhibit {
+    fn user_state(user_inhibit: Option<&UserInhibit>, now_millis: u64) -> InhibitState {
+        match user_inhibit {
             None => InhibitState::Inactive,
             Some(inhibit)
                 if inhibit

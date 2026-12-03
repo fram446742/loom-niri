@@ -115,17 +115,11 @@ impl LaunchEnv {
         }
         let mut apps = BTreeSet::new();
         for dir in &self.data_dirs {
-            let applications = dir.join("flatpak/exports/share/applications");
-            let Ok(entries) = std::fs::read_dir(applications) else {
-                continue;
-            };
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.extension().and_then(|ext| ext.to_str()) == Some("desktop")
-                    && let Some(stem) = path.file_stem().and_then(|stem| stem.to_str())
-                {
-                    apps.insert(stem.to_owned());
-                }
+            collect_desktop_apps(&dir.join("flatpak/exports/share/applications"), &mut apps);
+            // `detect()` also appends export roots so `.desktop` lookups find
+            // system apps; their applications catalogue is one level up.
+            if dir.ends_with("flatpak/exports/share") {
+                collect_desktop_apps(&dir.join("applications"), &mut apps);
             }
         }
         apps
@@ -229,6 +223,20 @@ impl LaunchEnv {
             }
         }
         exact.or(wm_class)
+    }
+}
+
+fn collect_desktop_apps(dir: &Path, apps: &mut BTreeSet<String>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|ext| ext.to_str()) == Some("desktop")
+            && let Some(stem) = path.file_stem().and_then(|stem| stem.to_str())
+        {
+            apps.insert(stem.to_owned());
+        }
     }
 }
 
@@ -434,6 +442,27 @@ mod tests {
                 .unwrap()
                 .command,
             "flatpak run org.example.App"
+        );
+    }
+
+    #[test]
+    fn detects_flatpak_system_export_roots() {
+        let root = temp_dir("flatpak-system-root");
+        let exports = root.join("flatpak/exports/share");
+        std::fs::create_dir_all(exports.join("applications")).unwrap();
+        std::fs::write(
+            exports.join("applications/org.example.System.desktop"),
+            "[Desktop Entry]\nExec=/usr/bin/flatpak run org.example.System\n",
+        )
+        .unwrap();
+        // `detect()` appends export roots themselves as data dirs.
+        let env = LaunchEnv::with_dirs(vec![exports], vec![]);
+        assert!(env.flatpak_installed("org.example.System"));
+        assert_eq!(
+            env.resolve("org.example.System", &BTreeMap::new())
+                .unwrap()
+                .source,
+            LaunchSource::Flatpak
         );
     }
 

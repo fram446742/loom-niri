@@ -323,6 +323,74 @@ fn cli_template_apply_and_import_replace() {
 }
 
 #[test]
+fn state_override_argument_validation_and_independent_history() {
+    let fixture = Fixture::new("guards", vec![window("app")]);
+    fixture.run(&[
+        "template",
+        "apply",
+        "gaming",
+        "game",
+        "--set",
+        "game_app=game",
+        "--set",
+        "game_cmd=game",
+        "--set",
+        "chat_app=chat",
+        "--set",
+        "chat_cmd=chat",
+    ]);
+    assert!(
+        fixture.state().is_file(),
+        "LOOM_SESSION_STATE must win over XDG_STATE_HOME"
+    );
+    assert!(
+        !fixture
+            .root
+            .join("state/loom-session/contexts.json")
+            .exists()
+    );
+
+    let output = fixture.command(&["list", "--dryrun"]).output().unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("unknown option `--dryrun`"));
+
+    let output = fixture
+        .command(&["show", "game", "extra"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("unexpected argument `extra`"));
+
+    fixture.run(&[
+        "snapshot",
+        "--interval-ms",
+        "0",
+        "--count",
+        "2",
+        "--name",
+        "interval",
+    ]);
+    assert_eq!(
+        fixture.json(&["history", "list"]).as_array().unwrap().len(),
+        2
+    );
+
+    // History and template listing must not need a parseable context store.
+    std::fs::write(fixture.state(), b"{not json").unwrap();
+    assert_eq!(
+        fixture.json(&["history", "list"]).as_array().unwrap().len(),
+        2
+    );
+    assert!(
+        !fixture
+            .json(&["template", "list"])
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
 fn cli_reports_precise_usage_errors() {
     let fixture = Fixture::new("usage", Vec::new());
     let output = fixture.command(&["restore"]).output().unwrap();

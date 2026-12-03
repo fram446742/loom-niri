@@ -77,7 +77,12 @@ pub fn render(name: &str, values: &BTreeMap<String, String>) -> Result<Context, 
     let mut raw = template.blueprint.to_owned();
     for placeholder in template.placeholders {
         if let Some(value) = values.get(*placeholder) {
-            raw = raw.replace(&format!("{{{{{placeholder}}}}}"), value);
+            // The blueprint is JSON text, so substitute a JSON string body;
+            // a raw command containing `"` or `\` would otherwise break it.
+            let mut quoted = serde_json::to_string(value).unwrap_or_else(|_| "\"\"".to_owned());
+            quoted.remove(0);
+            quoted.pop();
+            raw = raw.replace(&format!("{{{{{placeholder}}}}}"), &quoted);
         }
     }
     let unresolved = unresolved_placeholders(&raw);
@@ -237,6 +242,24 @@ mod tests {
                 .iter()
                 .all(|window| !window.app_id.contains("{{"))
         );
+    }
+
+    #[test]
+    fn values_are_json_escaped_in_the_blueprint() {
+        let command = "editor \"quoted arg\" --path C:\\work";
+        let context = render(
+            "development",
+            &values(&[
+                ("code_app", "editor"),
+                ("code_cmd", command),
+                ("browser_app", "browser"),
+                ("browser_cmd", "browser"),
+                ("terminal_app", "terminal"),
+                ("terminal_cmd", "terminal"),
+            ]),
+        )
+        .unwrap();
+        assert_eq!(context.command_map["editor"], command);
     }
 
     #[test]

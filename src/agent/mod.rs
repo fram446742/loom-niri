@@ -9,6 +9,7 @@
 
 pub mod cursor;
 mod receipt;
+mod takeover;
 
 use std::ffi::OsStr;
 use std::os::unix::net::UnixStream;
@@ -52,6 +53,7 @@ use crate::render_helpers::{
     RenderCtx, RenderIntent, RenderTarget, encompassing_geo, render_to_vec,
 };
 use crate::utils::spawning::spawn_with_env;
+use crate::utils::with_toplevel_role;
 
 const SEAT_NAME: &str = "niri-agent";
 
@@ -126,6 +128,8 @@ pub struct AgentState {
     cursor_window: Option<WlSurface>,
     /// Whether the agent cursor redraw timer runs.
     cursor_timer: bool,
+    /// The user operating agent windows.
+    takeover: takeover::Takeover,
 }
 
 impl AgentState {
@@ -173,6 +177,7 @@ impl AgentState {
             recent_clients: Vec::new(),
             cursor_window: None,
             cursor_timer: false,
+            takeover: Default::default(),
         }
     }
 
@@ -328,6 +333,11 @@ impl State {
             AgentAction::Key { id, .. } | AgentAction::Type { id, .. } => (*id, Device::Keyboard),
         };
 
+        if let Err(err) = self.agent_check_takeover() {
+            let _ = reply.try_send(Err(err));
+            return;
+        }
+
         let target = match self.agent_target(id, device) {
             Ok(target) => target,
             Err(err) => {
@@ -419,6 +429,11 @@ impl State {
                     .event_loop
                     .insert_source(Timer::from_duration(delay.unwrap()), move |_, _, state| {
                         if let Some((target, input, before, reply)) = pending.take() {
+                            // The user may have taken the window over while the action waited.
+                            if let Err(err) = state.agent_check_takeover() {
+                                let _ = reply.try_send(Err(err));
+                                return TimeoutAction::Drop;
+                            }
                             state.agent_pointer_move(&target, Point::from(pos));
                             state.agent_finish(id, &target, Some(input), before, Ok(()), reply);
                         }
@@ -470,7 +485,16 @@ impl State {
     pub fn agent_opened(&mut self, toplevel: &ToplevelSurface) -> bool {
         let surface = toplevel.wl_surface();
         if is_agent_surface(surface) {
-            return true;
+            // Only a dialog parented to the window the user operates comes up as usual. Other
+            // windows of the same client still don't take the focus.
+            let Some(window) = self.agent_takeover_window() else {
+                return true;
+            };
+            if window.client() != surface.client() {
+                return true;
+            }
+            let parent = with_toplevel_role(toplevel, |role| role.parent.clone());
+            return parent.as_ref() != Some(&window);
         }
 
         let Some(agent) = &mut self.niri.agent else {
@@ -590,7 +614,7 @@ impl State {
         self.niri.agent.as_mut().unwrap()
     }
 
-    fn agent_seat(&mut self) -> Seat<State> {
+    pub(crate) fn agent_seat(&mut self) -> Seat<State> {
         self.agent().seat.clone()
     }
 

@@ -1,7 +1,7 @@
 use fixture::Fixture;
 
 mod client;
-mod fixture;
+pub(crate) mod fixture;
 mod gpu;
 mod server;
 mod shader_runtime;
@@ -36,6 +36,8 @@ mod pick_color;
 mod remove_output;
 mod renderer_cleanup;
 mod suspended;
+#[cfg(feature = "agent")]
+mod takeover;
 mod transactions;
 mod virtual_output;
 mod virtual_pointer;

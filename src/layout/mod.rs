@@ -7025,7 +7025,8 @@ impl<W: LayoutElement> Layout<W> {
                             break;
                         }
                     }
-                    grouped.unwrap_or_else(|| self.remove_window(window, Transaction::new()).unwrap())
+                    grouped
+                        .unwrap_or_else(|| self.remove_window(window, Transaction::new()).unwrap())
                 };
 
                 tile.stop_move_animations();

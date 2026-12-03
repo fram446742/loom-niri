@@ -22,11 +22,11 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     ));
     about.add(&widgets::info_row(
         "Editing model",
-        "Byte-preserving KDL patches: comments, indentation, ordering and line endings survive. Saves keep a timestamped backup and refuse an invalid config.",
+        "Comments and formatting are preserved. Saves keep a backup and refuse an invalid config.",
     ));
     about.add(&widgets::info_row(
         "Safety",
-        "Companion actions are previewed with each tool's own dry run where it exists; otherwise they ask for confirmation. Another app's config is never rewritten here.",
+        "Companion actions preview or confirm. Other apps' files are never rewritten here.",
     ));
     page.add(&about);
 
@@ -72,7 +72,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     add_link(&docs, "Loom README", "https://github.com/fram446742/loom");
     docs.add(&widgets::info_row(
         "CLI",
-        "`loom-settingsctl` covers the read, preview and apply actions; run `loom-settingsctl --help`.",
+        "The loom-settingsctl command covers read, preview and apply; see loom-settingsctl --help.",
     ));
     page.add(&docs);
 

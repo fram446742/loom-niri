@@ -222,7 +222,7 @@ fn manage_group(
                 }
                 match integrations::session_rename(app.runner.as_ref(), &from, &to) {
                     Ok(_) => {
-                        app.toast(format!("Renamed `{from}` to `{to}`"));
+                        app.toast(format!("Renamed \"{from}\" to \"{to}\""));
                         let app = app.clone();
                         gtk::glib::idle_add_local_once(move || app.rebuild());
                     }
@@ -297,7 +297,7 @@ fn manage_group(
                     "Delete",
                     move || match integrations::session_delete(app.runner.as_ref(), &name) {
                         Ok(_) => {
-                            app.toast(format!("Deleted `{name}`"));
+                            app.toast(format!("Deleted \"{name}\""));
                             let app = app.clone();
                             gtk::glib::idle_add_local_once(move || app.rebuild());
                         }
@@ -438,7 +438,7 @@ fn templates_group(app: &Rc<App>) -> adw::PreferencesGroup {
                 app_for_confirm.confirm(
                     "Apply this template?",
                     &format!(
-                        "This writes the context `{name}` with {} value(s).",
+                        "This writes the context \"{name}\" with {} value(s).",
                         values.len()
                     ),
                     "Apply",
@@ -451,7 +451,7 @@ fn templates_group(app: &Rc<App>) -> adw::PreferencesGroup {
                     ) {
                         Ok(context) => {
                             app.toast(format!(
-                                "Wrote `{}`: {} window(s)",
+                                "Wrote \"{}\": {} window(s)",
                                 context.name, context.windows
                             ));
                             let app = app.clone();
@@ -495,12 +495,12 @@ fn capture_group(app: &Rc<App>) -> adw::PreferencesGroup {
                 let app = app.clone();
                 app.clone().confirm(
                     "Capture the current session?",
-                    &format!("This writes a context named `{name}` in loom-session."),
+                    &format!("This writes a context named \"{name}\"."),
                     "Capture",
                     move || match integrations::session_capture(app.runner.as_ref(), &name) {
                         Ok(context) => {
                             app.toast(format!(
-                                "Captured `{}`: {} window(s), {} workspace(s)",
+                                "Captured \"{}\": {} window(s), {} workspace(s)",
                                 context.name, context.windows, context.workspaces
                             ));
                             // Rebuild from the main loop, not while this

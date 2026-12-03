@@ -17,7 +17,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     let status_group = widgets::group(
         "Configuration",
         Some(
-            "loom-sidepanels owns this JSON file; edit it below with syntax checks, or validate with the tool.",
+            "Side panels and their reserved space. The built-in bar is used until a configuration exists.",
         ),
     );
     let view = integrations::sidepanels_view(app.runner.as_ref(), &path);
@@ -89,7 +89,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         let path = path.clone();
         status_group.add(&widgets::button_row(
             "Validate with loom-sidepanels",
-            "Run the app's own `--validate` against this file.",
+            "Check the file with the app's validate command.",
             "Validate",
             false,
             move || match integrations::validate_sidepanels(app.runner.as_ref(), &path) {
@@ -150,7 +150,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                 let path = path.clone();
                 toggles_group.add(&switch_row(
                     "Bar reserve space",
-                    "Off = overlay (`floating: true`): tiled windows may use the bar's width.",
+                    "Off overlays the panels: tiled windows may use the bar's width.",
                     toggles.bar_reserve,
                     move |reserve| {
                         if let Err(err) = integrations::set_bar_reserve(&path, reserve) {
@@ -188,7 +188,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                 let stack = stack_path.clone();
                 toggles_group.add(&switch_row(
                     "Stack reserve space",
-                    "On = set a `strut` base (layer-shell spacer); off = overlay, no reservation.",
+                    "On reserves space with a strut; off overlays the panels.",
                     toggles.stack_reserve,
                     move |reserve| {
                         if let Err(err) = integrations::set_stack_reserve(&stack, reserve) {
@@ -207,17 +207,23 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                 &stack_path.display().to_string(),
             ));
         }
-        Err(err) => toggles_group.add(&widgets::info_row(
-            "Toggle state unavailable",
-            &err.to_string(),
-        )),
+        Err(err) => {
+            let text = err.to_string();
+            let friendly = if text.contains("does not exist") || text.contains("No such file") {
+                "No configuration file yet. Use Init default config above.".to_owned()
+            } else {
+                text
+            };
+            toggles_group.add(&widgets::info_row("Toggle state unavailable", &friendly));
+        }
     }
     page.add(&toggles_group);
-    page.add(&app.json_editor(
+    let config_json = app.json_editor(
         &path,
-        "Config JSON",
-        "Saved atomically with a timestamped backup. Use Validate above for the loom-sidepanels schema.",
-    ));
+        "Panel configuration",
+        "Read by loom-sidepanels. Use Validate above for the schema.",
+    );
+    config_json.set_visible(false);
 
     let config = integrations::read_sidepanels(&path).ok();
     let layouts = config
@@ -233,7 +239,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     if layouts.is_empty() {
         layouts_group.add(&widgets::info_row(
             "No named layouts",
-            "Add `layouts`/`profiles` entries to the JSON config to switch between panel sets.",
+            "Add layouts or profiles to the configuration to switch between panel sets.",
         ));
     } else {
         let combo = adw::ComboRow::new();
@@ -254,7 +260,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                     return;
                 };
                 match integrations::check_sidepanels_layout(app.runner.as_ref(), &path, &layout) {
-                    Ok(text) => app.report(&format!("Layout `{layout}`"), &text),
+                    Ok(text) => app.report(&format!("Layout \"{layout}\""), &text),
                     Err(err) => app.report("Layout check failed", &err.to_string()),
                 }
             });
@@ -273,7 +279,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                     return;
                 };
                 match integrations::apply_sidepanels_layout(app.runner.as_ref(), &path, &layout) {
-                    Ok(text) => app.report(&format!("Layout `{layout}`"), &text),
+                    Ok(text) => app.report(&format!("Layout \"{layout}\""), &text),
                     Err(err) => app.report("Layout apply failed", &err.to_string()),
                 }
             });
@@ -295,7 +301,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                 app.clone().confirm(
                     "Clear the active layout profile?",
                     &format!(
-                        "The `profile` key is removed from {}; the config default applies after reload.",
+                        "The profile key is removed from {}; the config default applies after reload.",
                         state_path.display()
                     ),
                     "Clear profile",
@@ -310,11 +316,27 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         ));
     }
     page.add(&layouts_group);
-    page.add(&app.json_editor(
+    let state_json = app.json_editor(
         &state_path,
-        "Session state JSON",
-        "Active layout profile and per-output visibility; a missing file means the default layout. Use Clear layout profile above instead of hand-editing `profile`.",
-    ));
+        "Session state",
+        "Stores the active layout profile and per-output visibility.",
+    );
+    state_json.set_visible(false);
+    let advanced_group = widgets::group("Advanced", None);
+    let advanced = libadwaita::SwitchRow::new();
+    advanced.set_title("Show the raw configuration and state files");
+    advanced_group.add(&advanced);
+    page.add(&advanced_group);
+    {
+        let config_json = config_json.clone();
+        let state_json = state_json.clone();
+        advanced.connect_active_notify(move |row| {
+            config_json.set_visible(row.is_active());
+            state_json.set_visible(row.is_active());
+        });
+    }
+    page.add(&config_json);
+    page.add(&state_json);
 
     let panels_group = widgets::group(
         "Panels",

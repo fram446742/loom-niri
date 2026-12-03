@@ -267,3 +267,42 @@ git merge-base --is-ancestor b62ae887 HEAD; git rev-list --count b62ae887..HEAD
 python3 validation/harness/fingerprint.py --machine A --light \
   --out /tmp/loom-fp-A-2026-12-03.json
 ```
+
+## 6. Addendum after the source audit (HEAD `e953ea4d`, same day)
+
+The audit that produced commits `d1026ca0..e953ea4d` (65 commits after
+`b62ae887`, including the earlier 11:09 docs commit) changed compositor and
+tool code again. `b62ae887` remains the last commit the live session and
+`/usr/bin` were built from; the restart at 11:21 predates this range, so every
+fix below is **source-level only** until a rebuild plus an authorized restart.
+
+| Artefact | State at this addendum |
+|---|---|
+| Live compositor | pid 216757, `26.4.0+loom.1 (b62ae887)`, unchanged by this audit |
+| `/usr/bin/loom-niri` | `b62ae887`, unchanged |
+| Package `loom-niri-git` / `loom-sidepanels-git` | `r4045.gb62ae88-1`; not rebuilt, so the installed package does not contain the stack-manager packaging change from `0a13391f` |
+| `~/.local/bin/loom-sidepanels-stack` | still present, still shadows `/usr/bin`; commit still unverified |
+| Source HEAD | `e953ea4d`, branch `main`, clean except the uncommitted `docs/*.md` files below |
+
+Changes in this range, with the state they reach:
+
+- `COMPILED` + `UNIT TESTED`: config/IPC validation, D-Bus lock-screen and
+  ownership guards, HDR format fallbacks and colour-management advertisement,
+  tab-group/overview layout fixes, agent-seat takeover and lock gating,
+  settings catalog/arrange and JSON editor, validation harness guards,
+  molded links, and the minimal/KDE companion test fixes. Evidence:
+  `cargo test --workspace` (exit 0), `cargo test -p niri
+  --no-default-features` (exit 0), `cargo check -p niri --features kde`
+  (exit 0), `cargo fmt --check` and `cargo clippy` (exit 0), plus the harness
+  selftest 27/27 and smoke suite 10 passed / 2 skipped.
+- `HARDWARE VERIFIED`: none for this range. No compositor restart, DRM/HDR
+  probe, live picker, portal screencast or sidepanel layout run was performed
+  during the audit.
+- Packaging: both PKGBUILDs now build and install `loom-sidepanels-stack`
+  from its own workspace, but no package was rebuilt or installed (requires
+  authorization).
+
+Uncommitted at the time of writing: `docs/ARCHITECTURE.md`, `docs/AUDIT.md`,
+`docs/ECOSYSTEM.md`, `docs/FEATURES.md`, `docs/MODULES.md` and
+`docs/AUDIT_2026-11-27.md`. They were left untouched by the audit commits on
+purpose.

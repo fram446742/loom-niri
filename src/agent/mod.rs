@@ -247,6 +247,14 @@ fn hides_agent_seat_name(name: &str, config: &Config) -> bool {
     HIDE_SEAT_FROM.contains(&name) || config.agent.hide_seat_from.iter().any(|n| n == name)
 }
 
+/// Error for agent actions on a locked session, if it is locked.
+///
+/// Screenshots, window capture and non-lock-allowed actions are refused while locked; the agent
+/// seat follows the same rule so that the lock screen can't be bypassed.
+fn locked_error(locked: bool) -> Option<String> {
+    locked.then(|| String::from("the session is locked; unlock it to drive the agent seat"))
+}
+
 /// The agent launch a process came from, by its environment.
 fn launch_id_of(pid: i32) -> Option<u64> {
     let environ = fs::read(format!("/proc/{pid}/environ")).ok()?;
@@ -306,6 +314,13 @@ impl State {
     pub fn agent_action(&mut self, action: AgentAction, reply: Sender<Reply>) {
         if self.niri.agent.is_none() {
             let err = String::from("the agent seat is off, see `agent` in the config");
+            let _ = reply.try_send(Err(err));
+            return;
+        }
+
+        // Like every other capture and input path, the agent seat doesn't work on a locked
+        // session: the lock screen must not be bypassed by reading windows or injecting input.
+        if let Some(err) = locked_error(self.niri.is_locked()) {
             let _ = reply.try_send(Err(err));
             return;
         }
@@ -394,8 +409,8 @@ impl State {
                 return;
             }
             AgentAction::Type { text, .. } => {
-                self.agent_type(&target, &text);
-                self.agent_finish(id, &target, None, before, Ok(()), reply);
+                let result = self.agent_type(&target, &text);
+                self.agent_finish(id, &target, None, before, result, reply);
                 return;
             }
         };
@@ -435,6 +450,17 @@ impl State {
                         if let Some((target, input, before, reply)) = pending.take() {
                             // The user may have taken the window over while the action waited.
                             if let Err(err) = state.agent_check_takeover() {
+                                let _ = reply.try_send(Err(err));
+                                return TimeoutAction::Drop;
+                            }
+                            // The window may have closed in the meantime; don't aim input at it.
+                            if state
+                                .niri
+                                .layout
+                                .find_window_and_output(&target.toplevel)
+                                .is_none()
+                            {
+                                let err = format!("window {id} closed before the action landed");
                                 let _ = reply.try_send(Err(err));
                                 return TimeoutAction::Drop;
                             }
@@ -762,12 +788,16 @@ impl State {
 
         let mut redraw = None;
         let mut visible = false;
+        let mut next_tick = CURSOR_TICK;
         if let Some((mapped, output)) = self.niri.layout.find_window_and_output_mut(&toplevel)
             && let Some(cursor) = &mapped.agent_cursor
         {
             visible = cursor.is_visible();
             if cursor.is_animating() || !visible {
                 redraw = Some(output.cloned());
+            } else {
+                // Sitting still: only wake up when the fade starts.
+                next_tick = cursor.time_until_fade().max(Duration::from_millis(1));
             }
             if !visible {
                 mapped.agent_cursor = None;
@@ -781,7 +811,7 @@ impl State {
         }
 
         if visible {
-            TimeoutAction::ToDuration(CURSOR_TICK)
+            TimeoutAction::ToDuration(next_tick)
         } else {
             let agent = self.agent();
             agent.cursor_window = None;
@@ -874,7 +904,7 @@ impl State {
         Ok(())
     }
 
-    fn agent_type(&mut self, target: &Target, text: &str) {
+    fn agent_type(&mut self, target: &Target, text: &str) -> Result<(), String> {
         let syms: Vec<Keysym> = text
             .chars()
             .map(|c| match c {
@@ -904,10 +934,12 @@ impl State {
             (xkb.keymap_as_string(), free)
         });
         if free.is_empty() {
-            warn!("no free keycodes to type with");
-            return;
+            let err = String::from("no free keycodes to type with");
+            warn!("{err}");
+            return Err(err);
         }
 
+        let mut result = Ok(());
         let mut rest = &syms[..];
         while !rest.is_empty() {
             // Take as much text as has at most one keysym per free keycode.
@@ -927,7 +959,9 @@ impl State {
 
             let keymap = injection_keymap(&distinct, &free);
             if let Err(err) = keyboard.set_keymap_from_string(self, keymap) {
-                warn!("error setting the agent typing keymap: {err:?}");
+                let err = format!("error setting the agent typing keymap: {err:?}");
+                warn!("{err}");
+                result = Err(err);
                 break;
             }
             for sym in chunk {
@@ -948,6 +982,8 @@ impl State {
         if let Err(err) = keyboard.set_keymap_from_string(self, original) {
             warn!("error restoring the agent keymap: {err:?}");
         }
+
+        result
     }
 
     /// Gives agent keyboard focus to the target window, unless one of its popups holds it.
@@ -970,16 +1006,32 @@ impl State {
     }
 
     fn agent_popup_grab_on(&mut self, root: &WlSurface) -> bool {
-        let agent = self.agent();
-        if agent
-            .popup_grab
-            .as_ref()
-            .is_some_and(|(_, grab)| grab.has_ended())
-        {
-            let (grab_root, _) = agent.popup_grab.take().unwrap();
+        let ended = {
+            let agent = self.agent();
+            match &agent.popup_grab {
+                Some((_, grab)) if grab.has_ended() => {
+                    let (grab_root, grab) = agent.popup_grab.take().unwrap();
+                    Some((grab_root, agent.seat.clone(), grab.serial()))
+                }
+                _ => None,
+            }
+        };
+        if let Some((grab_root, seat, serial)) = ended {
+            // The seat grabs outlive the popup grab's own end check; drop them here so the next
+            // press or motion isn't swallowed by a grab that has already ended.
+            let keyboard = seat.get_keyboard().unwrap();
+            let pointer = seat.get_pointer().unwrap();
+            let keyboard_grabbed = keyboard.has_grab(serial);
+            let pointer_grabbed = pointer.has_grab(serial);
+            if keyboard_grabbed {
+                keyboard.unset_grab(self);
+            }
+            if pointer_grabbed {
+                pointer.unset_grab(self, SERIAL_COUNTER.next_serial(), InputTime::now());
+            }
 
             // The keyboard focus stays on the closed popup; give it back to its window.
-            let keyboard = agent.seat.get_keyboard().unwrap();
+            let keyboard = seat.get_keyboard().unwrap();
             if keyboard.current_focus().is_none_or(|focus| !focus.alive()) && grab_root.alive() {
                 keyboard.set_focus(self, Some(grab_root), SERIAL_COUNTER.next_serial());
             }
@@ -1280,6 +1332,12 @@ mod tests {
         config.agent.hide_seat_from.push("zen".to_owned());
         assert!(hides_agent_seat_name("zen", &config));
         assert!(!hides_agent_seat_name("foot", &config));
+    }
+
+    #[test]
+    fn locked_sessions_refuse_agent_actions() {
+        assert!(locked_error(true).is_some_and(|err| err.contains("locked")));
+        assert_eq!(locked_error(false), None);
     }
 
     #[test]

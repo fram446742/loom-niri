@@ -51,6 +51,7 @@ use self::axis_policy::{InputAxisPolicy, OverviewWheelTarget};
 use self::magnifier_center_grab::MagnifierCenterGrab;
 use self::move_grab::MoveGrab;
 use self::pick_color_grab::PickColorGrab;
+use self::pick_output_grab::PickOutputGrab;
 use self::pick_window_grab::PickWindowGrab;
 use self::resize_grab::ResizeGrab;
 use self::spatial_movement_grab::SpatialMovementGrab;
@@ -6281,6 +6282,7 @@ impl State {
         let grab = grab.as_any();
 
         grab.is::<PickWindowGrab>()
+            || grab.is::<PickOutputGrab>()
             || grab.is::<PickColorGrab>()
             || is_magnifier_grab(grab)
             || Self::is_dnd_grab(grab)

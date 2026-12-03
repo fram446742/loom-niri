@@ -3,7 +3,14 @@
 Machine A (`cachyos-9950X3D`, CachyOS rolling, kernel
 `7.4.0-rc5-1-cachyos-rc`, AMD Ryzen 9 9950X3D). Repo
 `/home/franc/Projects/better-niri/better-niri`, branch `main`, HEAD
-`b62ae8871d64f9c9cb66a4601540f264480ec67a`.
+`a83abd48dfdaf91280aa342f83c4ae03fb2fb5a5` (`docs(validation): register
+December deviations and desktop-fix evidence`, 2026-12-03 11:09:04). That
+commit is docs-only over the last compositor commit
+`b62ae8871d64f9c9cb66a4601540f264480ec67a`; the compositor source level is
+still `b62ae887`, which is what `/usr/bin/loom-niri` was built from.
+
+Sections 1, 2.2 and 4 were updated after the 11:21 restart of the live
+session; the original ledger rows are otherwise unchanged.
 
 All sizes, mtimes and SHA-256 values below were observed in this session with
 `stat`/`sha256sum` under the current live user `franc`. No file under
@@ -25,9 +32,10 @@ State is kept separate per artefact: **running**, **installed**, **packaged**,
 
 | Artefact | Identity | Version / commit | Size | mtime | SHA-256 | State |
 |---|---|---|---|---|---|---|
-| Live compositor | pid 6961 (session leader, owns `/run/user/1000/loom-niri.wayland-1.6961.sock`), `/var/tmp/loom-release-target/release/loom-niri --session`; child worker pid 7188, same exe | `26.4.0+loom.1 (6ed2a33)` | 38093824 | 2026-12-01 16:02:57 | `4cfe4b02c3cb5e874656073c78be3f66601aa65a8b44aa8a6e82d0e3d1919b86` | **running** (started 2026-12-03 10:26:26) |
-| Live `niri` binary (same build dir) | `/var/tmp/loom-release-target/release/niri` | `26.4.0+loom.1 (6ed2a33)` | 38091912 | 2026-12-01 16:02:57 | `175dedeea51c5b4d7717614d3a00820d51d0fb9658204a25ec3ebeba5db072eb` | installed artefact, not running |
-| System compositor | `/usr/bin/loom-niri` | `26.4.0+loom.1 (b62ae887)` | 38152280 | 2026-12-03 10:47:34 | `705b11b2a9720ecb04559684a734c19c96c6b3cd18505837df5c613f137401fc` | **installed**, not running |
+| Live compositor | pid 216757 (`MainPID`, owns `/run/user/1000/loom-niri.wayland-1.216757.sock`), `/usr/bin/loom-niri --session` | `26.4.0+loom.1 (b62ae887)` | 38152280 | 2026-12-03 10:47:34 | `705b11b2a9720ecb04559684a734c19c96c6b3cd18505837df5c613f137401fc` | **running**; `ActiveEnterTimestamp` 2026-12-03 11:21:51 CET |
+| Previous live compositor (same session, before restart) | pids 6961/7188, `/var/tmp/loom-release-target/release/loom-niri --session` | `26.4.0+loom.1 (6ed2a33)` | 38093824 | 2026-12-01 16:02:57 | `4cfe4b02c3cb5e874656073c78be3f66601aa65a8b44aa8a6e82d0e3d1919b86` | **stopped** 2026-12-03 11:21; socket `…1.6961.sock` gone |
+| `niri` binary in the old build dir | `/var/tmp/loom-release-target/release/niri` | `26.4.0+loom.1 (6ed2a33)` | 38091912 | 2026-12-01 16:02:57 | `175dedeea51c5b4d7717614d3a00820d51d0fb9658204a25ec3ebeba5db072eb` | installed artefact, not running |
+| System compositor | `/usr/bin/loom-niri` | `26.4.0+loom.1 (b62ae887)` | 38152280 | 2026-12-03 10:47:34 | `705b11b2a9720ecb04559684a734c19c96c6b3cd18505837df5c613f137401fc` | **installed and running** (pid 216757) |
 | Upstream niri | `/usr/bin/niri` | `26.04 (8ed0da4)` | 25594336 | 2026-04-25 21:55:26 | `389f6d1ee656d006d1759c7088e3ba2f6c0129747d8c3dfea4baaac3cd72e6a9` | installed, not running |
 | Package: compositor | `loom-niri-git` | `r4045.gb62ae88-1` (provides `loom-niri=r4045.gb62ae88`) | — | — | — | **packaged** |
 | Package: sidepanels | `loom-sidepanels-git` | `r4045.gb62ae88-1` | — | — | — | packaged |
@@ -35,15 +43,21 @@ State is kept separate per artefact: **running**, **installed**, **packaged**,
 | `loom` CLI | `/usr/bin/loom` | `26.4.0+loom.1` | 752784 | 2026-12-03 10:47:35 | `d6572ba0a7437d292cd14353a970dd3ab163c7de82e7635028142499546f1656` | installed |
 | Sidepanel stack (packaged) | `/usr/bin/loom-sidepanels-stack` (owned by `loom-sidepanels-git r4045.gb62ae88-1`) | no `--version` flag | 3562728 | 2026-12-03 10:47:35 | `921acb67e0778602c19ade3115dc819b699a64ad9cbc1900d0ed4cabdda649e5` | installed |
 | Sidepanel stack (shadowing) | `~/.local/bin/loom-sidepanels-stack` (first on `PATH`) | commit **unverified**; embeds `niri-ipc/src/socket.rs` from this working tree | 3568528 | 2026-12-01 15:06:52 | `96256518775aa4113d21db3004545b5b04b6315a5e61229fb23879619af27bc2` | **running when invoked** |
-| Source | `git HEAD` | `b62ae887`, branch `main`, dirty (docs only) | — | — | — | source |
+| Source | `git HEAD` | `a83abd48`, docs-only on top of compositor `b62ae887`, branch `main`, dirty (docs and validation reports) | — | — | — | source |
 
-**Alignment result.** Live (`6ed2a33`) is **9 commits behind** HEAD
-(`b62ae887`): `6fa2cf5d…b62ae887`, all layout/tab-group and companion-timeout
-fixes, committed 2026-12-01 21:23. `/usr/bin` and `pacman` agree with HEAD
-(`b62ae88`) and were installed 2026-12-03 10:47, i.e. **after** the live session
-started at 10:26. The live compositor therefore still runs the pre-HEAD build.
-Any claim about b62ae887 behavior is source/package-only until the session is
-restarted onto `/usr/bin/loom-niri` or a rebuilt `/var/tmp` target.
+**Alignment result (post-restart).** Live, `/usr/bin`, package and the
+compositor source level now agree: pid 216757 runs `/usr/bin/loom-niri`
+`26.4.0+loom.1 (b62ae887)`, hash `705b11b2…`; `loom-niri-git` is
+`r4045.gb62ae88-1`; the last compositor commit is `b62ae887`. The restart at
+11:21:51 closed the 9-commit gap recorded earlier (the 10:26 session ran the
+`6ed2a33` `/var/tmp` build). HEAD `a83abd48` only adds validation documents, so
+it does not move the binary/source alignment off `b62ae887`.
+
+**Previous finding, now superseded.** Before 11:21 the live compositor was 9
+commits behind (`6ed2a33`) while `/usr/bin` and `pacman` were at `b62ae88`;
+that is why this report originally classified all post-`6ed2a33` fixes as
+source-only. After the restart the six layout/tab-group fixes and the companion
+timeout fix are live (see §4).
 
 `~/.local/bin/loom-sidepanels-stack` differs from the packaged binary (size and
 hash) and has no version string; its commit cannot be established from the
@@ -91,8 +105,17 @@ ledger: `cfg/input.kdl` `b983e084…` (2026-06-29), `cfg/animation.kdl`
 
 | Path / unit | Change | Size | mtime | SHA-256 | Rollback |
 |---|---|---|---|---|---|
-| `~/.config/systemd/user/loom-niri.service.d/90-loom-hdr-verify.conf` | drop-in pins `ExecStart=` to `/var/tmp/loom-release-target/release/loom-niri --session` | 88 | 2026-11-29 23:53:19 | `441462e6841b6abd3416d38ba0bfdb01b4d12c2ee25bbae9a1b781690b65f88c` | **no backup**; remove the drop-in (or `ExecStart=` reset) to fall back to `ExecStart=loom-niri --session` in `/usr/lib/systemd/user/loom-niri.service` |
+| `~/.config/systemd/user/loom-niri.service.d/90-loom-hdr-verify.conf` | **removed (moved) 2026-12-03 ~11:21**; it pinned `ExecStart=` to the stale `/var/tmp/loom-release-target/release/loom-niri --session` | — | — | — | **gone**; restore by copying `90-loom-hdr-verify.conf.bak-20261203` back and running `systemctl --user daemon-reload` |
+| `~/.config/systemd/user/loom-niri.service.d/90-loom-hdr-verify.conf.bak-20261203` | the old drop-in, preserved as backup (same bytes as the removed file) | 88 | 2026-11-29 23:53:19 | `441462e6841b6abd3416d38ba0bfdb01b4d12c2ee25bbae9a1b781690b65f88c` | — |
 | `xwayland-satellite.service` | disabled (`systemctl --user is-enabled` → `disabled`, inactive/dead); unit itself is the system file `/usr/lib/systemd/user/xwayland-satellite.service`, unmodified | — | 2026-09-29 23:03 (unit) | — | `systemctl --user enable --now xwayland-satellite.service` |
+
+After `daemon-reload`, the effective `ExecStart` is the packaged default
+`ExecStart=loom-niri --session` from `/usr/lib/systemd/user/loom-niri.service`;
+the bare name resolves to `/usr/bin/loom-niri` on the session manager's
+`PATH`. `systemctl --user show loom-niri.service -p ExecStart` reports
+`path=loom-niri ; argv[]=loom-niri --session`. Reason recorded: the packaged
+`/usr/bin/loom-niri` is now the current build, so the `/var/tmp` pin was stale.
+
 
 `~/.config/systemd/user/loom-niri.service` does not exist (no user override
 besides the drop-in). `loom-niri.service.wants/` contains only symlinks
@@ -140,48 +163,90 @@ No other Loom-named state directories exist under `~/.local/state`
 entries such as `loom-companion`, `loom-shot` are application runtime dirs not
 touched by this deviation set and are outside this ledger).
 
+### 2.6 Restart hygiene — stale `app-niri-*` scopes (defect, not a config choice)
+
+The pre-restart session (pid 6961, started 10:26:26) exited at ~11:21 without
+stopping the transient scopes it had created. The following scopes from the old
+session were stopped manually after the restart and are now absent
+(`systemctl --user status` → "could not be found"):
+
+- `app-niri-loom\x2daudio-7163.scope`
+- `app-niri-noctalia-7156.scope`
+- `app-niri-nsticky-7196.scope`
+
+`nsticky` was then restarted as the transient unit
+`app-niri-nsticky-manual.service` (`[systemd-run] /usr/bin/nsticky`), active
+since 2026-12-03 11:24:01, MainPID 224479.
+
+**Defect:** the compositor does not stop its `app-niri-*` scopes on exit, so
+scopes leak across session restarts. The cleanup is manual and was incomplete:
+`app-niri-sh-7209.scope` (loom-companion wrapper, Ppid 1297, started
+2026-12-03 10:26:28) was **also still active** after the restart and was
+stopped at 11:26; only the new companion remains (pid 216990, `loomctl status`
+reports it). This is tracked as restart hygiene, not as a user configuration
+deviation: no user config file selects this behavior.
+
 ## 3. Discrepancies found while verifying
 
 1. **Layout strut value.** The assignment context said `struts { right 410 }`;
    the observed `cfg/layout.kdl` contains `right 10` (backup: `right 0`).
    The ledger records the observed value. If 410 was intended, that intent was
    never written to this file.
-2. **Drop-in date.** The `90-loom-hdr-verify.conf` drop-in is dated
-   2026-11-29 23:53, not 2026-12-01 as implied by the change list.
+2. **Drop-in date.** The `90-loom-hdr-verify.conf` drop-in was dated
+   2026-11-29 23:53, not 2026-12-01 as implied by the change list. It was moved
+   to `.bak-20261203` at ~11:21 on 2026-12-03.
 3. **misc.kdl seat list.** Four clients are hidden, not three: `vicinae-server`
    *and* `vicinae-data-control-server` in addition to `xwayland-satellite` and
    `noctalia`.
 4. **`keybinds.kdl` backup mtime.** `cfg/keybinds.kdl.20261201-134457.bak` has
    mtime 2026-11-30 12:31 despite its 2026-12-01 filename; content is the
    pre-`loom brightness` bind (see §2.1), so it is still a valid rollback.
-5. **Live binary lags HEAD by 9 commits** and predates the package install
-   (§1). Live evidence is `6ed2a33`-only.
+5. **Live binary lag, resolved.** Until 11:21 the live compositor was 9 commits
+   behind (`6ed2a33`) and predated the package install (§1). The restart at
+   11:21:51 moved live onto `/usr/bin/loom-niri` `b62ae887`, so the gap is
+   closed; the earlier finding is retained as history, not as current state.
 6. **Local sidepanel-stack binary has no verifiable commit** and differs from
    the packaged `r4045.gb62ae88` binary.
+7. **HEAD is not `b62ae887`.** Observed HEAD is
+   `a83abd48` (`docs(validation): register December deviations and desktop-fix
+   evidence`), one docs-only commit after `b62ae887`. The compositor/binary
+   level is still `b62ae887`.
+8. **Restart hygiene is incomplete.** Three stale scopes were stopped after the
+   restart, and `app-niri-sh-7209.scope` (loom-companion wrapper, started
+   10:26:28) was stopped at 11:26; one companion (pid 216990) remains; see §2.6.
 
 ## 4. What is source-only vs live
 
-**Source-only (not observed in the running compositor).** All commits after
-`6ed2a33` up to HEAD `b62ae887` — the tab-group sizing/lookup fixes
-(`2f27238f`, `60572b00`, `b62ae887`, `bf84b619`, `6fa2cf5d`, `87f88960`), the
-companion timeout fix (`d96790c4`) and CI changes (`882aa229`, `ebee489e`).
-Their tests, docs and `/usr/bin` build are at HEAD; the running compositor is
-not. Also source-only: any claim about the packaged `loom-sidepanels-stack`
-binary, since the running copy is the unversioned local build.
+**Live (observed at `b62ae887`).** pid 216757 runs `/usr/bin/loom-niri`
+`26.4.0+loom.1 (b62ae887)` (hash `705b11b2…`) from the packaged unit
+`ExecStart=loom-niri --session`, socket
+`/run/user/1000/loom-niri.wayland-1.216757.sock`, `ActiveEnterTimestamp`
+2026-12-03 11:21:51. This is the same commit as `loom-niri-git
+r4045.gb62ae88-1` and the last compositor commit. The six layout/tab-group
+fixes (`2f27238f`, `60572b00`, `b62ae887`, `bf84b619`, `6fa2cf5d`,
+`87f88960`) and the companion timeout fix (`d96790c4`) are therefore **present
+in the running compositor**. Disabling `xwayland-satellite.service` is live
+state (`disabled`/`inactive`). The on-disk config in §2.1 predates the 11:21
+start, so this session started from exactly those files.
 
-**Live (observed).** Compositor identity `26.4.0+loom.1 (6ed2a33)` on socket
-`/run/user/1000/loom-niri.wayland-1.6961.sock`; live session started
-2026-12-03 10:26:26, i.e. after every config mtime in §2.1, so the on-disk
-config listed here is what this session started with. Disabling
-`xwayland-satellite.service` is live state (`disabled`/`inactive`).
+**Source-only (not compositor code in the running binary).** HEAD `a83abd48`
+is a docs/validation commit only; it contains no compositor change beyond
+`b62ae887`. Any claim about the packaged `/usr/bin/loom-sidepanels-stack`
+binary remains unexercised, because the running helper is the unversioned
+local build in `~/.local/bin` (§1). CI changes (`882aa229`, `ebee489e`) affect
+no runtime behaviour.
 
-**Unverified.** Whether the live process reloaded any config written after its
-start (none were written after 10:26:26, so this does not affect the ledger);
-the commit of `~/.local/bin/loom-sidepanels-stack`; whether `loom brightness`
-(the installed `loom` CLI, `d6572ba0…`) produces the same DDC/software
-brightness behavior as the removed script — only the bind text was verified,
-not a key press; and HDR behavior of the `hybrid` output mode added on 12-01
-(no live HDR observation was made in this session).
+**Not "live" merely because the binary is current.** Presence of the layout
+fixes in the running binary is a build-level fact; behaviour of those fixes was
+not re-tested in this session, and the randomized/proptest evidence remains the
+repository test suite's claim at `b62ae887`.
+
+**Unverified.** The commit of `~/.local/bin/loom-sidepanels-stack`; whether
+`loom brightness` (the installed `loom` CLI, `d6572ba0…`) produces the same
+DDC/software brightness behavior as the removed script — only the bind text
+was verified, not a key press; HDR behavior of the `hybrid` output mode added
+on 12-01 (no live HDR observation was made); and full cleanup of pre-restart
+scopes (§2.6).
 
 ## 5. Verification commands used
 
@@ -189,12 +254,16 @@ not a key press; and HDR behavior of the `hybrid` output mode added on 12-01
 stat -c '%n|%s|%y|%a' <path>; sha256sum <path>
 find ~/.config/loom-niri ~/.config/loom-sidepanels-stack ~/.local/bin \
      ~/.local/state ~/.config/systemd/user -newermt '2026-11-29' -type f
-pgrep -a -f 'loom-niri|niri'; readlink -f /proc/<pid>/exe
-<packaged and /var/tmp binaries> --version
+pgrep -a -x loom-niri; readlink -f /proc/<pid>/exe
+/usr/bin/loom-niri --version; sha256sum /usr/bin/loom-niri
+systemctl --user show loom-niri.service \
+  -p ActiveEnterTimestamp -p ExecStart -p MainPID -p ActiveState
+systemctl --user cat loom-niri.service
+systemctl --user list-units 'app-niri*' --all --no-pager
+ls -la /run/user/$(id -u)/*loom-niri*
 pacman -Qi loom-niri-git loom-sidepanels-git niri; pacman -Qo <binary>
-NIRI_SOCKET=/run/user/1000/loom-niri.wayland-1.6961.sock \
-  /var/tmp/loom-release-target/release/loom-niri msg version
-git rev-list --count 6ed2a33..b62ae887; git log --oneline 6ed2a33..b62ae887
+git rev-parse HEAD; git log --oneline -3
+git merge-base --is-ancestor b62ae887 HEAD; git rev-list --count b62ae887..HEAD
 python3 validation/harness/fingerprint.py --machine A --light \
   --out /tmp/loom-fp-A-2026-12-03.json
 ```

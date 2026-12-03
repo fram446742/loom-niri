@@ -51,6 +51,7 @@ use self::axis_policy::{InputAxisPolicy, OverviewWheelTarget};
 use self::magnifier_center_grab::MagnifierCenterGrab;
 use self::move_grab::MoveGrab;
 use self::pick_color_grab::PickColorGrab;
+#[cfg(feature = "kde")]
 use self::pick_output_grab::PickOutputGrab;
 use self::pick_window_grab::PickWindowGrab;
 use self::resize_grab::ResizeGrab;
@@ -6280,9 +6281,13 @@ impl State {
 
     fn grab_can_be_cancelled_with_esc(grab: &(dyn PointerGrab<State> + 'static)) -> bool {
         let grab = grab.as_any();
+        #[cfg(feature = "kde")]
+        let output_pick = grab.is::<PickOutputGrab>();
+        #[cfg(not(feature = "kde"))]
+        let output_pick = false;
 
         grab.is::<PickWindowGrab>()
-            || grab.is::<PickOutputGrab>()
+            || output_pick
             || grab.is::<PickColorGrab>()
             || is_magnifier_grab(grab)
             || Self::is_dnd_grab(grab)

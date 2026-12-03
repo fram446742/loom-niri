@@ -83,7 +83,7 @@ impl Tile {
             Rc::new(options),
         );
 
-        tile.request_tile_size(size.to_f64(), false, None);
+        tile.request_tile_size(size.to_f64(), None, None);
         window.communicate();
 
         Self { window, tile }
@@ -95,7 +95,7 @@ impl TestCase for Tile {
         let size = Size::from((width, height)).to_f64();
         self.tile
             .update_config(size, 1., self.tile.options().clone());
-        self.tile.request_tile_size(size, false, None);
+        self.tile.request_tile_size(size, None, None);
         self.window.communicate();
     }
 

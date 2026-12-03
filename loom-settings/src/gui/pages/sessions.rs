@@ -132,11 +132,22 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     page.add(&templates_group(app));
     page.add(&capture_group(app));
     page.add(&history_group(app));
-    page.add(&app.json_editor(
+    let sessions_json = app.json_editor(
         &integrations::session_state_path(),
-        "Contexts JSON",
-        "Saved session contexts. Capture still writes through loom-session; edits here are read on the next Restore.",
-    ));
+        "Saved contexts",
+        "Written by loom-session; edits are read on the next restore.",
+    );
+    sessions_json.set_visible(false);
+    let advanced_group = widgets::group("Advanced", None);
+    let advanced = libadwaita::SwitchRow::new();
+    advanced.set_title("Show the raw contexts file");
+    advanced_group.add(&advanced);
+    page.add(&advanced_group);
+    {
+        let sessions_json = sessions_json.clone();
+        advanced.connect_active_notify(move |row| sessions_json.set_visible(row.is_active()));
+    }
+    page.add(&sessions_json);
 
     page.upcast()
 }
@@ -197,7 +208,7 @@ fn manage_group(
         let items = items.clone();
         group.add(&widgets::button_row(
             "Rename selected context",
-            "Calls `loom-session rename OLD NEW`.",
+            "Rename this context in the store.",
             "Rename",
             false,
             move || {
@@ -238,7 +249,7 @@ fn manage_group(
                 let app = app.clone();
                 app_for_confirm.confirm(
                     "Run deactivate hooks?",
-                    &format!("This runs the deactivate hooks recorded in `{name}`."),
+                    &format!("This runs the deactivate hooks recorded in \"{name}\"."),
                     "Deactivate",
                     move || match integrations::session_deactivate(
                         app.runner.as_ref(),
@@ -282,7 +293,7 @@ fn manage_group(
                 let app = app.clone();
                 app_for_confirm.confirm(
                     "Delete this context?",
-                    &format!("`{name}` is removed from loom-session."),
+                    &format!("\"{name}\" is removed from the session store."),
                     "Delete",
                     move || match integrations::session_delete(app.runner.as_ref(), &name) {
                         Ok(_) => {
@@ -378,7 +389,7 @@ fn templates_group(app: &Rc<App>) -> adw::PreferencesGroup {
         let templates = templates.clone();
         group.add(&widgets::button_row(
             "Show template blueprint",
-            "Reads `loom-session template show NAME`.",
+            "Show the template's workspaces and placeholders.",
             "Show",
             false,
             move || {
@@ -408,7 +419,7 @@ fn templates_group(app: &Rc<App>) -> adw::PreferencesGroup {
         let templates = templates.clone();
         group.add(&widgets::button_row(
             "Apply template",
-            "Renders the template into a context name; `--force` replaces an existing context.",
+            "Write the template into a new context.",
             "Apply",
             false,
             move || {
@@ -472,7 +483,7 @@ fn capture_group(app: &Rc<App>) -> adw::PreferencesGroup {
         let name_row = name_row.clone();
         capture.add(&widgets::button_row(
             "Capture now",
-            "Calls `loom-session capture NAME` after confirmation.",
+            "Capture the current windows, workspaces and outputs.",
             "Capture",
             true,
             move || {
@@ -523,7 +534,7 @@ fn history_group(app: &Rc<App>) -> adw::PreferencesGroup {
     if entries.is_empty() {
         history.add(&widgets::info_row(
             "No history yet",
-            "Snapshots appear after a pre-restore or `loom-session snapshot`; use Snapshot below.",
+            "Snapshots appear after a restore or when you create one below.",
         ));
     } else {
         let ids: Vec<String> = entries.iter().map(|entry| entry.id.clone()).collect();
@@ -568,7 +579,7 @@ fn history_group(app: &Rc<App>) -> adw::PreferencesGroup {
                 let app = app.clone();
                 app_for_confirm.confirm(
                     "Restore this snapshot?",
-                    &format!("The snapshot `{id}` replaces the current layout."),
+                    &format!("The snapshot \"{id}\" replaces the current layout."),
                     "Restore",
                     move || match integrations::session_history_restore(app.runner.as_ref(), &id) {
                         Ok(outcome) => {
@@ -599,7 +610,7 @@ fn history_group(app: &Rc<App>) -> adw::PreferencesGroup {
         let keep_row = keep_row.clone();
         history.add(&widgets::button_row(
             "Prune history",
-            "Calls `loom-session history prune --keep N` after confirmation.",
+            "Keep only the newest N snapshots.",
             "Prune",
             false,
             move || {

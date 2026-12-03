@@ -654,6 +654,20 @@ fn save_json_text(path: &Path, text: &str) -> Result<Option<PathBuf>, String> {
     Ok(backup)
 }
 
+fn sidebar_heading(title: &str) -> gtk::ListBoxRow {
+    let row = gtk::ListBoxRow::new();
+    row.set_selectable(false);
+    row.set_activatable(false);
+    let label = gtk::Label::new(Some(title));
+    label.set_xalign(0.0);
+    label.add_css_class("sidebar-heading");
+    label.set_margin_top(10);
+    label.set_margin_bottom(2);
+    label.set_margin_start(12);
+    row.set_child(Some(&label));
+    row
+}
+
 fn sidebar_row(page: Page) -> gtk::ListBoxRow {
     let row = gtk::ListBoxRow::new();
     row.set_widget_name(page.name());
@@ -756,19 +770,38 @@ fn build_application(
     file_dropdown.set_tooltip_text(Some("Config file (main and includes)"));
     content_header.pack_start(&file_dropdown);
 
-    let preview_button = gtk::Button::with_label("Preview");
-    preview_button.set_tooltip_text(Some("Preview changes (dry run)"));
-    preview_button.add_css_class("flat");
-    let reload_button = gtk::Button::from_icon_name("view-refresh-symbolic");
-    reload_button.set_tooltip_text(Some("Reload config"));
+    let menu_button = gtk::MenuButton::new();
+    menu_button.set_icon_name("view-more-symbolic");
+    menu_button.set_tooltip_text(Some("More actions"));
+    menu_button.add_css_class("flat");
+    let menu_popover = gtk::Popover::new();
+    let menu_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    menu_box.set_margin_top(6);
+    menu_box.set_margin_bottom(6);
+    menu_box.set_margin_start(6);
+    menu_box.set_margin_end(6);
+    let menu_item = |label: &str| {
+        let button = gtk::Button::with_label(label);
+        button.add_css_class("flat");
+        button.set_halign(gtk::Align::Fill);
+        button
+    };
+    let preview_item = menu_item("Preview changes…");
+    let reload_item = menu_item("Reload from disk");
+    let open_item = menu_item("Open configuration");
+    menu_box.append(&preview_item);
+    menu_box.append(&reload_item);
+    menu_box.append(&open_item);
+    menu_popover.set_child(Some(&menu_box));
+    menu_button.set_popover(Some(&menu_popover));
+
     let save_button = gtk::Button::with_label("Save");
     save_button.set_tooltip_text(Some("Save changed settings"));
     save_button.add_css_class("suggested-action");
 
     let content_actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     content_actions.set_valign(gtk::Align::Center);
-    content_actions.append(&preview_button);
-    content_actions.append(&reload_button);
+    content_actions.append(&menu_button);
     content_actions.append(&save_button);
     content_header.pack_end(&content_actions);
 
@@ -834,16 +867,17 @@ fn build_application(
             ".sidebar-pane { border-right: 1px solid alpha(@window_fg_color, 0.10); }\n\
              .sidebar-pane list.navigation-sidebar { padding: 6px 8px; }\n\
              .sidebar-pane list.navigation-sidebar > row { border-radius: 10px; margin: 1px 0; }\n\
-             .page-intro { margin: 4px 0 10px 0; }\n\
-             .stat-grid { margin: 0 0 6px 0; }\n\
-             .stat-card {\n\
-                 background-color: alpha(@window_fg_color, 0.06);\n\
-                 border: 1px solid alpha(@window_fg_color, 0.10);\n\
-                 border-radius: 12px;\n\
-                 padding: 12px 14px;\n\
+             .sidebar-heading { font-size: 11px; font-weight: 700; opacity: 0.55; }\n\
+             .status-pill {\n\
+                 border-radius: 999px;\n\
+                 padding: 2px 10px;\n\
+                 font-size: 12px;\n\
+                 font-weight: 600;\n\
+                 background-color: alpha(@window_fg_color, 0.10);\n\
              }\n\
-             .stat-value { font-size: 20px; font-weight: 800; }\n\
-             .stat-label { font-size: 12px; opacity: 0.72; }\n\
+             .status-pill.ok { color: @success_color; background-color: alpha(@success_color, 0.15); }\n\
+             .status-pill.warn { color: @warning_color; background-color: alpha(@warning_color, 0.15); }\n\
+             .status-pill.error { color: @error_color; background-color: alpha(@error_color, 0.15); }\n\
              preferencesgroup row { padding-top: 4px; padding-bottom: 4px; }\n\
              preferencesgroup row:not(:last-child) {\n\
                  border-bottom: 1px solid alpha(@window_fg_color, 0.08);\n\
@@ -876,13 +910,36 @@ fn build_application(
         runner,
     });
 
-    for page in Page::ALL {
-        sidebar.append(&sidebar_row(page));
+    for (heading, pages) in [
+        (
+            "System",
+            &[
+                Page::Overview,
+                Page::Compositor,
+                Page::Displays,
+                Page::Sessions,
+            ][..],
+        ),
+        (
+            "Desktop",
+            &[
+                Page::Wallpaper,
+                Page::Audio,
+                Page::Sidepanels,
+                Page::Automation,
+            ][..],
+        ),
+        ("Tools", &[Page::Services, Page::About][..]),
+    ] {
+        sidebar.append(&sidebar_heading(heading));
+        for page in pages {
+            sidebar.append(&sidebar_row(*page));
+        }
     }
 
     {
         let weak = Rc::downgrade(&app);
-        let preview_button = preview_button.clone();
+        let preview_item = preview_item.clone();
         let save_button = save_button.clone();
         sidebar.connect_row_selected(move |_, row| {
             let Some(row) = row else {
@@ -901,7 +958,7 @@ fn build_application(
             // Only the compositor catalog and the permanent HDR rows are
             // edited in place; other pages have their own explicit actions.
             let edits_config = matches!(page, Page::Compositor | Page::Displays);
-            preview_button.set_visible(edits_config);
+            preview_item.set_sensitive(edits_config);
             save_button.set_visible(edits_config);
         });
     }
@@ -916,14 +973,15 @@ fn build_application(
             let mut child = app.sidebar.first_child();
             while let Some(row) = child {
                 let name = row.widget_name();
-                let visible = Page::from_name(&name)
-                    .map(|page| {
+                match Page::from_name(&name) {
+                    Some(page) => row.set_visible(
                         query.is_empty()
                             || page.title().to_lowercase().contains(&query)
-                            || page.search_terms().contains(&query)
-                    })
-                    .unwrap_or(true);
-                row.set_visible(visible);
+                            || page.search_terms().contains(&query),
+                    ),
+                    // Section headings only make sense while browsing.
+                    None => row.set_visible(query.is_empty()),
+                }
                 child = row.next_sibling();
             }
         });
@@ -931,9 +989,17 @@ fn build_application(
 
     {
         let weak = Rc::downgrade(&app);
-        reload_button.connect_clicked(move |_| {
+        reload_item.connect_clicked(move |_| {
             if let Some(app) = weak.upgrade() {
                 app.reload();
+            }
+        });
+    }
+    {
+        let weak = Rc::downgrade(&app);
+        open_item.connect_clicked(move |_| {
+            if let Some(app) = weak.upgrade() {
+                app.open_config();
             }
         });
     }
@@ -947,7 +1013,7 @@ fn build_application(
     }
     {
         let weak = Rc::downgrade(&app);
-        preview_button.connect_clicked(move |_| {
+        preview_item.connect_clicked(move |_| {
             if let Some(app) = weak.upgrade() {
                 app.preview();
             }
@@ -1061,13 +1127,15 @@ mod tests {
     }
 
     fn sidebar_count(app: &App) -> usize {
-        let mut count = 0;
+        let mut pages = 0;
         let mut child = app.sidebar.first_child();
         while let Some(current) = child {
-            count += 1;
+            if Page::from_name(&current.widget_name()).is_some() {
+                pages += 1;
+            }
             child = current.next_sibling();
         }
-        count
+        pages
     }
 
     /// Every button label in a page, recursively (used to prove that the new
@@ -1431,12 +1499,13 @@ mod tests {
                 &displays,
                 &[
                     "Save profile",
-                    "Show profile",
-                    "Delete profile",
-                    "Migrate",
                     "Validate",
                     "Explain",
                     "Apply rules",
+                    "Restore",
+                    "Confirm",
+                    "Cancel apply",
+                    "Migrate",
                     "Refresh",
                     "Disable HDR",
                 ],

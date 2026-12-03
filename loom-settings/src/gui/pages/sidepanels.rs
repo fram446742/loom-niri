@@ -50,7 +50,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         let path = path.clone();
         status_group.add(&widgets::button_row(
             "Init default config",
-            "Run `loom-sidepanels --init` to write the built-in default bar. Overwrites the file.",
+            "Write the built-in default bar. This overwrites the file.",
             "Init",
             false,
             move || {

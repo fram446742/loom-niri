@@ -14,16 +14,58 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
 
     let daemon = widgets::group(
         "Companion daemon",
-        Some("loom-companion owns automation state; this page previews and calls its actions."),
+        Some("Idle, rotation, marks and rules are executed by loom-companion."),
     );
     let view = integrations::companion_view(app.runner.as_ref());
-    app.view_group(&daemon, &view);
-    page.add(&daemon);
-    page.add(&app.json_editor(
-        &integrations::companion_config_path(),
-        "Companion config JSON",
-        "Optional daemon config. The file is read at startup; restart loom-companion to apply changes.",
+    let running = view.error.is_none() && view.status.to_lowercase().contains("run");
+    daemon.add(&widgets::status_row(
+        "Status",
+        &view.status,
+        if running { "Running" } else { "Stopped" },
+        if view.error.is_some() {
+            widgets::Tone::Error
+        } else if running {
+            widgets::Tone::Ok
+        } else {
+            widgets::Tone::Neutral
+        },
     ));
+    {
+        let app = app.clone();
+        let lines = view.lines.join("\n");
+        let error = view.error.clone().unwrap_or_default();
+        daemon.add(&widgets::action_row(
+            "Capabilities",
+            "Actions and hooks advertised by the daemon",
+            "view-list-symbolic",
+            move || {
+                let body = if error.is_empty() {
+                    lines.clone()
+                } else {
+                    format!("{lines}\n\nerror: {error}")
+                };
+                app.report("Companion capabilities", &body);
+            },
+        ));
+    }
+    page.add(&daemon);
+
+    let companion_json = app.json_editor(
+        &integrations::companion_config_path(),
+        "Companion configuration",
+        "Read at daemon startup; restart loom-companion after saving.",
+    );
+    companion_json.set_visible(false);
+    let advanced_group = widgets::group("Advanced", None);
+    let advanced = adw::SwitchRow::new();
+    advanced.set_title("Show the raw configuration file");
+    advanced_group.add(&advanced);
+    page.add(&advanced_group);
+    {
+        let companion_json = companion_json.clone();
+        advanced.connect_active_notify(move |row| companion_json.set_visible(row.is_active()));
+    }
+    page.add(&companion_json);
 
     let registry = widgets::group(
         "Action registry",
@@ -72,7 +114,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         let app = app.clone();
         rules.add(&widgets::button_row(
             "Explain matching rules",
-            "Run `loomctl explain rules` and show the full match report.",
+            "Show which rules match and what they would do.",
             "Explain",
             false,
             move || match integrations::companion_explain(app.runner.as_ref(), "rules") {
@@ -85,7 +127,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         let app = app.clone();
         rules.add(&widgets::button_row(
             "Apply matching rules",
-            "Run `loomctl call rules run`. The daemon executes every matching step.",
+            "Execute every matching rule after confirmation.",
             "Apply rules",
             true,
             move || {
@@ -119,7 +161,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
 
     let marks = widgets::group(
         "Window marks",
-        Some("Marks tracked by the daemon (`loomctl call marks list`)."),
+        Some("Windows tagged by the daemon, newest first."),
     );
     match integrations::companion_marks(app.runner.as_ref()) {
         Ok(value) => {
@@ -211,7 +253,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         let action = action.clone();
         custom.add(&widgets::button_row(
             "Dry-run action",
-            "Call the action with `--dry-run`; mutating actions must honour it.",
+            "Preview the action without changing anything.",
             "Dry run",
             false,
             move || {
@@ -315,10 +357,7 @@ where
         let app = app.clone();
         group.add(&widgets::button_row(
             &format!("{label} {title}"),
-            &format!(
-                "Call `{namespace}.{}`.",
-                if enable { "enable" } else { "disable" }
-            ),
+            &format!("Turn the {namespace} policy on or off."),
             label,
             false,
             move || {

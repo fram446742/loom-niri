@@ -66,19 +66,22 @@ impl ScreenTime {
     }
 
     /// Charges the elapsed time to the last focused app and starts a new slice.
-    fn advance(&self, app: Option<&str>, now_ms: u64) -> Result<(), String> {
+    /// Returns whether a whole persisted second was added.
+    fn advance(&self, app: Option<&str>, now_ms: u64) -> Result<bool, String> {
         let mut active = self
             .active
             .lock()
             .map_err(|_| "screentime state lock poisoned".to_owned())?;
+        let mut charged = false;
         if let Some(previous) = active.take() {
             let elapsed = now_ms.saturating_sub(previous.since_ms);
-            if elapsed > 0 {
+            if elapsed >= 1000 {
                 let mut state = self
                     .state
                     .lock()
                     .map_err(|_| "screentime state lock poisoned".to_owned())?;
                 *state.seconds.entry(previous.app).or_default() += elapsed / 1000;
+                charged = true;
             }
         }
         if let Some(app) = app {
@@ -87,7 +90,7 @@ impl ScreenTime {
                 since_ms: now_ms,
             });
         }
-        Ok(())
+        Ok(charged)
     }
 
     fn save(&self) -> Result<(), String> {
@@ -164,9 +167,13 @@ impl Context for ScreenTime {
         match action {
             "tick" => {
                 let app = self.focused_app();
-                self.advance(app.as_deref(), now_ms())?;
-                self.save()?;
-                Ok(json!({ "ok": true, "active_app": app }))
+                let charged = self.advance(app.as_deref(), now_ms())?;
+                // The ticker runs every second; only rewrite the file when a
+                // persisted second changed.
+                if charged {
+                    self.save()?;
+                }
+                Ok(json!({ "ok": true, "active_app": app, "charged": charged }))
             }
             "status" => self.status_json(),
             "top" => {

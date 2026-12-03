@@ -11,7 +11,9 @@
 //! libdbus at build time; this keeps the daemon's build unchanged. A missing
 //! proxy, `busctl` or command is reported as a source error and never panics.
 
-use std::process::Command;
+use std::time::Duration;
+
+use companion_core::process;
 
 use crate::Orientation;
 use crate::policy::Policy;
@@ -42,22 +44,29 @@ impl OrientationSource for AutoSource {
     }
 }
 
+/// Orientation probes are read-only, so a deadline hit kills them.
+const SOURCE_TIMEOUT: Duration = Duration::from_secs(5);
+
 fn read_command(command: &str) -> Result<Orientation, String> {
-    let output = Command::new("sh")
-        .arg("-c")
-        .arg(command)
-        .output()
-        .map_err(|err| format!("cannot run sensor_command: {err}"))?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
+    let result = process::run_shell(command, SOURCE_TIMEOUT, &[], true);
+    if result.timed_out {
         return Err(format!(
-            "sensor_command exited with {}: {}",
-            output.status,
-            stderr.trim()
+            "sensor_command timed out after {}s",
+            SOURCE_TIMEOUT.as_secs()
         ));
     }
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let value = stdout.trim();
+    if !result.success {
+        let status = result
+            .code
+            .map_or_else(|| "a signal".to_owned(), |code| code.to_string());
+        let stderr = result.stderr.trim();
+        return Err(if stderr.is_empty() {
+            format!("sensor_command exited with {status}")
+        } else {
+            format!("sensor_command exited with {status}: {stderr}")
+        });
+    }
+    let value = result.stdout.trim();
     if value.is_empty() {
         return Err("sensor_command printed no orientation".to_owned());
     }
@@ -65,32 +74,40 @@ fn read_command(command: &str) -> Result<Orientation, String> {
 }
 
 fn read_iio_sensor_proxy() -> Result<Orientation, String> {
-    let output = Command::new("busctl")
-        .args([
+    let result = process::run_program(
+        "busctl",
+        &[
             "--system",
             "get-property",
             "net.hadess.SensorProxy",
             "/net/hadess/SensorProxy",
             "net.hadess.SensorProxy",
             "AccelerometerOrientation",
-        ])
-        .output()
-        .map_err(|err| {
-            format!(
-                "no orientation source: configure sensor_command or install iio-sensor-proxy ({err})"
-            )
-        })?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
+        ],
+        SOURCE_TIMEOUT,
+    );
+    if result.timed_out {
         return Err(format!(
-            "iio-sensor-proxy is unavailable (busctl exited with {}): {}",
-            output.status,
-            stderr.trim()
+            "iio-sensor-proxy is unavailable (busctl timed out after {}s)",
+            SOURCE_TIMEOUT.as_secs()
         ));
     }
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    parse_busctl_string(&stdout)
-        .ok_or_else(|| format!("unexpected iio-sensor-proxy reply: {}", stdout.trim()))
+    if !result.success {
+        let stderr = result.stderr.trim();
+        return Err(format!(
+            "iio-sensor-proxy is unavailable (busctl exited with {}): {}",
+            result
+                .code
+                .map_or_else(|| "a signal".to_owned(), |code| code.to_string()),
+            stderr
+        ));
+    }
+    parse_busctl_string(&result.stdout).ok_or_else(|| {
+        format!(
+            "unexpected iio-sensor-proxy reply: {}",
+            result.stdout.trim()
+        )
+    })
 }
 
 /// Extracts the string from a `busctl get-property` reply such as

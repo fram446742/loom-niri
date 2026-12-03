@@ -225,25 +225,48 @@ impl Rotate {
         }
     }
 
-    fn snapshot(&self, execute: bool, include_current: bool) -> Result<Value, String> {
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| "rotate state lock poisoned".to_owned())?;
-        let policy = state.policy.clone();
+    fn snapshot(
+        &self,
+        execute: bool,
+        include_current: bool,
+        dry_run: bool,
+    ) -> Result<Value, String> {
+        // Serialise applying ticks and manual sets. Status/explain do not take
+        // this lock so they stay usable while a sensor command is running.
+        let _ops = if execute {
+            Some(
+                self.ops
+                    .lock()
+                    .map_err(|_| "rotate operation lock poisoned".to_owned())?,
+            )
+        } else {
+            None
+        };
+
+        let (policy, last_orientation, last_transform) = {
+            let state = self
+                .state
+                .lock()
+                .map_err(|_| "rotate state lock poisoned".to_owned())?;
+            (
+                state.policy.clone(),
+                state.last_orientation,
+                state.last_transform,
+            )
+        };
         let now_millis = self.now.now_millis();
 
         let mut value = json!({
             "enabled": policy.enabled,
-            "dry_run": policy.dry_run,
+            "dry_run": policy.dry_run || dry_run,
             "locked": policy.lock,
             "output": policy.output,
             "hysteresis_ms": policy.hysteresis_ms,
             "position": policy.position,
             "policy": policy,
             "source": self.source.describe(&policy),
-            "last_orientation": state.last_orientation,
-            "last_transform": state.last_transform.map(transform_name),
+            "last_orientation": last_orientation,
+            "last_transform": last_transform.map(transform_name),
             "current": if include_current {
                 self.current_output(policy.output.as_deref())
             } else {
@@ -293,7 +316,7 @@ impl Rotate {
             return Ok(value);
         };
 
-        if state.last_orientation == Some(orientation) || state.last_transform == Some(transform) {
+        if last_orientation == Some(orientation) || last_transform == Some(transform) {
             if execute {
                 *self
                     .candidate
@@ -305,7 +328,8 @@ impl Rotate {
             return Ok(value);
         }
 
-        let can_auto = policy.enabled && !policy.lock && !policy.dry_run;
+        let dry_run = dry_run || policy.dry_run;
+        let can_auto = policy.enabled && !policy.lock && !dry_run;
         let ready = if execute && can_auto {
             self.observe_candidate(orientation, now_millis, policy.hysteresis_ms)?
         } else {
@@ -329,7 +353,7 @@ impl Rotate {
             return Ok(value);
         }
 
-        if policy.dry_run {
+        if dry_run {
             value["skipped"] = json!("dry-run");
             return Ok(value);
         }
@@ -340,13 +364,18 @@ impl Rotate {
 
         match self.outputs.apply(&output, transform, policy.position) {
             Ok(calls) => {
+                let mut state = self
+                    .state
+                    .lock()
+                    .map_err(|_| "rotate state lock poisoned".to_owned())?;
                 state.last_orientation = Some(orientation);
                 state.last_transform = Some(transform);
+                self.save(&state)?;
+                drop(state);
                 *self
                     .candidate
                     .lock()
                     .map_err(|_| "rotate candidate lock poisoned".to_owned())? = None;
-                self.save(&state)?;
                 value["candidate"] = Value::Null;
                 value["applied"] = json!(true);
                 value["calls"] = json!(calls);
@@ -389,39 +418,52 @@ impl Rotate {
             }
         };
 
-        let mut state = self
-            .state
+        let _ops = self
+            .ops
             .lock()
-            .map_err(|_| "rotate state lock poisoned".to_owned())?;
-        if state.policy.dry_run {
+            .map_err(|_| "rotate operation lock poisoned".to_owned())?;
+        let (policy, dry_run) = {
+            let state = self
+                .state
+                .lock()
+                .map_err(|_| "rotate state lock poisoned".to_owned())?;
+            (state.policy.clone(), state.policy.dry_run)
+        };
+        let dry_run = dry_run || dry_run_param(params)?;
+        if dry_run {
             return Ok(json!({
                 "applied": false,
                 "dry_run": true,
                 "would_apply": true,
                 "orientation": orientation,
                 "transform": transform_name(transform),
-                "output": state.policy.output,
+                "output": params
+                    .get("output")
+                    .and_then(Value::as_str)
+                    .or(policy.output.as_deref()),
             }));
         }
         let output = match params.get("output").and_then(Value::as_str) {
             Some(output) if !output.trim().is_empty() => output.to_owned(),
             Some(_) => return Err("`output` must not be empty".to_owned()),
-            None => state
-                .policy
+            None => policy
                 .output
                 .clone()
                 .ok_or_else(|| "rotate.set needs `output` or a configured output".to_owned())?,
         };
-        let calls = self
-            .outputs
-            .apply(&output, transform, state.policy.position)?;
+        let calls = self.outputs.apply(&output, transform, policy.position)?;
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| "rotate state lock poisoned".to_owned())?;
         state.last_orientation = orientation;
         state.last_transform = Some(transform);
+        self.save(&state)?;
+        drop(state);
         *self
             .candidate
             .lock()
             .map_err(|_| "rotate candidate lock poisoned".to_owned())? = None;
-        self.save(&state)?;
         Ok(json!({
             "applied": true,
             "orientation": orientation,
@@ -432,6 +474,10 @@ impl Rotate {
     }
 
     fn configure(&self, params: &Value) -> Result<Value, String> {
+        let _ops = self
+            .ops
+            .lock()
+            .map_err(|_| "rotate operation lock poisoned".to_owned())?;
         let mut state = self
             .state
             .lock()
@@ -458,8 +504,15 @@ impl Rotate {
         }
         policy.normalize()?;
 
+        let output_changed = policy.output != old.output;
         let changed = policy != old;
         state.policy = policy;
+        if output_changed {
+            // The last applied transform belongs to the previous output; a new
+            // target must be rotated even when it lands on the same transform.
+            state.last_orientation = None;
+            state.last_transform = None;
+        }
         let candidate_cleared = changed && {
             let mut candidate = self
                 .candidate
@@ -478,6 +531,10 @@ impl Rotate {
     }
 
     fn set_enabled(&self, enabled: bool) -> Result<Value, String> {
+        let _ops = self
+            .ops
+            .lock()
+            .map_err(|_| "rotate operation lock poisoned".to_owned())?;
         let mut state = self
             .state
             .lock()
@@ -491,6 +548,10 @@ impl Rotate {
     }
 
     fn set_lock(&self, locked: bool) -> Result<Value, String> {
+        let _ops = self
+            .ops
+            .lock()
+            .map_err(|_| "rotate operation lock poisoned".to_owned())?;
         let mut state = self
             .state
             .lock()
@@ -510,6 +571,10 @@ impl Rotate {
     }
 
     fn reset(&self) -> Result<Value, String> {
+        let _ops = self
+            .ops
+            .lock()
+            .map_err(|_| "rotate operation lock poisoned".to_owned())?;
         let mut state = self
             .state
             .lock()
@@ -559,6 +624,15 @@ fn parse_position(value: &Value) -> Result<Option<(i32, i32)>, String> {
             Ok(Some((x, y)))
         }
         _ => Err("`position` must be null, [x, y] or {\"x\": x, \"y\": y}".to_owned()),
+    }
+}
+
+fn dry_run_param(params: &Value) -> Result<bool, String> {
+    match params.get("dry_run") {
+        None | Some(Value::Null) => Ok(false),
+        Some(value) => value
+            .as_bool()
+            .ok_or_else(|| "`dry_run` must be a boolean".to_owned()),
     }
 }
 
@@ -640,9 +714,9 @@ impl Context for Rotate {
 
     fn call(&self, action: &str, params: &Value) -> Result<Value, String> {
         match action {
-            "status" => self.snapshot(false, true),
-            "explain" => self.snapshot(false, true),
-            "tick" => self.snapshot(true, false),
+            "status" => self.snapshot(false, true, false),
+            "explain" => self.snapshot(false, true, false),
+            "tick" => self.snapshot(true, false, dry_run_param(params)?),
             "configure" => self.configure(params),
             "enable" => self.set_enabled(true),
             "disable" => self.set_enabled(false),
@@ -852,6 +926,53 @@ mod tests {
         assert_eq!(explain["would_apply"], true);
         assert_eq!(explain["applied"], false);
         assert!(calls(&harness).is_empty());
+    }
+
+    #[test]
+    fn per_call_dry_run_never_applies_on_tick_or_set() {
+        let harness = harness("call-dry-run", enabled("eDP-1", 0));
+
+        let value = harness
+            .rotate
+            .call("tick", &json!({ "dry_run": true }))
+            .unwrap();
+        assert_eq!(value["skipped"], "dry-run");
+        assert_eq!(value["dry_run"], true);
+        assert!(calls(&harness).is_empty());
+
+        let value = harness
+            .rotate
+            .call("set", &json!({ "orientation": "left-up", "dry_run": true }))
+            .unwrap();
+        assert_eq!(value["applied"], false);
+        assert_eq!(value["dry_run"], true);
+        assert!(calls(&harness).is_empty());
+
+        let value = call(&harness, "tick");
+        assert_eq!(value["applied"], true);
+        assert_eq!(calls(&harness).len(), 1);
+    }
+
+    #[test]
+    fn changing_the_output_reapplies_the_same_transform() {
+        let harness = harness("output-change", enabled("eDP-1", 0));
+        assert_eq!(call(&harness, "tick")["applied"], true);
+
+        let value = harness
+            .rotate
+            .call("configure", &json!({ "output": "DP-2" }))
+            .unwrap();
+        assert_eq!(value["changed"], true);
+
+        let value = call(&harness, "tick");
+        assert_eq!(value["applied"], true);
+        assert_eq!(
+            calls(&harness),
+            [
+                ("eDP-1".to_owned(), Transform::Normal, None),
+                ("DP-2".to_owned(), Transform::Normal, None),
+            ]
+        );
     }
 
     #[test]

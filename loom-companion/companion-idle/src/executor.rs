@@ -10,8 +10,9 @@
 //! Every action is explicit: the default policy is disabled and has no
 //! timeouts, and no command runs unless a timeout or override names it.
 
-use std::process::Command;
+use std::time::Duration;
 
+use companion_core::process;
 use companion_niri::Compositor;
 use niri_ipc::{Action, Request, Response};
 
@@ -126,43 +127,60 @@ impl IdleExecutor for HostExecutor {
     }
 }
 
+/// User-configured commands may legitimately keep running (a screen locker
+/// waits for unlock), so they are not killed at the deadline.
+const SHELL_TIMEOUT: Duration = Duration::from_secs(60);
+/// Built-in logind calls should answer promptly and are killed at the deadline.
+const LOGIND_TIMEOUT: Duration = Duration::from_secs(30);
+
 fn run_shell(command: &str) -> Result<String, String> {
-    let output = Command::new("sh")
-        .arg("-c")
-        .arg(command)
-        .output()
-        .map_err(|err| format!("cannot run command: {err}"))?;
-    if output.status.success() {
-        Ok(format!("command exited with {}", output.status))
+    let result = process::run_shell(command, SHELL_TIMEOUT, &[], false);
+    if result.still_running {
+        return Ok(format!(
+            "command still running after {}s",
+            SHELL_TIMEOUT.as_secs()
+        ));
+    }
+    let status = status_text(result.code);
+    if result.success {
+        Ok(format!("command exited with {status}"))
     } else {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let stderr = stderr.trim();
+        let stderr = result.stderr.trim();
         let suffix = if stderr.is_empty() {
             String::new()
         } else {
             format!(": {stderr}")
         };
-        Err(format!("command failed with {}{suffix}", output.status))
+        Err(format!("command failed with {status}{suffix}"))
+    }
+}
+
+fn status_text(code: Option<i32>) -> String {
+    match code {
+        Some(code) => format!("exit status: {code}"),
+        None => "a signal".to_owned(),
     }
 }
 
 fn run_with_fallback(candidates: &[(&str, &[&str])], description: &str) -> Result<String, String> {
     let mut errors = Vec::new();
     for (program, args) in candidates {
-        match Command::new(program).args(*args).output() {
-            Ok(output) if output.status.success() => {
-                return Ok(format!("{description} via {program}"));
-            }
-            Ok(output) => {
-                let stderr = String::from_utf8_lossy(&output.stderr);
-                errors.push(format!(
-                    "{program} exited with {}: {}",
-                    output.status,
-                    stderr.trim()
-                ));
-            }
-            Err(err) => errors.push(format!("cannot run {program}: {err}")),
+        let result = process::run_program(program, args, LOGIND_TIMEOUT);
+        if result.success {
+            return Ok(format!("{description} via {program}"));
         }
+        let detail = if result.timed_out {
+            format!("timed out after {}s", LOGIND_TIMEOUT.as_secs())
+        } else {
+            let status = status_text(result.code);
+            let stderr = result.stderr.trim();
+            if stderr.is_empty() {
+                status
+            } else {
+                format!("{status}: {stderr}")
+            }
+        };
+        errors.push(format!("{program} {detail}"));
     }
     Err(format!(
         "{description} failed; tried {}: {}",

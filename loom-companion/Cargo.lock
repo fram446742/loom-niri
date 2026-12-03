@@ -18,7 +18,6 @@ dependencies = [
  "companion-core",
  "companion-niri",
  "companion-parking",
- "libc",
  "niri-ipc",
  "serde",
  "serde_json",
@@ -51,6 +50,7 @@ dependencies = [
 name = "companion-core"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "serde",
  "serde_json",
 ]

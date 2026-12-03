@@ -240,8 +240,20 @@ pub fn apply_config_startup(config: &companion_config::Config) -> Result<ReloadR
 }
 
 /// Binds the socket, replacing a stale socket file.
+///
+/// Refuses to steal the path from a live daemon: two instances would write the
+/// same state files and only one could be reached.
 pub fn bind(socket: &Path) -> io::Result<UnixListener> {
     if socket.exists() {
+        if UnixStream::connect(socket).is_ok() {
+            return Err(io::Error::new(
+                io::ErrorKind::AddrInUse,
+                format!(
+                    "another loom-companion is already listening on {}",
+                    socket.display()
+                ),
+            ));
+        }
         let _ = std::fs::remove_file(socket);
     }
     if let Some(parent) = socket.parent() {
@@ -550,6 +562,19 @@ mod tests {
             ]
         );
         let _ = std::fs::remove_file(&socket);
+    }
+
+    #[test]
+    fn bind_refuses_a_socket_that_is_already_served() {
+        let socket = temp_socket("bind-live");
+        let first = bind(&socket).unwrap();
+        let error = bind(&socket).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::AddrInUse, "{error}");
+        drop(first);
+        // A stale path is still replaceable.
+        let _ = std::fs::remove_file(&socket);
+        std::fs::write(&socket, b"stale").unwrap();
+        let _listener = bind(&socket).unwrap();
     }
 
     #[test]

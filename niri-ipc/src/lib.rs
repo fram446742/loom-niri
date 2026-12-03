@@ -1813,7 +1813,8 @@ pub struct Output {
     /// Whether this connector and sink can do HDR (BT.2020 + PQ metadata).
     #[serde(default)]
     pub hdr_supported: bool,
-    /// Whether HDR is enabled for this output (mode auto or on on a capable sink).
+    /// Whether this output's config opts into HDR (an `hdr` block with a mode other than
+    /// `off`) and the sink/driver support it.
     #[serde(default)]
     pub hdr_enabled: bool,
     /// Whether the connector is currently signalling HDR.
@@ -1976,12 +1977,14 @@ pub struct Window {
     /// If the window isn't floating then it is in the tiling layout.
     pub is_floating: bool,
     /// Whether this window is sticky across all workspaces on its output.
+    #[serde(default)]
     pub is_sticky: bool,
     /// Whether this window requests your attention.
     pub is_urgent: bool,
     /// Whether this window is currently minimized.
     ///
     /// Minimized windows remain on their workspace but are hidden from the layout until restored.
+    #[serde(default)]
     pub is_minimized: bool,
     /// Whether this window belongs to an app launched for the agent seat.
     #[serde(default)]
@@ -2129,6 +2132,7 @@ pub struct Workspace {
     /// Id of the active window on this workspace, if any.
     pub active_window_id: Option<u64>,
     /// Is this workspace hidden
+    #[serde(default)]
     pub is_hidden: bool,
 }
 
@@ -2771,10 +2775,10 @@ impl OutputAction {
             }
             OutputAction::Hdr { hdr } => {
                 if let Some(luminance) = hdr.reference_luminance
-                    && !(0.0..=10000.0).contains(&luminance)
+                    && !(0.0 < luminance && luminance <= 10000.0)
                 {
                     return Err(format!(
-                        "reference luminance {luminance} must be between 0 and 10000 cd/m²"
+                        "reference luminance {luminance} must be greater than 0 and at most 10000 cd/m²"
                     ));
                 }
                 Ok(())
@@ -2896,8 +2900,18 @@ mod tests {
             },
         };
         assert!(bad.validate().is_err());
+
+        // Zero would map SDR white to black.
+        let zero = OutputAction::Hdr {
+            hdr: HdrToSet {
+                mode: HdrModeArg::On,
+                reference_luminance: Some(0.0),
+            },
+        };
+        assert!(zero.validate().is_err());
     }
 
+    #[cfg(feature = "clap")]
     fn action_validate(action: &OutputAction) {
         action.validate().unwrap();
     }
@@ -2985,5 +2999,51 @@ mod tests {
             action,
             Action::ScreenshotScreen { stdout: false, .. }
         ));
+    }
+
+    #[test]
+    fn window_from_stock_niri_decodes_without_loom_fields() {
+        // A stock niri's `Window` has no is-sticky, is-minimized, is-agent, content-type or
+        // tearing-allowed fields. Older replies must still decode.
+        let json = r#"{
+            "id": 1,
+            "title": "hello",
+            "app_id": "app",
+            "pid": null,
+            "workspace_id": 2,
+            "is_focused": true,
+            "is_floating": false,
+            "is_urgent": false,
+            "layout": {
+                "pos_in_scrolling_layout": [1, 1],
+                "tile_size": [10.0, 20.0],
+                "window_size": [10, 20],
+                "tile_pos_in_workspace_view": [1.0, 2.0],
+                "window_offset_in_tile": [0.0, 0.0]
+            },
+            "focus_timestamp": null
+        }"#;
+        let window: Window = serde_json::from_str(json).unwrap();
+        assert!(!window.is_sticky);
+        assert!(!window.is_minimized);
+        assert!(!window.is_agent);
+        assert_eq!(window.content_type, None);
+        assert!(!window.tearing_allowed);
+    }
+
+    #[test]
+    fn workspace_from_stock_niri_decodes_without_hidden_field() {
+        let json = r#"{
+            "id": 1,
+            "idx": 1,
+            "name": null,
+            "output": "DP-1",
+            "is_urgent": false,
+            "is_active": true,
+            "is_focused": true,
+            "active_window_id": null
+        }"#;
+        let workspace: Workspace = serde_json::from_str(json).unwrap();
+        assert!(!workspace.is_hidden);
     }
 }

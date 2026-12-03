@@ -262,7 +262,7 @@ async fn handle_client(ctx: ClientCtx, stream: Async<'static, UnixStream>) -> an
             // Send the initial state.
             {
                 let state = ctx.event_stream_state.borrow();
-                for event in state.replicate() {
+                for event in replicate_events(&state) {
                     events_tx
                         .try_send(event)
                         .expect("initial event burst had more events than buffer size");
@@ -478,11 +478,7 @@ async fn process(ctx: &ClientCtx, request: Request) -> Reply {
             Response::Handled
         }
         Request::Actions(actions) => {
-            // Validate everything up front: an invalid action anywhere rejects the whole
-            // batch, so a partial sequence never runs.
-            for (idx, action) in actions.iter().enumerate() {
-                validate_action(action).map_err(|err| format!("action {}: {err}", idx + 1))?;
-            }
+            validate_batch(&actions)?;
 
             let (tx, rx) = async_channel::bounded(1);
 
@@ -654,6 +650,45 @@ fn action_writes_screenshot_to_stdout(action: &Action) -> bool {
             | Action::ScreenshotScreen { stdout: true, .. }
             | Action::ScreenshotWindow { stdout: true, .. }
     )
+}
+
+/// Events that bring a new event-stream client up to date.
+///
+/// Hidden workspaces are only reported by [`Request::WorkspacesWithHidden`], so they are
+/// filtered out of the initial snapshot too: the stream's later `WorkspacesChanged` events
+/// never mention them, and a workspace that appears once and then never updates would be
+/// stale in the client's state.
+fn replicate_events(state: &EventStreamState) -> Vec<Event> {
+    state
+        .replicate()
+        .into_iter()
+        .map(|event| match event {
+            Event::WorkspacesChanged { workspaces } => Event::WorkspacesChanged {
+                workspaces: workspaces
+                    .into_iter()
+                    .filter(|workspace| !workspace.is_hidden)
+                    .collect(),
+            },
+            event => event,
+        })
+        .collect()
+}
+
+/// Validates a [`Request::Actions`] batch up front: an invalid action anywhere rejects the
+/// whole batch, so a partial sequence never runs.
+fn validate_batch(actions: &[Action]) -> Result<(), String> {
+    for (idx, action) in actions.iter().enumerate() {
+        validate_action(action).map_err(|err| format!("action {}: {err}", idx + 1))?;
+        // A batch has a single `Handled` reply, so a stdout screenshot has nowhere to put
+        // its PNG. Rejecting it is better than silently opening the screenshot UI instead.
+        if action_writes_screenshot_to_stdout(action) {
+            return Err(format!(
+                "action {}: writing a screenshot to stdout needs a single action request",
+                idx + 1
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn validate_action(action: &Action) -> Result<(), String> {
@@ -991,6 +1026,12 @@ impl State {
             let mut changed = ipc_win.workspace_id != workspace_id
                 || ipc_win.is_floating != mapped.is_floating()
                 || ipc_win.is_sticky != mapped.is_sticky();
+
+            // These depend on live surface state (content type, tearing hint), so they can
+            // change while the window is open.
+            let (content_type, tearing_allowed) = self.niri.window_tearing_info(mapped);
+            changed |=
+                ipc_win.content_type != content_type || ipc_win.tearing_allowed != tearing_allowed;
 
             changed |= with_toplevel_role(mapped.toplevel(), |role| {
                 ipc_win.title != role.title || ipc_win.app_id != role.app_id
@@ -1374,18 +1415,75 @@ mod tests {
             },
         ];
 
-        let mut result = Ok(());
-        for (idx, action) in actions.iter().enumerate() {
-            if let Err(err) = validate_action(action) {
-                result = Err(format!("action {}: {err}", idx + 1));
-                break;
-            }
-        }
-
-        let err = result.unwrap_err();
+        let err = validate_batch(&actions).unwrap_err();
         assert!(
             err.contains("action 2"),
             "error should name action 2 (1-based): {err}"
         );
+    }
+
+    #[test]
+    fn batch_rejects_a_stdout_screenshot() {
+        let actions = [
+            Action::FocusColumnRight {},
+            Action::Screenshot {
+                show_pointer: true,
+                path: None,
+                stdout: true,
+            },
+        ];
+
+        let err = validate_batch(&actions).unwrap_err();
+        assert!(err.contains("action 2"), "{err}");
+        assert!(err.contains("stdout"), "{err}");
+    }
+
+    #[test]
+    fn batch_accepts_a_screenshot_without_stdout() {
+        let actions = [
+            Action::FocusColumnRight {},
+            Action::Screenshot {
+                show_pointer: true,
+                path: None,
+                stdout: false,
+            },
+        ];
+
+        validate_batch(&actions).unwrap();
+    }
+
+    #[test]
+    fn initial_event_stream_skips_hidden_workspaces() {
+        let visible = Workspace {
+            id: 1,
+            idx: 1,
+            name: None,
+            output: Some("DP-1".to_owned()),
+            is_urgent: false,
+            is_active: true,
+            is_focused: true,
+            active_window_id: None,
+            is_hidden: false,
+        };
+        let hidden = Workspace {
+            id: 2,
+            is_hidden: true,
+            ..visible.clone()
+        };
+
+        let mut state = EventStreamState::default();
+        state.workspaces.workspaces.insert(1, visible);
+        state.workspaces.workspaces.insert(2, hidden);
+
+        let events = replicate_events(&state);
+        let workspaces = events
+            .iter()
+            .find_map(|event| match event {
+                Event::WorkspacesChanged { workspaces } => Some(workspaces),
+                _ => None,
+            })
+            .expect("initial state must contain WorkspacesChanged");
+        assert_eq!(workspaces.len(), 1);
+        assert_eq!(workspaces[0].id, 1);
     }
 }

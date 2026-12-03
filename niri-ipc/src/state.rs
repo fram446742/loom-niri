@@ -362,3 +362,87 @@ impl EventStreamStatePart for TouchpadState {
         None
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Event, Window};
+
+    fn window(id: u64) -> Window {
+        serde_json::from_str(&format!(
+            r#"{{
+                "id": {id},
+                "title": "hello",
+                "app_id": "app",
+                "pid": null,
+                "workspace_id": 1,
+                "is_focused": false,
+                "is_floating": false,
+                "is_sticky": false,
+                "is_urgent": false,
+                "is_minimized": false,
+                "layout": {{
+                    "pos_in_scrolling_layout": null,
+                    "tile_size": [10.0, 20.0],
+                    "window_size": [10, 20],
+                    "tile_pos_in_workspace_view": null,
+                    "window_offset_in_tile": [0.0, 0.0]
+                }},
+                "focus_timestamp": null
+            }}"#
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn window_minimized_changed_updates_the_window() {
+        let mut state = WindowsState::default();
+        assert!(
+            state
+                .apply(Event::WindowsChanged {
+                    windows: vec![window(1)],
+                })
+                .is_none()
+        );
+        assert!(!state.windows[&1].is_minimized);
+
+        assert!(
+            state
+                .apply(Event::WindowMinimizedChanged {
+                    id: 1,
+                    is_minimized: true,
+                })
+                .is_none()
+        );
+        assert!(state.windows[&1].is_minimized);
+    }
+
+    #[test]
+    fn workspace_activated_switches_active_and_focused() {
+        let workspace = |id: u64, is_active: bool, is_focused: bool| Workspace {
+            id,
+            idx: id as u8,
+            name: None,
+            output: Some("DP-1".to_owned()),
+            is_urgent: false,
+            is_active,
+            is_focused,
+            active_window_id: None,
+            is_hidden: false,
+        };
+
+        let mut state = WorkspacesState::default();
+        let _ = state.apply(Event::WorkspacesChanged {
+            workspaces: vec![workspace(1, true, true), workspace(2, false, false)],
+        });
+        let _ = state.apply(Event::WorkspaceActivated {
+            id: 2,
+            focused: true,
+        });
+
+        assert!(!state.workspaces[&1].is_active);
+        assert!(!state.workspaces[&1].is_focused);
+        assert!(state.workspaces[&2].is_active);
+        assert!(state.workspaces[&2].is_focused);
+    }
+}

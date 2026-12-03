@@ -42,6 +42,7 @@ pub struct Options {
     pub blur: bool,
     pub xray: bool,
     pub ignore_opacity: Option<f64>,
+    pub draw_interval: f64,
     pub noise: Option<f64>,
     pub saturation: Option<f64>,
     pub brightness: Option<f64>,
@@ -145,6 +146,9 @@ impl BackgroundEffect {
             blur,
             xray: effect.xray == Some(true),
             ignore_opacity: effect.ignore_opacity,
+            draw_interval: effect
+                .draw_interval
+                .unwrap_or(self.blur_config.draw_interval),
             noise: effect.noise,
             saturation: effect.saturation,
             brightness: effect.brightness,
@@ -280,6 +284,7 @@ impl BackgroundEffect {
                 self.options.liquid_glass,
                 padding_pixels,
                 alpha_mask,
+                self.options.draw_interval,
             );
             push(elem.into());
         }

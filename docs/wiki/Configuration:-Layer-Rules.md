@@ -271,6 +271,8 @@ Override the background effect options for this surface.
 - `blur`: set to `true` to enable blur behind this surface, or `false` to force-disable it.
 - `noise`: amount of pixel noise added to the background (helps with color banding from blur).
 - `saturation`: color saturation of the background (`0` is desaturated, `1` is normal, `2` is 200% saturation).
+- `ignore-opacity`: set to `true` to skip blur where the surface is fully transparent, or to a `0.0`–`1.0` alpha threshold to skip blur where the surface's alpha is at or below that value. Defaults to unset (always blur).
+- `draw-interval`: minimum time in milliseconds between non-xray blur redraws for this surface (`0`, the default, redraws on every damage event). Overrides the global [`draw-interval`](./Configuration:-Miscellaneous.md#draw-interval). Has no effect on xray blur.
 
 See the [window effects page](./Window-Effects.md) for an overview of background effects.
 

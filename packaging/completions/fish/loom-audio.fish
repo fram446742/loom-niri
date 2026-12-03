@@ -9,6 +9,9 @@ complete -c loom-audio -l pw-cli -r
 complete -c loom-audio -l focus-command -r
 complete -c loom-audio -l json
 complete -c loom-audio -l dry-run
+complete -c loom-audio -l priority -r
+complete -c loom-audio -l volume -r
+complete -c loom-audio -l mute -r
 complete -c loom-audio -l interval-ms -r
 complete -c loom-audio -l help
 complete -c loom-audio -l version
@@ -20,6 +23,7 @@ complete -c loom-audio -n '__fish_use_subcommand' -a 'volume'
 complete -c loom-audio -n '__fish_use_subcommand' -a 'mute'
 complete -c loom-audio -n '__fish_use_subcommand' -a 'rules'
 complete -c loom-audio -n '__fish_use_subcommand' -a 'default'
+complete -c loom-audio -n '__fish_use_subcommand' -a 'default-source'
 complete -c loom-audio -n '__fish_use_subcommand' -a 'profile'
 complete -c loom-audio -n '__fish_use_subcommand' -a 'apply'
 complete -c loom-audio -n '__fish_use_subcommand' -a 'restore'

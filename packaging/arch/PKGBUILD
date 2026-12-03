@@ -35,7 +35,6 @@ pkgname=(
   loom-settings
   loom-audio
   loom-sidepanels
-  loom-sidepanels/stack
   loom-tui
   loom-noctalia-plugins
   loom-desktop
@@ -60,6 +59,7 @@ _app_manifests=(
   loom-settings
   loom-audio
   loom-sidepanels
+  loom-sidepanels/stack
   loom-tui
 )
 
@@ -395,6 +395,7 @@ package_loom-audio() {
 
 package_loom-sidepanels() {
   _install_completions loom-sidepanels
+  _install_completions loom-sidepanels-stack
   pkgdesc="Layer-shell panels with exclusive zones for Loom"
   depends=(cairo gcc-libs glib2 glibc wayland)
   optdepends=(
@@ -479,6 +480,7 @@ package_loom-desktop() {
     'systemd: systemctl, loginctl and busctl integration'
   )
   install=loom-desktop.install
+  _install_completions loom
 
   install -Dm755 "${srcdir}/target/release/loom" "${pkgdir}/usr/bin/loom"
   install -Dm644 "${srcdir}/loom-desktop.README.md" \

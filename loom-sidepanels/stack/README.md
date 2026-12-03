@@ -12,6 +12,7 @@ This project is a fork of [Vigintillionn/niri-sidebar](https://github.com/Vigint
 - **Equal-height stacking:** Windows in a panel divide the panel's vertical space equally, with a configurable gap between them.
 - **Send across panels:** Move a window directly between panels, back to the niri tape, or detach it as a free-floating window.
 - **Flip & hide:** Reverse the stacking order or hide a panel entirely (it peeks back in by a configurable amount so you know it's there).
+- **Focus cycling:** Step focus through a panel's windows with `focus <left|right> [next|prev]`.
 - **Sticky panels:** Optionally have a panel's windows follow you across workspaces.
 - **Window rules:** Auto-add specific applications (matched by `app_id` / `title` regex) to a chosen panel; override per-window width, peek, and focus_peek.
 - **State persistence:** Tracking lists survive restarts.

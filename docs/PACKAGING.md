@@ -6,11 +6,9 @@ change niri's source, workspace manifests or `Cargo.lock`.
 
 - `packaging/arch/` — Arch/CachyOS split source package base (`loom-niri`)
   plus one package per companion and the `loom-desktop` meta package.
-- `packaging/aur/` — AUR split recipes: `loom-niri` (pinned source) and
-  `loom-niri-git` (tracks `main`); both produce the same
-  `loom-niri`, `loom-*` and `loom-desktop` package names. The existing
-  root `packaging/aur/PKGBUILD` is the older `niri-elite-git` recipe targeting
-  the `main` branch; it is left untouched.
+- `packaging/aur/` — the published AUR VCS recipe `loom-niri-git` (tracks
+  `main`), which produces `loom-niri-git`, the `loom-*-git` companion packages
+  and `loom-desktop-git`. There is no pinned-source AUR recipe in this tree.
 - `packaging/profiles/` — minimal, desktop and full installation profiles.
 - `packaging/scripts/` — profile builds, manifest report and the packaging
   verifier.
@@ -21,18 +19,17 @@ change niri's source, workspace manifests or `Cargo.lock`.
 | --- | --- | --- | --- |
 | Arch Linux | source package provided | `packaging/arch/PKGBUILD` | Split build: `loom-niri`, one package per companion and `loom-desktop`. Not in an official repository. |
 | CachyOS | source package provided | same as Arch | CachyOS is Arch-compatible; `makepkg` works as-is. Use the tuned toolchain your system provides. |
-| AUR | recipes provided, not published | `packaging/aur/loom-niri`, `packaging/aur/loom-niri-git` | Both are split recipes. Publish by copying the `PKGBUILD`, `.SRCINFO` and local recipe files into the AUR repository. |
+| AUR | published as `loom-niri-git` | `packaging/aur/loom-niri-git` | Published at `ssh://aur@aur.archlinux.org/loom-niri-git.git`. Update by copying the `PKGBUILD`, `.SRCINFO` and local recipe files into the AUR checkout. |
 | Fedora | unmaintained in this tree | `niri.spec.rpkg` | The upstream spec exists but is not validated against this branch's extra crates and portal files. |
 | NixOS | compositor only | `flake.nix` | The flake builds niri, not the excluded companion workspaces. |
 | Debian/Ubuntu | metadata only | `Cargo.toml` `[package.metadata.deb]` | No Debian source package is maintained here. |
 | Other distributions | build from source | `packaging/profiles/` | Use the profile scripts or reproduce their `cargo` commands. |
 
-Conflicts: the `loom-niri` package from every recipe installs
-`/usr/bin/niri`, `/usr/bin/niri-session` and the same session files. It
-conflicts with `niri`, `niri-git`, `niri-elite`, `niri-elite-git` and replaces
-`niri`. Companion packages keep the same names in the pinned and `-git` recipes
-(`loom-portal`, `loom-shot`, ...), so switching between them upgrades the
-package instead of installing a duplicate.
+Conflicts: `loom-niri` installs `/usr/bin/loom-niri`, `/usr/bin/loom-niri-session`
+and its own session files, so it coexists with niri. Only `loom-niri-replace`
+installs `/usr/bin/niri` and `/usr/bin/niri-session`; it conflicts with `niri`
+and `niri-git` and replaces them. In the AUR recipe the same packages carry the
+`-git` suffix (`loom-niri-git`, `loom-niri-replace-git`, ...).
 
 ### Required build versions
 
@@ -115,7 +112,7 @@ installing a subset never rebuilds niri or another Rust crate.
 | `loom-wallpaper` | `loom-wallpaper` | per-workspace wallpaper scenes | `gcc-libs`, `glibc`, `wayland`; optional `swaybg`, `swww` |
 | `loom-settings` | `loom-settings`, `loom-settingsctl` | GTK4 settings UI, CLI and desktop entry | `gtk4`/`libadwaita`, `gcc-libs`, `glibc` |
 | `loom-audio` | `loom-audio` | rule-based PipeWire routing and default sink | `libpipewire`, `gcc-libs`, `glibc`; optional `pipewire`, `wireplumber`, `libpulse`, `pulseaudio` |
-| `loom-sidepanels` | `loom-sidepanels` | layer-shell panels, floating stacks and optional minimap | `cairo`, `glib2`, `wayland`, `gcc-libs`, `glibc`; optional `playerctl`, `libpulse`, `wireplumber`, `libnotify` |
+| `loom-sidepanels` | `loom-sidepanels`, `loom-sidepanels-stack` | layer-shell panels, floating stacks and optional minimap | `cairo`, `glib2`, `wayland`, `gcc-libs`, `glibc`; optional `playerctl`, `libpulse`, `wireplumber`, `libnotify` |
 | `loom-tui` | `loom-tui` | terminal dashboard over `loom-state` | `gcc-libs`, `glibc` |
 | `loom-noctalia-plugins` | — | Noctalia plugin source (Luau bar widgets) installed under `/usr/share/loom/noctalia-plugins` | optional `noctalia`, `loom-companion`, `loom-monitor`, `loom-session`, `loom-shot`, `loom-audio`, `loom-wallpaper`, `loom-sidepanels` |
 | `loom-desktop` | `loom` | meta package and unified tool selector, post-install notes | depends on every package above |
@@ -133,8 +130,8 @@ Build the whole split once, then install only what you need:
 cd packaging/arch
 makepkg -s                                  # build every split in one pass
 
-sudo pacman -U niri-loom-*.pkg.tar.zst    # compositor only
-sudo pacman -U niri-loom-*.pkg.tar.zst \
+sudo pacman -U loom-niri-*.pkg.tar.zst    # compositor only
+sudo pacman -U loom-niri-*.pkg.tar.zst \
   loom-portal-*.pkg.tar.zst \
   loom-settings-*.pkg.tar.zst             # compositor + portal + settings
 makepkg -si                                 # install the whole split, meta included
@@ -340,8 +337,8 @@ source under `/usr/share/loom/noctalia-plugins`.
 
 Regenerate metadata with `packaging/scripts/update-srcinfo.sh`, then copy
 `PKGBUILD`, `.SRCINFO` and the three local files into the AUR checkout. Never
-force-push an AUR history. Retire the old `niri-better` base after the Loom
-packages are live.
+force-push an AUR history. The older `niri-better` base is superseded by
+`loom-niri-git`.
 
 ## Verification
 

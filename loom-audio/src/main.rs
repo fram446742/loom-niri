@@ -22,6 +22,10 @@ fn usage() -> &'static str {
        --pw-cli PATH              pw-cli executable (default $LOOM_AUDIO_PW_CLI)\n\
        --focus-command CMD        Command printing focused-window JSON\n\
                                   (default $LOOM_AUDIO_FOCUS_COMMAND)\n\
+       --priority N               Priority for `rules add`\n\
+       --volume 0..1              Linear per-stream volume for `rules add`\n\
+       --mute on|off              Mute state for `rules add`\n\
+       --interval-ms N            Poll interval for `watch` (default 2000 ms)\n\
        --json                     Emit a `{command, ok, data}` envelope\n\
        --dry-run                  Print planned changes without applying them\n\n\
      Commands:\n\
@@ -35,6 +39,7 @@ fn usage() -> &'static str {
        rules add <app> <sink> [--priority N] [--volume 0..1] [--mute on|off]\n\
        rules remove <index>       Remove the rule at that index\n\
        default <sink|none>        Set (or clear) the default sink\n\
+       default-source <source|none>  Set (or clear) the default source\n\
        profile list               List named profiles\n\
        profile show <name>        Print one profile\n\
        profile apply <name>       Apply a sink/source/volume/mute profile\n\

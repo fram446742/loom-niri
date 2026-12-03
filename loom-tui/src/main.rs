@@ -244,7 +244,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!(
             "loom-tui\n\nA terminal dashboard for Loom.\n\n\
              Usage: loom tui [--help] [--version]\n\n\
-             Keys: q quit, Tab switch, j/k move, Enter focus window"
+             Keys: q quit, Tab switch, j/k move, Enter focus window,\n\
+                   x close window, f fullscreen, h cycle HDR, b/B brightness,\n\
+                   r reload config, ? help"
         );
         return Ok(());
     }

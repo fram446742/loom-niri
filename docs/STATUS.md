@@ -18,10 +18,10 @@ This is now the main integration line. It keeps niri upstream history as its
 base and merges niri-elite as the feature base, then reconciles with current
 upstream.
 
-### loom-smithay `main` @ `70bff21b`
+### loom-smithay `main` @ `f57c8bf9`
 
 The branch starts from the merged `66b0670` + losnoco lineage (`2e8e9edb`) and
-is consumed by `rev = 70bff21b8eae2135721f4ca25a97b1ec35aea708`.
+is consumed by `rev = f57c8bf9d3ab1e088fa4991ef0021f79d357190b`.
 
 - Hybrid NVIDIA/iGPU fix: once an NVIDIA GL renderer exists, GL fence sync is
   disabled for every renderer and shared-context uploads fall back to
@@ -148,7 +148,7 @@ unverified; only pipeline/capture evidence exists. See
 
 ## What is published
 
-- `fram446742/loom-smithay` branch `main` (`70bff21b`).
+- `fram446742/loom-smithay` branch `main` (`f57c8bf9`).
 - `fram446742/loom-smithay` branch `integration/hdr-color` (`344be37b`, the
   previous losnoco-base experiment; kept for comparison).
 - `fram446742/loom-niri` branch `main` is the integration line. The old
@@ -193,8 +193,10 @@ picked up without re-auditing.
    `920551ce`, `b2af6a07`, continuous placement `30dc96e1`, live-zoom/target-scale
    bake `186f66e9`, generation preservation `82cce136`, superseded-code cleanup
    and default-config docs `e79bd375`).
-3. **Portrait / vertical main axis** — biri `b30284c7` (rewrites the scrolling
-   axis; large).
+3. **Portrait / vertical main axis — done.** `MainAxis::Vertical` is implemented
+   and parsed in `niri-config/src/layout.rs`, mapped by `src/layout/axis.rs`
+   (`AxisMap`, wheel/gesture `axis_policy`) and exercised by
+   `src/layout/tests.rs` (vertical main-axis placement and axis-map tests).
 4. **Vulkan renderer** — wired for the TTY backend (`TtyGpuManager`/`TtyRenderer`
    over GLES or Vulkan, `NIRI_RENDERER`). Borders and shadows now also render on
    Vulkan: their GLSL sources are compiled to SPIR-V through loom-smithay's

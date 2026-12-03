@@ -4,8 +4,8 @@ _loom() {
     COMPREPLY=()
     cur="${COMP_WORDS[COMP_CWORD]}"
     prev="${COMP_WORDS[COMP_CWORD-1]}"
-    local commands="companion companion-daemon portal portal-picker monitor session shot wallpaper settings settingsctl audio sidepanels tui"
-    local options="--list --version --help"
+    local commands="companion companion-daemon portal portal-picker monitor session shot wallpaper settings settingsctl audio sidepanels sidepanels-stack brightness auto-hdr auto-hdr-pick doctor tui search completions"
+    local options="--list --all --version --help"
 
     if [[ $cur == -* ]]; then
         COMPREPLY=($(compgen -W "$options" -- "$cur"))

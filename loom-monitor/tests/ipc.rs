@@ -2,10 +2,10 @@ mod common;
 
 use common::{FakeNiri, TempState, output_at};
 use loom_monitor::{
-    ApplyStatus, OutputMatch, OutputProfile, Profile, Rule, RuleStore, Store, WatchOptions,
-    apply_named, restore, watch_once,
+    ApplyStatus, HdrMode, HdrProfile, OutputMatch, OutputProfile, Profile, Rule, RuleStore, Store,
+    WatchOptions, apply_named, restore, watch_once,
 };
-use niri_ipc::Transform;
+use niri_ipc::{HdrModeArg, OutputAction, Transform};
 
 fn profile_for(name: &str, scale: f64) -> Profile {
     let mut profile = Profile::new();
@@ -353,4 +353,31 @@ fn watch_once_reports_when_no_rule_matches() {
     assert_eq!(cycle.decision, "no_matching_rules");
     assert!(cycle.reports.is_empty());
     assert!(fake.recorded().is_empty());
+}
+
+#[test]
+fn apply_sends_the_hdr_action() {
+    let fake = FakeNiri::start(
+        "ipc-hdr",
+        vec![output_at("eDP-1", "BOE", "Panel", None, 0, 1.0)],
+    );
+    let temp = TempState::new("ipc-hdr");
+    let mut profile = profile_for("eDP-1", 1.0);
+    profile.outputs.get_mut("eDP-1").unwrap().hdr = Some(HdrProfile {
+        mode: HdrMode::Hybrid,
+        reference_luminance: Some(300.),
+    });
+    let mut store = store_with(&temp, "hdr", profile);
+
+    let report = apply_named(&fake.path, &mut store, "hdr", &temp.profiles, false).unwrap();
+    assert_eq!(report.status, ApplyStatus::Applied, "{:?}", report.errors);
+    assert!(
+        fake.recorded()
+            .iter()
+            .any(|record| matches!(record.action, OutputAction::Hdr { .. })),
+        "no HDR action reached niri"
+    );
+    let output = fake.output("eDP-1");
+    assert_eq!(output.hdr_mode, HdrModeArg::Hybrid);
+    assert_eq!(output.hdr_reference_luminance, Some(300.));
 }

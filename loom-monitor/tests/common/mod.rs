@@ -255,6 +255,12 @@ fn apply_action(output: &mut Output, action: &OutputAction) {
             vrr: VrrToSet { vrr, .. },
         } => output.vrr_enabled = *vrr,
         OutputAction::MaxBpc { max_bpc } => output.max_bpc = Some(max_bpc_to_u8(*max_bpc)),
+        OutputAction::Hdr { hdr } => {
+            output.hdr_mode = hdr.mode;
+            output.hdr_reference_luminance = hdr.reference_luminance;
+            output.hdr_enabled = !matches!(hdr.mode, niri_ipc::HdrModeArg::Off);
+            output.hdr_active = output.hdr_enabled;
+        }
         _ => {}
     }
 }

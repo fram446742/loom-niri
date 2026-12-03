@@ -157,15 +157,22 @@ pub fn topology_fingerprint(outputs: &BTreeMap<String, Output>) -> String {
             .logical
             .map(|logical| {
                 format!(
-                    "{},{},{}x{},{}",
-                    logical.x, logical.y, logical.width, logical.height, logical.scale
+                    "{},{},{}x{},{},transform={:?}",
+                    logical.x,
+                    logical.y,
+                    logical.width,
+                    logical.height,
+                    logical.scale,
+                    logical.transform
                 )
             })
             .unwrap_or_else(|| "unmapped".to_owned());
         parts.push(format!(
-            "{name}|{mode}|{logical}|vrr={}|bpc={:?}|{}|{}|{}",
+            "{name}|{mode}|{logical}|vrr={}|bpc={:?}|hdr={:?}/{:?}|{}|{}|{}",
             output.vrr_enabled,
             output.max_bpc,
+            output.hdr_mode,
+            output.hdr_reference_luminance,
             output.make,
             output.model,
             output.serial.as_deref().unwrap_or("")
@@ -305,17 +312,24 @@ pub fn watch_once(
 }
 
 /// Runs watch forever, invoking `on_cycle` for every evaluated cycle.
+///
+/// Profiles and rules are reloaded from disk before every apply. A watch cycle
+/// runs in its own process next to manual `save`/`delete`/`apply` calls, so a
+/// store loaded at startup must never be written back: doing so would delete
+/// profiles created while watch was running and resurrect deleted ones.
 pub fn run_watch(
     socket: &Path,
-    store: &mut Store,
-    rules: &RuleStore,
     profiles_path: &Path,
+    rules_path: &Path,
     options: &WatchOptions,
     lock_path: &Path,
     mut on_cycle: impl FnMut(&WatchCycle),
 ) -> Result<(), String> {
     if options.once {
-        let cycle = watch_once(socket, store, rules, profiles_path, options)?;
+        let mut store =
+            Store::load(profiles_path).map_err(|err| format!("cannot load profiles: {err}"))?;
+        let rules = load_watch_rules(rules_path, options)?;
+        let cycle = watch_once(socket, &mut store, &rules, profiles_path, options)?;
         on_cycle(&cycle);
         return Ok(());
     }
@@ -327,13 +341,30 @@ pub fn run_watch(
     let mut mirror_warnings: Vec<String> = Vec::new();
 
     loop {
-        let current = query_outputs(socket)?;
+        let current = match query_outputs(socket) {
+            Ok(current) => current,
+            Err(err) => {
+                // A niri restart or a transient socket error must not end the
+                // daemon; retry on the next poll tick.
+                eprintln!("loom-monitor: watch: {err}");
+                wait_for_poll(options.poll, &event_flag);
+                continue;
+            }
+        };
         if !options.dry_run {
-            mirror_warnings.extend(
-                mirror::reap(profiles_path, &current)
-                    .iter()
-                    .map(MirrorStep::describe),
-            );
+            for warning in mirror::reap(profiles_path, &current)
+                .iter()
+                .map(MirrorStep::describe)
+            {
+                if !mirror_warnings.contains(&warning) {
+                    mirror_warnings.push(warning);
+                }
+            }
+            // A persistently unreadable mirror state or a child that survives
+            // SIGKILL would otherwise grow this buffer on every poll.
+            if mirror_warnings.len() > 64 {
+                mirror_warnings.drain(..mirror_warnings.len() - 64);
+            }
         }
         let fingerprint = topology_fingerprint(&current);
         let changed = state.last_fingerprint.as_deref() != Some(&fingerprint);
@@ -342,8 +373,14 @@ pub fn run_watch(
 
         match decision {
             WatchDecision::Apply => {
+                // Reload immediately before applying: `apply_for_cycle` writes
+                // `__previous` back to the store, so it must start from the
+                // current on-disk profiles rather than the startup snapshot.
+                let mut store = Store::load(profiles_path)
+                    .map_err(|err| format!("cannot load profiles: {err}"))?;
+                let rules = load_watch_rules(rules_path, options)?;
                 let outcome =
-                    apply_for_cycle(socket, store, rules, profiles_path, options, &current)?;
+                    apply_for_cycle(socket, &mut store, &rules, profiles_path, options, &current)?;
                 let post = query_outputs(socket)
                     .map(|outputs| topology_fingerprint(&outputs))
                     .unwrap_or_else(|_| fingerprint.clone());
@@ -359,7 +396,16 @@ pub fn run_watch(
     }
 }
 
+fn load_watch_rules(rules_path: &Path, options: &WatchOptions) -> Result<RuleStore, String> {
+    if options.profile.is_some() {
+        return Ok(RuleStore::default());
+    }
+    RuleStore::load(rules_path).map_err(|err| format!("cannot load rules: {err}"))
+}
+
 fn wait_for_poll(poll: Duration, event_flag: &AtomicBool) {
+    // A zero poll would spin on the IPC socket without ever sleeping.
+    let poll = poll.max(Duration::from_millis(1));
     let slice = Duration::from_millis(25);
     let start = Instant::now();
     while start.elapsed() < poll {

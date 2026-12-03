@@ -246,7 +246,11 @@ impl ScreenCastBackend {
             }
         };
 
-        let mut sessions = self.0.sessions.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut sessions = self
+            .0
+            .sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let Some(state) = sessions.get_mut(&session_handle) else {
             return Err(fdo::Error::Failed("no such session".to_owned()));
         };
@@ -279,7 +283,11 @@ impl ScreenCastBackend {
 
         // Extract what we need from the session under the lock.
         let (select, forced_selection, closed_rx) = {
-            let mut sessions = self.0.sessions.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut sessions = self
+                .0
+                .sessions
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let Some(state) = sessions.get_mut(&session_handle) else {
                 return Err(fdo::Error::Failed("no such session".to_owned()));
             };
@@ -416,12 +424,20 @@ impl ScreenCastBackend {
             .unwrap()
             .insert(cast_session, session_handle.clone());
         {
-            let mut sessions = self.0.sessions.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut sessions = self
+                .0
+                .sessions
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             match sessions.get_mut(&session_handle) {
                 Some(state) => state.cast_session = Some(cast_session),
                 // The session was closed while the picker was open.
                 None => {
-                    self.0.cast_paths.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&cast_session);
+                    self.0
+                        .cast_paths
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .remove(&cast_session);
                     return Ok((RESPONSE_CANCELLED, StartResults::default()));
                 }
             }
@@ -643,7 +659,12 @@ impl Session {
 #[interface(name = "org.freedesktop.impl.portal.Request")]
 impl Request {
     async fn close(&self) -> fdo::Result<()> {
-        if let Some(on_close) = self.on_close.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() {
+        if let Some(on_close) = self
+            .on_close
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+        {
             on_close();
         }
         Ok(())
@@ -656,7 +677,12 @@ impl Session {
     }
 
     async fn do_close(&self, server: &ObjectServer, ctxt: &SignalEmitter<'_>, send_stop: bool) {
-        let state = self.shared.sessions.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&self.path);
+        let state = self
+            .shared
+            .sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&self.path);
         let Some(state) = state else {
             return;
         };
@@ -665,7 +691,11 @@ impl Session {
         state.closed_tx.close();
 
         if let Some(cast_session) = state.cast_session {
-            self.shared.cast_paths.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&cast_session);
+            self.shared
+                .cast_paths
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .remove(&cast_session);
             if send_stop {
                 let msg = ScreenCastToNiri::StopCast {
                     session_id: cast_session,
@@ -705,7 +735,11 @@ impl ScreenCastBackend {
             return None;
         }
 
-        let ipc_outputs = self.0.ipc_outputs.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let ipc_outputs = self
+            .0
+            .ipc_outputs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut sources = Vec::with_capacity(restore.monitors.len());
         for match_string in &restore.monitors {
             let output = ipc_outputs
@@ -721,7 +755,11 @@ impl ScreenCastBackend {
     fn stream_properties(&self, target: &StreamTargetId) -> StreamProperties {
         match target {
             StreamTargetId::Output { name } => {
-                let ipc_outputs = self.0.ipc_outputs.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                let ipc_outputs = self
+                    .0
+                    .ipc_outputs
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 let logical = ipc_outputs
                     .values()
                     .find(|o| o.name == *name)
@@ -750,7 +788,11 @@ impl ScreenCastBackend {
         sources: &[StreamTargetId],
         creation_time: Option<i64>,
     ) -> Option<RestoreData> {
-        let ipc_outputs = self.0.ipc_outputs.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let ipc_outputs = self
+            .0
+            .ipc_outputs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut monitors = Vec::with_capacity(sources.len());
         for source in sources {
             match source {
@@ -774,7 +816,11 @@ impl ScreenCastBackend {
         session_handle: &OwnedObjectPath,
         cast_session: CastSessionId,
     ) {
-        self.0.cast_paths.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&cast_session);
+        self.0
+            .cast_paths
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&cast_session);
         let _ = self.0.to_niri_cast.send(ScreenCastToNiri::StopCast {
             session_id: cast_session,
         });
@@ -1014,7 +1060,11 @@ impl ScreenCastSelectionBackend {
         let sources = parse_selection_sources(&sources)?;
         let persist_mode = PickerPersistMode::try_from(persist_mode)
             .map_err(|err| fdo::Error::InvalidArgs(err.to_owned()))?;
-        let mut sessions = self.0.sessions.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut sessions = self
+            .0
+            .sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let Some(state) = sessions.get_mut(&session_handle) else {
             return Err(fdo::Error::Failed("no such session".to_owned()));
         };
@@ -1026,7 +1076,11 @@ impl ScreenCastSelectionBackend {
     }
 
     async fn clear_selection(&self, session_handle: OwnedObjectPath) -> fdo::Result<()> {
-        let mut sessions = self.0.sessions.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut sessions = self
+            .0
+            .sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let Some(state) = sessions.get_mut(&session_handle) else {
             return Err(fdo::Error::Failed("no such session".to_owned()));
         };

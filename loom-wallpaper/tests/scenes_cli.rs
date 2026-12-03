@@ -244,3 +244,29 @@ fn non_ascii_backdrop_is_a_clean_error_not_a_panic() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn deleting_a_scene_removes_session_bindings_and_rejects_empty_images() {
+    let dir = temp_dir("bindings");
+    let state = dir.join("scenes.json");
+    ok(&state, &["scene", "set", "work", "default", "/a.png"]);
+    ok(&state, &["scene", "session", "office", "work"]);
+    let status = ok(&state, &["status"]);
+    assert_eq!(status["session_scenes"]["office"], "work");
+
+    // Empty image paths must not create a scene or a playlist entry.
+    assert!(fail(&state, &["scene", "set", "empty", "main", ""]).contains("must not be empty"));
+    assert!(fail(&state, &["scene", "show", "empty"]).contains("unknown scene"));
+    assert!(fail(&state, &["scene", "playlist", "work", "add", ""]).contains("must not be empty"));
+
+    ok(&state, &["scene", "delete", "work"]);
+    let status = ok(&state, &["status"]);
+    assert!(
+        status["session_scenes"]
+            .as_object()
+            .is_some_and(|bindings| bindings.is_empty()),
+        "{status}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

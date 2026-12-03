@@ -57,15 +57,34 @@ impl TimeRule {
 }
 
 /// An ordered or shuffled image rotation.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Playlist {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<String>,
-    /// How long each image stays on screen.
+    /// How long each image stays on screen. A stored `0` is clamped to 1 on
+    /// load (a zero interval would rotate on every redraw).
+    #[serde(deserialize_with = "interval_or_one")]
     pub interval_secs: u64,
     /// Rotate in a deterministic shuffled order instead of list order.
     pub shuffle: bool,
+}
+
+impl Default for Playlist {
+    fn default() -> Self {
+        Self {
+            images: Vec::new(),
+            interval_secs: 1,
+            shuffle: false,
+        }
+    }
+}
+
+fn interval_or_one<'de, D>(deserializer: D) -> Result<u64, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(u64::deserialize(deserializer)?.max(1))
 }
 
 impl Playlist {
@@ -73,7 +92,9 @@ impl Playlist {
         self.interval_secs.max(1)
     }
 
-    /// Image shown at `now` (Unix seconds) with a deterministic shuffle seed.
+    /// Image shown at `now` (Unix seconds). `seed` must be stable for a whole
+    /// interval slot (callers pass `now / interval()`), otherwise a shuffled
+    /// playlist would reshuffle on every redraw.
     pub fn image_at(&self, now: u64, seed: u64) -> Option<&String> {
         if self.images.is_empty() {
             return None;
@@ -121,17 +142,6 @@ pub fn random_index(len: usize, seed: u64) -> Option<usize> {
         return None;
     }
     Some((splitmix64(seed) as usize) % len)
-}
-
-/// Randomly picks one of `candidates`, changing only when the time slot
-/// (`now / interval`) changes, so a scene does not flicker every redraw.
-pub fn random_candidate(candidates: &[String], now: u64, interval_secs: u64) -> Option<&String> {
-    if candidates.is_empty() {
-        return None;
-    }
-    let slot = now / interval_secs.max(1);
-    let index = random_index(candidates.len(), slot ^ 0x9e37_79b9_7f4a_7c15)?;
-    candidates.get(index)
 }
 
 /// Transition easing.
@@ -335,23 +345,24 @@ mod tests {
     }
 
     #[test]
-    fn random_selection_is_stable_within_a_slot() {
-        let images = vec![
-            "/a".to_owned(),
-            "/b".to_owned(),
-            "/c".to_owned(),
-            "/d".to_owned(),
-        ];
-        let first = random_candidate(&images, 100, 30).unwrap();
-        let same = random_candidate(&images, 119, 30).unwrap();
-        assert_eq!(first, same);
-        assert!(images.iter().any(|_| true));
-        assert!(random_candidate(&[], 0, 30).is_none());
+    fn random_index_is_stable_within_a_slot() {
         let mut indexes = std::collections::BTreeSet::new();
         for slot in 0..20 {
-            indexes.insert(random_candidate(&images, slot * 30, 30).unwrap().clone());
+            indexes.insert(random_index(4, slot).unwrap());
         }
         assert!(indexes.len() > 1);
+        assert_eq!(random_index(4, 7), random_index(4, 7));
+        assert!(random_index(0, 7).is_none());
+    }
+
+    #[test]
+    fn playlist_interval_defaults_to_one_and_clamps_zero() {
+        assert_eq!(Playlist::default().interval_secs, 1);
+        let playlist: Playlist =
+            serde_json::from_str(r#"{"images":["/a"],"interval_secs":0}"#).unwrap();
+        assert_eq!(playlist.interval(), 1);
+        let playlist: Playlist = serde_json::from_str(r#"{"images":["/a"]}"#).unwrap();
+        assert_eq!(playlist.interval(), 1);
     }
 
     #[test]

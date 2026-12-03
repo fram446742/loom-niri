@@ -312,7 +312,7 @@ pub fn resolve_at<'a>(
     if let Some(image) = scene
         .playlist
         .as_ref()
-        .and_then(|playlist| playlist.image_at(now, now))
+        .and_then(|playlist| playlist.image_at(now, now / playlist.interval()))
     {
         return Some(image);
     }
@@ -435,26 +435,6 @@ fn stop_child(mut child: Child) {
     }
     let _ = child.kill();
     let _ = child.wait();
-}
-
-#[derive(Debug, Clone)]
-pub struct WorkspaceInfo {
-    pub id: u64,
-    pub name: Option<String>,
-    pub output: Option<String>,
-    pub is_focused: bool,
-}
-
-pub fn workspace_infos(workspaces: &[Workspace]) -> Vec<WorkspaceInfo> {
-    workspaces
-        .iter()
-        .map(|ws| WorkspaceInfo {
-            id: ws.id,
-            name: ws.name.clone(),
-            output: ws.output.clone(),
-            is_focused: ws.is_focused,
-        })
-        .collect()
 }
 
 /// Maps each output name to the name of the workspace currently active on it.
@@ -617,7 +597,9 @@ pub fn apply_once(socket: &Path, store: &Store, dry_run: bool) -> Result<Option<
         focused.name.as_deref(),
         focused.output.as_deref().unwrap_or(""),
     );
-    watcher.finish();
+    // Deliberately no `finish()`: `apply` is fire-and-forget for the command
+    // backend, so a long-lived `swaybg` must outlive this process. Dropping the
+    // `Child` handles does not kill the processes.
     result
 }
 
@@ -1450,6 +1432,65 @@ mod tests {
         }
         assert!(seen.len() > 1);
         assert!(scene_candidates(&scene).contains(&"/c.png".to_owned()));
+    }
+
+    #[test]
+    fn shuffled_playlist_is_stable_within_an_interval() {
+        let scene = Scene {
+            playlist: Some(Playlist {
+                images: vec![
+                    "/a.png".to_owned(),
+                    "/b.png".to_owned(),
+                    "/c.png".to_owned(),
+                ],
+                interval_secs: 60,
+                shuffle: true,
+            }),
+            ..Scene::default()
+        };
+        let first = resolve_at(&scene, None, 0, 0).unwrap().clone();
+        for now in 1..60 {
+            assert_eq!(
+                resolve_at(&scene, None, 0, now).unwrap(),
+                &first,
+                "shuffled playlist changed at t={now}"
+            );
+        }
+    }
+
+    #[test]
+    fn dropping_the_watcher_leaves_the_command_running() {
+        // `apply_once` drops its `Watcher` without `finish()`: a long-lived
+        // `swaybg`-style command must survive the CLI exiting.
+        let dir = temp_dir("detach");
+        let pid_file = dir.join("pid");
+        let template = format!("printf '%s' $$ > {}; sleep 5", pid_file.display());
+        let scene = Scene {
+            default: Some("/a.png".to_owned()),
+            ..Scene::default()
+        };
+        let mut watcher = Watcher::new(&template, false);
+        assert!(
+            watcher
+                .apply(&scene, Some("main"), "eDP-1")
+                .unwrap()
+                .is_some()
+        );
+        wait_for(&pid_file, |text| !text.trim().is_empty(), "command pid");
+        let pid: i32 = std::fs::read_to_string(&pid_file)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        drop(watcher);
+        std::thread::sleep(Duration::from_millis(100));
+        // SAFETY: signal 0 only checks whether the pid exists.
+        let alive = unsafe { libc::kill(pid, 0) } == 0;
+        if alive {
+            // SAFETY: the test's own short-lived command.
+            unsafe { libc::kill(pid, libc::SIGKILL) };
+        }
+        assert!(alive, "dropping the watcher killed the command");
     }
 
     #[test]

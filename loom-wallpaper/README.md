@@ -34,8 +34,10 @@ own lockfile and build.
     placeholders.
 - `auto` (the default) prefers the native backend and degrades to the command
   template when the compositor cannot host layer-shell backgrounds.
-- `apply` sets the wallpaper once; `watch` follows niri's event stream and
-  re-applies on workspace focus changes.
+- `apply` applies once: with the native backend it starts one background
+  renderer (replacing a previous one) and returns; with the command backend it
+  runs the template and exits. `stop` ends the background native renderer, and
+  `watch` follows niri's event stream and re-applies on focus changes.
 - JSON state under `$XDG_STATE_HOME/loom-wallpaper/scenes.json` (override with
   `LOOM_WALLPAPER_STATE`).
 
@@ -48,7 +50,7 @@ loom-wallpaper scene set work main ~/Pictures/main.png
 loom-wallpaper scene set work default ~/Pictures/default.png
 loom-wallpaper scene unset work default   # remove one image again
 loom-wallpaper scene use work
-loom-wallpaper scene disable              # no active scene: apply draws nothing
+loom-wallpaper scene disable              # no active scene: native paints the fallback colour
 loom-wallpaper scene session work office    # per-session scene
 loom-wallpaper scene fit work contain        # cover (default), contain, stretch, tile
 loom-wallpaper scene backdrop work '#101014' # behind letterboxed images/empty outputs
@@ -71,6 +73,8 @@ loom-wallpaper scene export work ~/work-scene.json
 loom-wallpaper scene import ~/work-scene.json copy
 loom-wallpaper status
 loom-wallpaper apply --dry-run
+loom-wallpaper apply        # native: start/replace the background renderer, then return
+loom-wallpaper stop         # stop the background native renderer
 loom-wallpaper watch --dry-run
 loom-wallpaper watch        # keep running, e.g. from niri's spawn-at-startup
 ```
@@ -150,7 +154,11 @@ store-wide `fallback` colour (`loom-wallpaper fallback '#RRGGBB[AA]'`, cleared
 with `none`; native backend) applies, then the built-in dark fallback. `disable` suspends the
 daemon entirely: `apply`/`watch` release every layer surface and spawn no
 command, keeping the scenes and the process alive; `enable` repaints without a
-restart. `fit` and `backdrop` are native-backend settings;
+restart. `scene disable` is different: it clears the active scene; the command
+backend then spawns nothing, while the native backend keeps its surfaces and
+paints the `backdrop`/`fallback` colour (use top-level `disable` to release the
+surfaces, and `stop` to end a background renderer). `fit` and `backdrop` are
+native-backend settings;
 `playlist`, `time_rules` and `random` also drive the command backend's image
 choice, while transitions belong to the native renderer.
 
@@ -256,10 +264,18 @@ tone-mapped to SDR and the compositor treats the surface like any other SDR
 client. Images always stay SDR, which the compositor encodes into its blend
 space itself.
 
-`apply` with the native backend renders every output and **keeps running** so
-the surfaces stay mapped (like `swaybg`); use `watch` to also follow workspace
-focus. Set `LOOM_WALLPAPER_DEBUG=1` to log surface creation, configure sizes
-and buffer commits.
+`apply` with the native backend renders every output, **starts one background
+renderer and returns**; the renderer keeps the surfaces mapped (like `swaybg`).
+A subsequent `apply` stops the previous renderer (verified pid, `SIGTERM`) and
+waits for it to record its pid, so only one background `apply` renderer runs per
+niri socket; `loom-wallpaper stop` ends it outright. Do not run `apply` and
+`watch` at the same time: both map surfaces, and `watch` is not part of the
+single-instance lock. The lock, pid and log files live under
+`$XDG_RUNTIME_DIR/loom-wallpaper/` (the state directory when `XDG_RUNTIME_DIR`
+is unset); renderer stderr goes to `apply.log` there. `watch` remains the
+foreground alternative and also follows workspace focus. Set
+`LOOM_WALLPAPER_DEBUG=1` to log surface creation, configure sizes and buffer
+commits.
 
 Limitations (native backend):
 
@@ -271,8 +287,10 @@ Limitations (native backend):
   is idle (no frame callbacks, one maintenance tick per second).
 - Playlists rotate on the one-second maintenance tick; the first image after a
   restart depends on the wall clock slot. Time rules use local time.
-- The native `watch` follows state-file edits every second; the command backend
-  resolves its scene at startup, so restart it after `scene use`/`scene set`.
+- Both backends re-read the state file every second while they run. The native
+  `watch` also notices an edited image (mtime+size); the command backend only
+  re-runs its command when the resolved image path changes, so an in-place
+  image edit with the same path needs a restart or a different path.
 - Per-output images come from the scene of each output's active workspace; there
   is no per-output override file yet.
 - HDR video plays as PQ/BT.2020 only on an HDR-active output with colour

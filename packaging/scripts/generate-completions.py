@@ -227,7 +227,7 @@ CLIS: dict[str, tuple[list[str], list[tuple[str, bool]], dict[str, list[str]]]] 
         {},
     ),
     "loom-wallpaper": (
-        ["scene", "enable", "disable", "fallback", "apply", "watch", "status"],
+        ["scene", "enable", "disable", "fallback", "apply", "stop", "watch", "status"],
         [("socket", True), ("backend", True), ("dry-run", False), ("session", True), ("help", False), ("version", False)],
         {"scene": ["set", "unset", "use", "disable", "session", "fit", "backdrop", "color", "icc", "playlist", "rule", "transition", "random", "list", "show", "export", "import", "delete"]},
     ),

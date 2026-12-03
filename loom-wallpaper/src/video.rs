@@ -16,7 +16,6 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use crate::geom::Size;
 
@@ -240,13 +239,10 @@ pub fn source(path: &Path) -> Source {
     }
 }
 
-/// Used by diagnostics to report the decode rate.
-pub fn frame_interval() -> Duration {
-    Duration::from_millis((1000 / FPS) as u64)
-}
-
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
 
     #[test]
@@ -364,10 +360,5 @@ mod tests {
         assert!(frame[2] > 250, "red={}", frame[2]);
         assert!(frame[0] < 5 && frame[1] < 5);
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn frame_interval_matches_fps() {
-        assert_eq!(frame_interval(), Duration::from_millis(33));
     }
 }

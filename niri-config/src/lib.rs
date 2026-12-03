@@ -3170,6 +3170,7 @@ Config {
                 ),
             ),
             tiled_state: None,
+            offscreen_fps: None,
             ignore_grid_overview: Some(
                 true,
             ),

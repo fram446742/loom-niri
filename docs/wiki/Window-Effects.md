@@ -48,6 +48,18 @@ See those wiki pages for examples and limitations.
 
 Global blur settings are configured in the [`blur {}` config section](./Configuration:-Miscellaneous.md#blur) and apply to all background blur.
 
+#### Alpha masking
+
+By default the blur covers the surface's whole shape.
+Use `background-effect { ignore-opacity 0.45 }` to clip the blurred backdrop wherever the surface's own pixels have alpha at or below that threshold (a number from `0.0` to `1.0`, or `true` for fully transparent pixels only).
+This is useful for clients that draw irregular shapes but do not request a precise `ext-background-effect` region.
+
+#### Throttling non-xray blur
+
+Non-xray blur is normally recaptured whenever content below the surface is damaged.
+`background-effect { draw-interval 150 }` (or globally [`blur { draw-interval 150 }`](./Configuration:-Miscellaneous.md#draw-interval)) limits redraws to at most once per interval and reuses the previous blurred backdrop in between.
+It has no effect on xray blur, whose buffer is baked when its sources change.
+
 ### Xray
 
 Xray makes the window background "see through" to your wallpaper, ignoring any other windows below.

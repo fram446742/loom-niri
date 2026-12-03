@@ -612,6 +612,8 @@ blur {
     offset 3
     noise 0.02
     saturation 1.5
+    // 0 captures non-xray blur on every damage event
+    draw-interval 0
 }
 ```
 
@@ -674,6 +676,25 @@ blur {
     saturation 1.5
 }
 ```
+
+#### `draw-interval`
+
+Minimum time in milliseconds between non-xray blur redraws.
+
+The default of `0` redraws whenever the content below the blurred surface is damaged, which is the most accurate but also the most expensive behavior.
+Setting a positive interval, such as `150`, redraws the blur at most that often; the previous blurred backdrop is reused in between.
+This trades some freshness (for example, blur over a playing video updates less often) for lower GPU load.
+
+`draw-interval` only affects non-xray blur.
+The shared xray backdrop is redrawn when the wallpaper or background layers change, regardless of this setting, so changing it has no effect on windows using `xray true`.
+
+```kdl
+blur {
+    draw-interval 150
+}
+```
+
+Individual windows and layer surfaces can override it with the [`draw-interval` background effect rule](./Configuration:-Window-Rules.md#background-effect).
 
 ### `magnifier`
 

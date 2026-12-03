@@ -1081,6 +1081,11 @@ pub struct Blur {
     pub saturation: f64,
     pub brightness: f64,
     pub contrast: f64,
+    /// Minimum time in milliseconds between non-xray blur redraws.
+    ///
+    /// `0` redraws on every damage event (the historical behavior). Only affects blur; the
+    /// xray backdrop is damage-baked separately.
+    pub draw_interval: f64,
 }
 
 impl Default for Blur {
@@ -1093,6 +1098,7 @@ impl Default for Blur {
             saturation: 1.5,
             brightness: 1.0,
             contrast: 1.0,
+            draw_interval: 0.,
         }
     }
 }
@@ -1115,6 +1121,8 @@ pub struct BlurPart {
     pub brightness: Option<FloatOrInt<0, 1000>>,
     #[knuffel(child, unwrap(argument))]
     pub contrast: Option<FloatOrInt<0, 1000>>,
+    #[knuffel(child, unwrap(argument))]
+    pub draw_interval: Option<FloatOrInt<0, 1000>>,
 }
 
 impl MergeWith<BlurPart> for Blur {
@@ -1131,7 +1139,8 @@ impl MergeWith<BlurPart> for Blur {
             noise,
             saturation,
             brightness,
-            contrast
+            contrast,
+            draw_interval
         );
     }
 }
@@ -1298,6 +1307,8 @@ pub struct BackgroundEffectRule {
     #[knuffel(child, unwrap(argument))]
     pub ignore_opacity: Option<crate::utils::BoolOrFloat>,
     #[knuffel(child, unwrap(argument))]
+    pub draw_interval: Option<FloatOrInt<0, 1000>>,
+    #[knuffel(child, unwrap(argument))]
     pub noise: Option<FloatOrInt<0, 1000>>,
     #[knuffel(child, unwrap(argument))]
     pub saturation: Option<FloatOrInt<0, 1000>>,
@@ -1332,6 +1343,10 @@ pub struct BackgroundEffect {
     /// historical `ignore-opacity true` behavior (only fully-transparent pixels excluded).
     pub ignore_opacity: Option<f64>,
 
+    /// Minimum time in milliseconds between non-xray blur redraws, overriding the global
+    /// `blur { draw-interval }` for this surface. `None` uses the global value.
+    pub draw_interval: Option<f64>,
+
     pub noise: Option<f64>,
     pub saturation: Option<f64>,
     pub brightness: Option<f64>,
@@ -1345,6 +1360,10 @@ impl MergeWith<BackgroundEffectRule> for BackgroundEffect {
 
         if let Some(x) = part.ignore_opacity {
             self.ignore_opacity = x.threshold();
+        }
+
+        if let Some(x) = part.draw_interval {
+            self.draw_interval = Some(x.0);
         }
 
         if let Some(x) = part.noise {
@@ -1694,5 +1713,71 @@ mod tests {
         let lg = rule.background_effect.liquid_glass.unwrap();
         assert_eq!(lg.refraction_strength, Some(FloatOrInt(1.0)));
         assert_eq!(lg.power_factor, Some(FloatOrInt(3.0)));
+    }
+
+    #[test]
+    fn blur_draw_interval_parses_globally_and_per_rule() {
+        let config = Config::parse_mem(
+            r#"
+            blur {
+                draw-interval 80
+            }
+            window-rule {
+                match app-id="^test$"
+                background-effect {
+                    xray false
+                    draw-interval 150
+                }
+            }
+            layer-rule {
+                match namespace="^launcher$"
+                background-effect {
+                    draw-interval 0
+                }
+            }
+            "#,
+        )
+        .unwrap();
+
+        assert_eq!(config.blur.draw_interval, 80.);
+
+        let mut effect = BackgroundEffect::default();
+        effect.merge_with(&config.window_rules[0].background_effect);
+        assert_eq!(effect.draw_interval, Some(150.));
+
+        let mut effect = BackgroundEffect::default();
+        effect.merge_with(&config.layer_rules[0].background_effect);
+        assert_eq!(effect.draw_interval, Some(0.));
+    }
+
+    #[test]
+    fn blur_draw_interval_defaults_to_no_throttle() {
+        let config = Config::parse_mem("blur {}").unwrap();
+        assert_eq!(config.blur.draw_interval, 0.);
+        assert_eq!(BackgroundEffect::default().draw_interval, None);
+
+        // The allowed range is 0..=1000 ms.
+        assert!(Config::parse_mem("blur { draw-interval 2000 }").is_err());
+    }
+
+    /// kde-niri spells the alpha mask `blur { ignore-alpha 0.45 }`. Loom's equivalent lives in
+    /// the background-effect rule as a bool-or-0..1 threshold; this pins the mapping.
+    #[test]
+    fn background_effect_ignore_opacity_is_the_alpha_threshold() {
+        let config = Config::parse_mem(
+            r#"
+            window-rule {
+                match app-id="^test$"
+                background-effect {
+                    ignore-opacity 0.45
+                }
+            }
+            "#,
+        )
+        .unwrap();
+
+        let mut effect = BackgroundEffect::default();
+        effect.merge_with(&config.window_rules[0].background_effect);
+        assert_eq!(effect.ignore_opacity, Some(0.45));
     }
 }

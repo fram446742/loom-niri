@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 use std::sync::Once;
+use std::time::Instant;
 
 use glam::{Mat3, Vec2};
 use niri_config::CornerRadius;
@@ -16,7 +17,7 @@ use smithay::backend::renderer::vulkan::{
 use smithay::backend::renderer::{Frame as _, FrameContext, Offscreen, Texture as _};
 use smithay::gpu_span_location;
 use smithay::utils::user_data::UserDataMap;
-use smithay::utils::{Buffer, Logical, Physical, Rectangle, Scale, Transform};
+use smithay::utils::{Buffer, Logical, Physical, Rectangle, Scale, Size, Transform};
 
 use crate::backend::tty::{TtyFrame, TtyRenderer, TtyRendererError};
 use crate::render_helpers::background_effect::{AlphaMask, RenderParams};
@@ -57,6 +58,17 @@ pub struct FramebufferEffectElement {
     liquid_glass: Option<LiquidGlassOptions>,
     padding_pixels: f32,
     alpha_mask: Option<AlphaMask>,
+    /// Minimum time between backdrop captures for blur, in milliseconds. `0` captures on
+    /// every damage event.
+    draw_interval: f64,
+}
+
+/// The last backdrop capture, used to throttle blur redraws to `draw_interval`.
+#[derive(Debug, Clone, Copy)]
+struct CaptureState {
+    at: Instant,
+    commit: CommitCounter,
+    size: Size<i32, Buffer>,
 }
 
 #[derive(Debug)]
@@ -66,6 +78,7 @@ struct Inner {
     intermediate: Option<GlesTexture>,
     /// Reusable storage for subregion-filtered damage rects.
     subregion_damage: Vec<Rectangle<i32, Physical>>,
+    last_capture: Option<CaptureState>,
 }
 
 /// Vulkan counterpart of [`Inner`]: renderer-owned textures captured, blurred and composited
@@ -82,6 +95,7 @@ struct VulkanInner {
     blur: VulkanBlur,
     /// Reusable storage for subregion-filtered damage rects.
     subregion_damage: Vec<Rectangle<i32, Physical>>,
+    last_capture: Option<CaptureState>,
 }
 
 impl FramebufferEffect {
@@ -108,6 +122,7 @@ impl FramebufferEffect {
         liquid_glass: Option<LiquidGlassOptions>,
         padding_pixels: f32,
         alpha_mask: Option<AlphaMask>,
+        draw_interval: f64,
     ) -> FramebufferEffectElement {
         let (clip_geo, corner_radius) = params
             .clip
@@ -134,6 +149,7 @@ impl FramebufferEffect {
             liquid_glass,
             padding_pixels,
             alpha_mask,
+            draw_interval,
         }
     }
 }
@@ -275,6 +291,32 @@ impl Element for FramebufferEffectElement {
     }
 }
 
+/// Whether a damaged blur element may reuse its previous backdrop capture.
+///
+/// This is kde-niri's `draw-interval`: at most one capture per interval. Own damage
+/// (`commit`: blur config, shape, radius) and capture-size changes (resize, overview zoom)
+/// always force a capture, so they never show a stale or stretched texture. Only blurring
+/// effects are throttled: a non-blurred framebuffer effect is a copy of the live backdrop,
+/// where a stale capture would be visibly wrong rather than merely soft.
+///
+/// Like the reference fork, there is no scheduled catch-up frame: if damage stops within the
+/// interval of a skipped capture, the blur stays stale until the next damage.
+fn capture_throttled(
+    interval_ms: f64,
+    now: Instant,
+    last: Option<CaptureState>,
+    commit: CommitCounter,
+    size: Size<i32, Buffer>,
+) -> bool {
+    let Some(last) = last else {
+        return false;
+    };
+    interval_ms > 0.
+        && last.commit == commit
+        && last.size == size
+        && now.duration_since(last.at).as_secs_f64() * 1000. < interval_ms
+}
+
 impl RenderElement<GlesRenderer> for FramebufferEffectElement {
     fn capture_framebuffer(
         &self,
@@ -296,8 +338,6 @@ impl RenderElement<GlesRenderer> for FramebufferEffectElement {
                 .get_or_insert::<RefCell<Inner>, _>(|| RefCell::new(Inner::new(guard.as_mut())));
             let mut inner = inner.borrow_mut();
             let inner = &mut *inner;
-
-            inner.intermediate = None;
 
             if !supports_blit {
                 static WARN: Once = Once::new();
@@ -345,6 +385,20 @@ impl RenderElement<GlesRenderer> for FramebufferEffectElement {
             let size = transform.transform_size(size);
 
             let size = size.to_logical(1).to_buffer(1, Transform::Normal);
+
+            let now = Instant::now();
+            if self.blur_options.is_some()
+                && capture_throttled(self.draw_interval, now, inner.last_capture, self.commit, size)
+            {
+                // Keep the previous blurred capture; it is drawn over this damage as-is.
+                return Ok(());
+            }
+            inner.last_capture = Some(CaptureState {
+                at: now,
+                commit: self.commit,
+                size,
+            });
+            inner.intermediate = None;
 
             // Recreate framebuffer if needed.
             if inner
@@ -572,6 +626,24 @@ impl FramebufferEffectElement {
 
         let inner_cell =
             cache.get_or_insert::<RefCell<VulkanInner>, _>(|| RefCell::new(VulkanInner::default()));
+        let now = Instant::now();
+        if self.blur_options.is_some()
+            && capture_throttled(
+                self.draw_interval,
+                now,
+                inner_cell.borrow().last_capture,
+                self.commit,
+                size,
+            )
+        {
+            // Keep the previous blurred capture; it is drawn over this damage as-is.
+            return Ok(());
+        }
+        inner_cell.borrow_mut().last_capture = Some(CaptureState {
+            at: now,
+            commit: self.commit,
+            size,
+        });
         // Drop the previous composite clone so the blur output texture is unique again below.
         let _ = inner_cell.borrow_mut().intermediate.take();
 
@@ -824,6 +896,7 @@ impl Inner {
             blur: Blur::new(renderer),
             intermediate: None,
             subregion_damage: Vec::new(),
+            last_capture: None,
         }
     }
 }
@@ -903,6 +976,7 @@ mod vulkan_tests {
                 None,
                 0.0,
                 None,
+                0.0,
             );
 
             let cache = UserDataMap::default();
@@ -995,6 +1069,7 @@ mod vulkan_tests {
                 liquid_glass,
                 0.0,
                 None,
+                0.0,
             );
             let cache = UserDataMap::default();
             let src = element.src();
@@ -1190,5 +1265,45 @@ mod vulkan_tests {
             );
             return;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    fn state(at: Instant, commit: CommitCounter, size: Size<i32, Buffer>) -> CaptureState {
+        CaptureState { at, commit, size }
+    }
+
+    #[test]
+    fn capture_throttle_respects_interval_and_forces() {
+        let now = Instant::now();
+        let commit = CommitCounter::default();
+        let size = Size::<i32, Buffer>::from((8, 8));
+        let previous = Some(state(now, commit, size));
+
+        let recent = Some(state(now - Duration::from_millis(10), commit, size));
+        assert!(capture_throttled(150., now, recent, commit, size));
+        let old = Some(state(now - Duration::from_millis(200), commit, size));
+        assert!(!capture_throttled(150., now, old, commit, size));
+
+        // No interval and no previous capture never throttle.
+        assert!(!capture_throttled(0., now, recent, commit, size));
+        assert!(!capture_throttled(150., now, None, commit, size));
+
+        // Own damage (blur config, shape, radius).
+        let mut damaged = CommitCounter::default();
+        damaged.increment();
+        assert!(!capture_throttled(150., now, recent, damaged, size));
+
+        // Resize / overview zoom.
+        let bigger = Size::<i32, Buffer>::from((16, 16));
+        assert!(!capture_throttled(150., now, recent, commit, bigger));
+
+        // And a fresh capture at the current instant throttles the next one.
+        assert!(capture_throttled(150., now, previous, commit, size));
     }
 }

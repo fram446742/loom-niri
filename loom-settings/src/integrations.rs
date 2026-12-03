@@ -14,10 +14,10 @@
 //! explicit (`--apply` on the CLI, a button in the GTK window) and default to
 //! the tool's own `--dry-run` preview where one exists.
 
-use std::cell::RefCell;
 use std::fmt;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -151,7 +151,7 @@ impl CommandResult {
 
 /// Runs one process. Tests use [`ScriptedRunner`]; the app uses
 /// [`SystemRunner`].
-pub trait CommandRunner {
+pub trait CommandRunner: Send + Sync {
     fn run(&self, program: &str, args: &[&str]) -> CommandResult;
 }
 
@@ -244,8 +244,8 @@ impl CommandRunner for SystemRunner {
 /// "not installed" degradation is the default.
 #[derive(Default)]
 pub struct ScriptedRunner {
-    rules: RefCell<Vec<(String, Vec<String>, CommandResult)>>,
-    calls: RefCell<Vec<(String, Vec<String>)>>,
+    rules: Mutex<Vec<(String, Vec<String>, CommandResult)>>,
+    calls: Mutex<Vec<(String, Vec<String>)>>,
 }
 
 impl ScriptedRunner {
@@ -255,7 +255,7 @@ impl ScriptedRunner {
 
     /// Registers an exact `program` + `args` response.
     pub fn on(self, program: &str, args: &[&str], result: CommandResult) -> Self {
-        self.rules.borrow_mut().push((
+        self.rules.lock().expect("scripted runner lock").push((
             program.to_owned(),
             args.iter().map(|arg| (*arg).to_owned()).collect(),
             result,
@@ -266,7 +266,8 @@ impl ScriptedRunner {
     /// Records and returns the commands that were run, in order.
     pub fn calls(&self) -> Vec<String> {
         self.calls
-            .borrow()
+            .lock()
+            .expect("scripted runner lock")
             .iter()
             .map(|(program, args)| format!("{} {}", program, args.join(" ")).trim().to_owned())
             .collect()
@@ -277,9 +278,12 @@ impl CommandRunner for ScriptedRunner {
     fn run(&self, program: &str, args: &[&str]) -> CommandResult {
         let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
         self.calls
-            .borrow_mut()
+            .lock()
+            .expect("scripted runner lock")
             .push((program.to_owned(), args.clone()));
-        for (rule_program, rule_args, result) in self.rules.borrow().iter() {
+        for (rule_program, rule_args, result) in
+            self.rules.lock().expect("scripted runner lock").iter()
+        {
             if rule_program == program && *rule_args == args {
                 return result.clone();
             }

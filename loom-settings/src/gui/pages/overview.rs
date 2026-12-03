@@ -158,9 +158,14 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             "Reload compositor",
             "Apply the saved file to the running session",
             "view-refresh-symbolic",
-            move || match integrations::reload_config(app.runner.as_ref()) {
-                Ok(()) => app.toast("Compositor reloaded the configuration"),
-                Err(err) => app.report("Reload failed", &err.to_string()),
+            move || {
+                app.run_with_runner(
+                    |runner| integrations::reload_config(runner),
+                    |app, result| match result {
+                        Ok(()) => app.toast("Compositor reloaded the configuration"),
+                        Err(err) => app.report("Reload failed", &err.to_string()),
+                    },
+                );
             },
         ));
     }
@@ -170,9 +175,10 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             "Run diagnostics",
             "Check IPC, tools, HDR, audio and portals",
             "utilities-system-monitor-symbolic",
-            move || match integrations::doctor_report(app.runner.as_ref()) {
-                Ok(text) => app.report("Loom doctor", &text),
-                Err(err) => app.report("Doctor failed", &err.to_string()),
+            move || {
+                app.run_report("Loom doctor", |runner| {
+                    integrations::doctor_report(runner).map_err(|err| err.to_string())
+                });
             },
         ));
     }

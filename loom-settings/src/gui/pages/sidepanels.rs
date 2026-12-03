@@ -10,7 +10,9 @@ use loom_settings::integrations;
 use crate::gui::{App, widgets};
 
 pub fn build(app: &Rc<App>) -> gtk::Widget {
-    let page = widgets::preferences_page();
+    let panels_page = widgets::preferences_page();
+    let layouts_page = widgets::preferences_page();
+    let advanced_page = widgets::preferences_page();
     let path = integrations::sidepanels_path(None);
     let state_path = integrations::sidepanels_state_path();
 
@@ -22,10 +24,6 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     );
     let view = integrations::sidepanels_view(app.runner.as_ref(), &path);
     app.view_group(&status_group, &view);
-    status_group.add(&widgets::info_row(
-        "Config path",
-        &path.display().to_string(),
-    ));
     let state = integrations::read_sidepanels_state(&state_path);
     match &state {
         Ok(state) => {
@@ -34,10 +32,6 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                 .and_then(serde_json::Value::as_str)
                 .unwrap_or("(default: none)");
             status_group.add(&widgets::info_row("Active layout profile", profile));
-            status_group.add(&widgets::info_row(
-                "State path",
-                &state_path.display().to_string(),
-            ));
         }
         Err(err) => {
             let row = widgets::info_row("State unavailable", &err.to_string());
@@ -63,9 +57,12 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                         path.display()
                     ),
                     "Init default",
-                    move || match integrations::sidepanels_init(app.runner.as_ref(), &path) {
-                        Ok(text) => app.report("Default config written", &text),
-                        Err(err) => app.report("Init failed", &err.to_string()),
+                    move || {
+                        let path = path.clone();
+                        app.run_report("Default config written", move |runner| {
+                            integrations::sidepanels_init(runner, &path)
+                                .map_err(|err| err.to_string())
+                        });
                     },
                 );
             },
@@ -74,13 +71,18 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     {
         let app = app.clone();
         status_group.add(&widgets::button_row(
-            "Reload daemons (SIGHUP)",
-            "Signal the running bar and stack by exact PID; each component is reported separately.",
+            "Reload side panels",
+            "Ask the running bar and stack to reread their configuration.",
             "Reload",
             false,
-            move || match integrations::sidepanels_reload(app.runner.as_ref()) {
-                Ok(text) => app.toast(text),
-                Err(err) => app.report("Reload failed", &err.to_string()),
+            move || {
+                app.run_with_runner(
+                    |runner| integrations::sidepanels_reload(runner),
+                    |app, result| match result {
+                        Ok(text) => app.toast(text),
+                        Err(err) => app.report("Reload failed", &err.to_string()),
+                    },
+                );
             },
         ));
     }
@@ -88,13 +90,15 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         let app = app.clone();
         let path = path.clone();
         status_group.add(&widgets::button_row(
-            "Validate with loom-sidepanels",
-            "Check the file with the app's validate command.",
+            "Check configuration",
+            "Validate the file with the side panels tool.",
             "Validate",
             false,
-            move || match integrations::validate_sidepanels(app.runner.as_ref(), &path) {
-                Ok(text) => app.report("Side panels validation", &text),
-                Err(err) => app.report("Validation failed", &err.to_string()),
+            move || {
+                let path = path.clone();
+                app.run_report("Side panels validation", move |runner| {
+                    integrations::validate_sidepanels(runner, &path).map_err(|err| err.to_string())
+                });
             },
         ));
     }
@@ -112,7 +116,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             },
         ));
     }
-    page.add(&status_group);
+    panels_page.add(&status_group);
 
     // Enable/reserve switches for both components. Each edit is written to the
     // owning config and only that daemon is signalled (by exact PID).
@@ -138,10 +142,13 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                             app.report("Cannot update bar config", &err.to_string());
                             return;
                         }
-                        match integrations::reload_bar(app.runner.as_ref()) {
-                            Ok(text) => app.toast(text),
-                            Err(err) => app.report("Bar reload failed", &err.to_string()),
-                        }
+                        app.run_with_runner(
+                            |runner| integrations::reload_bar(runner),
+                            |app, result| match result {
+                                Ok(text) => app.toast(text),
+                                Err(err) => app.report("Bar reload failed", &err.to_string()),
+                            },
+                        );
                     },
                 ));
             }
@@ -157,10 +164,13 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                             app.report("Cannot update bar config", &err.to_string());
                             return;
                         }
-                        match integrations::reload_bar(app.runner.as_ref()) {
-                            Ok(text) => app.toast(text),
-                            Err(err) => app.report("Bar reload failed", &err.to_string()),
-                        }
+                        app.run_with_runner(
+                            |runner| integrations::reload_bar(runner),
+                            |app, result| match result {
+                                Ok(text) => app.toast(text),
+                                Err(err) => app.report("Bar reload failed", &err.to_string()),
+                            },
+                        );
                     },
                 ));
             }
@@ -176,10 +186,13 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                             app.report("Cannot update stack config", &err.to_string());
                             return;
                         }
-                        match integrations::reload_stack(app.runner.as_ref()) {
-                            Ok(text) => app.toast(text),
-                            Err(err) => app.report("Stack reload failed", &err.to_string()),
-                        }
+                        app.run_with_runner(
+                            |runner| integrations::reload_stack(runner),
+                            |app, result| match result {
+                                Ok(text) => app.toast(text),
+                                Err(err) => app.report("Stack reload failed", &err.to_string()),
+                            },
+                        );
                     },
                 ));
             }
@@ -195,10 +208,13 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                             app.report("Cannot update stack config", &err.to_string());
                             return;
                         }
-                        match integrations::reload_stack(app.runner.as_ref()) {
-                            Ok(text) => app.toast(text),
-                            Err(err) => app.report("Stack reload failed", &err.to_string()),
-                        }
+                        app.run_with_runner(
+                            |runner| integrations::reload_stack(runner),
+                            |app, result| match result {
+                                Ok(text) => app.toast(text),
+                                Err(err) => app.report("Stack reload failed", &err.to_string()),
+                            },
+                        );
                     },
                 ));
             }
@@ -214,16 +230,15 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             } else {
                 text
             };
-            toggles_group.add(&widgets::info_row("Toggle state unavailable", &friendly));
+            toggles_group.add(&widgets::info_row("Panel controls", &friendly));
         }
     }
-    page.add(&toggles_group);
+    panels_page.add(&toggles_group);
     let config_json = app.json_editor(
         &path,
         "Panel configuration",
         "Read by loom-sidepanels. Use Validate above for the schema.",
     );
-    config_json.set_visible(false);
 
     let config = integrations::read_sidepanels(&path).ok();
     let layouts = config
@@ -259,10 +274,12 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                 let Some(layout) = widgets::selected(&selected_combo, &items) else {
                     return;
                 };
-                match integrations::check_sidepanels_layout(app.runner.as_ref(), &path, &layout) {
-                    Ok(text) => app.report(&format!("Layout \"{layout}\""), &text),
-                    Err(err) => app.report("Layout check failed", &err.to_string()),
-                }
+                let path = path.clone();
+                let title = format!("Layout \"{layout}\"");
+                app.run_report(title, move |runner| {
+                    integrations::check_sidepanels_layout(runner, &path, &layout)
+                        .map_err(|err| err.to_string())
+                });
             });
             combo.add_suffix(&button);
         }
@@ -278,10 +295,12 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                 let Some(layout) = widgets::selected(&selected_combo, &items) else {
                     return;
                 };
-                match integrations::apply_sidepanels_layout(app.runner.as_ref(), &path, &layout) {
-                    Ok(text) => app.report(&format!("Layout \"{layout}\""), &text),
-                    Err(err) => app.report("Layout apply failed", &err.to_string()),
-                }
+                let path = path.clone();
+                let title = format!("Layout \"{layout}\"");
+                app.run_report(title, move |runner| {
+                    integrations::apply_sidepanels_layout(runner, &path, &layout)
+                        .map_err(|err| err.to_string())
+                });
             });
             combo.add_suffix(&button);
         }
@@ -306,37 +325,36 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                     ),
                     "Clear profile",
                     move || {
-                        match integrations::clear_sidepanels_profile(app.runner.as_ref()) {
-                            Ok(text) => app.toast(text),
-                            Err(err) => app.report("Clear profile failed", &err.to_string()),
-                        }
+                        app.run_with_runner(
+                            |runner| integrations::clear_sidepanels_profile(runner),
+                            |app, result| match result {
+                                Ok(text) => app.toast(text),
+                                Err(err) => app.report("Clear profile failed", &err.to_string()),
+                            },
+                        );
                     },
                 );
             },
         ));
     }
-    page.add(&layouts_group);
+    layouts_page.add(&layouts_group);
     let state_json = app.json_editor(
         &state_path,
         "Session state",
         "Stores the active layout profile and per-output visibility.",
     );
-    state_json.set_visible(false);
-    let advanced_group = widgets::group("Advanced", None);
-    let advanced = libadwaita::SwitchRow::new();
-    advanced.set_title("Show the raw configuration and state files");
-    advanced_group.add(&advanced);
-    page.add(&advanced_group);
-    {
-        let config_json = config_json.clone();
-        let state_json = state_json.clone();
-        advanced.connect_active_notify(move |row| {
-            config_json.set_visible(row.is_active());
-            state_json.set_visible(row.is_active());
-        });
-    }
-    page.add(&config_json);
-    page.add(&state_json);
+    let paths = widgets::group("Files", Some("Stored by loom-sidepanels."));
+    paths.add(&widgets::info_row(
+        "Configuration",
+        &path.display().to_string(),
+    ));
+    paths.add(&widgets::info_row(
+        "Session state",
+        &state_path.display().to_string(),
+    ));
+    advanced_page.add(&paths);
+    advanced_page.add(&config_json);
+    advanced_page.add(&state_json);
 
     let panels_group = widgets::group(
         "Panels",
@@ -371,9 +389,28 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             "Fix the JSON file, then refresh this page.",
         )),
     }
-    page.add(&panels_group);
+    panels_page.add(&panels_group);
 
-    page.upcast()
+    widgets::tabs(vec![
+        (
+            "panels",
+            "Panels",
+            "sidebar-show-symbolic",
+            panels_page.upcast(),
+        ),
+        (
+            "layouts",
+            "Layouts",
+            "view-grid-symbolic",
+            layouts_page.upcast(),
+        ),
+        (
+            "advanced",
+            "Advanced",
+            "applications-engineering-symbolic",
+            advanced_page.upcast(),
+        ),
+    ])
 }
 
 /// A row with a suffix switch and a change callback.

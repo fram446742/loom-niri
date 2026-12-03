@@ -9,6 +9,7 @@
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gtk::gio;
 use gtk4 as gtk;
@@ -39,7 +40,8 @@ pub(crate) struct App {
     pub active: RefCell<PathBuf>,
     pub text: RefCell<String>,
     pub rows: RefCell<Vec<CatalogRow>>,
-    pub runner: Rc<dyn CommandRunner>,
+    pub runner: Arc<dyn CommandRunner>,
+    pub busy: gtk::Spinner,
 }
 
 impl App {
@@ -64,6 +66,72 @@ impl App {
         let toast = adw::Toast::new(text.as_ref());
         toast.set_timeout(4);
         self.toasts.add_toast(toast);
+    }
+
+    /// Shows or hides the header activity spinner.
+    pub fn set_busy(&self, busy: bool) {
+        self.busy.set_spinning(busy);
+        self.busy.set_visible(busy);
+    }
+
+    /// Runs one integration call off the GTK thread and hands the result back
+    /// on the main loop. The header spinner stays visible meanwhile.
+    pub fn run_with_runner<T, F, D>(self: &Rc<Self>, work: F, done: D)
+    where
+        T: Send + 'static,
+        F: FnOnce(&dyn CommandRunner) -> T + Send + 'static,
+        D: FnOnce(&Rc<App>, T) + 'static,
+    {
+        let runner = self.runner.clone();
+        self.run_async(move || work(runner.as_ref()), done);
+    }
+
+    /// Runs arbitrary work off the GTK thread.
+    pub fn run_async<T, F, D>(self: &Rc<Self>, work: F, done: D)
+    where
+        T: Send + 'static,
+        F: FnOnce() -> T + Send + 'static,
+        D: FnOnce(&Rc<App>, T) + 'static,
+    {
+        self.set_busy(true);
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(work());
+        });
+        let weak = Rc::downgrade(self);
+        let mut done = Some(done);
+        gtk::glib::timeout_add_local(std::time::Duration::from_millis(40), move || match receiver
+            .try_recv()
+        {
+            Ok(value) => {
+                if let Some(app) = weak.upgrade() {
+                    app.set_busy(false);
+                    if let Some(done) = done.take() {
+                        done(&app, value);
+                    }
+                }
+                gtk::glib::ControlFlow::Break
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                if let Some(app) = weak.upgrade() {
+                    app.set_busy(false);
+                }
+                gtk::glib::ControlFlow::Break
+            }
+        });
+    }
+
+    /// Runs a call that produces report text and opens the result dialog.
+    pub fn run_report<F>(self: &Rc<Self>, title: impl Into<String> + Send + 'static, work: F)
+    where
+        F: FnOnce(&dyn CommandRunner) -> Result<String, String> + Send + 'static,
+    {
+        let title = title.into();
+        self.run_with_runner(work, move |app, result| match result {
+            Ok(body) => app.report(&title, &body),
+            Err(err) => app.report(&title, &err),
+        });
     }
 
     /// Shows long command output in a scrollable dialog.
@@ -132,11 +200,22 @@ impl App {
         match read(&self.active_path()) {
             Ok(text) => {
                 *self.text.borrow_mut() = text;
-                self.rebuild();
+                self.rebuild_deferred();
                 self.toast(validation_message(&self.config_text()));
             }
             Err(err) => self.report("Cannot reload config", &err),
         }
+    }
+
+    /// Rebuilds after the next frame so the spinner is visible while the
+    /// synchronous probes on each page run.
+    pub fn rebuild_deferred(self: &Rc<Self>) {
+        self.set_busy(true);
+        let app = self.clone();
+        gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(30), move || {
+            app.rebuild();
+            app.set_busy(false);
+        });
     }
 
     /// Rebuilds every page from the in-memory text.
@@ -218,7 +297,7 @@ impl App {
         match save_config(&self.active_path(), &patched, false) {
             Ok(backup) => {
                 *self.text.borrow_mut() = patched;
-                self.rebuild();
+                self.rebuild_deferred();
                 let summary = match backup {
                     Some(backup) => format!(
                         "Saved {} setting(s); backup at {}",
@@ -284,7 +363,7 @@ impl App {
         match save_config(&self.active_path(), &patched, false) {
             Ok(backup) => {
                 *self.text.borrow_mut() = patched;
-                self.rebuild();
+                self.rebuild_deferred();
                 let summary = match backup {
                     Some(backup) => format!("{what}; backup at {}", backup.display()),
                     None => what.to_owned(),
@@ -483,7 +562,7 @@ impl App {
                                 path_for_reset.display()
                             ));
                             let app = app_for_reset.clone();
-                            gtk::glib::idle_add_local_once(move || app.rebuild());
+                            app.rebuild_deferred();
                         }
                         Err(err) => app_for_reset.report(
                             "Cannot reset the file",
@@ -522,7 +601,7 @@ impl App {
                     };
                     app.toast(summary);
                     let app = app.clone();
-                    gtk::glib::idle_add_local_once(move || app.rebuild());
+                    app.rebuild_deferred();
                 }
                 Err(err) => app.report("Cannot save JSON", &format!("{}: {err}", path.display())),
             });
@@ -733,7 +812,7 @@ fn build_application(
     application: &adw::Application,
     path: PathBuf,
     text: String,
-    runner: Rc<dyn CommandRunner>,
+    runner: Arc<dyn CommandRunner>,
 ) -> Rc<App> {
     let window = adw::ApplicationWindow::builder()
         .application(application)
@@ -799,8 +878,14 @@ fn build_application(
     save_button.set_tooltip_text(Some("Save changed settings"));
     save_button.add_css_class("suggested-action");
 
+    let busy = gtk::Spinner::new();
+    busy.set_visible(false);
+    busy.set_valign(gtk::Align::Center);
+    busy.set_tooltip_text(Some("Working…"));
+
     let content_actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     content_actions.set_valign(gtk::Align::Center);
+    content_actions.append(&busy);
     content_actions.append(&menu_button);
     content_actions.append(&save_button);
     content_header.pack_end(&content_actions);
@@ -908,6 +993,7 @@ fn build_application(
         text: RefCell::new(text),
         rows: RefCell::new(Vec::new()),
         runner,
+        busy,
     });
 
     for (heading, pages) in [
@@ -1056,9 +1142,10 @@ fn build_application(
 
 /// Application entry point shared by `main` and the headless test.
 pub fn run() -> gtk::glib::ExitCode {
-    let application = adw::Application::builder()
-        .application_id("org.loom.Settings")
-        .build();
+    // A distinct id lets a development build run beside the installed one.
+    let app_id =
+        std::env::var("LOOM_SETTINGS_APP_ID").unwrap_or_else(|_| "org.loom.Settings".to_owned());
+    let application = adw::Application::builder().application_id(&app_id).build();
     application.connect_startup(|_| {
         // Explicitly follow the desktop's light/dark preference. libadwaita's
         // default is `ColorScheme::Default`, which does exactly that; keeping
@@ -1072,7 +1159,7 @@ pub fn run() -> gtk::glib::ExitCode {
 fn build_ui(application: &adw::Application) {
     let path = configured_path();
     let text = read(&path).unwrap_or_default();
-    let runner: Rc<dyn CommandRunner> = Rc::new(SystemRunner);
+    let runner: Arc<dyn CommandRunner> = Arc::new(SystemRunner);
     let app = build_application(application, path, text, runner);
     app.window.present();
 }
@@ -1413,7 +1500,7 @@ mod tests {
             &application,
             path,
             text,
-            Rc::new(runner) as Rc<dyn CommandRunner>,
+            Arc::new(runner) as Arc<dyn CommandRunner>,
         );
 
         assert_eq!(page_count(&app), Page::ALL.len());
@@ -1534,6 +1621,52 @@ mod tests {
         app.rebuild();
         assert_eq!(page_count(&app), Page::ALL.len());
         assert_eq!(app.rows.borrow().len(), rows_before);
+    }
+
+    #[test]
+    fn async_work_shows_the_busy_state_and_returns_on_the_main_loop() {
+        if !ensure_gtk() {
+            return;
+        }
+        let application = adw::Application::builder()
+            .application_id("org.loom.Settings.AsyncTest")
+            .build();
+        let _ = application.register(None::<&gtk::gio::Cancellable>);
+        application.connect_activate(|_| {});
+        application.activate();
+        let app = build_application(
+            &application,
+            std::env::temp_dir().join("loom-settings-async-config.kdl"),
+            String::new(),
+            Arc::new(ScriptedRunner::new()) as Arc<dyn CommandRunner>,
+        );
+
+        let fired = Rc::new(Cell::new(false));
+        let fired_for_done = fired.clone();
+        app.run_async(
+            || {
+                std::thread::sleep(std::time::Duration::from_millis(120));
+                7
+            },
+            move |app, value| {
+                assert_eq!(value, 7);
+                assert!(!app.busy.is_spinning());
+                fired_for_done.set(true);
+            },
+        );
+        // The window is never presented, so only the spinner state is
+        // observable here; effective visibility needs a mapped window.
+        assert!(app.busy.is_spinning(), "busy spinner was not started");
+
+        let context = gtk::glib::MainContext::default();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !fired.get() && std::time::Instant::now() < deadline {
+            while context.pending() {
+                context.iteration(false);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(fired.get(), "completion callback never ran");
     }
 
     #[test]

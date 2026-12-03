@@ -10,7 +10,10 @@ use loom_settings::integrations;
 use crate::gui::{App, format, widgets};
 
 pub fn build(app: &Rc<App>) -> gtk::Widget {
-    let page = widgets::preferences_page();
+    let daemon_page = widgets::preferences_page();
+    let rules_page = widgets::preferences_page();
+    let history_page = widgets::preferences_page();
+    let advanced_page = widgets::preferences_page();
 
     let daemon = widgets::group(
         "Companion daemon",
@@ -48,24 +51,13 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             },
         ));
     }
-    page.add(&daemon);
+    daemon_page.add(&daemon);
 
-    let companion_json = app.json_editor(
+    advanced_page.add(&app.json_editor(
         &integrations::companion_config_path(),
         "Companion configuration",
         "Read at daemon startup; restart loom-companion after saving.",
-    );
-    companion_json.set_visible(false);
-    let advanced_group = widgets::group("Advanced", None);
-    let advanced = adw::SwitchRow::new();
-    advanced.set_title("Show the raw configuration file");
-    advanced_group.add(&advanced);
-    page.add(&advanced_group);
-    {
-        let companion_json = companion_json.clone();
-        advanced.connect_active_notify(move |row| companion_json.set_visible(row.is_active()));
-    }
-    page.add(&companion_json);
+    ));
 
     let registry = widgets::group(
         "Action registry",
@@ -83,6 +75,12 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                 ),
             ));
             for namespace in description.namespaces {
+                let total = namespace.actions.len();
+                let available = namespace
+                    .actions
+                    .iter()
+                    .filter(|action| action.available)
+                    .count();
                 let actions = namespace
                     .actions
                     .iter()
@@ -94,8 +92,15 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                         }
                     })
                     .collect::<Vec<_>>()
-                    .join(", ");
-                registry.add(&widgets::info_row(&namespace.namespace, &actions));
+                    .join("\n");
+                let title = namespace.namespace.clone();
+                let app = app.clone();
+                registry.add(&widgets::action_row(
+                    &namespace.namespace,
+                    &format!("{available} of {total} actions available"),
+                    "view-list-symbolic",
+                    move || app.report(&title, &actions),
+                ));
             }
         }
         Err(err) => {
@@ -104,7 +109,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             registry.add(&row);
         }
     }
-    page.add(&registry);
+    daemon_page.add(&registry);
 
     let rules = widgets::group(
         "Rules",
@@ -117,9 +122,12 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             "Show which rules match and what they would do.",
             "Explain",
             false,
-            move || match integrations::companion_explain(app.runner.as_ref(), "rules") {
-                Ok(value) => app.report("Rules explanation", &format::pretty(&value)),
-                Err(err) => app.report("Explain failed", &err.to_string()),
+            move || {
+                app.run_report("Rules explanation", |runner| {
+                    integrations::companion_explain(runner, "rules")
+                        .map(|value| format::pretty(&value))
+                        .map_err(|err| err.to_string())
+                });
             },
         ));
     }
@@ -136,23 +144,26 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                     "Run the matching companion rules?",
                     "This executes the configured steps for every matching window or workspace event.",
                     "Run rules",
-                    move || match integrations::companion_rules_apply(app.runner.as_ref(), false) {
-                        Ok(value) => app.report("Rules applied", &format::pretty(&value)),
-                        Err(err) => app.report("Rules failed", &err.to_string()),
+                    move || {
+                        app.run_report("Rules applied", |runner| {
+                            integrations::companion_rules_apply(runner, false)
+                                .map(|value| format::pretty(&value))
+                                .map_err(|err| err.to_string())
+                        });
                     },
                 );
             },
         ));
     }
-    page.add(&rules);
+    rules_page.add(&rules);
 
-    page.add(&adapter_group(
+    daemon_page.add(&adapter_group(
         app,
         "idle",
         "Idle policy",
         integrations::idle_status,
     ));
-    page.add(&adapter_group(
+    daemon_page.add(&adapter_group(
         app,
         "rotate",
         "Auto-rotation",
@@ -194,7 +205,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             marks.add(&row);
         }
     }
-    page.add(&marks);
+    history_page.add(&marks);
 
     let history = widgets::group(
         "History",
@@ -231,7 +242,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         )),
         Err(err) => history.add(&widgets::info_row("History unavailable", &err.to_string())),
     }
-    page.add(&history);
+    history_page.add(&history);
 
     let custom = widgets::group(
         "Custom action",
@@ -263,16 +274,11 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                     app.toast("Enter a namespace and an action");
                     return;
                 }
-                match integrations::companion_run(
-                    app.runner.as_ref(),
-                    &namespace,
-                    &action,
-                    None,
-                    true,
-                ) {
-                    Ok(value) => app.report("Dry-run result", &format::pretty(&value)),
-                    Err(err) => app.report("Dry run failed", &err.to_string()),
-                }
+                app.run_report("Dry-run result", move |runner| {
+                    integrations::companion_run(runner, &namespace, &action, None, true)
+                        .map(|value| format::pretty(&value))
+                        .map_err(|err| err.to_string())
+                });
             },
         ));
     }
@@ -297,23 +303,42 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                     "Call this companion action?",
                     &format!("{namespace}.{action} runs without a dry run."),
                     "Call action",
-                    move || match integrations::companion_run(
-                        app.runner.as_ref(),
-                        &namespace,
-                        &action,
-                        None,
-                        false,
-                    ) {
-                        Ok(value) => app.report("Action result", &format::pretty(&value)),
-                        Err(err) => app.report("Action failed", &err.to_string()),
+                    move || {
+                        let namespace = namespace.clone();
+                        let action = action.clone();
+                        app.run_report("Action result", move |runner| {
+                            integrations::companion_run(runner, &namespace, &action, None, false)
+                                .map(|value| format::pretty(&value))
+                                .map_err(|err| err.to_string())
+                        });
                     },
                 );
             },
         ));
     }
-    page.add(&custom);
+    advanced_page.add(&custom);
 
-    page.upcast()
+    widgets::tabs(vec![
+        (
+            "daemon",
+            "Daemon",
+            "emblem-system-symbolic",
+            daemon_page.upcast(),
+        ),
+        ("rules", "Rules", "view-list-symbolic", rules_page.upcast()),
+        (
+            "history",
+            "History",
+            "document-open-recent-symbolic",
+            history_page.upcast(),
+        ),
+        (
+            "advanced",
+            "Advanced",
+            "applications-engineering-symbolic",
+            advanced_page.upcast(),
+        ),
+    ])
 }
 
 fn adapter_group<F>(

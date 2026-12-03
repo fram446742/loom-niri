@@ -3,3 +3,7 @@
 # dependencies are compiled once. Cargo locks the dir, so parallel app builds serialize instead
 # of rebuilding the same crates into per-app targets.
 target-dir = "target"
+
+[target.x86_64-unknown-linux-gnu]
+# Rebuilding and relinking the niri binary: 18.2s -> 12.4s (dev, measured 2026-12-03).
+rustflags = ["-C", "link-arg=-fuse-ld=mold"]

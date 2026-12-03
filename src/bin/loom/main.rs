@@ -514,7 +514,9 @@ mod tests {
             find_tool("auto-hdr-pick").unwrap().binary,
             "loom-auto-hdr-pick"
         );
+        // The compositor is the desktop itself, not a helper: `loom` never wraps or proxies it.
         assert!(find_tool("niri").is_none());
+        assert!(find_tool("loom-niri").is_none());
     }
 
     #[test]

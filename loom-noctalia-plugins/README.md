@@ -75,9 +75,11 @@ left click, and `right-click` the secondary action. Use `all` instead of
 ## Validation
 
 Run `./verify.sh` to check the manifests and parse every Luau entry with the
-local `lua5.4` (syntax only; Luau runtime globals are not available outside
-Noctalia). The script also asserts that each entry referenced by a manifest
-exists and that each plugin id is unique.
+local `lua5.4`. The script also asserts that each entry referenced by a manifest
+exists and that each plugin id is unique, then runs every widget against a stub
+Noctalia runtime: callbacks must not hit undefined handlers, `runInTerminal`
+must receive a string, and `loom-screentime` must read the tagged `loomctl`
+response.
 
 No live Noctalia instance is available in this repository's test environment,
 so the widgets are syntax- and manifest-checked but not exercised against the

@@ -51,8 +51,10 @@ end
 
 function onIpc(event)
   if event == "refresh" then
-    refresh()
+    update()
   elseif event == "click" then
     onClick()
+  elseif event == "right-click" then
+    onRightClick()
   end
 end

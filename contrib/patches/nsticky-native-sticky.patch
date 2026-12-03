@@ -1,7 +1,8 @@
-diff -ruN --exclude target /tmp/better-nsticky-source-backup-1795560693/src/business.rs /home/franc/Projects/better-nsticky/source/src/business.rs
+diff --git a/src/business.rs b/src/business.rs
+index 759b97f..6224d59 100644
 --- a/src/business.rs
 +++ b/src/business.rs
-@@ -413,6 +413,7 @@
+@@ -413,6 +413,7 @@ impl BusinessLogic {
          };
  
          let exists = |id: u64| windows.iter().any(|window| window.id == id);
@@ -9,7 +10,7 @@ diff -ruN --exclude target /tmp/better-nsticky-source-backup-1795560693/src/busi
          let mut sticky: HashMap<u64, StickyWindow> = HashMap::new();
          let mut staged: HashMap<u64, StagedWindow> = HashMap::new();
  
-@@ -436,13 +437,15 @@
+@@ -436,13 +437,15 @@ impl BusinessLogic {
              ),
          };
  
@@ -32,7 +33,7 @@ diff -ruN --exclude target /tmp/better-nsticky-source-backup-1795560693/src/busi
          let mut stored_staged: HashMap<u64, StoredStaged> = HashMap::new();
          stored_staged.extend(
              stored_entries
-@@ -1078,18 +1081,28 @@
+@@ -1078,6 +1081,12 @@ impl BusinessLogic {
          let floating = self.window_floating(window_id).await;
  
          // A window parked on the stage keeps what the stage knew about it.
@@ -45,16 +46,7 @@ diff -ruN --exclude target /tmp/better-nsticky-source-backup-1795560693/src/busi
          let (was_sticky, pin, staged_size, staged_position) = {
              let state = self.state.lock().await;
              match state.staged_windows.get(&window_id) {
-                 Some(staged) => (
--                    staged.was_sticky,
-+                    if native_sticky {
-+                        natively_sticky
-+                    } else {
-+                        staged.was_sticky
-+                    },
-                     staged.pin.clone(),
-                     staged.size,
-                     staged.position,
+@@ -1089,7 +1098,7 @@ impl BusinessLogic {
                  ),
                  None => match state.sticky_windows.get(&window_id) {
                      Some(sticky) => (true, sticky.pin.clone(), None, None),
@@ -63,7 +55,7 @@ diff -ruN --exclude target /tmp/better-nsticky-source-backup-1795560693/src/busi
                  },
              }
          };
-@@ -1102,6 +1115,9 @@
+@@ -1102,6 +1111,9 @@ impl BusinessLogic {
          state.staged_windows.remove(&window_id);
          state.sticky_windows.remove(&window_id);
          drop(state);
@@ -73,7 +65,7 @@ diff -ruN --exclude target /tmp/better-nsticky-source-backup-1795560693/src/busi
  
          // The stage may have lost its last window to this scratchpad.
          let stage_name = self.stage_workspace_name().await;
-@@ -1219,12 +1235,16 @@
+@@ -1219,12 +1231,16 @@ impl BusinessLogic {
          self.niri.move_window(record.id, destination).await?;
  
          if record.was_sticky {
@@ -96,7 +88,7 @@ diff -ruN --exclude target /tmp/better-nsticky-source-backup-1795560693/src/busi
          }
  
          if floating {
-@@ -1484,14 +1504,73 @@
+@@ -1484,14 +1500,73 @@ impl BusinessLogic {
          if !windows.iter().any(|window| window.id == window_id) {
              bail!("Window not found in Niri");
          }
@@ -170,7 +162,7 @@ diff -ruN --exclude target /tmp/better-nsticky-source-backup-1795560693/src/busi
          let mut state = self.state.lock().await;
          if state.staged_windows.contains_key(&window_id) {
              return Ok(false);
-@@ -1506,6 +1585,23 @@
+@@ -1506,6 +1581,23 @@ impl BusinessLogic {
      pub async fn remove_sticky_window(&self, window_id: u64) -> Result<bool> {
          self.ensure_window_exists(window_id).await?;
  
@@ -194,7 +186,7 @@ diff -ruN --exclude target /tmp/better-nsticky-source-backup-1795560693/src/busi
          let mut state = self.state.lock().await;
          if state.staged_windows.contains_key(&window_id) {
              bail!("Window is in stage, cannot remove from sticky");
-@@ -1515,6 +1611,9 @@
+@@ -1515,6 +1607,9 @@ impl BusinessLogic {
  
      /// Sticky windows that still exist.
      pub async fn list_sticky_windows(&self) -> Result<Vec<u64>> {
@@ -204,7 +196,7 @@ diff -ruN --exclude target /tmp/better-nsticky-source-backup-1795560693/src/busi
          let snapshot: Vec<u64> = {
              let state = self.state.lock().await;
              state.sticky_windows.keys().copied().collect()
-@@ -1535,6 +1634,34 @@
+@@ -1535,6 +1630,34 @@ impl BusinessLogic {
              bail!("Active window not found in Niri");
          }
  
@@ -239,7 +231,7 @@ diff -ruN --exclude target /tmp/better-nsticky-source-backup-1795560693/src/busi
          let is_staged = {
              let state = self.state.lock().await;
              state.staged_windows.contains_key(&window_id)
-@@ -1582,6 +1709,38 @@
+@@ -1582,6 +1705,38 @@ impl BusinessLogic {
      }
  
      async fn toggle_sticky_windows(&self, ids: &[u64]) -> Result<BatchOutcome> {
@@ -278,7 +270,7 @@ diff -ruN --exclude target /tmp/better-nsticky-source-backup-1795560693/src/busi
          let current_ws_id = self.active_workspace_id().await?;
          let windows = self.windows().await?;
          let layout = self.layout().await?;
-@@ -1639,6 +1798,12 @@
+@@ -1639,6 +1794,12 @@ impl BusinessLogic {
          self.ensure_window_exists(window_id).await?;
          let (size, position) = self.capture_geometry(window_id).await;
          let name = self.stage_workspace_name().await;
@@ -291,7 +283,7 @@ diff -ruN --exclude target /tmp/better-nsticky-source-backup-1795560693/src/busi
  
          let staged = {
              let mut state = self.state.lock().await;
-@@ -1649,7 +1814,11 @@
+@@ -1649,7 +1810,11 @@ impl BusinessLogic {
  
              let previous = state.sticky_windows.remove(&window_id);
              let staged = StagedWindow {
@@ -304,7 +296,7 @@ diff -ruN --exclude target /tmp/better-nsticky-source-backup-1795560693/src/busi
                  pin: previous.map(|sticky| sticky.pin).unwrap_or_default(),
                  size,
                  position,
-@@ -1664,7 +1833,8 @@
+@@ -1664,7 +1829,8 @@ impl BusinessLogic {
                  // Nothing was parked: undo the bookkeeping and report.
                  let mut state = self.state.lock().await;
                  state.staged_windows.remove(&window_id);
@@ -314,7 +306,7 @@ diff -ruN --exclude target /tmp/better-nsticky-source-backup-1795560693/src/busi
                      state.sticky_windows.insert(
                          window_id,
                          StickyWindow {
-@@ -1672,6 +1842,10 @@
+@@ -1672,6 +1838,10 @@ impl BusinessLogic {
                          },
                      );
                  }
@@ -325,7 +317,7 @@ diff -ruN --exclude target /tmp/better-nsticky-source-backup-1795560693/src/busi
                  return Err(e);
              }
          };
-@@ -1680,7 +1854,8 @@
+@@ -1680,7 +1850,8 @@ impl BusinessLogic {
              // Roll the bookkeeping back: the compositor refused the move.
              let mut state = self.state.lock().await;
              state.staged_windows.remove(&window_id);
@@ -335,7 +327,7 @@ diff -ruN --exclude target /tmp/better-nsticky-source-backup-1795560693/src/busi
                  state.sticky_windows.insert(
                      window_id,
                      StickyWindow {
-@@ -1688,6 +1863,10 @@
+@@ -1688,6 +1859,10 @@ impl BusinessLogic {
                      },
                  );
              }
@@ -346,7 +338,54 @@ diff -ruN --exclude target /tmp/better-nsticky-source-backup-1795560693/src/busi
              return Err(e);
          }
  
-@@ -1890,7 +2069,10 @@
+@@ -1765,7 +1940,13 @@ impl BusinessLogic {
+     /// Stage every sticky window.
+     pub async fn stage_all_windows(&self) -> Result<BatchOutcome> {
+         let window_ids = self.window_ids().await?;
+-        let sticky_ids: Vec<u64> = {
++        let native_sticky = self.uses_native_sticky().await;
++        let sticky_ids: Vec<u64> = if native_sticky {
++            let mut ids: Vec<u64> = self.native_sticky_ids().await?.into_iter().collect();
++            ids.retain(|id| window_ids.contains(id));
++            ids.sort_unstable();
++            ids
++        } else {
+             let state = self.state.lock().await;
+             state
+                 .sticky_windows
+@@ -1781,11 +1962,16 @@ impl BusinessLogic {
+ 
+         for id in sticky_ids {
+             let (size, position) = self.capture_geometry(id).await;
++            // The compositor owns the flag in native mode, so clear it before
++            // parking; the staged record remembers it for the way back.
++            if native_sticky {
++                self.niri.toggle_sticky(id).await?;
++            }
+             let staged = {
+                 let mut state = self.state.lock().await;
+                 let previous = state.sticky_windows.remove(&id);
+                 let staged = StagedWindow {
+-                    was_sticky: previous.is_some(),
++                    was_sticky: native_sticky || previous.is_some(),
+                     pin: previous.map(|sticky| sticky.pin).unwrap_or_default(),
+                     size,
+                     position,
+@@ -1814,7 +2000,12 @@ impl BusinessLogic {
+                 tracing::error!("Failed to move window {id} to the stage workspace: {e}");
+                 let mut state = self.state.lock().await;
+                 state.staged_windows.remove(&id);
+-                if staged.was_sticky {
++                if native_sticky {
++                    drop(state);
++                    if let Err(e) = self.niri.toggle_sticky(id).await {
++                        tracing::warn!("Failed to restore native sticky on {id}: {e:#}");
++                    }
++                } else if staged.was_sticky {
+                     state.sticky_windows.insert(
+                         id,
+                         StickyWindow {
+@@ -1890,7 +2081,10 @@ impl BusinessLogic {
              return Err(e);
          }
  
@@ -358,7 +397,7 @@ diff -ruN --exclude target /tmp/better-nsticky-source-backup-1795560693/src/busi
              let mut state = self.state.lock().await;
              if staged.was_sticky {
                  state.sticky_windows.insert(
-@@ -1956,7 +2138,12 @@
+@@ -1956,7 +2150,12 @@ impl BusinessLogic {
              succeeded: restored.iter().map(|(id, _)| *id).collect(),
              failed,
          };
@@ -372,7 +411,7 @@ diff -ruN --exclude target /tmp/better-nsticky-source-backup-1795560693/src/busi
              let mut state = self.state.lock().await;
              for (id, staged) in restored {
                  if staged.was_sticky {
-@@ -6196,4 +6383,74 @@
+@@ -6196,4 +6395,105 @@ app-id = "foot"
              other => panic!("expected an error, got {other:?}"),
          }
      }
@@ -420,6 +459,37 @@ diff -ruN --exclude target /tmp/better-nsticky-source-backup-1795560693/src/busi
 +    }
 +
 +    #[tokio::test]
++    async fn native_sticky_survives_staging_then_a_scratchpad_park() {
++        let niri = with_layout();
++        niri.set_native_sticky(&[1]);
++        let business = business(&niri);
++
++        business.stage_window(1).await.unwrap();
++        let record = business.park_window(1).await.unwrap();
++
++        assert!(
++            record.was_sticky,
++            "parking a previously sticky staged window must remember the flag"
++        );
++    }
++
++    #[tokio::test]
++    async fn native_stage_all_stages_native_sticky_windows() {
++        let niri = with_layout();
++        niri.set_native_sticky(&[1]);
++        let business = business(&niri);
++
++        let outcome = business.stage_all_windows().await.unwrap();
++
++        assert_eq!(outcome.succeeded, vec![1]);
++        assert!(business.is_window_staged(1).await);
++        assert!(
++            business.list_sticky_windows().await.unwrap().is_empty(),
++            "staging clears the native sticky flag"
++        );
++    }
++
++    #[tokio::test]
 +    async fn native_reconcile_ignores_stored_sticky_state() {
 +        let niri =
 +            Arc::new(FakeNiri::with_windows(&[(1, "foot", "terminal")]).with_native_sticky(&[]));
@@ -447,10 +517,11 @@ diff -ruN --exclude target /tmp/better-nsticky-source-backup-1795560693/src/busi
 +        );
 +    }
  }
-diff -ruN --exclude target /tmp/better-nsticky-source-backup-1795560693/src/niri/client.rs /home/franc/Projects/better-nsticky/source/src/niri/client.rs
+diff --git a/src/niri/client.rs b/src/niri/client.rs
+index 71a725b..4e91d32 100644
 --- a/src/niri/client.rs
 +++ b/src/niri/client.rs
-@@ -163,6 +163,47 @@
+@@ -163,6 +163,47 @@ impl NiriClient {
  }
  
  impl Niri for NiriClient {
@@ -498,10 +569,11 @@ diff -ruN --exclude target /tmp/better-nsticky-source-backup-1795560693/src/niri
      fn windows(&self) -> NiriFuture<'_, Vec<WindowInfo>> {
          Box::pin(async move { parse_windows(&self.request(&json!("Windows")).await?) })
      }
-diff -ruN --exclude target /tmp/better-nsticky-source-backup-1795560693/src/niri/fake.rs /home/franc/Projects/better-nsticky/source/src/niri/fake.rs
+diff --git a/src/niri/fake.rs b/src/niri/fake.rs
+index 24b3a7d..e674249 100644
 --- a/src/niri/fake.rs
 +++ b/src/niri/fake.rs
-@@ -16,6 +16,9 @@
+@@ -16,6 +16,9 @@ use super::{Niri, NiriFuture, Size, WindowInfo, WorkspaceInfo};
  /// A trait call, so a test can pick which one to refuse.
  #[derive(Debug, Clone, Copy, PartialEq, Eq)]
  pub enum Call {
@@ -511,7 +583,7 @@ diff -ruN --exclude target /tmp/better-nsticky-source-backup-1795560693/src/niri
      Windows,
      Workspaces,
      ActiveWindow,
-@@ -35,6 +38,9 @@
+@@ -35,6 +38,9 @@ pub enum Call {
  impl Call {
      fn name(self) -> &'static str {
          match self {
@@ -521,7 +593,7 @@ diff -ruN --exclude target /tmp/better-nsticky-source-backup-1795560693/src/niri
              Self::Windows => "windows",
              Self::Workspaces => "workspaces",
              Self::ActiveWindow => "active_window",
-@@ -79,6 +85,10 @@
+@@ -79,6 +85,10 @@ pub struct FakeNiri {
      max_in_flight: Mutex<usize>,
      /// Workspace name/unname calls, in order, for assertions.
      named_actions: Mutex<Vec<String>>,
@@ -532,7 +604,7 @@ diff -ruN --exclude target /tmp/better-nsticky-source-backup-1795560693/src/niri
      /// Spawns, focuses and window styling, in order.
      window_actions: Mutex<Vec<String>>,
  }
-@@ -111,6 +121,18 @@
+@@ -111,6 +121,18 @@ impl FakeNiri {
          fake
      }
  
@@ -551,7 +623,7 @@ diff -ruN --exclude target /tmp/better-nsticky-source-backup-1795560693/src/niri
      /// Record the floating state an action leaves the window in, so later
      /// queries see what a real compositor reports.
      fn set_window_state(&self, window_id: u64, floating: bool) {
-@@ -390,6 +412,47 @@
+@@ -390,6 +412,47 @@ impl FakeNiri {
  }
  
  impl Niri for FakeNiri {
@@ -599,10 +671,11 @@ diff -ruN --exclude target /tmp/better-nsticky-source-backup-1795560693/src/niri
      fn windows(&self) -> NiriFuture<'_, Vec<WindowInfo>> {
          Box::pin(async move {
              self.enter().await;
-diff -ruN --exclude target /tmp/better-nsticky-source-backup-1795560693/src/niri/mod.rs /home/franc/Projects/better-nsticky/source/src/niri/mod.rs
+diff --git a/src/niri/mod.rs b/src/niri/mod.rs
+index 92e23a7..e44b099 100644
 --- a/src/niri/mod.rs
 +++ b/src/niri/mod.rs
-@@ -91,6 +91,14 @@
+@@ -91,6 +91,14 @@ pub enum Size {
  /// Kept deliberately small: everything else (matching, bookkeeping, ordering)
  /// lives in [`crate::business`] and is tested against `fake::FakeNiri`.
  pub trait Niri: Send + Sync {

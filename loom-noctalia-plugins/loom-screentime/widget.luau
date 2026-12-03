@@ -20,8 +20,13 @@ local function refresh()
       barWidget.setText("time!")
       return
     end
-    local value = noctalia.json.decode(result.stdout)
-    barWidget.setText(format_total(value and value.total_seconds))
+    -- loomctl prints the whole tagged response: {kind = "value", value = {...}}.
+    local response = noctalia.json.decode(result.stdout)
+    local payload = nil
+    if type(response) == "table" and response.kind == "value" then
+      payload = response.value
+    end
+    barWidget.setText(format_total(payload and payload.total_seconds))
   end)
 end
 
@@ -34,7 +39,7 @@ end
 
 function onClick()
   if noctalia.commandExists("loomctl") then
-    noctalia.runInTerminal({ "loomctl", "call", "screentime", "top" })
+    noctalia.runInTerminal("loomctl call screentime top")
   else
     noctalia.notifyError("Loom Screen Time", "loomctl is not installed")
   end

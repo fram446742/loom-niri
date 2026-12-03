@@ -41,6 +41,17 @@ impl Windows {
         self.compositor.is_available()
     }
 
+    /// Whether the compositor reports the native sticky capability.
+    ///
+    /// A stock niri (or a reduced build) does not know
+    /// `ToggleWindowSticky`, so the sticky verbs must not be advertised.
+    pub fn supports_sticky(&self) -> bool {
+        self.compositor
+            .capabilities()
+            .map(|capabilities| capabilities.sticky)
+            .unwrap_or(false)
+    }
+
     fn windows(&self) -> Result<Vec<Window>, String> {
         match self.compositor.send(Request::Windows)? {
             Response::Windows(windows) => Ok(windows),
@@ -510,11 +521,25 @@ impl Context for Windows {
             actions
                 .iter_mut()
                 .for_each(|action| action.available = false);
+        } else if !self.supports_sticky() {
+            for action in &mut actions {
+                if matches!(
+                    action.name.as_str(),
+                    "toggle-sticky" | "set-sticky" | "list-sticky"
+                ) {
+                    action.available = false;
+                }
+            }
         }
         actions
     }
 
     fn call(&self, action: &str, params: &Value) -> Result<Value, String> {
+        if matches!(action, "toggle-sticky" | "set-sticky" | "list-sticky")
+            && !self.supports_sticky()
+        {
+            return Err("compositor does not support native sticky windows".to_owned());
+        }
         match action {
             "find" => {
                 let matched = self.matches_sorted(params)?;
@@ -1051,6 +1076,10 @@ mod tests {
         server.join().unwrap();
     }
 
+    fn sticky_capabilities() -> serde_json::Value {
+        json!({ "Ok": { "Capabilities": { "sticky": true } } })
+    }
+
     fn sticky_window_json(id: u64, app_id: &str, focused: bool, sticky: bool) -> serde_json::Value {
         let mut window = window_json(id, app_id, focused);
         window["is_sticky"] = json!(sticky);
@@ -1064,6 +1093,7 @@ mod tests {
         let server = fake_sequence(
             &socket,
             vec![
+                sticky_capabilities(),
                 json!({ "Ok": { "Windows": [sticky_window_json(10, "firefox", true, false)] } }),
                 json!({ "Ok": "Handled" }),
             ],
@@ -1075,9 +1105,10 @@ mod tests {
         assert_eq!(value["sticky"], true);
 
         let requests = server.join().unwrap();
-        assert!(matches!(requests[0], Request::Windows));
+        assert!(matches!(requests[0], Request::Capabilities));
+        assert!(matches!(requests[1], Request::Windows));
         assert!(matches!(
-            requests[1],
+            requests[2],
             Request::Action(Action::ToggleWindowSticky { id: Some(10) })
         ));
     }
@@ -1088,7 +1119,10 @@ mod tests {
         let socket = dir.join("niri.sock");
         let server = fake_sequence(
             &socket,
-            vec![json!({ "Ok": { "Windows": [sticky_window_json(10, "firefox", true, true)] } })],
+            vec![
+                sticky_capabilities(),
+                json!({ "Ok": { "Windows": [sticky_window_json(10, "firefox", true, true)] } }),
+            ],
         );
         let windows = Windows::new(Compositor::at(&socket));
         let value = windows
@@ -1098,8 +1132,8 @@ mod tests {
         assert_eq!(value["sticky"], true);
 
         let requests = server.join().unwrap();
-        assert_eq!(requests.len(), 1);
-        assert!(matches!(requests[0], Request::Windows));
+        assert_eq!(requests.len(), 2);
+        assert!(matches!(requests[1], Request::Windows));
     }
 
     #[test]
@@ -1109,6 +1143,7 @@ mod tests {
         let server = fake_sequence(
             &socket,
             vec![
+                sticky_capabilities(),
                 json!({ "Ok": { "Windows": [sticky_window_json(10, "firefox", false, false)] } }),
                 json!({ "Ok": "Handled" }),
             ],
@@ -1122,7 +1157,7 @@ mod tests {
 
         let requests = server.join().unwrap();
         assert!(matches!(
-            requests[1],
+            requests[2],
             Request::Action(Action::ToggleWindowSticky { id: Some(10) })
         ));
     }
@@ -1169,17 +1204,36 @@ mod tests {
         let socket = dir.join("niri.sock");
         let server = fake_sequence(
             &socket,
-            vec![json!({ "Ok": { "Windows": [
-                sticky_window_json(12, "a", false, true),
-                sticky_window_json(10, "b", true, true),
-                sticky_window_json(11, "c", false, false),
-            ] } })],
+            vec![
+                sticky_capabilities(),
+                json!({ "Ok": { "Windows": [
+                    sticky_window_json(12, "a", false, true),
+                    sticky_window_json(10, "b", true, true),
+                    sticky_window_json(11, "c", false, false),
+                ] } }),
+            ],
         );
         let windows = Windows::new(Compositor::at(&socket));
         let value = windows.call("list-sticky", &Value::Null).unwrap();
         assert_eq!(value["count"], 2);
         assert_eq!(value["windows"][0]["id"], 10);
         assert_eq!(value["windows"][1]["id"], 12);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn sticky_verbs_require_the_native_capability() {
+        let dir = temp_dir("sticky-capability");
+        let socket = dir.join("niri.sock");
+        let server = fake_sequence(
+            &socket,
+            vec![json!({ "Ok": { "Capabilities": { "sticky": false } } })],
+        );
+        let windows = Windows::new(Compositor::at(&socket));
+        let err = windows
+            .call("set-sticky", &json!({ "window": 10, "sticky": true }))
+            .unwrap_err();
+        assert!(err.contains("native sticky"), "{err}");
         server.join().unwrap();
     }
 }

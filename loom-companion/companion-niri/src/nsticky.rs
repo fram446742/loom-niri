@@ -102,6 +102,12 @@ impl Context for Nsticky {
             actions
                 .iter_mut()
                 .for_each(|action| action.available = false);
+        } else if !self.windows.supports_sticky() {
+            for action in &mut actions {
+                if action.name.starts_with("sticky.") {
+                    action.available = false;
+                }
+            }
         }
         actions
     }
@@ -327,6 +333,7 @@ mod tests {
         let server = fake_sequence(
             &socket,
             vec![
+                json!({ "Ok": { "Capabilities": { "sticky": true } } }),
                 json!({ "Ok": { "Windows": [window] } }),
                 json!({ "Ok": "Handled" }),
             ],
@@ -341,9 +348,9 @@ mod tests {
         assert_eq!(result["sticky"], true);
 
         let requests = server.join().unwrap();
-        assert!(matches!(requests[0], Request::Windows));
+        assert!(matches!(requests[1], Request::Windows));
         assert!(matches!(
-            requests[1],
+            requests[2],
             Request::Action(Action::ToggleWindowSticky { id: Some(10) })
         ));
     }

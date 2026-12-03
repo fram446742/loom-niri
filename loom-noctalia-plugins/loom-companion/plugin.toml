@@ -3,6 +3,7 @@ name = "Loom Companion"
 version = "1.0.0"
 plugin_api = 24
 author = "Loom"
+license = "GPL-3.0-or-later"
 description = "Daemon status and quick access to the companion action registry."
 
 [[widget]]

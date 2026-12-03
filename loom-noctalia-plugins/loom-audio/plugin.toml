@@ -3,6 +3,7 @@ name = "Loom Audio"
 version = "1.0.0"
 plugin_api = 24
 author = "Loom"
+license = "GPL-3.0-or-later"
 description = "Show and switch the default output sink through loom-audio."
 
 [[widget]]

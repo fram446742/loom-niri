@@ -258,18 +258,25 @@ pub trait LayoutElement {
     /// Requests the element to change its size.
     ///
     /// The size request is stored and will be continuously sent to the element on any further
-    /// state changes.
+    /// state changes. When `animate` is set, the resulting configure is animated with that
+    /// animation; otherwise the default window-resize animation is used.
     fn request_size(
         &mut self,
         size: Size<i32, Logical>,
         mode: SizingMode,
-        animate: bool,
+        animate: Option<niri_config::Animation>,
         transaction: Option<Transaction>,
     );
 
+    /// Takes the animation to use for the next animated configure, if one was requested.
+    fn take_animate_config(&mut self) -> Option<niri_config::Animation> {
+        None
+    }
+
     /// Requests the element to change size once, clearing the request afterwards.
     fn request_size_once(&mut self, size: Size<i32, Logical>, animate: bool) {
-        self.request_size(size, SizingMode::Normal, animate, None);
+        let anim = animate.then(|| niri_config::animations::WindowResizeAnim::default().anim);
+        self.request_size(size, SizingMode::Normal, anim, None);
     }
 
     fn min_size(&self) -> Size<i32, Logical>;

@@ -92,6 +92,9 @@ pub struct ScrollingSpace<W: LayoutElement> {
     /// the layer-shell top layer (which renders on top of popups).
     parent_area: Rectangle<f64, Logical>,
 
+    /// Struts applied to the working area. Zero in the overview.
+    struts: Struts,
+
     /// Scale of the output the space is on (and rounds its sizes to).
     scale: f64,
 
@@ -438,6 +441,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
             view_size,
             working_area,
             parent_area,
+            struts: options.layout.struts,
             scale,
             clock,
             options,
@@ -450,33 +454,58 @@ impl<W: LayoutElement> ScrollingSpace<W> {
         parent_area: Rectangle<f64, Logical>,
         scale: f64,
         options: Rc<Options>,
+        struts: Struts,
+        resize_anim: Option<niri_config::Animation>,
+        view_offset_delta: f64,
     ) {
         let axis = AxisMap::new(options.layout.main_axis);
         // Transpose the incoming physical geometry into scrolling space, where X is the main axis.
         // compute_working_area() works on physical geometry (struts apply to physical edges), so
         // it runs before the transposition.
-        let working_area = axis.rect_in(compute_working_area(
-            parent_area,
-            scale,
-            options.layout.struts,
-        ));
+        let working_area = axis.rect_in(compute_working_area(parent_area, scale, struts));
         let view_size = axis.size_in(view_size);
         let parent_area = axis.rect_in(parent_area);
 
+        // The view offset is absolute in workspace coordinates. When the workspace origin moves
+        // (the overview rebase), shift it by the same amount so this frame stays screen-identical
+        // and only the working-area size delta animates.
+        if view_offset_delta != 0. {
+            self.view_offset.offset(view_offset_delta);
+        }
+
         for (column, data) in zip(&mut self.columns, &mut self.data) {
-            column.update_config(view_size, working_area, parent_area, scale, options.clone());
+            column.update_config(
+                view_size,
+                working_area,
+                parent_area,
+                scale,
+                options.clone(),
+                resize_anim,
+            );
             data.update(column);
         }
 
         self.view_size = view_size;
         self.working_area = working_area;
         self.parent_area = parent_area;
+        self.struts = struts;
         self.scale = scale;
         self.options = options;
 
-        // Apply always-center and such right away.
+        // Apply always-center and such right away. On an origin shift, any remaining delta
+        // (from the working-area size change) animates together with the window resize.
         if !self.columns.is_empty() && !self.view_offset.is_gesture() {
-            self.animate_view_offset_to_column(None, self.active_column_idx, None);
+            let config = if view_offset_delta != 0. {
+                resize_anim.unwrap_or(self.options.animations.horizontal_view_movement.0)
+            } else {
+                self.options.animations.horizontal_view_movement.0
+            };
+            self.animate_view_offset_to_column_with_config(
+                None,
+                self.active_column_idx,
+                None,
+                config,
+            );
         }
     }
 
@@ -1439,6 +1468,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
             self.parent_area,
             self.scale,
             self.options.clone(),
+            None,
         );
         self.data.insert(idx, ColumnData::new(&column));
         self.columns.insert(idx, column);
@@ -2903,7 +2933,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
                     }
                     tile.request_tile_size(
                         Size::from((cur_w.max(1.), resolved_h.max(1.))),
-                        false,
+                        None,
                         None,
                     );
                 }
@@ -2936,7 +2966,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
                 }
                 tile.request_tile_size(
                     Size::from((resolved_w.max(1.), resolved_h.max(1.))),
-                    false,
+                    None,
                     None,
                 );
                 (width, false)
@@ -5490,6 +5520,12 @@ impl<W: LayoutElement> ScrollingSpace<W> {
         self.axis().rect_out(self.parent_area)
     }
 
+    /// Physical working area, after struts, transposed back from scrolling space.
+    #[cfg(test)]
+    pub fn working_area(&self) -> Rectangle<f64, Logical> {
+        self.axis().rect_out(self.working_area)
+    }
+
     #[cfg(test)]
     pub fn clock(&self) -> &Clock {
         &self.clock
@@ -5529,7 +5565,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
         assert_eq!(self.columns.len(), self.data.len());
         assert_eq!(
             self.working_area,
-            compute_working_area(self.parent_area, self.scale, self.options.layout.struts)
+            compute_working_area(self.parent_area, self.scale, self.struts)
         );
 
         if !self.columns.is_empty() {
@@ -5827,13 +5863,16 @@ impl<W: LayoutElement> Column<W> {
         parent_area: Rectangle<f64, Logical>,
         scale: f64,
         options: Rc<Options>,
+        resize_anim: Option<niri_config::Animation>,
     ) {
         let mut update_sizes = false;
+        let mut area_changed = false;
 
         if self.view_size != view_size
             || self.working_area != working_area
             || self.parent_area != parent_area
         {
+            area_changed = true;
             update_sizes = true;
         }
 
@@ -5876,7 +5915,8 @@ impl<W: LayoutElement> Column<W> {
         self.options = options;
 
         if update_sizes {
-            self.update_tile_sizes(false);
+            let anim = if area_changed { resize_anim } else { None };
+            self.update_tile_sizes_with_anim(anim, Transaction::new());
         }
     }
 
@@ -6373,10 +6413,20 @@ impl<W: LayoutElement> Column<W> {
     }
 
     fn update_tile_sizes(&mut self, animate: bool) {
-        self.update_tile_sizes_with_transaction(animate, Transaction::new());
+        let anim = animate.then(|| self.options.animations.window_resize.anim);
+        self.update_tile_sizes_with_anim(anim, Transaction::new());
     }
 
     fn update_tile_sizes_with_transaction(&mut self, animate: bool, transaction: Transaction) {
+        let anim = animate.then(|| self.options.animations.window_resize.anim);
+        self.update_tile_sizes_with_anim(anim, transaction);
+    }
+
+    fn update_tile_sizes_with_anim(
+        &mut self,
+        anim: Option<niri_config::Animation>,
+        transaction: Transaction,
+    ) {
         let axis = self.axis();
         let sizing_mode = self.pending_sizing_mode();
         if matches!(sizing_mode, SizingMode::Fullscreen | SizingMode::Maximized) {
@@ -6394,13 +6444,9 @@ impl<W: LayoutElement> Column<W> {
                 };
 
                 if matches!(sizing_mode, SizingMode::Fullscreen) {
-                    tile.request_fullscreen(animate, transaction);
+                    tile.request_fullscreen(anim, transaction);
                 } else {
-                    tile.request_maximized(
-                        axis.size_out(self.parent_area.size),
-                        animate,
-                        transaction,
-                    );
+                    tile.request_maximized(axis.size_out(self.parent_area.size), anim, transaction);
                 }
             }
             return;
@@ -6707,7 +6753,7 @@ impl<W: LayoutElement> Column<W> {
                 Some(transaction.clone())
             };
 
-            tile.request_tile_size(size, animate, transaction);
+            tile.request_tile_size(size, anim, transaction);
         }
     }
 

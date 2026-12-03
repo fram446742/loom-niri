@@ -68,6 +68,10 @@ animations {
         spring damping-ratio=1.0 stiffness=800 epsilon=0.0001
     }
 
+    overview-window-resize {
+        spring damping-ratio=1.0 stiffness=800 epsilon=0.0001
+    }
+
     magnifier {
         spring damping-ratio=1.0 stiffness=800 epsilon=0.0001
     }
@@ -472,6 +476,24 @@ The open/close zoom animation of the [Overview](./Overview.md).
 ```kdl
 animations {
     overview-open-close {
+        spring damping-ratio=1.0 stiffness=800 epsilon=0.0001
+    }
+}
+```
+
+#### `overview-window-resize`
+
+<sup>Since: next release</sup>
+
+The window resize animation used when entering and leaving the [Overview](./Overview.md), and
+when a working-area change resizes windows (a bar or dock appearing, hiding or changing its
+exclusive zone, or a layout strut change).
+
+Defaults to the [`overview-open-close`](#overview-open-close) animation when unset.
+
+```kdl
+animations {
+    overview-window-resize {
         spring damping-ratio=1.0 stiffness=800 epsilon=0.0001
     }
 }

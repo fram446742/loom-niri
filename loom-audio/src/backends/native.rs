@@ -178,6 +178,7 @@ impl RawSnapshot {
 
     fn default_sink(&self) -> Option<String> {
         self.metadata_name("default.audio.sink")
+            .or_else(|| self.metadata_name("default.configured.audio.sink"))
     }
 
     fn default_source(&self) -> Option<String> {

@@ -4,10 +4,10 @@ use std::time::Duration;
 
 use loom_audio::backends::{self, BackendConfig, BackendKind, Selection};
 use loom_audio::{
-    ChangeGate, DeviceKind, DeviceSnapshot, FocusContext, HotplugWatcher, Rule, Store,
-    apply_once_with_context, config_path, execute, execute_profile, execute_restore,
-    explain_stream, parse_mute, parse_volume, plan_profile, plan_profile_restore, plan_restore,
-    plan_signature, plan_with_context, set_mute, set_volume,
+    ChangeGate, DeviceKind, DeviceSnapshot, FocusContext, HotplugWatcher, Rule, Store, config_path,
+    execute, execute_profile, execute_restore, explain_stream, parse_mute, parse_volume,
+    plan_apply_with_context, plan_profile, plan_profile_restore, plan_restore, plan_signature,
+    plan_with_context, set_mute, set_volume,
 };
 use serde_json::json;
 
@@ -117,13 +117,9 @@ fn parse_options() -> Result<Options, String> {
                     .map_err(|_| "--priority needs a number".to_owned())?;
             }
             "--volume" => {
-                let volume: f32 = value("--volume")?
-                    .parse()
-                    .map_err(|_| "--volume needs a number (1.0 == 100%)".to_owned())?;
-                if volume < 0.0 {
-                    return Err("--volume must not be negative".to_owned());
-                }
-                options.volume = Some(volume);
+                let raw = value("--volume")?;
+                options.volume =
+                    Some(parse_volume(&raw).map_err(|err| format!("--volume: {err}"))?);
             }
             "--mute" => options.mute = Some(parse_mute(&value("--mute")?)?),
             "--interval-ms" => {
@@ -337,6 +333,9 @@ fn run() -> Result<(), String> {
                     .args
                     .get(2)
                     .ok_or_else(|| "rules add needs an app pattern".to_owned())?;
+                if app.trim().is_empty() {
+                    return Err("rules add needs a non-empty app pattern".to_owned());
+                }
                 let sink = options
                     .args
                     .get(3)
@@ -349,10 +348,12 @@ fn run() -> Result<(), String> {
                     mute: options.mute,
                     ..Rule::default()
                 };
-                store.rules.push(rule.clone());
-                store
-                    .save(&options.config)
-                    .map_err(|err| format!("cannot save state: {err}"))?;
+                if !options.dry_run {
+                    store.rules.push(rule.clone());
+                    store
+                        .save(&options.config)
+                        .map_err(|err| format!("cannot save state: {err}"))?;
+                }
                 println!("{}", serde_json::to_string_pretty(&rule).unwrap());
             }
             Some("remove") => {
@@ -362,13 +363,17 @@ fn run() -> Result<(), String> {
                     .ok_or_else(|| "rules remove needs an index".to_owned())?
                     .parse()
                     .map_err(|_| "rules remove needs an index".to_owned())?;
-                if index >= store.rules.len() {
-                    return Err(format!("rule {index} does not exist"));
+                let removed = store
+                    .rules
+                    .get(index)
+                    .cloned()
+                    .ok_or_else(|| format!("rule {index} does not exist"))?;
+                if !options.dry_run {
+                    store.rules.remove(index);
+                    store
+                        .save(&options.config)
+                        .map_err(|err| format!("cannot save state: {err}"))?;
                 }
-                let removed = store.rules.remove(index);
-                store
-                    .save(&options.config)
-                    .map_err(|err| format!("cannot save state: {err}"))?;
                 println!("{}", serde_json::to_string_pretty(&removed).unwrap());
             }
             Some(other) => return Err(format!("unknown rules command `{other}`")),
@@ -378,14 +383,29 @@ fn run() -> Result<(), String> {
                 .args
                 .get(1)
                 .ok_or_else(|| "default needs a sink or `none`".to_owned())?;
-            store.default_sink = if sink == "none" {
-                None
+            if sink == "none" {
+                store.default_sink = None;
+                if !options.dry_run {
+                    store
+                        .save(&options.config)
+                        .map_err(|err| format!("cannot save state: {err}"))?;
+                }
             } else {
-                Some(sink.clone())
-            };
-            store
-                .save(&options.config)
-                .map_err(|err| format!("cannot save state: {err}"))?;
+                let selection = select(&options)?;
+                let sinks = selection.backend.sinks()?;
+                let resolved = loom_audio::resolve_sink(&sinks, sink)
+                    .ok_or_else(|| format!("sink `{sink}` does not resolve"))?;
+                let name = resolved.name.clone();
+                if !options.dry_run {
+                    selection.backend.set_default_sink(&name)?;
+                    store.default_sink = Some(name);
+                    store
+                        .save(&options.config)
+                        .map_err(|err| format!("cannot save state: {err}"))?;
+                } else {
+                    store.default_sink = Some(name);
+                }
+            }
             println!("{}", json!({ "default_sink": store.default_sink }));
         }
         "default-source" => {
@@ -455,9 +475,9 @@ fn run() -> Result<(), String> {
                         current_sink.as_deref(),
                         current_source.as_deref(),
                     )?;
-                    let executed =
-                        execute_profile(selection.backend.as_ref(), &plan, options.dry_run)?;
                     if !options.dry_run {
+                        // Record what to restore before any level/default is
+                        // written, so a partial failure stays reversible.
                         if let Some(remember) = plan.remember.clone() {
                             store.profile_restore = Some(remember);
                         }
@@ -466,6 +486,8 @@ fn run() -> Result<(), String> {
                             .save(&options.config)
                             .map_err(|err| format!("cannot save state: {err}"))?;
                     }
+                    let executed =
+                        execute_profile(selection.backend.as_ref(), &plan, options.dry_run)?;
                     println!(
                         "{}",
                         serde_json::to_string_pretty(&json!({
@@ -564,19 +586,17 @@ fn run() -> Result<(), String> {
         "apply" => {
             let selection = select(&options)?;
             let focus = focus_context(&options);
-            let (plan, executed) = apply_once_with_context(
-                selection.backend.as_ref(),
-                &store,
-                focus.as_ref(),
-                options.dry_run,
-            )?;
+            let plan = plan_apply_with_context(selection.backend.as_ref(), &store, focus.as_ref())?;
             let remembered = plan.remember.len();
             if !options.dry_run && remembered > 0 {
+                // Persist rollback state before touching streams so a partial
+                // failure can still be undone by `restore`.
                 store.remember(plan.remember.clone());
                 store
                     .save(&options.config)
                     .map_err(|err| format!("cannot save state: {err}"))?;
             }
+            let executed = execute(selection.backend.as_ref(), &plan, options.dry_run)?;
             println!(
                 "{}",
                 serde_json::to_string_pretty(&json!({
@@ -659,25 +679,50 @@ fn run() -> Result<(), String> {
                                 if !has_work {
                                     gate.reset();
                                 } else if gate.allow(plan_signature(&plan)) {
-                                    match execute(
-                                        selection.backend.as_ref(),
-                                        &plan,
-                                        options.dry_run,
-                                    ) {
-                                        Ok(executed) => {
-                                            if !options.dry_run && !plan.remember.is_empty() {
-                                                store.remember(plan.remember);
-                                                if let Err(err) = store.save(&options.config) {
-                                                    eprintln!(
-                                                        "loom-audio: cannot save state: {err}"
-                                                    );
+                                    let mut ready = true;
+                                    if !options.dry_run && !plan.remember.is_empty() {
+                                        // Reload before writing so rules edited
+                                        // while watch runs are kept; merge
+                                        // only this pass's rollback entries.
+                                        match Store::load(&options.config) {
+                                            Ok(mut latest) => {
+                                                latest.remember(plan.remember.clone());
+                                                match latest.save(&options.config) {
+                                                    Ok(()) => store = latest,
+                                                    Err(err) => {
+                                                        eprintln!(
+                                                            "loom-audio: cannot save state: {err}"
+                                                        );
+                                                        ready = false;
+                                                    }
                                                 }
                                             }
-                                            for line in executed {
-                                                println!("{line}");
+                                            Err(err) => {
+                                                eprintln!("loom-audio: cannot reload state: {err}");
+                                                ready = false;
                                             }
                                         }
-                                        Err(err) => eprintln!("loom-audio: {err}"),
+                                    }
+                                    if ready {
+                                        match execute(
+                                            selection.backend.as_ref(),
+                                            &plan,
+                                            options.dry_run,
+                                        ) {
+                                            Ok(executed) => {
+                                                for line in executed {
+                                                    println!("{line}");
+                                                }
+                                            }
+                                            Err(err) => {
+                                                eprintln!("loom-audio: {err}");
+                                                // Do not latch a failing plan:
+                                                // the next tick should retry.
+                                                gate.reset();
+                                            }
+                                        }
+                                    } else {
+                                        gate.reset();
                                     }
                                 }
                                 for line in &plan.unresolved {

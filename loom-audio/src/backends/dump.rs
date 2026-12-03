@@ -16,7 +16,6 @@ pub struct DumpPort {
     pub id: u32,
     pub node_id: u32,
     pub direction: String,
-    pub name: String,
     pub channel: String,
 }
 
@@ -36,15 +35,9 @@ pub struct Dump {
     pub streams: Vec<Stream>,
     pub ports: Vec<DumpPort>,
     pub links: Vec<DumpLink>,
-    /// Name of the `link` factory, normally `link-factory`.
-    pub link_factory: Option<String>,
 }
 
 impl Dump {
-    pub fn sink_by_name(&self, name: &str) -> Option<&Sink> {
-        self.sinks.iter().find(|sink| sink.name == name)
-    }
-
     pub fn links(&self) -> Vec<LinkInfo> {
         self.links
             .iter()
@@ -152,9 +145,6 @@ pub fn parse_dump(json: &str) -> Result<Dump, String> {
                     direction: string_prop(props, "port.direction")
                         .unwrap_or_default()
                         .to_owned(),
-                    name: string_prop(props, "port.name")
-                        .unwrap_or_default()
-                        .to_owned(),
                     channel: string_prop(props, "audio.channel")
                         .unwrap_or_default()
                         .to_owned(),
@@ -174,13 +164,6 @@ pub fn parse_dump(json: &str) -> Result<Dump, String> {
                     input_node,
                     input_port: number_field(info, "input-port-id").unwrap_or_default(),
                 });
-            }
-            "PipeWire:Interface:Factory" => {
-                if let Some(props) = props
-                    && string_prop(props, "factory.type.name") == Some("PipeWire:Interface:Link")
-                {
-                    dump.link_factory = string_prop(props, "factory.name").map(str::to_owned);
-                }
             }
             _ => {}
         }
@@ -302,7 +285,6 @@ mod tests {
             .unwrap();
         assert_eq!(cat.sink_id, Some(52));
         assert_eq!(cat.mute, Some(true));
-        assert_eq!(dump.link_factory.as_deref(), Some("link-factory"));
         assert_eq!(dump.ports.len(), 10);
         assert_eq!(dump.links.len(), 4);
     }

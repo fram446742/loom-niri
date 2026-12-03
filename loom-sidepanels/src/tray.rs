@@ -70,15 +70,13 @@ fn store() -> &'static Arc<Store> {
 
 /// Current items. Starts the D-Bus thread on first use.
 pub fn snapshot() -> Vec<Item> {
-    start();
+    let first_call = start();
     let store = store();
-    // The first caller waits for the initial watcher query instead of
-    // rendering an empty tray for one tick.
-    if let Ok(ready) = store.ready.lock() {
-        let _ = store
-            .ready_changed
-            .wait_timeout_while(ready, Duration::from_secs(2), |ready| !*ready);
-    }
+    // Only the first caller waits for the initial watcher query; every later
+    // refresh returns immediately. Blocking every tick would freeze the panel
+    // while the session bus is unavailable (the reader thread retries forever
+    // and `ready` may never be set by a successful query).
+    wait_for_ready(store, first_call);
     store
         .items
         .lock()
@@ -86,21 +84,49 @@ pub fn snapshot() -> Vec<Item> {
         .unwrap_or_default()
 }
 
-fn start() {
-    let store = store();
-    if store.started.swap(true, Ordering::SeqCst) {
+fn wait_for_ready(store: &Store, first_call: bool) {
+    if !first_call {
         return;
     }
-    let store = Arc::clone(store);
-    thread::Builder::new()
+    if let Ok(ready) = store.ready.lock() {
+        let _ = store
+            .ready_changed
+            .wait_timeout_while(ready, Duration::from_secs(2), |ready| !*ready);
+    }
+}
+
+fn mark_ready(store: &Store) {
+    if let Ok(mut ready) = store.ready.lock() {
+        *ready = true;
+        store.ready_changed.notify_all();
+    }
+}
+
+/// Starts the D-Bus thread once. Returns whether this call started it.
+fn start() -> bool {
+    let store = store();
+    if store.started.swap(true, Ordering::SeqCst) {
+        return false;
+    }
+    let shared = Arc::clone(store);
+    let result = thread::Builder::new()
         .name("sni-tray".to_owned())
-        .spawn(move || run(&store))
-        .ok();
+        .spawn(move || run(&shared));
+    if let Err(err) = result {
+        // Without a thread nothing will ever register the host; do not make
+        // the first snapshot wait the full timeout for it.
+        eprintln!("loom-sidepanels: cannot start the tray thread: {err}");
+        mark_ready(store);
+    }
+    true
 }
 
 fn run(store: &Arc<Store>) {
     loop {
         if let Err(err) = run_session(store) {
+            // No session bus (or no watcher) yet: let the first snapshot
+            // return instead of waiting for a success that may never come.
+            mark_ready(store);
             if std::env::var_os("LOOM_SIDEPANELS_TRAY_DEBUG").is_some() {
                 eprintln!("loom-sidepanels: tray: {err}");
             }
@@ -135,10 +161,7 @@ fn run_session(store: &Arc<Store>) -> Result<(), String> {
     drop(tx);
 
     refresh(store, &connection, &watcher);
-    if let Ok(mut ready) = store.ready.lock() {
-        *ready = true;
-        store.ready_changed.notify_all();
-    }
+    mark_ready(store);
     loop {
         // Signals wake us early; the timeout also refreshes titles/status that
         // are not covered by the watcher's registration signals.
@@ -400,6 +423,43 @@ pub fn click(service: &str, path: &str, button: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn test_store() -> Arc<Store> {
+        Arc::new(Store {
+            items: Mutex::new(Vec::new()),
+            started: AtomicBool::new(true),
+            ready: Mutex::new(false),
+            ready_changed: Condvar::new(),
+        })
+    }
+
+    #[test]
+    fn only_the_first_snapshot_waits_for_the_tray() {
+        let store = test_store();
+        // Refresh ticks (not the first call) must never block, even when the
+        // bus is unavailable and `ready` stays false forever.
+        let start = std::time::Instant::now();
+        wait_for_ready(&store, false);
+        assert!(start.elapsed() < Duration::from_millis(100));
+
+        // The first call wakes as soon as the reader reports readiness.
+        let waker = Arc::clone(&store);
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(20));
+            mark_ready(&waker);
+        });
+        wait_for_ready(&store, true);
+        assert!(*store.ready.lock().unwrap());
+    }
+
+    #[test]
+    fn a_failed_reader_still_releases_the_first_wait() {
+        let store = test_store();
+        mark_ready(&store);
+        let start = std::time::Instant::now();
+        wait_for_ready(&store, true);
+        assert!(start.elapsed() < Duration::from_millis(100));
+    }
 
     #[test]
     fn converts_network_argb_to_cairo_premultiplied() {

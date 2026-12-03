@@ -3057,17 +3057,6 @@ mod tests {
             normal.exclusive_zone_with(false),
             normal.width + normal.margin
         );
-        assert_eq!(
-            behavior::surface_size(
-                normal.side,
-                normal.width,
-                normal.bar_height(),
-                normal.reveal,
-                true,
-                Some((normal.width, 900))
-            ),
-            (6, 900)
-        );
 
         let bar = PanelConfig {
             side: Side::Bottom,

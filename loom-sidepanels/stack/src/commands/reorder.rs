@@ -229,41 +229,116 @@ pub fn reorder<C: NiriClient>(ctx: &mut Ctx<C>) -> Result<()> {
         save_state(&ctx.state, &ctx.cache_dir)?;
     }
 
+    // Compute both sides before applying anything: the spacer reservation
+    // depends on how many panel windows are laid out, and the reservation
+    // changes the working-area origin every `MoveFloatingWindow` is relative
+    // to. Applying layouts against the previous reservation would place every
+    // window off by the delta.
+    let hidden = [ctx.state.left.is_hidden, ctx.state.right.is_hidden];
+    let mut per_side: [Vec<(u64, ExpectedLayout)>; 2] = Default::default();
     // Count the panel windows actually laid out on this workspace: managed
     // struts reserve space only while a panel is visible, so switching to a
     // workspace without panel windows releases the gutter.
     let mut visible = [0usize; 2];
     for side in Side::ALL {
-        let laid_out = reorder_side(ctx, side, &all_windows, current_ws, (display_w, display_h))?;
+        let mut layouts = Vec::new();
+        compute_layout_for_side(
+            &ctx.config,
+            &ctx.state,
+            side,
+            &all_windows,
+            current_ws,
+            (display_w, display_h),
+            &mut layouts,
+        );
         // A hidden panel peeks a few pixels; do not keep its full width
         // reserved while it is tucked away.
-        visible[side as usize] = if ctx.state.panel(side).is_hidden {
+        visible[side as usize] = if hidden[side as usize] {
             0
         } else {
-            laid_out
+            layouts.len()
         };
+        per_side[side as usize] = layouts;
     }
 
-    // reorder_side may have set per-window cooldown timestamps; persist them
-    // so the WLC handler in the daemon process sees the same values that the
-    // user-CLI invocation just wrote.
-    save_state(&ctx.state, &ctx.cache_dir)?;
-
-    // Reserve the edges with layer-shell spacers. The zone follows panel
-    // occupancy and dies with this process, so a stale gutter cannot survive
-    // a kill. A changed zone moves the working area, which makes niri rescale
-    // floating windows; drop the baselines so the rescale is not mistaken for
-    // a user drag.
-    let hidden = [ctx.state.left.is_hidden, ctx.state.right.is_hidden];
-    if crate::spacer::update(&ctx.config, visible, hidden) {
+    // Reserve the edges with layer-shell spacers *before* sending the layouts.
+    // The zone follows panel occupancy and dies with this process, so a stale
+    // gutter cannot survive a kill. A changed zone moves the working area and
+    // makes niri rescale floating windows; clear the baselines so the rescale
+    // is not mistaken for a user drag, and leave them unset for this pass (the
+    // zone commit races the niri actions; the follow-up reorder after the
+    // rescale re-establishes them).
+    let spacer_changed = crate::spacer::update(&ctx.config, visible, hidden);
+    if spacer_changed {
         for side in Side::ALL {
             for window in &mut ctx.state.panel_mut(side).windows {
                 window.last_applied = None;
+                window.cooldown_until = None;
             }
         }
-        save_state(&ctx.state, &ctx.cache_dir)?;
     }
+
+    // `[bars]` mirrors *external* bars only. The stack's own spacer zone is
+    // added on top so a growing/shrinking reservation is tracked every pass.
+    let bars = crate::config::Bars {
+        left: left_origin(&ctx.config, visible, hidden),
+        ..ctx.config.bars
+    };
+    for side in Side::ALL {
+        let layouts = &per_side[side as usize];
+        apply_layouts(&mut ctx.socket, layouts, &bars);
+        if !spacer_changed {
+            mark_settling(ctx, side, layouts, &all_windows);
+        }
+    }
+
+    // Persist the cooldowns/baselines so the WLC handler in the daemon process
+    // sees the same values that a one-shot CLI invocation just wrote.
+    save_state(&ctx.state, &ctx.cache_dir)?;
     Ok(())
+}
+
+/// Left working-area origin: external left bars plus the stack's own spacer
+/// reservation for the current occupancy/visibility.
+pub(crate) fn left_origin(config: &Config, visible: [usize; 2], hidden: [bool; 2]) -> i32 {
+    let own = crate::struts::desired_struts(config, visible, hidden)
+        .into_iter()
+        .find_map(|(side, value)| (side == Side::Left).then_some(value))
+        .unwrap_or(0);
+    config.bars.left + own
+}
+
+/// Mark each affected window as "still settling" so the WLC handler can
+/// distinguish niri's animation frames from real user moves. *Only* mark
+/// windows whose layout actually changed — niri ignores no-op move/size
+/// actions and won't emit WLC events for them, so a blanket cooldown would
+/// wrongly suppress user drags after every focus change (which fires reorder
+/// but rarely changes any actual position).
+fn mark_settling<C: NiriClient>(
+    ctx: &mut Ctx<C>,
+    side: Side,
+    layouts: &[(u64, ExpectedLayout)],
+    all_windows: &[Window],
+) {
+    if layouts.is_empty() {
+        return;
+    }
+    let cooldown_end = now_ms() + ctx.config.animation.cooldown_ms;
+    let panel_state = ctx.state.panel_mut(side);
+    for (id, expected) in layouts {
+        let Some(window) = all_windows.iter().find(|w| w.id == *id) else {
+            continue;
+        };
+        // If niri's current layout already matches what we'd compute, no
+        // animation will run — skip the cooldown for this window.
+        if matches!(check_layout(expected, &window.layout), LayoutCheck::Match) {
+            continue;
+        }
+        if let Some(w) = panel_state.windows.iter_mut().find(|w| w.id == *id) {
+            w.cooldown_until = Some(cooldown_end);
+            w.last_applied = Some(*expected);
+        }
+    }
 }
 
 /// Compute the expected layout for every panel-tracked window currently on
@@ -393,60 +468,15 @@ fn apply_layouts<C: NiriClient>(
         // ExpectedLayout is in output coords (so it can be compared apples-to-
         // apples with niri's `tile_pos_in_workspace_view` reports). niri's
         // `MoveFloatingWindow` takes working-area coords and adds
-        // `working_area_loc` itself, so we subtract our bars offsets here to
-        // round-trip cleanly.
+        // `working_area_loc` itself, so subtract the effective origin here:
+        // `bars.left` is external bars plus this stack's spacer (see
+        // `left_origin`), `bars.top` is external top bars.
         let _ = socket.send_action(Action::MoveFloatingWindow {
             id: Some(*id),
             x: PositionChange::SetFixed((layout.x - bars.left).into()),
             y: PositionChange::SetFixed((layout.y - bars.top).into()),
         });
     }
-}
-
-fn reorder_side<C: NiriClient>(
-    ctx: &mut Ctx<C>,
-    side: Side,
-    all_windows: &[Window],
-    current_ws: u64,
-    screen: (i32, i32),
-) -> Result<usize> {
-    let mut layouts = Vec::new();
-    compute_layout_for_side(
-        &ctx.config,
-        &ctx.state,
-        side,
-        all_windows,
-        current_ws,
-        screen,
-        &mut layouts,
-    );
-    apply_layouts(&mut ctx.socket, &layouts, &ctx.config.bars);
-
-    // Mark each affected window as "still settling" so the WLC handler can
-    // distinguish niri's animation frames from real user moves. *Only* mark
-    // windows whose layout actually changed — niri ignores no-op move/size
-    // actions and won't emit WLC events for them, so a blanket cooldown
-    // would wrongly suppress user drags after every focus change (which
-    // fires reorder but rarely changes any actual position).
-    if !layouts.is_empty() {
-        let cooldown_end = now_ms() + ctx.config.animation.cooldown_ms;
-        let panel_state = ctx.state.panel_mut(side);
-        for (id, expected) in &layouts {
-            let Some(window) = all_windows.iter().find(|w| w.id == *id) else {
-                continue;
-            };
-            // If niri's current layout already matches what we'd compute,
-            // no animation will run — skip the cooldown for this window.
-            if matches!(check_layout(expected, &window.layout), LayoutCheck::Match) {
-                continue;
-            }
-            if let Some(w) = panel_state.windows.iter_mut().find(|w| w.id == *id) {
-                w.cooldown_until = Some(cooldown_end);
-                w.last_applied = Some(*expected);
-            }
-        }
-    }
-    Ok(layouts.len())
 }
 
 #[cfg(test)]
@@ -456,7 +486,7 @@ mod tests {
     use tempfile::tempdir;
 
     use super::*;
-    use crate::config::WindowRule;
+    use crate::config::{Margins, Panel, WindowRule};
     use crate::state::{AppState, WindowState};
     use crate::test_utils::{MockNiri, mock_config, mock_window};
 
@@ -1367,5 +1397,83 @@ mod tests {
             ctx.state.right.windows[0].cooldown_until, None,
             "cooldown must not be set when layout is already at expected"
         );
+    }
+
+    #[test]
+    fn left_origin_tracks_its_own_spacer_zone() {
+        let mut config = mock_config();
+        config.bars.left = 30;
+
+        // No stack reservation (`strut` omitted): only external bars shift
+        // the working-area origin.
+        assert_eq!(left_origin(&config, [1, 0], [false, false]), 30);
+
+        config.left = Panel {
+            enabled: true,
+            width: 400,
+            peek: 10,
+            strut: Some(20),
+            ..Panel::default()
+        };
+        // Empty panel reserves the base padding only.
+        assert_eq!(left_origin(&config, [0, 0], [false, false]), 30 + 20);
+        // A laid-out panel adds its width.
+        assert_eq!(left_origin(&config, [1, 0], [false, false]), 30 + 20 + 400);
+        // Hidden: niri clamps the sliver to keep a quarter (max 75px) on
+        // screen, and the offset follows the same value.
+        let hidden_zone = crate::struts::desired_struts(&config, [0, 0], [false, true])
+            .into_iter()
+            .find_map(|(side, value)| (side == Side::Left).then_some(value))
+            .unwrap();
+        assert_eq!(
+            left_origin(&config, [0, 0], [false, true]),
+            30 + hidden_zone
+        );
+    }
+
+    #[test]
+    fn left_panel_wire_position_subtracts_the_spacer_zone() {
+        let temp_dir = tempdir().unwrap();
+        let mut config = mock_config();
+        config.bars.left = 30;
+        config.left = Panel {
+            enabled: true,
+            width: 400,
+            strut: Some(20),
+            margins: Margins {
+                top: 0,
+                right: 0,
+                left: 10,
+                bottom: 0,
+            },
+            ..Panel::default()
+        };
+        let state = AppState {
+            left: panel_state_with(vec![win_state(1)]),
+            ..Default::default()
+        };
+        let w1 = mock_window(1, false, true, 1, None);
+        let mut ctx = Ctx {
+            state,
+            config,
+            socket: MockNiri::new(vec![w1]),
+            cache_dir: temp_dir.path().to_path_buf(),
+        };
+
+        reorder(&mut ctx).expect("reorder failed");
+
+        // Visible left panel reserves 20 + 400; external bars are 30, so
+        // niri's working-area origin is 450. Expected output x is the left
+        // margin (10), so the wire value must be 10 - 450 = -440.
+        let actions = &ctx.socket.sent_actions;
+        let x = actions.iter().find_map(|action| match action {
+            Action::MoveFloatingWindow {
+                id: Some(1),
+                x: PositionChange::SetFixed(x),
+                ..
+            } => Some(*x),
+            _ => None,
+        });
+        assert_eq!(x, Some(-440.0), "actions: {actions:?}");
     }
 }

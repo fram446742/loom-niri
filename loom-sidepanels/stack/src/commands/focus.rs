@@ -123,7 +123,7 @@ mod tests_focus {
             !ctx.socket
                 .sent_actions
                 .iter()
-                .any(|a| matches!(a, Action::FocusWindow { id: 1 | 2 | 3 }))
+                .any(|a| matches!(a, Action::FocusWindow { id: 1..=3 }))
         );
     }
 

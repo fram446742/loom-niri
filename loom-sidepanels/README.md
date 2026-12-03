@@ -378,9 +378,10 @@ the choice is remembered in session state:
 ```
 
 `--init`/`Config::default()` ship four named layouts: `compact` (floating
-240x560 utility dock), `bar` (top bar with workspaces, window title, stack and
-terminal actions), `hidden` (auto-hiding left dock) and `info` (the default
-sidebar rows). Start one with `--profile compact`; `--profile` and
+240x560 utility dock, also used for the unnamed default panel), `bar` (top bar
+with workspaces, window title, stack and terminal actions), `hidden`
+(auto-hiding left dock) and `info` (a detailed sidebar with media, CPU, memory,
+battery, network, volume and clock). Start one with `--profile compact`; `--profile` and
 `--layout` are aliases.
 
 A row can switch layouts at runtime:
@@ -401,12 +402,15 @@ Runtime state is stored in `$LOOM_SIDEPANELS_STATE`, then
 ```json
 {
   "profile": "work",
-  "visible": { "DP-1": true }
+  "visible": { "DP-1:left": true }
 }
 ```
 
-On startup the saved layout is restored if it still exists, and auto-hidden
-panels start revealed where `visible` says so. An unknown saved layout is
+`visible` is keyed by `"<output>:<left|right|top|bottom>"`, so two auto-hidden
+panels on one output keep independent state (a legacy `"<output>"` key is read
+once and migrated on the next write). On startup the saved layout is restored
+if it still exists, and auto-hidden panels start revealed where `visible` says
+so. An unknown saved layout is
 reported and ignored; an unknown `--layout` is an error.
 
 ## Reload
@@ -459,7 +463,10 @@ kill -HUP $(pgrep -f '^(\S*/)?loom-sidepanels( |$)')
 - Clock month/weekday names are English, and the UTC offset is sampled per
   refresh (DST changes are picked up, but the panel does not know the timezone
   database directly).
-- No buffer scale / font DPI setting: text is rendered at logical pixels.
+- Modules that shell out (`custom`, media, volume) have their command killed
+  after 2 s; a hung helper renders blank instead of freezing the panel.
+- The compositor's buffer scale is honoured (crisp text on HiDPI), but there
+  is no per-panel scale/font-DPI override.
 - With `KeyboardInteractivity::None` the panel cannot receive keyboard shortcuts.
 - Niri's IPC socket is the only IPC integration; there is no event-stream
   subscription, so modules poll on their intervals and rules re-evaluate on
@@ -473,7 +480,7 @@ cargo fmt --check
 cargo clippy --all-targets
 ```
 
-The 61 library tests cover config v1/v2 parsing, defaults, per-output overrides,
+The 75 library tests cover config v1/v2 parsing, defaults, per-output overrides,
 named profiles/layouts, application rules and workspace/app row visibility,
 auto-hide/peek and floating geometry, session state persistence and reload
 latching, validation, layout (vertical and horizontal), hit testing and

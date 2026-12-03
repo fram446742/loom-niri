@@ -168,12 +168,17 @@ Behavior with `strut = N`:
 - Panel empty → exclusive zone `N`. Just the base padding; the tape uses the rest of the screen.
 - Panel non-empty → exclusive zone `N + panel.width`. Tape contracts to leave the panel column visible.
 - Hidden panel → the peek sliver only.
-- `enabled = false` (panel or top level) or `strut` omitted → overlay: no reservation (negative values also release, since layer-shell zones cannot be negative).
+- `enabled = false` (panel or top level) or `strut` omitted → overlay: no reservation.
+- `Some(0)` reserves no base padding but still reserves the panel width while windows are laid out; a negative base is added to the width (a non-positive total releases the edge).
 
-A left reservation shifts niri's working-area origin, so mirror the total left
-zone in `[bars].left` for correct panel-window placement (same requirement the
-old managed struts had). Right zones only shrink the working-area width and
-need no `[bars]` entry.
+A left reservation shifts niri's working-area origin, so set `[bars].left` to
+the width of *other* left bars only (e.g. a dock). The stack adds its own
+spacer zone automatically; do not include it in `[bars].left` (older releases
+required the total zone — remove that amount when upgrading). Right zones only
+shrink the working-area width and need no `[bars]` entry.
+
+Only one `listen` daemon may run per user; a second one exits with an error
+instead of installing a duplicate set of spacers.
 
 `SIGHUP` reloads the config and re-applies the layout; `SIGTERM`/`SIGINT`
 exit cleanly. Signal the daemon by its exact PID (`kill -HUP <pid>`), not

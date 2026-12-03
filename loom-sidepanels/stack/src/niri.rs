@@ -15,6 +15,22 @@ pub fn connect() -> Result<Socket> {
     Socket::connect().context("Failed to connect to Niri socket")
 }
 
+/// Connects, waiting for niri with a capped backoff. The listener uses this so
+/// a compositor restart or a slow session start does not end panel management.
+pub fn connect_waiting() -> Socket {
+    let mut delay = std::time::Duration::from_secs(1);
+    loop {
+        match connect() {
+            Ok(socket) => return socket,
+            Err(err) => {
+                eprintln!("loom-sidepanels-stack: waiting for niri: {err:#}");
+                std::thread::sleep(delay);
+                delay = (delay * 2).min(std::time::Duration::from_secs(30));
+            }
+        }
+    }
+}
+
 impl NiriClient for Socket {
     fn get_windows(&mut self) -> Result<Vec<Window>> {
         match self.send(Request::Windows)? {

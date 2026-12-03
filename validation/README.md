@@ -45,6 +45,8 @@ Start with [`reports/`](reports/):
 | `source-verification-2026-11-30.md` | Sidepanels HiDPI and grid key handling at HEAD: unit tests, headless cases, binary fingerprint |
 | `baseline-deviations-2026-11-30.md` | User-config and install deviations, binary/package alignment and blocked operations |
 | `clipboard-2026-11-30.md` | Wayland↔X11 clipboard root cause, agent-seat fallout and single-manager inventory |
+| `desktop-fixes-2026-12-01.md` | Helper port, settings/wallpaper/config, sidepanels, Background full-output pin, CI hardening and live binary alignment at `b62ae887` |
+| `deviations-2026-12-03.md` | User-level mutation ledger (config, units, helpers, state) with hashes, rollback sources, and live/installed/packaged/source alignment |
 | `unverified-2026-11-28.md` | Everything still blocked or pending |
 
 Every manifest feature carries a `report` path in `inventory/features.toml`; the harness refuses entries whose report file is missing.

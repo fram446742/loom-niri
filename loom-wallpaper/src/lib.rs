@@ -20,6 +20,7 @@ use niri_ipc::{Event, Request, Response, Workspace};
 use serde::{Deserialize, Serialize};
 
 pub mod backend;
+pub mod color;
 pub mod geom;
 pub mod hdr;
 pub mod images;
@@ -59,6 +60,13 @@ pub struct Scene {
     /// Pick a random scene image (stable for a five-minute slot).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub random: bool,
+    /// Colour space, transfer, bit depth and alpha of native-backend
+    /// buffers; omitted when it keeps the default sRGB/8-bit/opaque encoding.
+    #[serde(default, skip_serializing_if = "color::ColorSpec::is_default")]
+    pub color: color::ColorSpec,
+    /// ICC source profile applied to native-backend image pixels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icc: Option<PathBuf>,
     /// Free-form metadata kept across import/export.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub metadata: BTreeMap<String, String>,

@@ -345,7 +345,7 @@ package_loom-shot() {
 package_loom-wallpaper() {
   _install_completions loom-wallpaper
   pkgdesc="Per-workspace wallpaper scenes for Loom"
-  depends=(gcc-libs glibc wayland)
+  depends=(gcc-libs glibc lcms2 wayland)
   optdepends=(
     'swaybg: default wallpaper command for the command backend'
     'swww: alternative wallpaper daemon for the command backend'

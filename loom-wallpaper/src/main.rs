@@ -19,6 +19,8 @@ fn usage() -> &'static str {
        scene session <session> <scene>  Bind a scene to a session name\n\
        scene fit <scene> <cover|contain|stretch|tile>\n\
        scene backdrop <scene> <#RRGGBB[AA]|none>\n\
+       scene color <scene> <space|transfer|depth|alpha> <value>\n\
+       scene icc <scene> <path|none>  ICC source profile for native image pixels\n\
        scene playlist <scene> add|remove <image>\n\
        scene playlist <scene> list\n\
        scene playlist <scene> interval <seconds>\n\
@@ -44,8 +46,9 @@ fn usage() -> &'static str {
      $LOOM_WALLPAPER_BACKEND sets the default backend; --socket defaults to $NIRI_SOCKET.\n\
      --session overrides $LOOM_WALLPAPER_SESSION / $LOOM_SESSION_CONTEXT for\n\
      per-session scene selection.\n\
-     fit and backdrop are native-backend settings; playlist, rule and random\n\
-     resolve for both backends; transitions belong to the native renderer."
+     fit, backdrop, color and icc are native-backend settings; playlist, rule\n\
+     and random resolve for both backends; transitions belong to the native\n\
+     renderer."
 }
 
 fn main() -> ExitCode {
@@ -237,6 +240,42 @@ fn run_cli() -> Result<(), String> {
                         "{}",
                         serde_json::json!({ "scene": name, "backdrop": backdrop })
                     );
+                }
+                "color" => {
+                    let name = args
+                        .get(2)
+                        .ok_or_else(|| "scene color needs a scene name".to_owned())?;
+                    let field = args.get(3).ok_or_else(|| {
+                        "scene color needs space, transfer, depth or alpha".to_owned()
+                    })?;
+                    let value = args
+                        .get(4)
+                        .ok_or_else(|| "scene color needs a value".to_owned())?;
+                    let scene = edit_scene(&mut store, name)?;
+                    scene.color.set(field, value)?;
+                    let spec = scene.color;
+                    save_store(&store, &state)?;
+                    println!("{}", serde_json::json!({ "scene": name, "color": spec }));
+                }
+                "icc" => {
+                    let name = args
+                        .get(2)
+                        .ok_or_else(|| "scene icc needs a scene name".to_owned())?;
+                    let value = args
+                        .get(3)
+                        .ok_or_else(|| "scene icc needs a profile path or none".to_owned())?;
+                    let icc = if value.eq_ignore_ascii_case("none") {
+                        None
+                    } else {
+                        let path = PathBuf::from(value);
+                        if let Err(err) = loom_wallpaper::color::IccProfile::load(&path) {
+                            return Err(format!("ICC profile rejected: {err}"));
+                        }
+                        Some(path)
+                    };
+                    edit_scene(&mut store, name)?.icc = icc.clone();
+                    save_store(&store, &state)?;
+                    println!("{}", serde_json::json!({ "scene": name, "icc": icc }));
                 }
                 "playlist" => {
                     let name = args

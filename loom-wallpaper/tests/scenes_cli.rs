@@ -105,6 +105,19 @@ fn scene_extras_edit_round_trip_and_validate() {
     assert_eq!(transition["transition"]["easing"], "out");
     ok(&state, &["scene", "random", "work", "on"]);
 
+    // Colour space, transfer, depth, alpha and an ICC source profile.
+    assert_eq!(
+        ok(&state, &["scene", "color", "work", "space", "display-p3"])["color"]["space"],
+        "display-p3"
+    );
+    ok(&state, &["scene", "color", "work", "transfer", "pq"]);
+    ok(&state, &["scene", "color", "work", "depth", "10"]);
+    ok(&state, &["scene", "color", "work", "alpha", "true"]);
+    let profile = dir.join("srgb.icc");
+    let mut lcms = lcms2::Profile::new_srgb();
+    lcms.save_profile_to_file(&profile).unwrap();
+    ok(&state, &["scene", "icc", "work", profile.to_str().unwrap()]);
+
     let scene = show(&state, "work");
     assert_eq!(scene["default"], "/old.png");
     assert_eq!(scene["fit"], "contain");
@@ -117,6 +130,16 @@ fn scene_extras_edit_round_trip_and_validate() {
     assert_eq!(scene["transition"]["duration_ms"], 250);
     assert_eq!(scene["transition"]["easing"], "out");
     assert_eq!(scene["random"], true);
+    assert_eq!(
+        scene["color"],
+        serde_json::json!({
+            "space": "display-p3",
+            "transfer": "pq",
+            "depth": 10,
+            "alpha": true
+        })
+    );
+    assert_eq!(scene["icc"], profile.to_str().unwrap());
 
     // Export/import round-trips every new field.
     let exported = dir.join("work.json");
@@ -130,12 +153,15 @@ fn scene_extras_edit_round_trip_and_validate() {
     );
     assert_eq!(show(&state, "copy"), scene);
 
-    // Transition and backdrop can be removed again.
+    // Transition, backdrop and ICC profile can be removed again.
     ok(&state, &["scene", "transition", "work", "none"]);
     ok(&state, &["scene", "backdrop", "work", "none"]);
+    let removed = ok(&state, &["scene", "icc", "work", "none"]);
+    assert!(removed["icc"].is_null(), "{removed}");
     let scene = show(&state, "work");
     assert!(scene.get("transition").is_none(), "{scene}");
     assert!(scene.get("backdrop").is_none(), "{scene}");
+    assert!(scene.get("icc").is_none(), "{scene}");
 
     // Invalid values are rejected before anything is written.
     assert!(fail(&state, &["scene", "fit", "work", "fill"]).contains("cover"));
@@ -152,6 +178,17 @@ fn scene_extras_edit_round_trip_and_validate() {
     assert!(fail(&state, &["scene", "transition", "work", "slow"]).contains("milliseconds"));
     assert!(fail(&state, &["scene", "transition", "work", "10", "bounce"]).contains("easing"));
     assert!(fail(&state, &["scene", "random", "work", "maybe"]).contains("on or off"));
+    assert!(fail(&state, &["scene", "color", "work", "space", "adobe"]).contains("display-p3"));
+    assert!(
+        fail(&state, &["scene", "color", "work", "transfer", "gamma22"]).contains("extended-srgb")
+    );
+    assert!(fail(&state, &["scene", "color", "work", "depth", "12"]).contains("8 or 10"));
+    assert!(fail(&state, &["scene", "color", "work", "alpha", "maybe"]).contains("true or false"));
+    assert!(fail(&state, &["scene", "color", "work", "gamma", "1"]).contains("unknown colour"));
+    let garbage = dir.join("garbage.icc");
+    std::fs::write(&garbage, b"not a profile").unwrap();
+    let err = fail(&state, &["scene", "icc", "work", garbage.to_str().unwrap()]);
+    assert!(err.contains("ICC profile rejected"), "{err}");
     // Unknown scenes are not created by a typo.
     assert!(fail(&state, &["scene", "fit", "wrok", "tile"]).contains("unknown scene"));
 

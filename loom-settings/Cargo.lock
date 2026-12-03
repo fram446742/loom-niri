@@ -440,9 +440,17 @@ version = "0.1.0"
 dependencies = [
  "gtk4",
  "libadwaita",
+ "loom-state",
  "serde",
  "serde_json",
  "toml_edit",
+]
+
+[[package]]
+name = "loom-state"
+version = "26.4.0+loom.1"
+dependencies = [
+ "niri-ipc",
 ]
 
 [[package]]
@@ -458,6 +466,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "488016bfae457b036d996092f6cb448677611ce4449e970ceaf42695203f218a"
 dependencies = [
  "autocfg",
+]
+
+[[package]]
+name = "niri-ipc"
+version = "26.4.0+loom.1"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

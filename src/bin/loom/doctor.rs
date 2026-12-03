@@ -4,12 +4,10 @@
 //! itself is misused. Warnings do not fail the run.
 
 use std::fs;
-use std::os::unix::fs::FileTypeExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::SystemTime;
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::have;
 
@@ -45,51 +43,14 @@ pub fn run(args: &[String]) -> i32 {
     };
 
     // The doctor is often run from an interactive shell that did not inherit the
-    // compositor's socket. Use the running Loom session socket when possible.
-    discover_socket();
+    // compositor's socket. Use the shared discovery the other tools use.
+    crate::client::ensure_socket_env();
 
     let loom_bin = std::env::var("LOOM_BIN")
         .ok()
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| "loom".to_owned());
     checks(all, &loom_bin)
-}
-
-fn discover_socket() {
-    if std::env::var_os("NIRI_SOCKET").is_some_and(|value| !value.is_empty()) {
-        return;
-    }
-    let uid = unsafe { libc::getuid() };
-    let Ok(entries) = fs::read_dir(format!("/run/user/{uid}")) else {
-        return;
-    };
-    let candidates: Vec<(SystemTime, PathBuf)> = entries
-        .flatten()
-        .filter(|entry| is_loom_socket_name(&entry.file_name().to_string_lossy()))
-        .filter_map(|entry| {
-            let path = entry.path();
-            let metadata = fs::metadata(&path).ok()?;
-            if !metadata.file_type().is_socket() {
-                return None;
-            }
-            Some((metadata.modified().ok()?, path))
-        })
-        .collect();
-    if let Some(path) = newest_socket(candidates) {
-        // SAFETY: single-threaded startup; children inherit the discovered socket.
-        unsafe { std::env::set_var("NIRI_SOCKET", path) };
-    }
-}
-
-/// Session sockets are `loom-niri.wayland-<n>.<pid>.sock` (dash after `wayland`).
-fn is_loom_socket_name(name: &str) -> bool {
-    name.starts_with("loom-niri.wayland-") && name.ends_with(".sock")
-}
-
-/// Same choice as `loom-state`: the most recently touched socket.
-fn newest_socket(mut candidates: Vec<(SystemTime, PathBuf)>) -> Option<PathBuf> {
-    candidates.sort_by_key(|(time, _)| std::cmp::Reverse(*time));
-    candidates.into_iter().next().map(|(_, path)| path)
 }
 
 struct Report {
@@ -143,6 +104,7 @@ fn stdout(program: &str, args: &[&str]) -> String {
 
 fn checks(all: bool, loom_bin: &str) -> i32 {
     let mut report = Report { fails: 0, warns: 0 };
+    let (compositor_unit, project) = compositor_identity();
 
     // The Loom client reports the HDR output fields and Loom action names; the
     // upstream niri client omits them, so prefer Loom when installed.
@@ -226,11 +188,7 @@ fn checks(all: bool, loom_bin: &str) -> i32 {
             }
             Ok(Value::Object(outputs)) => {
                 report.ok("at least one output is connected");
-                if outputs.values().any(|output| {
-                    output
-                        .as_object()
-                        .is_some_and(|fields| fields.contains_key("hdr_active"))
-                }) {
+                if reports_hdr_state(&outputs) {
                     for (name, output) in &outputs {
                         info(&format!(
                             "out {name}: mode={} active={} ref={}nit\n",
@@ -271,16 +229,10 @@ fn checks(all: bool, loom_bin: &str) -> i32 {
     } else {
         report.warn("wpctl is not installed");
     }
-    let portals = Path::new("/usr/share/xdg-desktop-portal/portals.conf").is_file()
-        || std::env::var_os("HOME").is_some_and(|home| {
-            PathBuf::from(home)
-                .join(".config/xdg-desktop-portal/portals.conf")
-                .is_file()
-        });
-    if portals {
-        report.ok("a portals.conf is present");
+    if portal_config_present(project) {
+        report.ok("portal configuration is present");
     } else {
-        report.warn("no portals.conf found");
+        report.warn("no portal configuration found");
     }
 
     section("Loom helpers");
@@ -297,7 +249,7 @@ fn checks(all: bool, loom_bin: &str) -> i32 {
     } else {
         report.warn("loom entrypoint is not on PATH; built-in helpers cannot be checked");
     }
-    if auto_hdr_rules_configured() {
+    if auto_hdr_rules_configured(project) {
         report.ok("per-application Auto HDR rules are configured");
     }
 
@@ -324,7 +276,7 @@ fn checks(all: bool, loom_bin: &str) -> i32 {
                 &[
                     "--user",
                     "-u",
-                    "loom-niri.service",
+                    compositor_unit,
                     "-p",
                     "err",
                     "--since",
@@ -336,9 +288,9 @@ fn checks(all: bool, loom_bin: &str) -> i32 {
             let tail = &lines[lines.len().saturating_sub(5)..];
             let text = tail.join("\n");
             if text.trim().is_empty() || text.contains("No entries") {
-                report.ok("no loom-niri errors in the last hour");
+                report.ok(&format!("no {project} errors in the last hour"));
             } else {
-                report.warn("recent loom-niri errors:");
+                report.warn(&format!("recent {project} errors:"));
                 for line in tail {
                     println!("        {line}");
                 }
@@ -374,11 +326,70 @@ fn display(value: Option<&Value>) -> String {
     }
 }
 
-fn auto_hdr_rules_configured() -> bool {
-    let Some(home) = std::env::var_os("HOME") else {
+fn current_desktops() -> Vec<String> {
+    std::env::var("XDG_CURRENT_DESKTOP")
+        .map(|value| {
+            value
+                .split(':')
+                .map(|desktop| desktop.trim().to_ascii_lowercase())
+                .filter(|desktop| !desktop.is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn compositor_identity() -> (&'static str, &'static str) {
+    identity_for(&current_desktops(), have("loom-niri"))
+}
+
+fn identity_for(desktops: &[String], loom_installed: bool) -> (&'static str, &'static str) {
+    if desktops.iter().any(|desktop| desktop == "loom-niri") {
+        ("loom-niri.service", "loom-niri")
+    } else if desktops.iter().any(|desktop| desktop == "niri") {
+        ("niri.service", "niri")
+    } else if loom_installed {
+        ("loom-niri.service", "loom-niri")
+    } else {
+        ("niri.service", "niri")
+    }
+}
+
+fn config_home() -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("XDG_CONFIG_HOME").filter(|value| !value.is_empty()) {
+        return Some(PathBuf::from(dir));
+    }
+    std::env::var_os("HOME")
+        .filter(|value| !value.is_empty())
+        .map(|home| PathBuf::from(home).join(".config"))
+}
+
+fn portal_config_present(project: &str) -> bool {
+    let mut names: Vec<String> = current_desktops()
+        .into_iter()
+        .map(|desktop| format!("{desktop}-portals.conf"))
+        .collect();
+    names.push(format!("{project}-portals.conf"));
+    names.push("portals.conf".to_owned());
+
+    let system = Path::new("/usr/share/xdg-desktop-portal");
+    let user = config_home().map(|home| home.join("xdg-desktop-portal"));
+    names.iter().any(|name| {
+        system.join(name).is_file() || user.as_ref().is_some_and(|dir| dir.join(name).is_file())
+    })
+}
+
+fn reports_hdr_state(outputs: &Map<String, Value>) -> bool {
+    outputs.values().any(|output| {
+        output
+            .as_object()
+            .is_some_and(|fields| fields.contains_key("hdr_mode"))
+    })
+}
+
+fn auto_hdr_rules_configured(project: &str) -> bool {
+    let Some(path) = config_home().map(|home| home.join(project).join("cfg/auto-hdr.kdl")) else {
         return false;
     };
-    let path = PathBuf::from(home).join(".config/loom-niri/cfg/auto-hdr.kdl");
     fs::read_to_string(path).is_ok_and(|text| text.contains("window-rule"))
 }
 
@@ -400,23 +411,32 @@ mod tests {
     }
 
     #[test]
-    fn loom_socket_names_use_a_dash_after_wayland() {
-        assert!(is_loom_socket_name("loom-niri.wayland-1.7191.sock"));
-        assert!(!is_loom_socket_name("loom-niri.wayland.1.sock"));
-        assert!(!is_loom_socket_name("niri.wayland-1.sock"));
-        assert!(!is_loom_socket_name("loom-niri.wayland-1.sock.tmp"));
+    fn identity_follows_the_desktop_and_the_installed_binary() {
+        let niri = vec!["niri".to_owned()];
+        assert_eq!(identity_for(&niri, true), ("niri.service", "niri"));
+        let loom = vec!["loom-niri".to_owned()];
+        assert_eq!(
+            identity_for(&loom, false),
+            ("loom-niri.service", "loom-niri")
+        );
+        assert_eq!(identity_for(&[], true), ("loom-niri.service", "loom-niri"));
+        assert_eq!(identity_for(&[], false), ("niri.service", "niri"));
     }
 
     #[test]
-    fn newest_socket_prefers_the_latest_mtime() {
-        let older = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(10);
-        let newer = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(20);
-        let picked = newest_socket(vec![
-            (older, PathBuf::from("old.sock")),
-            (newer, PathBuf::from("new.sock")),
-        ]);
-        assert_eq!(picked, Some(PathBuf::from("new.sock")));
-        assert_eq!(newest_socket(Vec::new()), None);
+    fn hdr_state_requires_the_hdr_mode_key() {
+        let parse = |json: &str| {
+            let Value::Object(outputs) = serde_json::from_str(json).unwrap() else {
+                panic!("expected an object");
+            };
+            outputs
+        };
+        assert!(!reports_hdr_state(&parse(
+            r#"{"DP-1":{"hdr_active":null}}"#
+        )));
+        assert!(reports_hdr_state(&parse(
+            r#"{"DP-1":{"hdr_active":false,"hdr_mode":"auto"}}"#
+        )));
     }
 
     #[test]

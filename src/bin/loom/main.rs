@@ -8,6 +8,7 @@
 mod auto_hdr;
 mod auto_hdr_pick;
 mod brightness;
+mod client;
 mod doctor;
 
 use std::ffi::OsString;
@@ -239,16 +240,10 @@ fn usage() -> String {
          \x20      loom help [tool]\n\
          \x20      loom search <term>\n\
          \x20      loom completions <bash|zsh|fish>\n\
-         \x20      loom --list [--all]\n\
+         \x20      loom --list [--all]  (alias: --list-all)\n\
          \x20      loom --version\n\n",
     );
     let installed: Vec<&Tool> = TOOLS.iter().filter(|tool| tool_available(tool)).collect();
-    if installed.is_empty() {
-        return String::from(
-            "Loom tools\n\nNo Loom tool binaries were found on PATH.\n\
-             Install a loom-* package or run this from a source checkout.\n",
-        );
-    }
     let mut categories: Vec<&str> = installed.iter().map(|tool| tool.category).collect();
     categories.sort_unstable();
     categories.dedup();
@@ -394,35 +389,88 @@ fn command_names() -> Vec<String> {
 }
 
 fn completions(shell: &str) -> i32 {
-    let names = command_names().join(" ");
-    match shell {
-        "bash" => {
-            println!(
-                r#"_loom() {{
-    local cur="${{COMP_WORDS[COMP_CWORD]}}"
-    if [ "$COMP_CWORD" -eq 1 ]; then
-        COMPREPLY=($(compgen -W "{names}" -- "$cur"))
-    fi
-}}
-complete -F _loom loom"#
-            );
+    match render_completions(shell) {
+        Ok(text) => {
+            print!("{text}");
             0
         }
-        "fish" => {
-            println!("complete -c loom -f -a \"{names} help search completions\"");
-            0
-        }
-        "zsh" => {
-            println!(
-                r#"#compdef loom
-_arguments '1:tool:({names} help search completions)' '*::arg:->args'"#
-            );
-            0
-        }
-        other => {
-            eprintln!("loom: unsupported shell `{other}` (use bash, zsh or fish)");
+        Err(message) => {
+            eprintln!("{message}");
             2
         }
+    }
+}
+
+/// Same shape as `packaging/completions/*`: commands plus top-level flags.
+/// The packaged files are generated centrally; keep both lists in step when a
+/// tool or alias is added.
+fn render_completions(shell: &str) -> Result<String, String> {
+    let names = command_names();
+    let commands = names.join(" ");
+    let options = ["--list", "--all", "--list-all", "--version", "--help"];
+    match shell {
+        "bash" => {
+            let options = options.join(" ");
+            Ok(format!(
+                r#"_loom() {{
+    local cur prev cmd
+    COMPREPLY=()
+    cur="${{COMP_WORDS[COMP_CWORD]}}"
+    prev="${{COMP_WORDS[COMP_CWORD-1]}}"
+    local commands="{commands}"
+    local options="{options}"
+
+    if [[ $cur == -* ]]; then
+        COMPREPLY=($(compgen -W "$options" -- "$cur"))
+        return 0
+    fi
+    if [[ $COMP_CWORD -eq 1 ]]; then
+        COMPREPLY=($(compgen -W "$commands" -- "$cur"))
+        return 0
+    fi
+    cmd="${{COMP_WORDS[1]}}"
+    COMPREPLY=($(compgen -f -- "$cur"))
+}}
+complete -F _loom loom
+"#
+            ))
+        }
+        "fish" => {
+            let mut text = String::from("complete -c loom -f\n");
+            for option in options {
+                text.push_str(&format!("complete -c loom -l {}\n", &option[2..]));
+            }
+            for name in &names {
+                text.push_str(&format!(
+                    "complete -c loom -n '__fish_use_subcommand' -a '{name}'\n"
+                ));
+            }
+            Ok(text)
+        }
+        "zsh" => {
+            let mut commands = String::new();
+            for name in &names {
+                commands.push_str(&format!("        '{name}'\n"));
+            }
+            Ok(format!(
+                r#"#compdef loom
+_loom() {{
+    local -a commands
+    commands=(
+{commands}    )
+    if (( CURRENT == 2 )); then
+        _describe 'command' commands
+    else
+        _files
+    fi
+}}
+_loom "$@"
+"#
+            ))
+        }
+        other => Err(format!(
+            "loom: unsupported shell `{other}` (use bash, zsh or fish)"
+        )),
     }
 }
 
@@ -454,8 +502,17 @@ fn main() {
         return;
     }
     if command == "--list" || command == "list" || command == "--list-all" {
-        let all =
-            command == "--list-all" || args.next().is_some_and(|arg| arg == "--all" || arg == "-a");
+        let mut all = command == "--list-all";
+        for arg in args {
+            let arg = arg.to_string_lossy();
+            match arg.as_ref() {
+                "--all" | "-a" => all = true,
+                other => {
+                    eprintln!("loom: unknown argument `{other}` for --list");
+                    exit(2);
+                }
+            }
+        }
         for tool in TOOLS {
             if all {
                 if tool_available(tool) {
@@ -547,5 +604,15 @@ mod tests {
                 tool.category
             );
         }
+    }
+
+    #[test]
+    fn completions_include_tools_aliases_and_top_level_flags() {
+        let bash = render_completions("bash").unwrap();
+        assert!(bash.contains("auto-hdr-pick"));
+        assert!(bash.contains("pick-hdr"));
+        assert!(bash.contains("help"));
+        assert!(bash.contains("--list-all"));
+        assert!(render_completions("nope").is_err());
     }
 }

@@ -51,6 +51,9 @@ struct Picker {
     keyboard: Option<wl_keyboard::WlKeyboard>,
     pointer: Option<wl_pointer::WlPointer>,
     exit: bool,
+    /// Surface that received the drag-start press. Release may arrive on a
+    /// different output's surface, but the selection still belongs to this one.
+    drag_surface: Option<usize>,
     result: Option<SelectionRect>,
     result_output: Option<String>,
 }
@@ -111,6 +114,7 @@ fn run() -> anyhow::Result<()> {
         keyboard: None,
         pointer: None,
         exit: false,
+        drag_surface: None,
         result: None,
         result_output: None,
     };
@@ -371,6 +375,15 @@ impl OutputHandler for Picker {
         _: &QueueHandle<Self>,
         output: wl_output::WlOutput,
     ) {
+        if let Some(drag) = self.drag_surface
+            && let Some(removed) = self.surfaces.iter().position(|s| s.output == output)
+        {
+            self.drag_surface = match removed.cmp(&drag) {
+                std::cmp::Ordering::Less => Some(drag - 1),
+                std::cmp::Ordering::Equal => None,
+                std::cmp::Ordering::Greater => Some(drag),
+            };
+        }
         self.surfaces.retain(|s| s.output != output);
     }
 }
@@ -544,9 +557,19 @@ impl PointerHandler for Picker {
             };
             match event.kind {
                 PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
-                    self.surfaces[index].current = Some(event.position);
-                    if self.surfaces[index].start.is_some() {
-                        self.draw(qh, index);
+                    if let Some(drag) = self.drag_surface {
+                        // The pointer may be over another output; map its
+                        // surface-local position into the drag surface's space.
+                        let from = self.surfaces[index].output_pos;
+                        let to = self.surfaces[drag].output_pos;
+                        let local = (
+                            event.position.0 + f64::from(from.0 - to.0),
+                            event.position.1 + f64::from(from.1 - to.1),
+                        );
+                        self.surfaces[drag].current = Some(local);
+                        self.draw(qh, drag);
+                    } else {
+                        self.surfaces[index].current = Some(event.position);
                     }
                 }
                 PointerEventKind::Press { button: 0x110, .. } => {
@@ -555,14 +578,23 @@ impl PointerHandler for Picker {
                         self.exit = true;
                         continue;
                     }
+                    self.drag_surface = Some(index);
                     self.surfaces[index].start = Some(event.position);
                     self.surfaces[index].current = Some(event.position);
                     self.draw(qh, index);
                 }
                 PointerEventKind::Release { button: 0x110, .. } => {
-                    self.surfaces[index].current = Some(event.position);
-                    self.draw(qh, index);
-                    self.finish(index);
+                    let Some(drag) = self.drag_surface.take() else {
+                        continue;
+                    };
+                    let from = self.surfaces[index].output_pos;
+                    let to = self.surfaces[drag].output_pos;
+                    self.surfaces[drag].current = Some((
+                        event.position.0 + f64::from(from.0 - to.0),
+                        event.position.1 + f64::from(from.1 - to.1),
+                    ));
+                    self.draw(qh, drag);
+                    self.finish(drag);
                 }
                 _ => {}
             }

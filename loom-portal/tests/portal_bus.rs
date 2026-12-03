@@ -73,7 +73,11 @@ fn screencast_full_lifecycle_and_local_close() {
         let connection = connect(&bus.address).await;
         let screencast = portal_proxy(&connection, SCREENCAST_INTERFACE).await;
 
-        assert_eq!(screencast.get_property::<u32>("Version").await.unwrap(), 4);
+        assert_eq!(screencast.get_property::<u32>("version").await.unwrap(), 4);
+        assert!(
+            screencast.get_property::<u32>("Version").await.is_err(),
+            "the portal impl property is lowercase `version`"
+        );
         assert_eq!(
             screencast
                 .get_property::<u32>("AvailableSourceTypes")
@@ -93,6 +97,14 @@ fn screencast_full_lifecycle_and_local_close() {
         let (code, results) = create_session(&screencast, &session).await.unwrap();
         assert_eq!(code, RESPONSE_SUCCESS);
         assert!(results.contains_key("session_id"));
+        assert_eq!(
+            session_proxy(&connection, &session)
+                .await
+                .get_property::<u32>("version")
+                .await
+                .unwrap(),
+            1
+        );
 
         let (code, _) = select_sources(&screencast, &session, SOURCE_TYPE_MONITOR)
             .await
@@ -378,6 +390,146 @@ fn screencast_picker_cancel_cancels_start() {
 }
 
 #[test]
+fn screencast_picker_error_falls_back_to_niri() {
+    async_io::block_on(async {
+        let Some(bus) = TestBus::start() else {
+            return;
+        };
+        let niri = FakeNiri::start(&bus).await;
+        let dir = temp_dir("picker-error");
+        // Exit 1 is a picker failure, not a user cancellation; Start must fall
+        // back to the compositor's own picker.
+        let picker = script(&dir, "picker", "#!/bin/sh\nexit 1\n");
+        let _portal = Portal::start(&bus, Some(&picker)).await;
+        let connection = connect(&bus.address).await;
+        let screencast = portal_proxy(&connection, SCREENCAST_INTERFACE).await;
+
+        let session = path(&unique_name("session"));
+        assert_eq!(create_session(&screencast, &session).await.unwrap().0, 0);
+        assert_eq!(
+            select_sources(&screencast, &session, SOURCE_TYPE_MONITOR)
+                .await
+                .unwrap()
+                .0,
+            0
+        );
+
+        assert_eq!(start_session(&screencast, &session).await.unwrap().0, 0);
+        assert_eq!(niri.calls(), ["CreateSession", "SelectSources", "Start"]);
+    });
+}
+
+#[test]
+fn screencast_virtual_source_types_are_normalized() {
+    async_io::block_on(async {
+        let Some(bus) = TestBus::start() else {
+            return;
+        };
+        let niri = FakeNiri::start(&bus).await;
+        let _portal = Portal::start(&bus, None).await;
+        let connection = connect(&bus.address).await;
+        let screencast = portal_proxy(&connection, SCREENCAST_INTERFACE).await;
+
+        let first = path(&unique_name("session"));
+        assert_eq!(create_session(&screencast, &first).await.unwrap().0, 0);
+        assert_eq!(
+            select_sources(&screencast, &first, 4).await.unwrap().0,
+            RESPONSE_SUCCESS,
+            "a virtual-only request must be accepted"
+        );
+
+        let second = path(&unique_name("session"));
+        assert_eq!(create_session(&screencast, &second).await.unwrap().0, 0);
+        assert_eq!(
+            select_sources(&screencast, &second, 7).await.unwrap().0,
+            RESPONSE_SUCCESS
+        );
+
+        assert_eq!(
+            niri.state.lock().unwrap().selected_types,
+            vec![1, SOURCE_TYPE_MONITOR | SOURCE_TYPE_WINDOW],
+            "the compositor receives monitors/windows, never the virtual bit"
+        );
+    });
+}
+
+#[test]
+fn screencast_restore_data_skips_the_external_picker() {
+    async_io::block_on(async {
+        let Some(bus) = TestBus::start() else {
+            return;
+        };
+        let niri = FakeNiri::start(&bus).await;
+        let dir = temp_dir("picker-restore");
+        // If the picker ran it would cancel, so a successful Start proves the
+        // restore path was forwarded without prompting.
+        let picker = script(&dir, "picker", "#!/bin/sh\nexit 2\n");
+        let _portal = Portal::start(&bus, Some(&picker)).await;
+        let connection = connect(&bus.address).await;
+        let screencast = portal_proxy(&connection, SCREENCAST_INTERFACE).await;
+
+        let session = path(&unique_name("session"));
+        assert_eq!(create_session(&screencast, &session).await.unwrap().0, 0);
+        let mut select = options(Some(SOURCE_TYPE_MONITOR));
+        select.insert("restore_data".to_owned(), owned("restore"));
+        let handle = path(&unique_name("request"));
+        let (code, _) = screencast
+            .call::<_, _, (u32, HashMap<String, OwnedValue>)>(
+                "SelectSources",
+                &(handle, session.clone(), "app.id".to_owned(), select),
+            )
+            .await
+            .unwrap();
+        assert_eq!(code, RESPONSE_SUCCESS);
+
+        assert_eq!(start_session(&screencast, &session).await.unwrap().0, 0);
+        assert!(niri.calls().iter().any(|call| call == "Start"));
+        assert!(niri.state.lock().unwrap().set_selection.is_empty());
+    });
+}
+
+#[test]
+fn cancelled_create_session_closes_the_compositor_session() {
+    async_io::block_on(async {
+        let Some(bus) = TestBus::start() else {
+            return;
+        };
+        let niri = FakeNiri::start(&bus).await;
+        let release = niri.hold_create_session();
+        let _portal = Portal::start(&bus, None).await;
+        let connection = connect(&bus.address).await;
+        let screencast = portal_proxy(&connection, SCREENCAST_INTERFACE).await;
+
+        let handle = path(&unique_name("request"));
+        let session = path(&unique_name("session"));
+        let body = (
+            handle.clone(),
+            session.clone(),
+            "app.id".to_owned(),
+            options(None),
+        );
+        let call =
+            screencast.call::<_, _, (u32, HashMap<String, OwnedValue>)>("CreateSession", &body);
+        let close = async {
+            while !niri.calls().iter().any(|call| call == "CreateSession") {
+                Timer::after(Duration::from_millis(20)).await;
+            }
+            let request = request_proxy(&connection, &handle).await;
+            request.call::<_, _, ()>("Close", &()).await.unwrap();
+            release.send(()).await.unwrap();
+        };
+
+        let (result, ()) = with_timeout(futures_util::future::join(call, close), 10).await;
+        assert_eq!(result.unwrap().0, RESPONSE_CANCELLED);
+        assert_eq!(
+            niri.session_close_calls(),
+            1,
+            "the compositor session must be closed when CreateSession is cancelled"
+        );
+    });
+}
+
+#[test]
 fn screencast_invalid_picker_selection_falls_back_to_niri() {
     async_io::block_on(async {
         let Some(bus) = TestBus::start() else {
@@ -543,7 +695,7 @@ fn screenshot_and_pick_color_use_request_objects() {
         let _portal = Portal::start(&bus, None).await;
         let connection = connect(&bus.address).await;
         let screenshot = portal_proxy(&connection, SCREENSHOT_INTERFACE).await;
-        assert_eq!(screenshot.get_property::<u32>("Version").await.unwrap(), 2);
+        assert_eq!(screenshot.get_property::<u32>("version").await.unwrap(), 2);
 
         let handle = path(&unique_name("request"));
         let (code, results): (u32, HashMap<String, OwnedValue>) = screenshot

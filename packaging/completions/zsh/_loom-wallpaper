@@ -4,6 +4,9 @@ _loom_wallpaper() {
     local -a commands
     commands=(
         'scene'
+        'enable'
+        'disable'
+        'fallback'
         'apply'
         'watch'
         'status'

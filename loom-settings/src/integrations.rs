@@ -1425,8 +1425,11 @@ pub struct WallpaperScene {
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct WallpaperStatus {
+    pub enabled: bool,
+    pub fallback: Option<String>,
     pub active: Option<String>,
     pub scenes: Vec<WallpaperScene>,
+    pub session_scenes: Vec<(String, String)>,
     pub backend: String,
     pub native_available: bool,
     pub native_error: Option<String>,
@@ -1465,8 +1468,25 @@ pub fn wallpaper_status(runner: &dyn CommandRunner) -> Result<WallpaperStatus, I
         .unwrap_or_default();
     let backend = value.get("backend");
     Ok(WallpaperStatus {
+        enabled: value
+            .get("enabled")
+            .and_then(Value::as_bool)
+            .unwrap_or(true),
+        fallback: option_string(value.get("fallback")),
         active: option_string(value.get("active")),
         scenes,
+        session_scenes: value
+            .get("session_scenes")
+            .and_then(Value::as_object)
+            .map(|sessions| {
+                sessions
+                    .iter()
+                    .filter_map(|(session, scene)| {
+                        Some((session.clone(), scene.as_str()?.to_owned()))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
         backend: backend
             .and_then(|backend| backend.get("requested"))
             .and_then(Value::as_str)
@@ -1547,6 +1567,154 @@ pub fn wallpaper_session(
         runner,
         Tool::Wallpaper,
         &["scene", "session", session, scene],
+    )
+}
+
+/// Removes a session -> scene binding.
+pub fn wallpaper_unbind_session(
+    runner: &dyn CommandRunner,
+    session: &str,
+) -> Result<Value, IntegrationError> {
+    tool_json(
+        runner,
+        Tool::Wallpaper,
+        &["scene", "session", session, "none"],
+    )
+}
+
+/// Enables or disables painting without touching the configured scenes.
+pub fn wallpaper_set_enabled(
+    runner: &dyn CommandRunner,
+    enabled: bool,
+) -> Result<Value, IntegrationError> {
+    let command = if enabled { "enable" } else { "disable" };
+    tool_json(runner, Tool::Wallpaper, &[command])
+}
+
+/// Store-wide colour for outputs without an image (`none` restores the
+/// built-in colour; a scene backdrop still wins over it).
+pub fn wallpaper_fallback(
+    runner: &dyn CommandRunner,
+    colour: &str,
+) -> Result<Value, IntegrationError> {
+    tool_json(runner, Tool::Wallpaper, &["fallback", colour])
+}
+
+pub fn wallpaper_fit(
+    runner: &dyn CommandRunner,
+    scene: &str,
+    fit: &str,
+) -> Result<Value, IntegrationError> {
+    tool_json(runner, Tool::Wallpaper, &["scene", "fit", scene, fit])
+}
+
+pub fn wallpaper_backdrop(
+    runner: &dyn CommandRunner,
+    scene: &str,
+    colour: &str,
+) -> Result<Value, IntegrationError> {
+    tool_json(
+        runner,
+        Tool::Wallpaper,
+        &["scene", "backdrop", scene, colour],
+    )
+}
+
+pub fn wallpaper_random(
+    runner: &dyn CommandRunner,
+    scene: &str,
+    on: bool,
+) -> Result<Value, IntegrationError> {
+    let toggle = if on { "on" } else { "off" };
+    tool_json(runner, Tool::Wallpaper, &["scene", "random", scene, toggle])
+}
+
+/// Sets or clears (`none`) the native cross-fade for a scene.
+pub fn wallpaper_transition(
+    runner: &dyn CommandRunner,
+    scene: &str,
+    milliseconds: &str,
+    easing: &str,
+) -> Result<Value, IntegrationError> {
+    tool_json(
+        runner,
+        Tool::Wallpaper,
+        &["scene", "transition", scene, milliseconds, easing],
+    )
+}
+
+pub fn wallpaper_playlist_add(
+    runner: &dyn CommandRunner,
+    scene: &str,
+    image: &str,
+) -> Result<Value, IntegrationError> {
+    tool_json(
+        runner,
+        Tool::Wallpaper,
+        &["scene", "playlist", scene, "add", image],
+    )
+}
+
+pub fn wallpaper_playlist_remove(
+    runner: &dyn CommandRunner,
+    scene: &str,
+    image: &str,
+) -> Result<Value, IntegrationError> {
+    tool_json(
+        runner,
+        Tool::Wallpaper,
+        &["scene", "playlist", scene, "remove", image],
+    )
+}
+
+pub fn wallpaper_playlist_interval(
+    runner: &dyn CommandRunner,
+    scene: &str,
+    seconds: &str,
+) -> Result<Value, IntegrationError> {
+    tool_json(
+        runner,
+        Tool::Wallpaper,
+        &["scene", "playlist", scene, "interval", seconds],
+    )
+}
+
+pub fn wallpaper_playlist_shuffle(
+    runner: &dyn CommandRunner,
+    scene: &str,
+    on: bool,
+) -> Result<Value, IntegrationError> {
+    let toggle = if on { "on" } else { "off" };
+    tool_json(
+        runner,
+        Tool::Wallpaper,
+        &["scene", "playlist", scene, "shuffle", toggle],
+    )
+}
+
+pub fn wallpaper_rule_add(
+    runner: &dyn CommandRunner,
+    scene: &str,
+    start: &str,
+    end: &str,
+    image: &str,
+) -> Result<Value, IntegrationError> {
+    tool_json(
+        runner,
+        Tool::Wallpaper,
+        &["scene", "rule", scene, "add", start, end, image],
+    )
+}
+
+pub fn wallpaper_rule_remove(
+    runner: &dyn CommandRunner,
+    scene: &str,
+    index: &str,
+) -> Result<Value, IntegrationError> {
+    tool_json(
+        runner,
+        Tool::Wallpaper,
+        &["scene", "rule", scene, "remove", index],
     )
 }
 
@@ -4761,6 +4929,12 @@ mod tests {
     fn parses_wallpaper_status_and_plan() {
         let runner = reference_runner();
         let status = wallpaper_status(&runner).unwrap();
+        assert!(status.enabled);
+        assert_eq!(status.fallback.as_deref(), Some("#101014"));
+        assert_eq!(
+            status.session_scenes,
+            vec![("game".to_owned(), "night".to_owned())]
+        );
         assert_eq!(status.active.as_deref(), Some("night"));
         assert_eq!(status.backend, "auto");
         assert!(status.native_available);
@@ -4820,6 +4994,71 @@ mod tests {
             vec![
                 "loom-wallpaper scene disable",
                 "loom-wallpaper scene unset night 1"
+            ]
+        );
+    }
+
+    #[test]
+    fn wallpaper_editors_reach_the_cli() {
+        let mut runner = ScriptedRunner::new();
+        let commands: &[&[&str]] = &[
+            &["enable"],
+            &["disable"],
+            &["fallback", "#101014"],
+            &["scene", "fit", "night", "contain"],
+            &["scene", "backdrop", "night", "#000000"],
+            &["scene", "random", "night", "on"],
+            &["scene", "transition", "night", "250", "out"],
+            &["scene", "playlist", "night", "add", "/p.png"],
+            &["scene", "playlist", "night", "remove", "/p.png"],
+            &["scene", "playlist", "night", "interval", "60"],
+            &["scene", "playlist", "night", "shuffle", "on"],
+            &[
+                "scene", "rule", "night", "add", "08:00", "17:00", "/day.png",
+            ],
+            &["scene", "rule", "night", "remove", "1"],
+            &["scene", "session", "game", "none"],
+        ];
+        for args in commands {
+            runner = runner.on(
+                "loom-wallpaper",
+                args,
+                result("loom-wallpaper", args, &serde_json::json!({ "ok": true })),
+            );
+        }
+
+        wallpaper_set_enabled(&runner, true).unwrap();
+        wallpaper_set_enabled(&runner, false).unwrap();
+        wallpaper_fallback(&runner, "#101014").unwrap();
+        wallpaper_fit(&runner, "night", "contain").unwrap();
+        wallpaper_backdrop(&runner, "night", "#000000").unwrap();
+        wallpaper_random(&runner, "night", true).unwrap();
+        wallpaper_transition(&runner, "night", "250", "out").unwrap();
+        wallpaper_playlist_add(&runner, "night", "/p.png").unwrap();
+        wallpaper_playlist_remove(&runner, "night", "/p.png").unwrap();
+        wallpaper_playlist_interval(&runner, "night", "60").unwrap();
+        wallpaper_playlist_shuffle(&runner, "night", true).unwrap();
+        wallpaper_rule_add(&runner, "night", "08:00", "17:00", "/day.png").unwrap();
+        wallpaper_rule_remove(&runner, "night", "1").unwrap();
+        wallpaper_unbind_session(&runner, "game").unwrap();
+
+        assert_eq!(
+            runner.calls(),
+            vec![
+                "loom-wallpaper enable",
+                "loom-wallpaper disable",
+                "loom-wallpaper fallback #101014",
+                "loom-wallpaper scene fit night contain",
+                "loom-wallpaper scene backdrop night #000000",
+                "loom-wallpaper scene random night on",
+                "loom-wallpaper scene transition night 250 out",
+                "loom-wallpaper scene playlist night add /p.png",
+                "loom-wallpaper scene playlist night remove /p.png",
+                "loom-wallpaper scene playlist night interval 60",
+                "loom-wallpaper scene playlist night shuffle on",
+                "loom-wallpaper scene rule night add 08:00 17:00 /day.png",
+                "loom-wallpaper scene rule night remove 1",
+                "loom-wallpaper scene session game none",
             ]
         );
     }

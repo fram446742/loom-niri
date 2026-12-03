@@ -15,6 +15,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{self, RecvTimeoutError};
 
 use niri_ipc::{Event, Request, Response, Workspace};
 use serde::{Deserialize, Serialize};
@@ -72,8 +73,18 @@ pub struct Scene {
     pub metadata: BTreeMap<String, String>,
 }
 
-#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Store {
+    /// Whether `apply`/`watch` paint anything at all. Missing in older files,
+    /// where it means `true`.
+    #[serde(
+        default = "enabled_default",
+        skip_serializing_if = "is_enabled_default"
+    )]
+    pub enabled: bool,
+    /// Colour used on outputs with no image when a scene has no `backdrop`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<Color>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active: Option<String>,
     #[serde(default)]
@@ -81,6 +92,26 @@ pub struct Store {
     /// Per-session scene selection, e.g. `work` -> `office`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub session_scenes: BTreeMap<String, String>,
+}
+
+fn enabled_default() -> bool {
+    true
+}
+
+fn is_enabled_default(enabled: &bool) -> bool {
+    *enabled
+}
+
+impl Default for Store {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            fallback: None,
+            active: None,
+            scenes: BTreeMap::new(),
+            session_scenes: BTreeMap::new(),
+        }
+    }
 }
 
 pub fn state_path() -> PathBuf {
@@ -198,6 +229,12 @@ pub fn resolve<'a>(scene: &'a Scene, workspace: Option<&str>) -> Option<&'a Stri
     workspace
         .and_then(|workspace| scene.wallpapers.get(workspace))
         .or(scene.default.as_ref())
+}
+
+/// Colour painted behind images and on outputs with no image: the scene
+/// `backdrop` wins, then the store-wide fallback (`None` = built-in colour).
+pub fn backdrop_color(scene: &Scene, fallback: Option<Color>) -> Option<Color> {
+    scene.backdrop.or(fallback)
 }
 
 /// Validates scene-specific extras (time ranges and playlist intervals).
@@ -473,7 +510,11 @@ pub fn workspace_plan(
     socket: &Path,
     store: &Store,
 ) -> Result<BTreeMap<String, Option<String>>, String> {
-    // No active scene means "wallpaper disabled": no images, no niri query.
+    // A disabled store or missing active scene means "wallpaper off": no
+    // images and no niri query.
+    if !store.enabled {
+        return Ok(BTreeMap::new());
+    }
     let Some(scene) = store.active_scene() else {
         return Ok(BTreeMap::new());
     };
@@ -510,6 +551,12 @@ impl Watcher {
     ) -> Result<Option<String>, String> {
         let (now, minute) = local_now();
         let Some(image) = resolve_at(scene, workspace, minute, now as u64) else {
+            // The image may have just been removed from the store: stop the
+            // old process instead of leaving it on screen.
+            if let Some(child) = self.children.remove(output) {
+                stop_child(child);
+            }
+            self.applied.remove(output);
             return Ok(None);
         };
         if self.applied.get(output) == Some(image) {
@@ -532,6 +579,9 @@ impl Watcher {
         for (_, child) in self.children.drain() {
             stop_child(child);
         }
+        // A disabled daemon that is re-enabled must repaint even when the
+        // image did not change.
+        self.applied.clear();
     }
 }
 
@@ -547,6 +597,9 @@ pub(crate) fn send(socket: &Path, request: Request) -> Result<Response, String> 
 
 /// Applies the active scene once to the currently focused workspace.
 pub fn apply_once(socket: &Path, store: &Store, dry_run: bool) -> Result<Option<String>, String> {
+    if !store.enabled {
+        return Ok(None);
+    }
     let Some(scene) = store.active_scene() else {
         return Ok(None);
     };
@@ -568,82 +621,204 @@ pub fn apply_once(socket: &Path, store: &Store, dry_run: bool) -> Result<Option<
     result
 }
 
-/// Watches the niri event stream until it closes, reapplying on focus changes.
+/// How often `watch` re-reads the state file while waiting for events.
+const WATCH_RELOAD: std::time::Duration = std::time::Duration::from_secs(1);
+
+enum WatchEvent {
+    Focused {
+        workspace: Option<String>,
+        output: String,
+    },
+    Closed,
+    Failed(String),
+}
+
+/// Follows niri's event stream on a thread and reports the focused workspace.
+fn spawn_watch_thread(socket: PathBuf, sender: mpsc::Sender<WatchEvent>) {
+    use niri_ipc::socket::Socket;
+    std::thread::spawn(move || {
+        let mut stream = match Socket::connect_to(&socket) {
+            Ok(stream) => stream,
+            Err(err) => {
+                let _ = sender.send(WatchEvent::Failed(format!(
+                    "cannot connect to niri IPC: {err}"
+                )));
+                return;
+            }
+        };
+        match stream.send(Request::EventStream) {
+            Ok(Ok(Response::Handled)) => (),
+            Ok(Ok(other)) => {
+                let _ = sender.send(WatchEvent::Failed(format!(
+                    "unexpected niri response: {other:?}"
+                )));
+                return;
+            }
+            Ok(Err(message)) => {
+                let _ = sender.send(WatchEvent::Failed(message));
+                return;
+            }
+            Err(err) => {
+                let _ = sender.send(WatchEvent::Failed(format!("niri IPC error: {err}")));
+                return;
+            }
+        }
+        let mut read_event = stream.read_events();
+        loop {
+            match read_event() {
+                Ok(Event::WorkspacesChanged { workspaces }) => {
+                    if let Some(ws) = workspaces.iter().find(|ws| ws.is_focused)
+                        && sender
+                            .send(WatchEvent::Focused {
+                                workspace: ws.name.clone(),
+                                output: ws.output.clone().unwrap_or_default(),
+                            })
+                            .is_err()
+                    {
+                        return;
+                    }
+                }
+                Ok(Event::WorkspaceActivated { id, focused: true }) => {
+                    if let Ok(Response::Workspaces(workspaces)) = send(&socket, Request::Workspaces)
+                        && let Some(ws) = workspaces.iter().find(|ws| ws.id == id)
+                        && sender
+                            .send(WatchEvent::Focused {
+                                workspace: ws.name.clone(),
+                                output: ws.output.clone().unwrap_or_default(),
+                            })
+                            .is_err()
+                    {
+                        return;
+                    }
+                }
+                Ok(_) => {}
+                Err(err)
+                    if err.kind() == std::io::ErrorKind::UnexpectedEof
+                        || err.kind() == std::io::ErrorKind::ConnectionReset =>
+                {
+                    let _ = sender.send(WatchEvent::Closed);
+                    return;
+                }
+                Err(err) => {
+                    let _ = sender.send(WatchEvent::Failed(format!("event stream: {err}")));
+                    return;
+                }
+            }
+        }
+    });
+}
+
+/// Watches the niri event stream, reapplying on focus changes.
+///
+/// `state` is re-read every second, so `loom-wallpaper enable`/`disable` and
+/// scene edits take effect without restarting the daemon. While disabled the
+/// process stays alive, spawns nothing and keeps no wallpaper command running.
 pub fn watch(
     socket_path: &Path,
-    store: &Store,
+    state: &Path,
+    session: Option<&str>,
     template: &str,
     dry_run: bool,
 ) -> Result<usize, String> {
-    use niri_ipc::socket::Socket;
-
-    // A disabled store has nothing to follow; the next `apply` renders the
-    // fallback colour.
-    let Some(scene) = store.active_scene() else {
-        return Ok(0);
-    };
-    let mut stream = Socket::connect_to(socket_path)
-        .map_err(|err| format!("cannot connect to niri IPC: {err}"))?;
-    match stream
-        .send(Request::EventStream)
-        .map_err(|err| format!("niri IPC error: {err}"))?
-    {
-        Ok(Response::Handled) => (),
-        Ok(other) => return Err(format!("unexpected niri response: {other:?}")),
-        Err(message) => return Err(message),
-    }
-
+    let mut store = Store::load(state).map_err(|err| format!("cannot load state: {err}"))?;
     let mut watcher = Watcher::new(template, dry_run);
     let mut applied = 0;
-    let mut read_event = stream.read_events();
+    let mut reader: Option<mpsc::Receiver<WatchEvent>> = None;
+    let mut focus: Option<(Option<String>, String)> = None;
+    let mut was_enabled = store.enabled && store.scene_for_session(session).is_some();
     loop {
-        let event = match read_event() {
-            Ok(event) => event,
-            Err(err)
-                if err.kind() == std::io::ErrorKind::UnexpectedEof
-                    || err.kind() == std::io::ErrorKind::ConnectionReset =>
-            {
-                break;
-            }
-            Err(err) => return Err(format!("event stream: {err}")),
+        let scene = if store.enabled {
+            store.scene_for_session(session)
+        } else {
+            None
         };
-        match event {
-            Event::WorkspacesChanged { workspaces } => {
-                if let Some(ws) = workspaces.iter().find(|ws| ws.is_focused)
-                    && watcher
-                        .apply(
-                            scene,
-                            ws.name.as_deref(),
-                            ws.output.as_deref().unwrap_or(""),
-                        )
-                        .map_err(|err| format!("event stream: {err}"))?
-                        .is_some()
+        let Some(scene) = scene else {
+            // Disabled: stop any wallpaper command, keep the process alive and
+            // poll the store for re-enabling.
+            watcher.finish();
+            match reader
+                .as_ref()
+                .map(|reader| reader.recv_timeout(WATCH_RELOAD))
+            {
+                Some(Ok(WatchEvent::Focused { workspace, output })) => {
+                    focus = Some((workspace, output));
+                }
+                Some(Ok(WatchEvent::Failed(err))) => {
+                    // niri may be restarting: drop the reader and keep polling
+                    // the store so a re-enabled scene can reconnect.
+                    eprintln!("loom-wallpaper: {err}; retrying while suspended");
+                    reader = None;
+                }
+                Some(Ok(WatchEvent::Closed)) | Some(Err(RecvTimeoutError::Disconnected)) => {
+                    reader = None;
+                }
+                Some(Err(RecvTimeoutError::Timeout)) => {}
+                None => std::thread::sleep(WATCH_RELOAD),
+            }
+            // Keep the last good store: a half-written file must not kill the
+            // daemon while it is suspended.
+            if let Ok(next) = Store::load(state) {
+                store = next;
+            }
+            if store.enabled && store.scene_for_session(session).is_some() {
+                was_enabled = false;
+            }
+            continue;
+        };
+        if reader.is_none() {
+            if !was_enabled {
+                // Re-enabled while niri was quiet: resolve the focus once.
+                if let Ok(Response::Workspaces(workspaces)) = send(socket_path, Request::Workspaces)
+                    && let Some(ws) = workspaces.iter().find(|ws| ws.is_focused)
                 {
-                    applied += 1;
+                    focus = Some((ws.name.clone(), ws.output.clone().unwrap_or_default()));
                 }
             }
-            Event::WorkspaceActivated { id, focused } => {
-                if !focused {
-                    continue;
-                }
-                let workspaces = match send(socket_path, Request::Workspaces) {
-                    Ok(Response::Workspaces(workspaces)) => workspaces,
-                    _ => continue,
-                };
-                if let Some(ws) = workspaces.iter().find(|ws| ws.id == id)
-                    && watcher
-                        .apply(
-                            scene,
-                            ws.name.as_deref(),
-                            ws.output.as_deref().unwrap_or(""),
-                        )
-                        .map_err(|err| format!("event stream: {err}"))?
-                        .is_some()
-                {
-                    applied += 1;
-                }
+            let (sender, receiver) = mpsc::channel();
+            spawn_watch_thread(socket_path.to_path_buf(), sender);
+            reader = Some(receiver);
+            was_enabled = true;
+        }
+        if let Some((workspace, output)) = &focus
+            && watcher
+                .apply(scene, workspace.as_deref(), output)
+                .map_err(|err| format!("event stream: {err}"))?
+                .is_some()
+        {
+            applied += 1;
+        }
+        match reader
+            .as_ref()
+            .expect("watch reader")
+            .recv_timeout(WATCH_RELOAD)
+        {
+            Ok(WatchEvent::Focused { workspace, output }) => {
+                focus = Some((workspace, output));
             }
-            _ => {}
+            Ok(WatchEvent::Closed) => break,
+            Ok(WatchEvent::Failed(err)) => {
+                // niri may be restarting: drop this reader and let the next
+                // tick spawn a new one instead of exiting the daemon.
+                eprintln!(
+                    "loom-wallpaper: {err}; retrying in {}s",
+                    WATCH_RELOAD.as_secs()
+                );
+                reader = None;
+                std::thread::sleep(WATCH_RELOAD);
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => break,
+        }
+        // Re-read the store so edits and the enable switch apply live. A
+        // malformed file keeps the previous scene, like the native backend.
+        if let Ok(next) = Store::load(state)
+            && (next.enabled != store.enabled
+                || next.scene_for_session(session) != store.scene_for_session(session))
+        {
+            if !next.enabled || next.scene_for_session(session).is_none() {
+                watcher.finish();
+            }
+            store = next;
         }
     }
     watcher.finish();
@@ -882,6 +1057,30 @@ mod tests {
     }
 
     #[test]
+    fn watcher_stops_previous_process_when_image_disappears() {
+        let dir = temp_dir("unresolved");
+        let log = dir.join("log");
+        let template = format!("printf '%s\\n' {{image}} >> {}; sleep 0.2", log.display());
+        let scene = Scene {
+            default: Some("/a.png".to_owned()),
+            ..Scene::default()
+        };
+        let mut watcher = Watcher::new(&template, false);
+        assert_eq!(
+            watcher.apply(&scene, Some("main"), "eDP-1").unwrap(),
+            Some("/a.png".to_owned())
+        );
+        wait_for(&log, |text| text.contains("/a.png"), "initial image");
+
+        // The image was removed from the store while the daemon was running.
+        let empty = Scene::default();
+        assert_eq!(watcher.apply(&empty, Some("main"), "eDP-1").unwrap(), None);
+        assert!(watcher.children.is_empty());
+        assert!(!watcher.applied.contains_key("eDP-1"));
+        watcher.finish();
+    }
+
+    #[test]
     fn watch_stream_applies_focused_workspace() {
         let dir = temp_dir("watch");
         let log = dir.join("log");
@@ -901,7 +1100,11 @@ mod tests {
             ..Store::default()
         };
 
-        let applied = watch(&socket, &store, &template, false).unwrap();
+        let applied = {
+            let state = dir.join("scenes.json");
+            store.save(&state).unwrap();
+            watch(&socket, &state, None, &template, false).unwrap()
+        };
         assert_eq!(applied, 1);
         server.join().unwrap();
         assert_eq!(std::fs::read_to_string(&log).unwrap(), "/main.png");
@@ -1056,15 +1259,72 @@ mod tests {
         let store = Store::default();
         assert!(workspace_plan(socket, &store).unwrap().is_empty());
         assert_eq!(apply_once(socket, &store, true).unwrap(), None);
-        assert_eq!(
-            watch(socket, &store, "swaybg -i {image}", false).unwrap(),
-            0
+
+        // The daemon-level switch gates a configured scene too.
+        let mut suspended = Store {
+            active: Some("work".to_owned()),
+            ..Store::default()
+        };
+        suspended.scenes.insert(
+            "work".to_owned(),
+            Scene {
+                default: Some("/a.png".to_owned()),
+                ..Scene::default()
+            },
         );
+        suspended.enabled = false;
+        assert!(workspace_plan(socket, &suspended).unwrap().is_empty());
+        assert_eq!(apply_once(socket, &suspended, true).unwrap(), None);
 
         // The historical `"active": "none"` sentinel disables the wallpaper too.
         let none: Store = serde_json::from_str(r#"{"active": "none"}"#).unwrap();
         assert_eq!(none.scene_name_for_session(None), None);
         assert!(workspace_plan(socket, &none).unwrap().is_empty());
+    }
+
+    #[test]
+    fn store_toggle_fields_default_and_round_trip() {
+        let dir = temp_dir("toggle");
+        let path = dir.join("scenes.json");
+        std::fs::write(
+            &path,
+            br#"{"active":"work","scenes":{"work":{"default":"/a.png"}}}"#,
+        )
+        .unwrap();
+        let mut store = Store::load(&path).unwrap();
+        assert!(store.enabled, "missing enabled defaults to true");
+        assert!(store.fallback.is_none());
+
+        // Saving an untouched old file keeps the historical shape.
+        store.save(&path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("\"enabled\""), "{text}");
+        assert!(!text.contains("\"fallback\""), "{text}");
+
+        store.enabled = false;
+        store.fallback = Some(Color::new(0x10, 0x20, 0x30, 0xFF));
+        store.save(&path).unwrap();
+        let reloaded = Store::load(&path).unwrap();
+        assert!(!reloaded.enabled);
+        assert_eq!(reloaded.fallback, store.fallback);
+    }
+
+    #[test]
+    fn backdrop_wins_over_the_store_fallback() {
+        let scene = Scene {
+            backdrop: Some(Color::new(1, 2, 3, 0xFF)),
+            ..Scene::default()
+        };
+        assert_eq!(
+            backdrop_color(&scene, Some(Color::new(9, 9, 9, 0xFF))),
+            Some(Color::new(1, 2, 3, 0xFF))
+        );
+        let plain = Scene::default();
+        assert_eq!(
+            backdrop_color(&plain, Some(Color::new(9, 9, 9, 0xFF))),
+            Some(Color::new(9, 9, 9, 0xFF))
+        );
+        assert_eq!(backdrop_color(&plain, None), None);
     }
 
     #[test]

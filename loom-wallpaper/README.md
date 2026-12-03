@@ -64,6 +64,9 @@ loom-wallpaper scene rule work add 07:00 19:00 ~/Pictures/day.png
 loom-wallpaper scene rule work list
 loom-wallpaper scene transition work 600 in-out
 loom-wallpaper scene random work on
+loom-wallpaper disable                       # suspend: release surfaces, keep scenes
+loom-wallpaper enable                        # paint the active scene again
+loom-wallpaper fallback '#101014'            # colour for outputs with no image
 loom-wallpaper scene export work ~/work-scene.json
 loom-wallpaper scene import ~/work-scene.json copy
 loom-wallpaper status
@@ -142,8 +145,12 @@ or `in-out`. `fit` defaults to `cover` and is omitted from saved scenes while it
 keeps that value; `contain` letterboxes, `stretch` fills without preserving the
 aspect ratio and `tile` repeats the image at its native pixel size. `backdrop`
 accepts `#RRGGBB` or `#RRGGBBAA` (the alpha channel is stored but the native
-backend's buffers are opaque); when unset, empty outputs and letterboxing use
-the built-in dark fallback. `fit` and `backdrop` are native-backend settings;
+backend's buffers are opaque). A scene `backdrop` wins; when it is unset, the
+store-wide `fallback` colour (`loom-wallpaper fallback '#RRGGBB[AA]'`, cleared
+with `none`; native backend) applies, then the built-in dark fallback. `disable` suspends the
+daemon entirely: `apply`/`watch` release every layer surface and spawn no
+command, keeping the scenes and the process alive; `enable` repaints without a
+restart. `fit` and `backdrop` are native-backend settings;
 `playlist`, `time_rules` and `random` also drive the command backend's image
 choice, while transitions belong to the native renderer.
 
@@ -178,10 +185,9 @@ assumed to be sRGB.
 bind sessions with `scene session work office` or edit the state file. The
 session name comes from `--session`, `LOOM_WALLPAPER_SESSION`,
 `LOOM_SESSION_CONTEXT` (set by loom-session restore hooks) or the first line
-of `LOOM_WALLPAPER_SESSION_FILE`. Unknown sessions use the active scene. The
-native backend re-reads the state file every second while `watch` runs, so
-scene, image and disable changes apply without a restart; the command backend
-resolves its scene at startup.
+of `LOOM_WALLPAPER_SESSION_FILE`. Unknown sessions use the active scene. Both
+backends re-read the state file every second while `watch` runs, so scene,
+image, session and `enable`/`disable` changes apply without a restart.
 
 `--socket PATH` overrides `$NIRI_SOCKET`. `--dry-run` queries niri and prints
 the image resolved for each output without creating surfaces or spawning
@@ -235,9 +241,10 @@ Behaviour:
 | Image switches (workspace/playlist/time rule) | cross-fades when `transition` is set; immediate swap otherwise |
 | niri IPC drops or restarts | event watcher reconnects every second |
 | Compositor disconnects | session is rebuilt every second until it is back |
-| Image missing or undecodable | `backdrop` colour, else the dark fallback; retried when the file changes |
+| Image missing or undecodable | `backdrop` colour, else the store `fallback`, else the dark fallback; retried when the file changes |
 | Scenes file edited or `scene disable` | native `watch` re-reads it every second and redraws |
-| No active scene | `backdrop` colour, else the dark fallback; `apply` keeps running without images |
+| `disable` / `enable` | state is re-read every second: surfaces are released, then recreated, without a restart |
+| No active scene | `backdrop` colour, else the store `fallback`, else the dark fallback; `apply` keeps running without images |
 
 The native backend commits 8-bit `Xrgb8888` for images and SDR video. HDR video
 gets a 10-bit `Xrgb2101010` surface with a parametric PQ/BT.2020 image

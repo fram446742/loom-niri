@@ -210,7 +210,7 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Probe {
 /// back to the command backend; once a session has started, lost connections
 /// are retried here instead of failing the daemon.
 pub fn run(
-    scene: &Scene,
+    store: &Store,
     state: Option<&Path>,
     session: Option<&str>,
     socket: Option<&Path>,
@@ -218,7 +218,7 @@ pub fn run(
 ) -> Result<(), NativeError> {
     let mut attempt = 0u32;
     loop {
-        match session_run(scene, state, session, socket, mode) {
+        match session_run(store, state, session, socket, mode) {
             Ok(()) => return Ok(()),
             Err(NativeError::Unsupported(reason)) => {
                 return Err(NativeError::Unsupported(reason));
@@ -242,6 +242,10 @@ struct Wallpaper {
     layer_shell: LayerShell,
     output_state: OutputState,
     scene: Scene,
+    /// Daemon-level switch: `false` releases every layer surface.
+    enabled: bool,
+    /// Store-wide colour for outputs without an image (scene backdrop wins).
+    fallback: Option<crate::geom::Color>,
     /// Scenes JSON followed while watching; `None` for a one-shot apply.
     state: Option<PathBuf>,
     /// Session whose scene selection the reload keeps using.
@@ -381,7 +385,7 @@ enum NiriEvent {
 }
 
 fn session_run(
-    scene: &Scene,
+    store: &Store,
     state: Option<&Path>,
     session_name: Option<&str>,
     socket: Option<&Path>,
@@ -432,7 +436,10 @@ fn session_run(
     // An invalid source profile must not stop `watch`; start in the scene's
     // declared space without it. A profile added or fixed later is picked up
     // by the reload path.
-    let mut scene = scene.clone();
+    let mut scene = store
+        .scene_for_session(session_name)
+        .cloned()
+        .unwrap_or_default();
     if let Some(icc) = &scene.icc
         && let Err(err) = IccProfile::load(icc)
     {
@@ -448,6 +455,8 @@ fn session_run(
         layer_shell,
         output_state,
         scene,
+        enabled: store.enabled,
+        fallback: store.fallback,
         state: state.map(Path::to_path_buf),
         session: session_name.map(str::to_owned),
         socket: socket.map(Path::to_path_buf),
@@ -488,9 +497,11 @@ fn session_run(
              using sRGB 8-bit"
         );
     }
-    let outputs: Vec<_> = state.output_state.outputs().collect();
-    for output in outputs {
-        state.ensure_surface(&qh, output);
+    if state.enabled {
+        let outputs: Vec<_> = state.output_state.outputs().collect();
+        for output in outputs {
+            state.ensure_surface(&qh, output);
+        }
     }
     // A second roundtrip picks up output names and scales advertised through
     // xdg-output, which the first one may not have delivered yet.
@@ -670,25 +681,32 @@ fn query_hdr(socket: &Path) -> Result<BTreeMap<String, bool>, String> {
     }
 }
 
-/// Scene a running `watch` should switch to after re-reading `path`.
-///
-/// `None` means the file could not be read or parsed; the caller keeps the
-/// scene it is already showing. A successfully loaded but disabled store
-/// yields an empty scene, which draws the fallback.
-fn reloaded_scene(path: &Path, session: Option<&str>) -> Option<Scene> {
-    Store::load(path).ok().map(|store| {
-        store
+/// Display settings a running session should switch to after re-reading
+/// `path`. `None` means the file could not be read or parsed; the caller keeps
+/// what it is already showing.
+#[derive(Debug, Clone, PartialEq)]
+struct Display {
+    enabled: bool,
+    fallback: Option<crate::geom::Color>,
+    scene: Scene,
+}
+
+fn reloaded_display(path: &Path, session: Option<&str>) -> Option<Display> {
+    Store::load(path).ok().map(|store| Display {
+        enabled: store.enabled,
+        fallback: store.fallback,
+        scene: store
             .scene_for_session(session)
             .cloned()
-            .unwrap_or_default()
+            .unwrap_or_default(),
     })
 }
 
 impl Wallpaper {
-    /// Colour behind images and on outputs without one.
+    /// Colour behind images and on outputs without one: the scene backdrop
+    /// wins over the store-wide fallback, then the built-in colour.
     fn backdrop(&self) -> [u8; 3] {
-        self.scene
-            .backdrop
+        crate::backdrop_color(&self.scene, self.fallback)
             .map_or(FALLBACK_COLOR, |color| color.rgb())
     }
 
@@ -1391,21 +1409,50 @@ impl Wallpaper {
         surface.pending = false;
     }
 
-    /// Picks up edits made by loom-settings. A disabled store (no active
-    /// scene) swaps in an empty scene, which draws the fallback colour.
+    /// Picks up edits made by loom-settings, including `enable`/`disable`.
     fn reload_scene(&mut self) {
         let Some(path) = &self.state else {
             return;
         };
-        let Some(next) = reloaded_scene(path, self.session.as_deref()) else {
+        let Some(next) = reloaded_display(path, self.session.as_deref()) else {
             return;
         };
-        if next == self.scene {
+        if next.enabled == self.enabled
+            && next.fallback == self.fallback
+            && next.scene == self.scene
+        {
             return;
         }
-        self.scene = next;
+        self.scene = next.scene;
+        self.fallback = next.fallback;
+        if next.enabled != self.enabled {
+            self.set_enabled(next.enabled);
+        }
         for surface in &mut self.surfaces {
             surface.pending = true;
+        }
+    }
+
+    /// Releases every layer surface while disabled, and recreates them on
+    /// re-enabling; the event loop keeps running throughout.
+    fn set_enabled(&mut self, enabled: bool) {
+        if self.enabled == enabled {
+            return;
+        }
+        self.enabled = enabled;
+        if !enabled {
+            // Destroy the per-surface colour objects before dropping the
+            // layer surfaces, like `output_destroyed`/`closed`.
+            for surface in &mut self.surfaces {
+                surface.destroy_color();
+            }
+            self.surfaces.clear();
+            return;
+        }
+        let qh = self.qh.clone();
+        let outputs: Vec<_> = self.output_state.outputs().collect();
+        for output in outputs {
+            self.ensure_surface(&qh, output);
         }
     }
 
@@ -1512,7 +1559,9 @@ impl OutputHandler for Wallpaper {
     }
 
     fn new_output(&mut self, _: &Connection, qh: &QueueHandle<Self>, output: wl_output::WlOutput) {
-        self.ensure_surface(qh, output);
+        if self.enabled {
+            self.ensure_surface(qh, output);
+        }
     }
 
     fn update_output(
@@ -1850,15 +1899,19 @@ mod tests {
         )
         .unwrap();
         assert!(Store::load(&path).is_err());
-        assert!(reloaded_scene(&path, None).is_none());
+        assert!(reloaded_display(&path, None).is_none());
 
         std::fs::write(
             &path,
             r##"{"active":"work","scenes":{"work":{"backdrop":"#112233"}}}"##,
         )
         .unwrap();
-        let scene = reloaded_scene(&path, None).unwrap();
-        assert_eq!(scene.backdrop, Some(Color::new(0x11, 0x22, 0x33, 0xFF)));
+        let display = reloaded_display(&path, None).unwrap();
+        assert!(display.enabled);
+        assert_eq!(
+            display.scene.backdrop,
+            Some(Color::new(0x11, 0x22, 0x33, 0xFF))
+        );
 
         // Unknown sessions still fall back to the active scene.
         std::fs::write(
@@ -1867,16 +1920,27 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            reloaded_scene(&path, Some("missing"))
+            reloaded_display(&path, Some("missing"))
                 .unwrap()
+                .scene
                 .default
                 .as_deref(),
             Some("/a.png")
         );
 
-        // A disabled store swaps in the empty fallback scene.
+        // A store with no active scene swaps in the empty fallback scene and
+        // the built-in fallback colour.
         std::fs::write(&path, "{}").unwrap();
-        assert_eq!(reloaded_scene(&path, None), Some(Scene::default()));
+        let empty = reloaded_display(&path, None).unwrap();
+        assert_eq!(empty.scene, Scene::default());
+        assert!(empty.enabled);
+        assert!(empty.fallback.is_none());
+
+        // The daemon switch and fallback colour survive the reload.
+        std::fs::write(&path, r##"{"enabled":false,"fallback":"#102030"}"##).unwrap();
+        let off = reloaded_display(&path, None).unwrap();
+        assert!(!off.enabled);
+        assert_eq!(off.fallback, Some(Color::new(0x10, 0x20, 0x30, 0xFF)));
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 }

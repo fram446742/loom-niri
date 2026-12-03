@@ -185,7 +185,7 @@ fn add_window(
             (min_size, max_size),
         ),
         SizingMode::Normal,
-        false,
+        None,
         None,
     );
     window.communicate();

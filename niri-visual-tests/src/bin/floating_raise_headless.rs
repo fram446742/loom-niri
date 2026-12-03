@@ -183,7 +183,7 @@ fn main() -> anyhow::Result<()> {
                 (min_size, max_size),
             )
         };
-        window.request_size(new_size, SizingMode::Normal, false, None);
+        window.request_size(new_size, SizingMode::Normal, None, None);
         window.communicate();
 
         layout.add_window(

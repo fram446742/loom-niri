@@ -310,7 +310,7 @@ fn main() -> anyhow::Result<()> {
             }
             Spec::Floating(_, (w, h)) => (true, None, Size::from((*w, *h))),
         };
-        window.request_size(new_size, SizingMode::Normal, false, None);
+        window.request_size(new_size, SizingMode::Normal, None, None);
         window.communicate();
         layout.add_window(
             window.clone(),
@@ -545,7 +545,7 @@ fn main() -> anyhow::Result<()> {
                 window.rules(),
                 (window.min_size(), window.max_size()),
             );
-            window.request_size(size, SizingMode::Normal, false, None);
+            window.request_size(size, SizingMode::Normal, None, None);
             window.communicate();
             layout.add_window(
                 window,
@@ -600,7 +600,7 @@ fn main() -> anyhow::Result<()> {
             next_id.set(id + 1);
             let mut window = TestWindow::freeform(id);
             window.set_color(colors[id % colors.len()]);
-            window.request_size(Size::from((500, 360)), SizingMode::Normal, false, None);
+            window.request_size(Size::from((500, 360)), SizingMode::Normal, None, None);
             window.communicate();
             l.add_window(
                 window,
@@ -660,7 +660,7 @@ fn main() -> anyhow::Result<()> {
             let id = specs.len() + n;
             let mut window = TestWindow::freeform(id);
             window.set_color(colors[id % colors.len()]);
-            window.request_size(Size::from((w, h)), SizingMode::Normal, false, None);
+            window.request_size(Size::from((w, h)), SizingMode::Normal, None, None);
             window.communicate();
             step(
                 &mut layout,

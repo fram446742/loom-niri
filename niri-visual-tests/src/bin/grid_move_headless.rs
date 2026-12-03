@@ -179,7 +179,7 @@ fn main() -> anyhow::Result<()> {
                 (min_size, max_size),
             ),
             SizingMode::Normal,
-            false,
+            None,
             None,
         );
         window.communicate();

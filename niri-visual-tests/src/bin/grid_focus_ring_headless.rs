@@ -198,7 +198,7 @@ fn main() -> anyhow::Result<()> {
                 (min_size, max_size),
             )
         };
-        window.request_size(new_size, SizingMode::Normal, false, None);
+        window.request_size(new_size, SizingMode::Normal, None, None);
         window.communicate();
 
         layout.add_window(
@@ -266,7 +266,7 @@ fn main() -> anyhow::Result<()> {
         if opened_window.is_none() && *t_ms >= 7500 {
             let mut window = TestWindow::freeform(6);
             window.set_color([0.95, 0.95, 0.95, 1.]);
-            window.request_size(Size::from((400, 600)), SizingMode::Normal, false, None);
+            window.request_size(Size::from((400, 600)), SizingMode::Normal, None, None);
             window.communicate();
             layout.add_window(
                 window.clone(),

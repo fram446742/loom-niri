@@ -180,7 +180,7 @@ impl LayoutElement for TestWindow {
         &mut self,
         size: Size<i32, Logical>,
         mode: SizingMode,
-        _animate: bool,
+        _animate: Option<niri_config::Animation>,
         _transaction: Option<Transaction>,
     ) {
         self.inner.borrow_mut().requested_size = Some(size);

@@ -49,6 +49,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         let combo = adw::ComboRow::new();
         combo.set_title("Context");
         combo.set_subtitle("Saved windows, workspaces, outputs and profiles.");
+        combo.add_prefix(&gtk::Image::from_icon_name("view-restore-symbolic"));
         let model = gtk::StringList::new(&contexts.iter().map(String::as_str).collect::<Vec<_>>());
         combo.set_model(Some(&model));
         let items = Rc::new(contexts);
@@ -99,25 +100,25 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                 let Some(name) = widgets::selected(&selected_combo, &items) else {
                     return;
                 };
-                let preview = match integrations::session_explain(app.runner.as_ref(), &name) {
-                    Ok(outcome) => format::session_outcome(&outcome),
-                    Err(err) => {
-                        app.report("Preview failed", &err.to_string());
-                        return;
-                    }
-                };
-                match integrations::session_activate(app.runner.as_ref(), &name) {
-                    Ok(outcome) => app.report(
-                        "Activated session context",
-                        &format!(
-                            "{preview}\n\nActivated:\n{}",
-                            format::session_outcome(&outcome)
-                        ),
-                    ),
-                    Err(err) => {
-                        app.report("Activate failed", &format!("{preview}\n\nerror: {err}"))
-                    }
-                }
+                app.run_with_runner(
+                    move |runner| {
+                        let preview = integrations::session_explain(runner, &name)
+                            .map(|outcome| format::session_outcome(&outcome))
+                            .map_err(|err| format!("preview failed: {err}"))?;
+                        integrations::session_activate(runner, &name)
+                            .map(|outcome| {
+                                format!(
+                                    "{preview}\n\nActivated:\n{}",
+                                    format::session_outcome(&outcome)
+                                )
+                            })
+                            .map_err(|err| format!("{preview}\n\nerror: {err}"))
+                    },
+                    |app, result| match result {
+                        Ok(body) => app.report("Activated session context", &body),
+                        Err(err) => app.report("Activate failed", &err),
+                    },
+                );
             });
             combo.add_suffix(&button);
         }
@@ -128,28 +129,48 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     if let Some((combo, items)) = &selected {
         page.add(&manage_group(app, combo, items));
     }
-
-    page.add(&templates_group(app));
     page.add(&capture_group(app));
-    page.add(&history_group(app));
-    let sessions_json = app.json_editor(
-        &integrations::session_state_path(),
-        "Saved contexts",
-        "Written by loom-session; edits are read on the next restore.",
-    );
-    sessions_json.set_visible(false);
-    let advanced_group = widgets::group("Advanced", None);
-    let advanced = libadwaita::SwitchRow::new();
-    advanced.set_title("Show the raw contexts file");
-    advanced_group.add(&advanced);
-    page.add(&advanced_group);
-    {
-        let sessions_json = sessions_json.clone();
-        advanced.connect_active_notify(move |row| sessions_json.set_visible(row.is_active()));
-    }
-    page.add(&sessions_json);
 
-    page.upcast()
+    let templates_page = widgets::preferences_page();
+    templates_page.add(&templates_group(app));
+
+    let history_page = widgets::preferences_page();
+    history_page.add(&history_group(app));
+
+    widgets::tabs(vec![
+        (
+            "contexts",
+            "Contexts",
+            "view-restore-symbolic",
+            page.upcast(),
+        ),
+        (
+            "templates",
+            "Templates",
+            "view-grid-symbolic",
+            templates_page.upcast(),
+        ),
+        (
+            "history",
+            "History",
+            "document-open-recent-symbolic",
+            history_page.upcast(),
+        ),
+        (
+            "advanced",
+            "Advanced",
+            "applications-engineering-symbolic",
+            {
+                let advanced_page = widgets::preferences_page();
+                advanced_page.add(&app.json_editor(
+                    &integrations::session_state_path(),
+                    "Saved contexts",
+                    "Written by loom-session; edits are read on the next restore.",
+                ));
+                advanced_page.upcast()
+            },
+        ),
+    ])
 }
 
 fn context_detail(app: &Rc<App>, detail: &adw::ActionRow, name: &str) {
@@ -224,7 +245,7 @@ fn manage_group(
                     Ok(_) => {
                         app.toast(format!("Renamed \"{from}\" to \"{to}\""));
                         let app = app.clone();
-                        gtk::glib::idle_add_local_once(move || app.rebuild());
+                        app.rebuild_deferred();
                     }
                     Err(err) => app.report("Rename failed", &err.to_string()),
                 }
@@ -251,25 +272,27 @@ fn manage_group(
                     "Run deactivate hooks?",
                     &format!("This runs the deactivate hooks recorded in \"{name}\"."),
                     "Deactivate",
-                    move || match integrations::session_deactivate(
-                        app.runner.as_ref(),
-                        &name,
-                        false,
-                    ) {
-                        Ok(report) => app.report(
-                            "Deactivated session context",
-                            &format!(
-                                "{}: ok={}, {} profile(s){}",
-                                report.context,
-                                report.ok,
-                                report.profiles,
-                                report
-                                    .error
-                                    .map(|error| format!("\nerror: {error}"))
-                                    .unwrap_or_default()
-                            ),
-                        ),
-                        Err(err) => app.report("Deactivate failed", &err.to_string()),
+                    move || {
+                        let name = name.clone();
+                        app.run_with_runner(
+                            move |runner| integrations::session_deactivate(runner, &name, false),
+                            |app, result| match result {
+                                Ok(report) => app.report(
+                                    "Deactivated session context",
+                                    &format!(
+                                        "{}: ok={}, {} profile(s){}",
+                                        report.context,
+                                        report.ok,
+                                        report.profiles,
+                                        report
+                                            .error
+                                            .map(|error| format!("\nerror: {error}"))
+                                            .unwrap_or_default()
+                                    ),
+                                ),
+                                Err(err) => app.report("Deactivate failed", &err.to_string()),
+                            },
+                        );
                     },
                 );
             },
@@ -299,7 +322,7 @@ fn manage_group(
                         Ok(_) => {
                             app.toast(format!("Deleted \"{name}\""));
                             let app = app.clone();
-                            gtk::glib::idle_add_local_once(move || app.rebuild());
+                            app.rebuild_deferred();
                         }
                         Err(err) => app.report("Delete failed", &err.to_string()),
                     },
@@ -455,7 +478,7 @@ fn templates_group(app: &Rc<App>) -> adw::PreferencesGroup {
                                 context.name, context.windows
                             ));
                             let app = app.clone();
-                            gtk::glib::idle_add_local_once(move || app.rebuild());
+                            app.rebuild_deferred();
                         }
                         Err(err) => app.report("Template apply failed", &err.to_string()),
                     },
@@ -497,18 +520,24 @@ fn capture_group(app: &Rc<App>) -> adw::PreferencesGroup {
                     "Capture the current session?",
                     &format!("This writes a context named \"{name}\"."),
                     "Capture",
-                    move || match integrations::session_capture(app.runner.as_ref(), &name) {
-                        Ok(context) => {
-                            app.toast(format!(
-                                "Captured \"{}\": {} window(s), {} workspace(s)",
-                                context.name, context.windows, context.workspaces
-                            ));
-                            // Rebuild from the main loop, not while this
-                            // button's clicked handler still owns the page.
-                            let app = app.clone();
-                            gtk::glib::idle_add_local_once(move || app.rebuild());
-                        }
-                        Err(err) => app.report("Capture failed", &err.to_string()),
+                    move || {
+                        let name = name.clone();
+                        app.run_with_runner(
+                            move |runner| integrations::session_capture(runner, &name),
+                            move |app, result| match result {
+                                Ok(context) => {
+                                    app.toast(format!(
+                                        "Captured \"{}\": {} window(s), {} workspace(s)",
+                                        context.name, context.windows, context.workspaces
+                                    ));
+                                    // Rebuild from the main loop, not while this
+                                    // button's clicked handler still owns the page.
+                                    let app = app.clone();
+                                    app.rebuild_deferred();
+                                }
+                                Err(err) => app.report("Capture failed", &err.to_string()),
+                            },
+                        );
                     },
                 );
             },
@@ -581,11 +610,13 @@ fn history_group(app: &Rc<App>) -> adw::PreferencesGroup {
                     "Restore this snapshot?",
                     &format!("The snapshot \"{id}\" replaces the current layout."),
                     "Restore",
-                    move || match integrations::session_history_restore(app.runner.as_ref(), &id) {
-                        Ok(outcome) => {
-                            app.report("Restored snapshot", &format::session_outcome(&outcome))
-                        }
-                        Err(err) => app.report("Restore failed", &err.to_string()),
+                    move || {
+                        let id = id.clone();
+                        app.run_report("Restored snapshot", move |runner| {
+                            integrations::session_history_restore(runner, &id)
+                                .map(|outcome| format::session_outcome(&outcome))
+                                .map_err(|err| err.to_string())
+                        });
                     },
                 );
             });
@@ -636,13 +667,18 @@ fn history_group(app: &Rc<App>) -> adw::PreferencesGroup {
                             .unwrap_or_default()
                     ),
                     "Prune",
-                    move || match integrations::session_history_prune(app.runner.as_ref(), keep) {
-                        Ok(value) => {
-                            app.toast(format!("Pruned: {}", format::pretty(&value)));
-                            let app = app.clone();
-                            gtk::glib::idle_add_local_once(move || app.rebuild());
-                        }
-                        Err(err) => app.report("Prune failed", &err.to_string()),
+                    move || {
+                        app.run_with_runner(
+                            move |runner| integrations::session_history_prune(runner, keep),
+                            |app, result| match result {
+                                Ok(value) => {
+                                    app.toast(format!("Pruned: {}", format::pretty(&value)));
+                                    let app = app.clone();
+                                    app.rebuild_deferred();
+                                }
+                                Err(err) => app.report("Prune failed", &err.to_string()),
+                            },
+                        );
                     },
                 );
             },
@@ -672,7 +708,7 @@ fn history_group(app: &Rc<App>) -> adw::PreferencesGroup {
                     Ok(value) => {
                         app.toast(format!("Snapshot: {}", format::pretty(&value)));
                         let app = app.clone();
-                        gtk::glib::idle_add_local_once(move || app.rebuild());
+                        app.rebuild_deferred();
                     }
                     Err(err) => app.report("Snapshot failed", &err.to_string()),
                 }
@@ -751,7 +787,7 @@ fn import_dialog(app: &Rc<App>) {
                     Ok(value) => {
                         app.toast(format!("Imported: {}", format::pretty(&value)));
                         let app = app.clone();
-                        gtk::glib::idle_add_local_once(move || app.rebuild());
+                        app.rebuild_deferred();
                     }
                     Err(err) => app.report("Import failed", &err.to_string()),
                 },

@@ -19,49 +19,55 @@ struct ArrangementState {
 }
 
 pub fn build(app: &Rc<App>) -> gtk::Widget {
-    let page = widgets::preferences_page();
-    page.add(&profiles_group(app));
-    page.add(&rules_group(app));
-    let profiles_json = app.json_editor(
+    let profiles = widgets::preferences_page();
+    profiles.add(&profiles_group(app));
+
+    let layout = widgets::preferences_page();
+    layout.add(&arrangement_group(app));
+
+    let rules = widgets::preferences_page();
+    rules.add(&rules_group(app));
+
+    let hdr = widgets::preferences_page();
+    let (runtime, permanent) = hdr_groups(app);
+    hdr.add(&runtime);
+    hdr.add(&permanent);
+
+    let advanced = widgets::preferences_page();
+    advanced.add(&app.json_editor(
         &integrations::monitor_profiles_path(),
         "Profiles file",
         "Raw JSON store used by loom-monitor.",
-    );
-    let rules_json = app.json_editor(
+    ));
+    advanced.add(&app.json_editor(
         &integrations::monitor_rules_path(),
         "Rules file",
         "Raw JSON store used by loom-monitor.",
-    );
-    profiles_json.set_visible(false);
-    rules_json.set_visible(false);
+    ));
+    advanced.add(&recovery_group(app));
 
-    let advanced_group = widgets::group("Advanced", None);
-    let advanced = libadwaita::SwitchRow::new();
-    advanced.set_title("Show raw editors and recovery tools");
-    advanced.set_subtitle("Direct JSON editing, migration and rollback controls.");
-    advanced_group.add(&advanced);
-    page.add(&advanced_group);
-    let recovery = recovery_group(app);
-    recovery.set_visible(false);
-    page.add(&recovery);
-    {
-        let profiles_json = profiles_json.clone();
-        let rules_json = rules_json.clone();
-        let recovery = recovery.clone();
-        advanced.connect_active_notify(move |row| {
-            let active = row.is_active();
-            profiles_json.set_visible(active);
-            rules_json.set_visible(active);
-            recovery.set_visible(active);
-        });
-    }
-    page.add(&profiles_json);
-    page.add(&rules_json);
-    page.add(&arrangement_group(app));
-    let (runtime, permanent) = hdr_groups(app);
-    page.add(&runtime);
-    page.add(&permanent);
-    page.upcast()
+    widgets::tabs(vec![
+        (
+            "profiles",
+            "Profiles",
+            "document-save-symbolic",
+            profiles.upcast(),
+        ),
+        (
+            "layout",
+            "Layout",
+            "video-display-symbolic",
+            layout.upcast(),
+        ),
+        ("rules", "Rules", "view-list-symbolic", rules.upcast()),
+        ("hdr", "HDR", "display-brightness-symbolic", hdr.upcast()),
+        (
+            "advanced",
+            "Advanced",
+            "applications-engineering-symbolic",
+            advanced.upcast(),
+        ),
+    ])
 }
 
 /// Rarely used rollback, migration and inspection actions.
@@ -78,24 +84,26 @@ fn recovery_group(app: &Rc<App>) -> libadwaita::PreferencesGroup {
             "Restore",
             false,
             move || {
-                let preview = match integrations::display_restore_preview(app.runner.as_ref()) {
-                    Ok(plan) if plan.errors.is_empty() => format::display_plan(&plan),
-                    Ok(plan) => {
-                        app.report("Preview has errors", &format::display_plan(&plan));
-                        return;
-                    }
-                    Err(err) => {
-                        app.report("Preview failed", &err.to_string());
-                        return;
-                    }
-                };
-                match integrations::display_restore(app.runner.as_ref()) {
-                    Ok(plan) => app.report(
-                        "Restored previous layout",
-                        &format!("{preview}\n\nRestored:\n{}", format::display_plan(&plan)),
-                    ),
-                    Err(err) => app.report("Restore failed", &format!("{preview}\n\nerror: {err}")),
-                }
+                app.run_with_runner(
+                    |runner| integrations::display_restore_preview(runner),
+                    |app, preview| match preview {
+                        Ok(plan) if plan.errors.is_empty() => {
+                            let preview = format::display_plan(&plan);
+                            app.run_report("Restored previous layout", move |runner| {
+                                integrations::display_restore(runner)
+                                    .map(|plan| {
+                                        format!(
+                                            "{preview}\n\nRestored:\n{}",
+                                            format::display_plan(&plan)
+                                        )
+                                    })
+                                    .map_err(|err| format!("{preview}\n\nerror: {err}"))
+                            });
+                        }
+                        Ok(plan) => app.report("Preview has errors", &format::display_plan(&plan)),
+                        Err(err) => app.report("Preview failed", &err.to_string()),
+                    },
+                );
             },
         ));
     }
@@ -153,7 +161,7 @@ fn recovery_group(app: &Rc<App>) -> libadwaita::PreferencesGroup {
                         Ok(value) => {
                             app.toast(format!("Migrated: {}", format::pretty(&value)));
                             let app = app.clone();
-                            gtk::glib::idle_add_local_once(move || app.rebuild());
+                            app.rebuild_deferred();
                         }
                         Err(err) => app.report("Migrate failed", &err.to_string()),
                     },
@@ -191,6 +199,7 @@ fn profiles_group(app: &Rc<App>) -> libadwaita::PreferencesGroup {
     let combo = libadwaita::ComboRow::new();
     combo.set_title("Profile");
     combo.set_subtitle("The stored output layout to preview or apply.");
+    combo.add_prefix(&gtk::Image::from_icon_name("document-save-symbolic"));
     let model = gtk::StringList::new(&profiles.iter().map(String::as_str).collect::<Vec<_>>());
     combo.set_model(Some(&model));
     group.add(&combo);
@@ -209,10 +218,11 @@ fn profiles_group(app: &Rc<App>) -> libadwaita::PreferencesGroup {
                 let Some(name) = widgets::selected(&combo, &items) else {
                     return;
                 };
-                match integrations::display_preview(app.runner.as_ref(), &name) {
-                    Ok(plan) => app.report("Display preview", &format::display_plan(&plan)),
-                    Err(err) => app.report("Preview failed", &err.to_string()),
-                }
+                app.run_report("Display preview", move |runner| {
+                    integrations::display_preview(runner, &name)
+                        .map(|plan| format::display_plan(&plan))
+                        .map_err(|err| err.to_string())
+                });
             },
         ));
     }
@@ -229,24 +239,23 @@ fn profiles_group(app: &Rc<App>) -> libadwaita::PreferencesGroup {
                 let Some(name) = widgets::selected(&combo, &items) else {
                     return;
                 };
-                let preview = match integrations::display_preview(app.runner.as_ref(), &name) {
-                    Ok(plan) if plan.errors.is_empty() => format::display_plan(&plan),
-                    Ok(plan) => {
-                        app.report("Preview has errors", &format::display_plan(&plan));
-                        return;
-                    }
-                    Err(err) => {
-                        app.report("Preview failed", &err.to_string());
-                        return;
-                    }
-                };
-                match integrations::display_apply(app.runner.as_ref(), &name) {
-                    Ok(plan) => app.report(
-                        "Applied display profile",
-                        &format!("{preview}\n\nApplied:\n{}", format::display_plan(&plan)),
-                    ),
-                    Err(err) => app.report("Apply failed", &format!("{preview}\n\nerror: {err}")),
-                }
+                app.run_report("Display profile", move |runner| {
+                    let preview = match integrations::display_preview(runner, &name) {
+                        Ok(plan) if plan.errors.is_empty() => format::display_plan(&plan),
+                        Ok(plan) => {
+                            return Err(format!(
+                                "Preview has errors:\n{}",
+                                format::display_plan(&plan)
+                            ));
+                        }
+                        Err(err) => return Err(format!("Preview failed: {err}")),
+                    };
+                    integrations::display_apply(runner, &name)
+                        .map(|plan| {
+                            format!("{preview}\n\nApplied:\n{}", format::display_plan(&plan))
+                        })
+                        .map_err(|err| format!("{preview}\n\nerror: {err}"))
+                });
             },
         ));
     }
@@ -273,7 +282,7 @@ fn profiles_group(app: &Rc<App>) -> libadwaita::PreferencesGroup {
                         Ok(_) => {
                             app.toast(format!("Deleted profile \"{name}\""));
                             let app = app.clone();
-                            gtk::glib::idle_add_local_once(move || app.rebuild());
+                            app.rebuild_deferred();
                         }
                         Err(err) => app.report("Delete profile failed", &err.to_string()),
                     },
@@ -316,7 +325,7 @@ fn save_and_migrate_rows(app: &Rc<App>, group: &libadwaita::PreferencesGroup) {
                         Ok(_) => {
                             app.toast(format!("Saved profile \"{name}\""));
                             let app = app.clone();
-                            gtk::glib::idle_add_local_once(move || app.rebuild());
+                            app.rebuild_deferred();
                         }
                         Err(err) => app.report("Save profile failed", &err.to_string()),
                     },
@@ -357,13 +366,18 @@ fn rules_group(app: &Rc<App>) -> libadwaita::PreferencesGroup {
             "Report schema errors in the stored rules.",
             "Validate",
             false,
-            move || match integrations::monitor_rules(app.runner.as_ref()) {
-                Ok(rules) => app.toast(format!(
-                    "{} {} valid",
-                    rules.len(),
-                    if rules.len() == 1 { "rule" } else { "rules" }
-                )),
-                Err(err) => app.report("Rules invalid", &err.to_string()),
+            move || {
+                app.run_with_runner(
+                    |runner| integrations::monitor_rules(runner),
+                    |app, result| match result {
+                        Ok(rules) => app.toast(format!(
+                            "{} {} valid",
+                            rules.len(),
+                            if rules.len() == 1 { "rule" } else { "rules" }
+                        )),
+                        Err(err) => app.report("Rules invalid", &err.to_string()),
+                    },
+                );
             },
         ));
     }
@@ -374,18 +388,21 @@ fn rules_group(app: &Rc<App>) -> libadwaita::PreferencesGroup {
             "Show which rule wins for each output.",
             "Explain",
             false,
-            move || match integrations::monitor_rules_explain(app.runner.as_ref()) {
-                Ok(explanation) => {
-                    let mut text = explanation.decisions.join("\n");
-                    text.push_str("\n\n");
-                    text.push_str(&format::display_plan(&explanation.plan));
-                    for warning in &explanation.warnings {
-                        text.push_str("\nwarning: ");
-                        text.push_str(warning);
-                    }
-                    app.report("Rules explanation", &text)
-                }
-                Err(err) => app.report("Explain failed", &err.to_string()),
+            move || {
+                app.run_report("Rules explanation", |runner| {
+                    integrations::monitor_rules_explain(runner)
+                        .map(|explanation| {
+                            let mut text = explanation.decisions.join("\n");
+                            text.push_str("\n\n");
+                            text.push_str(&format::display_plan(&explanation.plan));
+                            for warning in &explanation.warnings {
+                                text.push_str("\nwarning: ");
+                                text.push_str(warning);
+                            }
+                            text
+                        })
+                        .map_err(|err| err.to_string())
+                });
             },
         ));
     }
@@ -397,29 +414,36 @@ fn rules_group(app: &Rc<App>) -> libadwaita::PreferencesGroup {
             "Apply rules",
             true,
             move || {
-                let preview = match integrations::monitor_rules_apply(app.runner.as_ref(), true) {
-                    Ok(plan) if plan.errors.is_empty() => format::display_plan(&plan),
-                    Ok(plan) => {
-                        app.report("Preview has errors", &format::display_plan(&plan));
-                        return;
-                    }
-                    Err(err) => {
-                        app.report("Preview failed", &err.to_string());
-                        return;
-                    }
-                };
-                let app_for_confirm = app.clone();
-                let app = app.clone();
-                app_for_confirm.confirm(
-                    "Apply the matching rules?",
-                    "Each connected output gets its winning rule's profile. A rollback profile is stored.",
-                    "Apply rules",
-                    move || match integrations::monitor_rules_apply(app.runner.as_ref(), false) {
-                        Ok(plan) => app.report(
-                            "Applied matching rules",
-                            &format!("{preview}\n\nApplied:\n{}", format::display_plan(&plan)),
-                        ),
-                        Err(err) => app.report("Apply rules failed", &format!("{preview}\n\nerror: {err}")),
+                app.run_with_runner(
+                    |runner| integrations::monitor_rules_apply(runner, true),
+                    |app, preview| match preview {
+                        Ok(plan) if plan.errors.is_empty() => {
+                            let preview = format::display_plan(&plan);
+                            let app_for_confirm = app.clone();
+                            let app = app.clone();
+                            app_for_confirm.confirm(
+                                "Apply the matching rules?",
+                                "Each connected output gets its winning rule's profile. A rollback profile is stored.",
+                                "Apply rules",
+                                move || {
+                                    let preview = preview.clone();
+                                    app.run_report("Applied matching rules", move |runner| {
+                                        integrations::monitor_rules_apply(runner, false)
+                                            .map(|plan| {
+                                                format!(
+                                                    "{preview}\n\nApplied:\n{}",
+                                                    format::display_plan(&plan)
+                                                )
+                                            })
+                                            .map_err(|err| {
+                                                format!("{preview}\n\nerror: {err}")
+                                            })
+                                    });
+                                },
+                            );
+                        }
+                        Ok(plan) => app.report("Preview has errors", &format::display_plan(&plan)),
+                        Err(err) => app.report("Preview failed", &err.to_string()),
                     },
                 );
             },
@@ -999,7 +1023,7 @@ fn hdr_groups(app: &Rc<App>) -> (libadwaita::PreferencesGroup, libadwaita::Prefe
                 false,
                 move || {
                     let app = app.clone();
-                    gtk::glib::idle_add_local_once(move || app.rebuild());
+                    app.rebuild_deferred();
                 },
             ));
         }

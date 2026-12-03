@@ -111,7 +111,13 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             "Collect diagnostics",
             "Versions, paths and live status in one report",
             "edit-copy-symbolic",
-            move || app.report("Diagnostics", &diagnostics_text(&app, &portals_conf)),
+            move || {
+                let path = app.active_path();
+                let portals = portals_conf.clone();
+                app.run_report("Diagnostics", move |runner| {
+                    Ok(diagnostics_text(runner, &path, &portals))
+                });
+            },
         ));
     }
     {
@@ -120,9 +126,10 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             "Run loom doctor",
             "Full IPC, config, tools, HDR, audio and portal checks",
             "utilities-system-monitor-symbolic",
-            move || match integrations::doctor_report(app.runner.as_ref()) {
-                Ok(text) => app.report("Loom doctor", &text),
-                Err(err) => app.report("Doctor failed", &err.to_string()),
+            move || {
+                app.run_report("Loom doctor", |runner| {
+                    integrations::doctor_report(runner).map_err(|err| err.to_string())
+                });
             },
         ));
     }
@@ -131,14 +138,18 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     page.upcast()
 }
 
-fn diagnostics_text(app: &Rc<App>, portals_conf: &std::path::Path) -> String {
+fn diagnostics_text(
+    runner: &dyn integrations::CommandRunner,
+    path: &std::path::Path,
+    portals_conf: &std::path::Path,
+) -> String {
     let mut lines = Vec::new();
     lines.push(format!("loom-settings {}", env!("CARGO_PKG_VERSION")));
-    lines.push(format!("config: {}", app.active_path().display()));
+    lines.push(format!("config: {}", path.display()));
     lines.push(format!("portals.conf: {}", portals_conf.display()));
     lines.push(String::new());
     lines.push("== compositor ==".to_owned());
-    let compositor = integrations::compositor_status(app.runner.as_ref());
+    let compositor = integrations::compositor_status(runner);
     lines.push(format!(
         "version: compositor {} / cli {}",
         compositor
@@ -161,7 +172,7 @@ fn diagnostics_text(app: &Rc<App>, portals_conf: &std::path::Path) -> String {
 
     lines.push(String::new());
     lines.push("== tools ==".to_owned());
-    for status in integrations::tool_statuses(app.runner.as_ref()) {
+    for status in integrations::tool_statuses(runner) {
         lines.push(format!(
             "{}: {}",
             status.tool.program(),
@@ -175,7 +186,7 @@ fn diagnostics_text(app: &Rc<App>, portals_conf: &std::path::Path) -> String {
 
     lines.push(String::new());
     lines.push("== portal ==".to_owned());
-    let portal = integrations::portal_status(app.runner.as_ref(), portals_conf);
+    let portal = integrations::portal_status(runner, portals_conf);
     lines.push(format!(
         "{}: {} ({})",
         portal.unit,
@@ -194,7 +205,7 @@ fn diagnostics_text(app: &Rc<App>, portals_conf: &std::path::Path) -> String {
     lines.push(String::new());
     lines.push("== integrations ==".to_owned());
     let sidepanels = integrations::sidepanels_path(None);
-    let overview = integrations::overview(app.runner.as_ref(), &sidepanels);
+    let overview = integrations::overview(runner, &sidepanels);
     for (title, view) in overview.sections() {
         lines.push(format!("{title}: {}", view.status));
         if let Some(error) = &view.error {

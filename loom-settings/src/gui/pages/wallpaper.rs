@@ -12,7 +12,10 @@ use loom_settings::integrations;
 use crate::gui::{App, format, widgets};
 
 pub fn build(app: &Rc<App>) -> gtk::Widget {
-    let page = widgets::preferences_page();
+    let overview_page = widgets::preferences_page();
+    let scenes_page = widgets::preferences_page();
+    let sessions_page = widgets::preferences_page();
+    let advanced_page = widgets::preferences_page();
     let state_path = integrations::wallpaper_state_path();
 
     let status = integrations::wallpaper_status(app.runner.as_ref());
@@ -71,7 +74,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             status_group.add(&row);
         }
     }
-    page.add(&status_group);
+    overview_page.add(&status_group);
 
     let daemon_group = widgets::group(
         "Daemon",
@@ -129,7 +132,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             },
         ));
     }
-    page.add(&daemon_group);
+    overview_page.add(&daemon_group);
 
     let (scenes, scenes_error) = match integrations::wallpaper_scenes(app.runner.as_ref()) {
         Ok(scenes) => (scenes, None),
@@ -156,6 +159,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         let combo = adw::ComboRow::new();
         combo.set_title("Scene");
         combo.set_subtitle("A named set of images and workspace overrides.");
+        combo.add_prefix(&gtk::Image::from_icon_name("image-x-generic-symbolic"));
         let model = gtk::StringList::new(&scenes.iter().map(String::as_str).collect::<Vec<_>>());
         combo.set_model(Some(&model));
         let items = Rc::new(scenes.clone());
@@ -223,7 +227,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                         Ok(value) => {
                             app.toast(format!("Deleted \"{name}\": {}", format::pretty(&value)));
                             let rebuild_app = app.clone();
-                            gtk::glib::idle_add_local_once(move || rebuild_app.rebuild());
+                            rebuild_app.rebuild_deferred();
                         }
                         Err(err) => app.report("Delete scene failed", &err.to_string()),
                     },
@@ -298,9 +302,12 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             "Show the plan without painting.",
             "Preview",
             false,
-            move || match integrations::wallpaper_preview(app.runner.as_ref()) {
-                Ok(plan) => app.report("Wallpaper preview", &format::wallpaper_plan(&plan)),
-                Err(err) => app.report("Preview failed", &err.to_string()),
+            move || {
+                app.run_report("Wallpaper preview", |runner| {
+                    integrations::wallpaper_preview(runner)
+                        .map(|plan| format::wallpaper_plan(&plan))
+                        .map_err(|err| err.to_string())
+                });
             },
         ));
     }
@@ -312,17 +319,20 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             "Apply",
             true,
             move || {
-                let preview = match integrations::wallpaper_preview(app.runner.as_ref()) {
-                    Ok(plan) => format::wallpaper_plan(&plan),
-                    Err(err) => {
-                        app.report("Preview failed", &err.to_string());
-                        return;
-                    }
-                };
-                match integrations::wallpaper_apply_detached() {
-                    Ok(text) => app.report("Wallpaper applied", &format!("{preview}\n\n{text}")),
-                    Err(err) => app.report("Apply failed", &format!("{preview}\n\nerror: {err}")),
-                }
+                app.run_with_runner(
+                    |runner| {
+                        let preview = integrations::wallpaper_preview(runner)
+                            .map(|plan| format::wallpaper_plan(&plan))
+                            .map_err(|err| format!("preview failed: {err}"))?;
+                        integrations::wallpaper_apply_detached()
+                            .map(|text| format!("{preview}\n\n{text}"))
+                            .map_err(|err| format!("{preview}\n\nerror: {err}"))
+                    },
+                    |app, result| match result {
+                        Ok(body) => app.report("Wallpaper applied", &body),
+                        Err(err) => app.report("Apply failed", &err),
+                    },
+                );
             },
         ));
     }
@@ -348,7 +358,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                         Ok(text) => {
                             app.toast(text);
                             let app = app.clone();
-                            gtk::glib::idle_add_local_once(move || app.rebuild());
+                            app.rebuild_deferred();
                         }
                         Err(err) => app.report("Clear scenes failed", &err.to_string()),
                     },
@@ -356,10 +366,10 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             },
         ));
     }
-    page.add(&scenes_group);
+    scenes_page.add(&scenes_group);
 
     if !scenes.is_empty() {
-        page.add(&scene_editor(app, &scenes));
+        scenes_page.add(&scene_editor(app, &scenes));
     }
 
     let sessions_group = widgets::group(
@@ -410,7 +420,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             },
         ));
     }
-    page.add(&sessions_group);
+    sessions_page.add(&sessions_group);
 
     let edit_group = widgets::group(
         "Create or update a scene",
@@ -487,14 +497,14 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                             format::pretty(&value)
                         ));
                         let rebuild_app = app.clone();
-                        gtk::glib::idle_add_local_once(move || rebuild_app.rebuild());
+                        rebuild_app.rebuild_deferred();
                     }
                     Err(err) => app.report("Save scene failed", &err.to_string()),
                 }
             },
         ));
     }
-    page.add(&edit_group);
+    scenes_page.add(&edit_group);
 
     let transfer_group = widgets::group(
         "Export and import scenes",
@@ -584,14 +594,14 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                     Ok(value) => {
                         app.toast(format!("Imported: {}", format::pretty(&value)));
                         let rebuild_app = app.clone();
-                        gtk::glib::idle_add_local_once(move || rebuild_app.rebuild());
+                        rebuild_app.rebuild_deferred();
                     }
                     Err(err) => app.report("Import failed", &err.to_string()),
                 }
             },
         ));
     }
-    page.add(&transfer_group);
+    advanced_page.add(&transfer_group);
 
     let bindings = widgets::group(
         "Workspace bindings",
@@ -632,26 +642,41 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         )),
         Err(err) => bindings.add(&widgets::info_row("Bindings unavailable", &err.to_string())),
     }
-    page.add(&bindings);
+    sessions_page.add(&bindings);
     let scenes_json = app.json_editor_with_default(
         &state_path,
         "Saved scenes",
         "Written by loom-wallpaper; the daemon reads it on the next apply.",
         "{\"scenes\":{}}",
     );
-    scenes_json.set_visible(false);
-    let advanced_group = widgets::group("Advanced", None);
-    let advanced = libadwaita::SwitchRow::new();
-    advanced.set_title("Show the raw scenes file");
-    advanced_group.add(&advanced);
-    page.add(&advanced_group);
-    {
-        let scenes_json = scenes_json.clone();
-        advanced.connect_active_notify(move |row| scenes_json.set_visible(row.is_active()));
-    }
-    page.add(&scenes_json);
+    advanced_page.add(&scenes_json);
 
-    page.upcast()
+    widgets::tabs(vec![
+        (
+            "overview",
+            "Overview",
+            "preferences-desktop-wallpaper-symbolic",
+            overview_page.upcast(),
+        ),
+        (
+            "scenes",
+            "Scenes",
+            "image-x-generic-symbolic",
+            scenes_page.upcast(),
+        ),
+        (
+            "sessions",
+            "Sessions",
+            "view-restore-symbolic",
+            sessions_page.upcast(),
+        ),
+        (
+            "advanced",
+            "Advanced",
+            "applications-engineering-symbolic",
+            advanced_page.upcast(),
+        ),
+    ])
 }
 
 /// A row with a suffix switch, returned separately so callers can connect it.
@@ -1145,7 +1170,7 @@ fn remove_wallpaper(app: &Rc<App>, scene: &str, workspace: &str) {
                 format::pretty(&value)
             ));
             let app = app.clone();
-            gtk::glib::idle_add_local_once(move || app.rebuild());
+            app.rebuild_deferred();
         }
         Err(err) => app.report("Remove wallpaper failed", &err.to_string()),
     }

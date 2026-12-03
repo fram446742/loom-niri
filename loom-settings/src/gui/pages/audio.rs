@@ -20,37 +20,49 @@ struct MixerRow {
 }
 
 pub fn build(app: &Rc<App>) -> gtk::Widget {
-    let page = widgets::preferences_page();
+    let devices_page = widgets::preferences_page();
+    let routing_page = widgets::preferences_page();
+    let profiles_page = widgets::preferences_page();
+    let diagnostics_page = widgets::preferences_page();
+    let advanced_page = widgets::preferences_page();
 
     let status_group = widgets::group(
         "Backend",
         Some("Audio routing backend and its current state."),
     );
+    let backend_details = widgets::group(
+        "Backend details",
+        Some("Probe attempts, reasons and stored state."),
+    );
     match integrations::audio_status(app.runner.as_ref()) {
         Ok(status) => {
-            status_group.add(&widgets::info_row(
+            let active = status.active_backend.as_deref().unwrap_or("Unavailable");
+            status_group.add(&widgets::status_row(
                 "Backend",
-                &format!(
-                    "{} (requested {}){}",
-                    status.active_backend.as_deref().unwrap_or("unavailable"),
-                    status.requested_backend,
-                    if status.degraded { ", degraded" } else { "" }
-                ),
+                &format!("requested {}", status.requested_backend),
+                active,
+                if status.degraded {
+                    widgets::Tone::Warn
+                } else if status.active_backend.is_some() {
+                    widgets::Tone::Ok
+                } else {
+                    widgets::Tone::Error
+                },
             ));
             if let Some(description) = &status.description {
-                status_group.add(&widgets::info_row("Details", description));
+                backend_details.add(&widgets::info_row("Details", description));
             }
             if let Some(reason) = &status.reason {
-                status_group.add(&widgets::info_row("Reason", reason));
+                backend_details.add(&widgets::info_row("Reason", reason));
             }
             for attempt in &status.attempts {
-                status_group.add(&widgets::info_row("Probe", attempt));
+                backend_details.add(&widgets::info_row("Probe", attempt));
             }
-            status_group.add(&widgets::info_row(
+            backend_details.add(&widgets::info_row(
                 "Default sink",
                 status.current_default.as_deref().unwrap_or("(none)"),
             ));
-            status_group.add(&widgets::info_row(
+            backend_details.add(&widgets::info_row(
                 "Rules",
                 &format!(
                     "{} rule(s); configured default {}",
@@ -58,7 +70,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                     status.configured_default.as_deref().unwrap_or("(none)")
                 ),
             ));
-            status_group.add(&widgets::info_row(
+            backend_details.add(&widgets::info_row(
                 "Restore entries",
                 &status.restore_count.to_string(),
             ));
@@ -71,28 +83,32 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     }
     {
         let app = app.clone();
-        status_group.add(&widgets::button_row(
+        backend_details.add(&widgets::button_row(
             "Diagnose",
             "Report backend attempts, devices, links and why each rule matched.",
             "Diagnose",
             false,
-            move || match integrations::audio_diagnose(app.runner.as_ref()) {
-                Ok(value) => app.report("Audio diagnostics", &format::pretty(&value)),
-                Err(err) => app.report("Diagnose failed", &err.to_string()),
+            move || {
+                app.run_report("Audio diagnostics", |runner| {
+                    integrations::audio_diagnose(runner)
+                        .map(|value| format::pretty(&value))
+                        .map_err(|err| err.to_string())
+                });
             },
         ));
     }
     {
         let app = app.clone();
-        status_group.add(&widgets::button_row(
+        backend_details.add(&widgets::button_row(
             "Refresh status",
             "Re-read the backend, devices, profiles and rules.",
             "Refresh",
             false,
-            move || app.rebuild(),
+            move || app.rebuild_deferred(),
         ));
     }
-    page.add(&status_group);
+    diagnostics_page.add(&backend_details);
+    devices_page.add(&status_group);
     let audio_json = app.json_editor(
         &integrations::audio_config_path(),
         "Routing configuration",
@@ -103,12 +119,12 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     let advanced = libadwaita::SwitchRow::new();
     advanced.set_title("Show the raw configuration file");
     advanced_group.add(&advanced);
-    page.add(&advanced_group);
+    advanced_page.add(&advanced_group);
     {
         let audio_json = audio_json.clone();
         advanced.connect_active_notify(move |row| audio_json.set_visible(row.is_active()));
     }
-    page.add(&audio_json);
+    advanced_page.add(&audio_json);
 
     let devices_result = integrations::audio_devices(app.runner.as_ref());
     let devices = match devices_result {
@@ -119,7 +135,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             let row = widgets::info_row("Devices unavailable", &err.to_string());
             row.add_css_class("error");
             group.add(&row);
-            page.add(&group);
+            devices_page.add(&group);
             integrations::AudioDevices {
                 backend: "unavailable".to_owned(),
                 default_sink: None,
@@ -147,11 +163,25 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     let append = |kind: AudioDeviceKind,
                   name: String,
                   description: String,
+                  is_default: bool,
                   volume: Option<f64>,
                   mute: Option<bool>| {
         let row = adw::ActionRow::new();
-        row.set_title(&name);
-        row.set_subtitle(&description);
+        let friendly = if description.trim().is_empty() {
+            humanize_device(&name)
+        } else {
+            description
+        };
+        row.set_title(&friendly);
+        row.set_tooltip_text(Some(&name));
+        let icon = match kind {
+            AudioDeviceKind::Sink => "audio-speakers-symbolic",
+            AudioDeviceKind::Source => "audio-input-microphone-symbolic",
+        };
+        row.add_prefix(&gtk::Image::from_icon_name(icon));
+        if is_default {
+            row.add_suffix(&widgets::pill("Default", widgets::Tone::Ok));
+        }
         let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 1.0, 0.01);
         scale.set_draw_value(true);
         scale.set_digits(2);
@@ -180,6 +210,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             AudioDeviceKind::Sink,
             sink.name.clone(),
             sink.description.clone(),
+            devices.default_sink.as_deref() == Some(sink.name.as_str()),
             sink.volume,
             sink.mute,
         );
@@ -189,6 +220,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             AudioDeviceKind::Source,
             source.name.clone(),
             source.description.clone(),
+            devices.default_source.as_deref() == Some(source.name.as_str()),
             source.volume,
             source.mute,
         );
@@ -222,7 +254,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         let changes = changes.clone();
         mixer.add(&widgets::button_row(
             "Preview mixer changes",
-            "Print the loom-audio dry-run result without changing volumes.",
+            "Show the plan without changing volumes.",
             "Preview",
             false,
             move || {
@@ -231,31 +263,30 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                     app.toast("No mixer changes");
                     return;
                 }
-                let mut lines = Vec::new();
-                for (kind, name, volume, mute) in changes {
-                    let result = match (volume, mute) {
-                        (Some(volume), _) => integrations::audio_set_volume(
-                            app.runner.as_ref(),
-                            kind,
-                            &name,
-                            volume,
-                            true,
-                        ),
-                        (None, Some(mute)) => integrations::audio_set_mute(
-                            app.runner.as_ref(),
-                            kind,
-                            &name,
-                            mute,
-                            true,
-                        ),
-                        (None, None) => continue,
-                    };
-                    match result {
-                        Ok(value) => lines.push(format!("{name}: {}", format::pretty(&value))),
-                        Err(err) => lines.push(format!("{name}: {err}")),
-                    }
-                }
-                app.report("Mixer dry run", &lines.join("\n"));
+                app.run_with_runner(
+                    move |runner| {
+                        let mut lines = Vec::new();
+                        for (kind, name, volume, mute) in changes {
+                            let result = match (volume, mute) {
+                                (Some(volume), _) => integrations::audio_set_volume(
+                                    runner, kind, &name, volume, true,
+                                ),
+                                (None, Some(mute)) => {
+                                    integrations::audio_set_mute(runner, kind, &name, mute, true)
+                                }
+                                (None, None) => continue,
+                            };
+                            match result {
+                                Ok(value) => {
+                                    lines.push(format!("{name}: {}", format::pretty(&value)))
+                                }
+                                Err(err) => lines.push(format!("{name}: {err}")),
+                            }
+                        }
+                        lines
+                    },
+                    |app, lines| app.report("Mixer dry run", &lines.join("\n")),
+                );
             },
         ));
     }
@@ -265,7 +296,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         let rows = rows.clone();
         mixer.add(&widgets::button_row(
             "Apply mixer changes",
-            "Run the previewed loom-audio volume and mute commands.",
+            "Write the previewed volume and mute changes.",
             "Apply",
             true,
             move || {
@@ -274,47 +305,49 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                     app.toast("No mixer changes");
                     return;
                 }
-                let mut lines = Vec::new();
-                let mut failed = false;
-                for (kind, name, volume, mute) in changes {
-                    let result = match (volume, mute) {
-                        (Some(volume), _) => integrations::audio_set_volume(
-                            app.runner.as_ref(),
-                            kind,
-                            &name,
-                            volume,
-                            false,
-                        ),
-                        (None, Some(mute)) => integrations::audio_set_mute(
-                            app.runner.as_ref(),
-                            kind,
-                            &name,
-                            mute,
-                            false,
-                        ),
-                        (None, None) => continue,
-                    };
-                    match result {
-                        Ok(value) => lines.push(format!("{name}: {}", format::pretty(&value))),
-                        Err(err) => {
-                            failed = true;
-                            lines.push(format!("{name}: {err}"));
+                let rows = rows.clone();
+                app.run_with_runner(
+                    move |runner| {
+                        let mut lines = Vec::new();
+                        let mut failed = false;
+                        for (kind, name, volume, mute) in changes {
+                            let result = match (volume, mute) {
+                                (Some(volume), _) => integrations::audio_set_volume(
+                                    runner, kind, &name, volume, false,
+                                ),
+                                (None, Some(mute)) => {
+                                    integrations::audio_set_mute(runner, kind, &name, mute, false)
+                                }
+                                (None, None) => continue,
+                            };
+                            match result {
+                                Ok(value) => {
+                                    lines.push(format!("{name}: {}", format::pretty(&value)))
+                                }
+                                Err(err) => {
+                                    failed = true;
+                                    lines.push(format!("{name}: {err}"));
+                                }
+                            }
                         }
-                    }
-                }
-                if !failed {
-                    for row in rows.borrow_mut().iter_mut() {
-                        row.initial_volume = row.scale.value();
-                        row.initial_mute = row.mute.is_active();
-                    }
-                }
-                app.report(
-                    if failed {
-                        "Mixer applied with errors"
-                    } else {
-                        "Mixer applied"
+                        (lines, failed)
                     },
-                    &lines.join("\n"),
+                    move |app, (lines, failed)| {
+                        if !failed {
+                            for row in rows.borrow_mut().iter_mut() {
+                                row.initial_volume = row.scale.value();
+                                row.initial_mute = row.mute.is_active();
+                            }
+                        }
+                        app.report(
+                            if failed {
+                                "Mixer applied with errors"
+                            } else {
+                                "Mixer applied"
+                            },
+                            &lines.join("\n"),
+                        );
+                    },
                 );
             },
         ));
@@ -323,7 +356,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         let rows = rows.clone();
         mixer.add(&widgets::button_row(
             "Reset mixer changes",
-            "Revert every slider and mute switch to the baseline from the last load or successful Apply.",
+            "Restore the values from the last load or apply.",
             "Reset",
             false,
             move || {
@@ -334,7 +367,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             },
         ));
     }
-    page.add(&mixer);
+    devices_page.add(&mixer);
 
     let sink_names = devices
         .sinks
@@ -346,23 +379,43 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         .iter()
         .map(|source| source.name.clone())
         .collect::<Vec<_>>();
+    let sink_labels = devices
+        .sinks
+        .iter()
+        .map(|sink| device_label(&sink.description, &sink.name))
+        .collect::<Vec<_>>();
+    let source_labels = devices
+        .sources
+        .iter()
+        .map(|source| device_label(&source.description, &source.name))
+        .collect::<Vec<_>>();
+    let sink_devices: Vec<(String, String)> = sink_names
+        .iter()
+        .cloned()
+        .zip(sink_labels.iter().cloned())
+        .collect();
+    let source_devices: Vec<(String, String)> = source_names
+        .iter()
+        .cloned()
+        .zip(source_labels.iter().cloned())
+        .collect();
 
-    page.add(&default_group(
+    devices_page.add(&default_group(
         app,
         "Default sink",
         "Used by the routing rules and the default-sink fallback.",
         "Set default",
         AudioDeviceKind::Sink,
-        &sink_names,
+        &sink_devices,
         devices.default_sink.as_deref(),
     ));
-    page.add(&default_group(
+    devices_page.add(&default_group(
         app,
         "Default source",
         "Used by the capture default and the routing rules.",
         "Set default source",
         AudioDeviceKind::Source,
-        &source_names,
+        &source_devices,
         devices.default_source.as_deref(),
     ));
 
@@ -389,6 +442,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         let combo = adw::ComboRow::new();
         combo.set_title("Profile");
         combo.set_subtitle("Apply switches defaults, volumes and mute states.");
+        combo.add_prefix(&gtk::Image::from_icon_name("document-save-symbolic"));
         let model = gtk::StringList::new(&profiles.iter().map(String::as_str).collect::<Vec<_>>());
         combo.set_model(Some(&model));
         let items = Rc::new(profiles.clone());
@@ -427,12 +481,21 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                     "Apply this audio profile?",
                     &format!("Switch defaults and device levels to \"{name}\"."),
                     "Apply profile",
-                    move || match integrations::audio_profile_apply(app.runner.as_ref(), &name) {
-                        Ok(value) => app.report(
-                            &format!("Profile \"{name}\" applied"),
-                            &format::pretty(&value),
-                        ),
-                        Err(err) => app.report("Apply profile failed", &err.to_string()),
+                    move || {
+                        let name = name.clone();
+                        app.run_with_runner(
+                            {
+                                let name = name.clone();
+                                move |runner| integrations::audio_profile_apply(runner, &name)
+                            },
+                            move |app, result| match result {
+                                Ok(value) => app.report(
+                                    &format!("Profile \"{name}\" applied"),
+                                    &format::pretty(&value),
+                                ),
+                                Err(err) => app.report("Apply profile failed", &err.to_string()),
+                            },
+                        );
                     },
                 );
             });
@@ -463,7 +526,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             },
         ));
     }
-    page.add(&profiles_group);
+    profiles_page.add(&profiles_group);
 
     let rules_group = widgets::group(
         "Routing rules",
@@ -472,9 +535,14 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     match integrations::audio_rules(app.runner.as_ref()) {
         Ok(rules) if !rules.is_empty() => {
             for (index, rule) in rules.iter().enumerate() {
+                let sink_label = sink_names
+                    .iter()
+                    .position(|name| name == &rule.sink)
+                    .map(|index| sink_labels[index].clone())
+                    .unwrap_or_else(|| rule.sink.clone());
                 let subtitle = format!(
                     "sink {} · priority {} · volume {} · mute {}",
-                    rule.sink,
+                    sink_label,
                     rule.priority,
                     rule.volume
                         .map(|volume| format!("{volume:.2}"))
@@ -495,17 +563,24 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                             "Remove this routing rule?",
                             &format!("Rule {index} is removed from the rules file."),
                             "Remove rule",
-                            move || match integrations::audio_rules_remove(
-                                app.runner.as_ref(),
-                                index,
-                            ) {
-                                Ok(value) => {
-                                    app.toast(format!("Rule removed: {}", format::pretty(&value)));
-                                    // Rebuild so the per-row indices are regenerated;
-                                    // a stale index would remove the wrong rule next.
-                                    app.rebuild();
-                                }
-                                Err(err) => app.report("Remove rule failed", &err.to_string()),
+                            move || {
+                                app.run_with_runner(
+                                    move |runner| integrations::audio_rules_remove(runner, index),
+                                    |app, result| match result {
+                                        Ok(value) => {
+                                            app.toast(format!(
+                                                "Rule removed: {}",
+                                                format::pretty(&value)
+                                            ));
+                                            // Rebuild so the per-row indices are regenerated;
+                                            // a stale index would remove the wrong rule next.
+                                            app.rebuild();
+                                        }
+                                        Err(err) => {
+                                            app.report("Remove rule failed", &err.to_string())
+                                        }
+                                    },
+                                );
                             },
                         );
                     },
@@ -526,7 +601,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     rule_sink.set_title("Sink");
     rule_sink.set_subtitle("Target playback device for matching streams.");
     let sink_model =
-        gtk::StringList::new(&sink_names.iter().map(String::as_str).collect::<Vec<_>>());
+        gtk::StringList::new(&sink_labels.iter().map(String::as_str).collect::<Vec<_>>());
     rule_sink.set_model(Some(&sink_model));
     let rule_sinks = Rc::new(sink_names.clone());
     rules_group.add(&rule_sink);
@@ -601,21 +676,24 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                     2 => Some(false),
                     _ => None,
                 };
-                match integrations::audio_rules_add(
-                    app.runner.as_ref(),
-                    pattern,
-                    &sink,
-                    priority,
-                    volume,
-                    mute,
-                ) {
-                    Ok(value) => app.toast(format!("Rule added: {}", format::pretty(&value))),
-                    Err(err) => app.report("Add rule failed", &err.to_string()),
-                }
+                let pattern = pattern.to_owned();
+                app.run_with_runner(
+                    move |runner| {
+                        integrations::audio_rules_add(
+                            runner, &pattern, &sink, priority, volume, mute,
+                        )
+                    },
+                    |app, result| match result {
+                        Ok(value) => {
+                            app.toast(format!("Rule added: {}", format::pretty(&value)))
+                        }
+                        Err(err) => app.report("Add rule failed", &err.to_string()),
+                    },
+                );
             },
         ));
     }
-    page.add(&rules_group);
+    routing_page.add(&rules_group);
 
     let routing = widgets::group(
         "Apply and restore",
@@ -628,9 +706,12 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             "Route matching streams without changing anything.",
             "Preview",
             false,
-            move || match integrations::audio_apply_preview(app.runner.as_ref()) {
-                Ok(value) => app.report("Audio apply preview", &format::pretty(&value)),
-                Err(err) => app.report("Preview failed", &err.to_string()),
+            move || {
+                app.run_report("Audio apply preview", |runner| {
+                    integrations::audio_apply_preview(runner)
+                        .map(|value| format::pretty(&value))
+                        .map_err(|err| err.to_string())
+                });
             },
         ));
     }
@@ -642,20 +723,22 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             "Apply",
             true,
             move || {
-                let preview = match integrations::audio_apply_preview(app.runner.as_ref()) {
-                    Ok(value) => format::pretty(&value),
-                    Err(err) => {
-                        app.report("Preview failed", &err.to_string());
-                        return;
-                    }
-                };
-                match integrations::audio_apply(app.runner.as_ref()) {
-                    Ok(value) => app.report(
-                        "Audio rules applied",
-                        &format!("{preview}\n\nApplied:\n{}", format::pretty(&value)),
-                    ),
-                    Err(err) => app.report("Apply failed", &format!("{preview}\n\nerror: {err}")),
-                }
+                app.run_with_runner(
+                    |runner| {
+                        let preview = integrations::audio_apply_preview(runner)
+                            .map(|value| format::pretty(&value))
+                            .map_err(|err| format!("preview failed: {err}"))?;
+                        integrations::audio_apply(runner)
+                            .map(|value| {
+                                format!("{preview}\n\nApplied:\n{}", format::pretty(&value))
+                            })
+                            .map_err(|err| format!("{preview}\n\nerror: {err}"))
+                    },
+                    |app, result| match result {
+                        Ok(body) => app.report("Audio rules applied", &body),
+                        Err(err) => app.report("Apply failed", &err),
+                    },
+                );
             },
         ));
     }
@@ -666,9 +749,12 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             "Show which streams loom-audio would move back.",
             "Preview",
             false,
-            move || match integrations::audio_restore_preview(app.runner.as_ref()) {
-                Ok(value) => app.report("Audio restore preview", &format::pretty(&value)),
-                Err(err) => app.report("Preview failed", &err.to_string()),
+            move || {
+                app.run_report("Audio restore preview", |runner| {
+                    integrations::audio_restore_preview(runner)
+                        .map(|value| format::pretty(&value))
+                        .map_err(|err| err.to_string())
+                });
             },
         ));
     }
@@ -680,24 +766,26 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             "Restore",
             false,
             move || {
-                let preview = match integrations::audio_restore_preview(app.runner.as_ref()) {
-                    Ok(value) => format::pretty(&value),
-                    Err(err) => {
-                        app.report("Preview failed", &err.to_string());
-                        return;
-                    }
-                };
-                match integrations::audio_restore(app.runner.as_ref()) {
-                    Ok(value) => app.report(
-                        "Streams restored",
-                        &format!("{preview}\n\nRestored:\n{}", format::pretty(&value)),
-                    ),
-                    Err(err) => app.report("Restore failed", &format!("{preview}\n\nerror: {err}")),
-                }
+                app.run_with_runner(
+                    |runner| {
+                        let preview = integrations::audio_restore_preview(runner)
+                            .map(|value| format::pretty(&value))
+                            .map_err(|err| format!("preview failed: {err}"))?;
+                        integrations::audio_restore(runner)
+                            .map(|value| {
+                                format!("{preview}\n\nRestored:\n{}", format::pretty(&value))
+                            })
+                            .map_err(|err| format!("{preview}\n\nerror: {err}"))
+                    },
+                    |app, result| match result {
+                        Ok(body) => app.report("Streams restored", &body),
+                        Err(err) => app.report("Restore failed", &err),
+                    },
+                );
             },
         ));
     }
-    page.add(&routing);
+    routing_page.add(&routing);
 
     let diagnostics = widgets::group(
         "Diagnostics",
@@ -729,9 +817,40 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             },
         ));
     }
-    page.add(&diagnostics);
+    diagnostics_page.add(&diagnostics);
 
-    page.upcast()
+    widgets::tabs(vec![
+        (
+            "devices",
+            "Devices",
+            "audio-speakers-symbolic",
+            devices_page.upcast(),
+        ),
+        (
+            "routing",
+            "Routing",
+            "network-workgroup-symbolic",
+            routing_page.upcast(),
+        ),
+        (
+            "profiles",
+            "Profiles",
+            "document-save-symbolic",
+            profiles_page.upcast(),
+        ),
+        (
+            "diagnostics",
+            "Diagnostics",
+            "utilities-system-monitor-symbolic",
+            diagnostics_page.upcast(),
+        ),
+        (
+            "advanced",
+            "Advanced",
+            "applications-engineering-symbolic",
+            advanced_page.upcast(),
+        ),
+    ])
 }
 
 /// One sink/source default group with Set and Clear actions.
@@ -741,15 +860,20 @@ fn default_group(
     description: &str,
     set_label: &str,
     kind: AudioDeviceKind,
-    names: &[String],
+    devices: &[(String, String)],
     current: Option<&str>,
 ) -> adw::PreferencesGroup {
     let group = widgets::group(title, Some(description));
-    group.add(&widgets::info_row(
-        "Current default",
-        current.unwrap_or("(none)"),
-    ));
-    if names.is_empty() {
+    let current_label = current
+        .and_then(|name| {
+            devices
+                .iter()
+                .find(|(candidate, _)| candidate == name)
+                .map(|(_, label)| label.clone())
+        })
+        .unwrap_or_else(|| "None".to_owned());
+    group.add(&widgets::info_row("Current default", &current_label));
+    if devices.is_empty() {
         group.add(&widgets::info_row(
             "No devices",
             "The backend reported no devices of this kind.",
@@ -757,9 +881,15 @@ fn default_group(
     } else {
         let combo = adw::ComboRow::new();
         combo.set_title("Device");
-        let model = gtk::StringList::new(&names.iter().map(String::as_str).collect::<Vec<_>>());
+        let labels: Vec<&str> = devices.iter().map(|(_, label)| label.as_str()).collect();
+        let model = gtk::StringList::new(&labels);
         combo.set_model(Some(&model));
-        let items = Rc::new(names.to_vec());
+        let items = Rc::new(
+            devices
+                .iter()
+                .map(|(name, _)| name.clone())
+                .collect::<Vec<_>>(),
+        );
         {
             let app = app.clone();
             let selected_combo = combo.clone();
@@ -776,22 +906,28 @@ fn default_group(
                     &format!("Store \"{name}\" as the configured default."),
                     "Set default",
                     move || {
-                        let result = match kind {
-                            AudioDeviceKind::Sink => {
-                                integrations::audio_set_default(app.runner.as_ref(), &name)
-                            }
-                            AudioDeviceKind::Source => {
-                                integrations::audio_set_default_source(app.runner.as_ref(), &name)
-                            }
-                        };
-                        match result {
-                            Ok(value) => app.toast(format!(
-                                "Default {}: {}",
-                                kind.as_str(),
-                                format::pretty(&value)
-                            )),
-                            Err(err) => app.report("Set default failed", &err.to_string()),
-                        }
+                        let name = name.clone();
+                        app.run_with_runner(
+                            {
+                                let name = name.clone();
+                                move |runner| match kind {
+                                    AudioDeviceKind::Sink => {
+                                        integrations::audio_set_default(runner, &name)
+                                    }
+                                    AudioDeviceKind::Source => {
+                                        integrations::audio_set_default_source(runner, &name)
+                                    }
+                                }
+                            },
+                            move |app, result| match result {
+                                Ok(value) => app.toast(format!(
+                                    "Default {}: {}",
+                                    kind.as_str(),
+                                    format::pretty(&value)
+                                )),
+                                Err(err) => app.report("Set default failed", &err.to_string()),
+                            },
+                        );
                     },
                 );
             });
@@ -825,4 +961,26 @@ fn default_group(
         ));
     }
     group
+}
+
+/// Turns a raw PipeWire/Pulse node name into words when no description exists.
+fn humanize_device(name: &str) -> String {
+    let mut text = name
+        .rsplit('.')
+        .next()
+        .unwrap_or(name)
+        .replace(['_', '-'], " ");
+    if let Some(first) = text.get_mut(0..1) {
+        first.make_ascii_uppercase();
+    }
+    text
+}
+
+/// A device's human description, falling back to a cleaned node name.
+fn device_label(description: &str, name: &str) -> String {
+    if description.trim().is_empty() {
+        humanize_device(name)
+    } else {
+        description.to_owned()
+    }
 }

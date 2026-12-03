@@ -118,3 +118,29 @@ pub fn note(text: &str) -> gtk::Label {
 pub fn selected(combo: &adw::ComboRow, items: &[String]) -> Option<String> {
     items.get(combo.selected() as usize).cloned()
 }
+
+/// A tabbed set of preference pages, meant to sit inside one sidebar page.
+///
+/// Each entry is `(name, title, icon, page)`; the page is normally an
+/// `AdwPreferencesPage` but any widget works.
+pub fn tabs(items: Vec<(&'static str, &'static str, &'static str, gtk::Widget)>) -> gtk::Widget {
+    let stack = adw::ViewStack::new();
+    stack.set_vexpand(true);
+    stack.set_hexpand(true);
+
+    for (name, title, icon, child) in items {
+        stack.add_titled_with_icon(&child, Some(name), title, icon);
+    }
+
+    let switcher = adw::ViewSwitcher::new();
+    switcher.set_stack(Some(&stack));
+    switcher.set_policy(adw::ViewSwitcherPolicy::Wide);
+    switcher.set_margin_top(6);
+    switcher.set_margin_bottom(6);
+    switcher.set_halign(gtk::Align::Center);
+
+    let body = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    body.append(&switcher);
+    body.append(&stack);
+    body.upcast()
+}

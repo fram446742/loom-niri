@@ -355,16 +355,25 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         devices.default_source.as_deref(),
     ));
 
-    let profiles = integrations::audio_profiles(app.runner.as_ref()).unwrap_or_default();
+    let (profiles, profiles_error) = match integrations::audio_profiles(app.runner.as_ref()) {
+        Ok(profiles) => (profiles, None),
+        Err(err) => (Vec::new(), Some(err.to_string())),
+    };
     let profiles_group = widgets::group(
         "Profiles",
         Some("Named sink/source/volume sets from the rules file."),
     );
     if profiles.is_empty() {
-        profiles_group.add(&widgets::info_row(
-            "No profiles",
-            "No named profiles are configured (empty state); add `profiles` to the rules JSON.",
-        ));
+        if let Some(err) = &profiles_error {
+            let row = widgets::info_row("Profiles unavailable", err);
+            row.add_css_class("error");
+            profiles_group.add(&row);
+        } else {
+            profiles_group.add(&widgets::info_row(
+                "No profiles",
+                "No named profiles are configured (empty state); add `profiles` to the rules JSON.",
+            ));
+        }
     } else {
         let combo = adw::ComboRow::new();
         combo.set_title("Profile");

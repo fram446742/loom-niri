@@ -71,8 +71,8 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     );
     add_link(&docs, "Loom README", "https://github.com/fram446742/loom");
     docs.add(&widgets::info_row(
-        "CLI parity",
-        "Every page has a `loom-settingsctl` equivalent; run `loom-settingsctl --help`.",
+        "CLI",
+        "`loom-settingsctl` covers the read, preview and apply actions; run `loom-settingsctl --help`.",
     ));
     page.add(&docs);
 

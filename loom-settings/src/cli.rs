@@ -392,6 +392,9 @@ fn set_command(
             Edit::flag(path.to_owned(), value == "true")
         }
         Some(spec) if spec.kind == Kind::Raw => Edit::raw(path.to_owned(), raw_value.trim()),
+        Some(spec) if matches!(spec.kind, Kind::Text | Kind::Choice(_)) => {
+            Edit::string(path.to_owned(), normalize(spec.kind, raw_value)?)
+        }
         Some(spec) => Edit::new(path.to_owned(), normalize(spec.kind, raw_value)?),
         None if globals.raw => Edit::raw(path.to_owned(), raw_value.trim()),
         None => Edit::new(path.to_owned(), raw_value),
@@ -442,7 +445,11 @@ fn command(globals: &Globals, text: &str, args: &[String]) -> Result<(String, u8
                 if spec.kind == Kind::Flag || spec.kind == Kind::Raw {
                     continue;
                 }
-                let edit = Edit::new(spec.path.clone(), value);
+                let edit = if matches!(spec.kind, Kind::Text | Kind::Choice(_)) {
+                    Edit::string(spec.path.clone(), value)
+                } else {
+                    Edit::new(spec.path.clone(), value)
+                };
                 patched = patch(&patched, &edit).map_err(|err| err.to_string())?;
             }
             Ok((patched, 0))

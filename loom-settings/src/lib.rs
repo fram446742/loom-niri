@@ -187,13 +187,31 @@ pub struct Scan {
     pub keys: Vec<KeyLine>,
 }
 
+/// A requested segment without arguments matches any block argument list, so
+/// `input.keyboard` finds `keyboard "logitech"` and `hdr` finds `hdr mode="on"`.
+/// A requested segment *with* arguments still matches exactly, keeping
+/// `output "eDP-1"` distinct from `output "DP-1"`.
+fn segment_matches(requested: &Segment, actual: &Segment) -> bool {
+    requested.name == actual.name && (requested.args.is_empty() || requested.args == actual.args)
+}
+
+fn path_matches(requested: &[Segment], actual: &[Segment]) -> bool {
+    requested.len() == actual.len()
+        && requested
+            .iter()
+            .zip(actual)
+            .all(|(requested, actual)| segment_matches(requested, actual))
+}
+
 impl Scan {
     pub fn block(&self, path: &[Segment]) -> Option<&BlockInfo> {
-        self.blocks.iter().find(|block| block.path == path)
+        self.blocks
+            .iter()
+            .find(|block| path_matches(path, &block.path))
     }
 
     pub fn key(&self, path: &[Segment]) -> Option<&KeyLine> {
-        self.keys.iter().find(|key| key.path == path)
+        self.keys.iter().find(|key| path_matches(path, &key.path))
     }
 
     pub fn value(&self, path: &[Segment]) -> Option<&str> {
@@ -313,6 +331,11 @@ pub fn tokens(text: &str) -> Vec<String> {
 /// Deliberately conservative: paths (`~/…`, `a/b`), colors (`#rrggbb`),
 /// modes (`1920x1080@120.030`) and anything with spaces are quoted, because
 /// they are not valid bare KDL identifiers.
+///
+/// This is only for boolean and numeric edits. niri decodes string and enum
+/// settings from string literals, so [`Edit::string`] must be used for
+/// [`Kind::Text`] and [`Kind::Choice`] values even when they look like bare
+/// identifiers (`"normal"`) or numbers (`"90"`).
 pub fn quote_if_needed(value: &str) -> String {
     let number = value.parse::<f64>().is_ok_and(|number| number.is_finite())
         && value
@@ -557,6 +580,9 @@ pub fn current(text: &str, path: &str) -> Result<Option<String>, PatchError> {
             _ => Ok(None),
         };
     }
+    if let Some(parent) = hdr_mode_parent(&path) {
+        return hdr_mode_at(text, parent);
+    }
     Ok(scan(text)?.value(&path).map(str::to_owned))
 }
 
@@ -572,6 +598,229 @@ fn special_block(path: &[Segment]) -> Option<(&[Segment], &str)> {
         return None;
     }
     Some((parent, last.name.as_str()))
+}
+
+/// True for the HDR mode, which niri models as the `mode` property on the
+/// `hdr` node header (`hdr mode="on" { … }`) rather than a child key.
+fn hdr_mode_parent(path: &[Segment]) -> Option<&[Segment]> {
+    let last = path.last()?;
+    if last.name != "mode" {
+        return None;
+    }
+    let parent = &path[..path.len() - 1];
+    (parent.last()?.name == "hdr").then_some(parent)
+}
+
+/// True for the child keys of `hdr` that are valid KDL children.
+fn hdr_child_parent(path: &[Segment]) -> Option<&[Segment]> {
+    let last = path.last()?;
+    if last.name != "reference-luminance" && last.name != "peak-luminance" {
+        return None;
+    }
+    let parent = &path[..path.len() - 1];
+    (parent.last()?.name == "hdr").then_some(parent)
+}
+
+fn is_ident_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_'
+}
+
+fn skip_string(bytes: &[u8], mut index: usize) -> usize {
+    index += 1;
+    while index < bytes.len() {
+        if bytes[index] == b'\\' {
+            index += 2;
+        } else if bytes[index] == b'"' {
+            return index + 1;
+        } else {
+            index += 1;
+        }
+    }
+    bytes.len()
+}
+
+/// Splits a KDL node line into the part before `{`/`//` and the rest. The
+/// split ignores braces and comment markers inside quoted strings.
+fn header_parts(line: &str) -> (&str, &str) {
+    let bytes = line.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'"' => {
+                index = skip_string(bytes, index);
+                continue;
+            }
+            b'{' => return (&line[..index], &line[index..]),
+            b'/' if bytes.get(index + 1) == Some(&b'/') => {
+                return (&line[..index], &line[index..]);
+            }
+            _ => index += 1,
+        }
+    }
+    (line, "")
+}
+
+/// Finds `name=value` in a node header and returns its byte span and value.
+fn property_at(prefix: &str, name: &str) -> Option<(usize, usize, String)> {
+    let bytes = prefix.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'"' => {
+                index = skip_string(bytes, index);
+                continue;
+            }
+            byte if is_ident_byte(byte) => {
+                let start = index;
+                while index < bytes.len() && is_ident_byte(bytes[index]) {
+                    index += 1;
+                }
+                let ident = &prefix[start..index];
+                let mut equals = index;
+                while equals < bytes.len() && bytes[equals].is_ascii_whitespace() {
+                    equals += 1;
+                }
+                if equals < bytes.len() && bytes[equals] == b'=' && ident == name {
+                    let mut value_start = equals + 1;
+                    while value_start < bytes.len() && bytes[value_start].is_ascii_whitespace() {
+                        value_start += 1;
+                    }
+                    let mut end = value_start;
+                    if bytes.get(value_start) == Some(&b'"') {
+                        end = skip_string(bytes, value_start);
+                        let inner = &prefix[value_start + 1..end.saturating_sub(1)];
+                        return Some((
+                            start,
+                            end,
+                            inner.replace("\\\"", "\"").replace("\\\\", "\\"),
+                        ));
+                    }
+                    while end < bytes.len()
+                        && !bytes[end].is_ascii_whitespace()
+                        && bytes[end] != b'{'
+                    {
+                        end += 1;
+                    }
+                    return Some((start, end, prefix[value_start..end].to_owned()));
+                }
+                continue;
+            }
+            _ => index += 1,
+        }
+    }
+    None
+}
+
+fn set_header_property(line: &str, name: &str, quoted: &str) -> String {
+    let (prefix, suffix) = header_parts(line);
+    if let Some((start, end, _)) = property_at(prefix, name) {
+        return format!(
+            "{}{}={quoted}{}{suffix}",
+            &prefix[..start],
+            name,
+            &prefix[end..]
+        );
+    }
+    let insert = prefix.trim_end().len();
+    format!(
+        "{}{name}={quoted}{}{suffix}",
+        &prefix[..insert],
+        &prefix[insert..]
+    )
+}
+
+/// Reads `mode` from the `hdr` node header (block or childless node).
+fn hdr_mode_at(text: &str, parent: &[Segment]) -> Result<Option<String>, PatchError> {
+    let scan = scan(text)?;
+    let line = scan
+        .block(parent)
+        .map(|block| block.header_line)
+        .or_else(|| scan.key(parent).map(|key| key.line));
+    let Some(line) = line else {
+        return Ok(None);
+    };
+    let text_line = text.lines().nth(line).unwrap_or("");
+    let (prefix, _) = header_parts(text_line);
+    Ok(property_at(prefix, "mode").map(|(_, _, value)| value))
+}
+
+fn set_hdr_mode(text: &str, parent: &[Segment], value: &str) -> Result<String, PatchError> {
+    let value = unquote_single(value.trim()).unwrap_or_else(|| value.trim().to_owned());
+    let value = value.as_str();
+    if hdr_mode_at(text, parent)?.as_deref() == Some(value) {
+        return Ok(text.to_owned());
+    }
+    let quoted = nodes::quote_always(value);
+    let scan = scan(text)?;
+    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    if let Some(block) = scan.block(parent) {
+        lines[block.header_line] = set_header_property(&lines[block.header_line], "mode", &quoted);
+        return Ok(join_lines_with(
+            lines,
+            text.ends_with('\n'),
+            line_ending(text),
+        ));
+    }
+    if let Some(key) = scan.key(parent) {
+        lines[key.line] = set_header_property(&lines[key.line], "mode", &quoted);
+        return Ok(join_lines_with(
+            lines,
+            text.ends_with('\n'),
+            line_ending(text),
+        ));
+    }
+    let parents = &parent[..parent.len() - 1];
+    let block = scan.block(parents).ok_or_else(|| {
+        PatchError::Syntax(format!(
+            "cannot create `{}` without its parent block",
+            parent
+                .iter()
+                .map(Segment::to_string)
+                .collect::<Vec<_>>()
+                .join(".")
+        ))
+    })?;
+    let close = block.close_line.ok_or_else(|| {
+        PatchError::MissingClosingBrace(
+            parents
+                .iter()
+                .map(Segment::to_string)
+                .collect::<Vec<_>>()
+                .join("."),
+        )
+    })?;
+    let indent = block.key_indent.unwrap_or(block.header_indent + 4);
+    lines.insert(close, format!("{}hdr mode={quoted}", " ".repeat(indent)));
+    Ok(join_lines_with(
+        lines,
+        text.ends_with('\n'),
+        line_ending(text),
+    ))
+}
+
+/// Expands a childless `hdr mode="on"` node into a block so a child key such
+/// as `reference-luminance` can be added without creating a second `hdr` node.
+fn expand_hdr_node(
+    text: &str,
+    key: &KeyLine,
+    name: &str,
+    value: &str,
+) -> Result<String, PatchError> {
+    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    let (header, _) = header_parts(&lines[key.line]);
+    let header = header.trim_end().to_owned();
+    let indent = key.indent;
+    let replacement = vec![
+        format!("{header} {{"),
+        format!("{}{name} {value}", " ".repeat(indent + 4)),
+        format!("{}}}", " ".repeat(indent)),
+    ];
+    lines.splice(key.line..=key.line, replacement);
+    Ok(join_lines_with(
+        lines,
+        text.ends_with('\n'),
+        line_ending(text),
+    ))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -611,6 +860,19 @@ impl Edit {
             raw: true,
         }
     }
+
+    /// Writes a quoted KDL string. niri's string and enum settings require a
+    /// string literal, so `Choice`/`Text` values must not be written bare even
+    /// when they look like identifiers or numbers (`"normal"`, `"90"`).
+    pub fn string(path: impl Into<String>, value: impl Into<String>) -> Self {
+        let value = value.into();
+        Self {
+            path: path.into(),
+            value: nodes::quote_always(value.trim()),
+            flag: false,
+            raw: true,
+        }
+    }
 }
 
 /// Applies one edit to `text`, returning the new text.
@@ -637,6 +899,15 @@ pub fn patch(text: &str, edit: &Edit) -> Result<String, PatchError> {
             _ => Ok(text.to_owned()),
         };
     }
+    if let Some(parent) = hdr_mode_parent(&path) {
+        if edit.flag {
+            return Err(PatchError::Syntax(format!(
+                "`{}` is a property, not a flag",
+                edit.path
+            )));
+        }
+        return set_hdr_mode(text, parent, edit.value.trim());
+    }
     let value = if edit.flag {
         normalize(Kind::Flag, &edit.value).map_err(PatchError::Syntax)?
     } else if edit.raw {
@@ -648,6 +919,15 @@ pub fn patch(text: &str, edit: &Edit) -> Result<String, PatchError> {
     let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
     let trailing_newline = text.ends_with('\n');
 
+    // A childless `hdr mode="on"` node must become a block before a valid
+    // child (`reference-luminance`) can be added.
+    if let Some(parent) = hdr_child_parent(&path)
+        && scan.block(parent).is_none()
+        && let Some(key) = scan.key(parent)
+    {
+        return expand_hdr_node(text, key, &path.last().unwrap().name, &value);
+    }
+
     if let Some(key) = scan.key(&path) {
         if edit.flag {
             // A present flag is already enabled; keep any properties it has
@@ -658,7 +938,12 @@ pub fn patch(text: &str, edit: &Edit) -> Result<String, PatchError> {
             lines.remove(key.line);
             return Ok(join_lines_with(lines, trailing_newline, line_ending(text)));
         }
-        if key.value == edit.value {
+        let logical = if edit.raw {
+            unquote_single(edit.value.trim()).unwrap_or_else(|| edit.value.trim().to_owned())
+        } else {
+            edit.value.clone()
+        };
+        if key.value == logical {
             return Ok(text.to_owned());
         }
         let key_name = &path.last().unwrap().name;

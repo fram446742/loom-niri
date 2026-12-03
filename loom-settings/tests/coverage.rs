@@ -30,6 +30,7 @@ fn edit_for(kind: Kind, path: &str, value: &str) -> Edit {
     match kind {
         Kind::Flag => Edit::flag(path, value != "false"),
         Kind::Raw => Edit::raw(path, value),
+        Kind::Text | Kind::Choice(_) => Edit::string(path, value),
         _ => Edit::new(path, value),
     }
 }
@@ -400,4 +401,136 @@ fn patch_many_keeps_the_config_valid_and_idempotent() {
     assert!(validate(&patched).ok(), "{:?}", validate(&patched).errors);
     assert_eq!(patch_many(&patched, &edits).unwrap(), patched);
     assert!(patched.contains("// keep me"));
+}
+
+#[test]
+fn choice_and_text_values_are_quoted_strings() {
+    // niri's string and enum arguments are decoded from string literals, so
+    // identifier- and number-shaped values must be quoted (`"90"`, `"us"`).
+    let patched = patch(
+        "layout {\n    gaps 16\n}\n",
+        &Edit::string("layout.main-axis", "horizontal"),
+    )
+    .unwrap();
+    assert!(patched.contains("main-axis \"horizontal\""), "{patched}");
+    // Re-applying the same value is a byte-identical no-op.
+    assert_eq!(
+        patch(&patched, &Edit::string("layout.main-axis", "horizontal")).unwrap(),
+        patched
+    );
+
+    let output = "output \"eDP-1\" {\n    scale 1.5\n}\n";
+    let rotated = patch(output, &Edit::string("output \"eDP-1\".transform", "90")).unwrap();
+    assert!(rotated.contains("transform \"90\""), "{rotated}");
+
+    let keyboard =
+        "input {\n    keyboard {\n        xkb {\n            layout \"de\"\n        }\n    }\n}\n";
+    let quoted = patch(keyboard, &Edit::string("input.keyboard.xkb.layout", "us")).unwrap();
+    assert!(quoted.contains("layout \"us\""), "{quoted}");
+}
+
+#[test]
+fn named_keyboard_blocks_are_edited_in_place() {
+    let config = "input {\n    keyboard \"logitech\" {\n        repeat-delay 200\n    }\n}\n";
+    let patched = patch(config, &Edit::new("input.keyboard.repeat-delay", "300")).unwrap();
+    assert_eq!(
+        patched,
+        "input {\n    keyboard \"logitech\" {\n        repeat-delay 300\n    }\n}\n"
+    );
+    assert_eq!(
+        current(&patched, "input.keyboard.repeat-delay")
+            .unwrap()
+            .as_deref(),
+        Some("300")
+    );
+}
+
+#[test]
+fn hdr_header_property_and_luminance_patch_one_block() {
+    let config =
+        "output \"eDP-1\" {\n    hdr mode=\"on\" {\n        reference-luminance 203\n    }\n}\n";
+    assert_eq!(
+        current(config, "output \"eDP-1\".hdr.mode")
+            .unwrap()
+            .as_deref(),
+        Some("on")
+    );
+    let mode = patch(config, &Edit::string("output \"eDP-1\".hdr.mode", "hybrid")).unwrap();
+    assert_eq!(
+        mode,
+        "output \"eDP-1\" {\n    hdr mode=\"hybrid\" {\n        reference-luminance 203\n    }\n}\n"
+    );
+    let luminance = patch(
+        &mode,
+        &Edit::new("output \"eDP-1\".hdr.reference-luminance", "300"),
+    )
+    .unwrap();
+    assert_eq!(
+        luminance,
+        "output \"eDP-1\" {\n    hdr mode=\"hybrid\" {\n        reference-luminance 300\n    }\n}\n"
+    );
+    assert_eq!(luminance.matches("hdr ").count(), 1);
+
+    // A childless node becomes a block instead of gaining a second `hdr`.
+    let childless = "output \"eDP-1\" {\n    hdr mode=\"on\"\n}\n";
+    let expanded = patch(
+        childless,
+        &Edit::new("output \"eDP-1\".hdr.reference-luminance", "300"),
+    )
+    .unwrap();
+    assert_eq!(
+        expanded,
+        "output \"eDP-1\" {\n    hdr mode=\"on\" {\n        reference-luminance 300\n    }\n}\n"
+    );
+}
+
+#[test]
+fn patched_choice_text_and_hdr_config_parses_with_the_compositor() {
+    // The loom-settings validator is structural only; this cross-checks the
+    // exact bytes against the compositor's config parser when one is
+    // installed (CI images usually have neither binary, so this skips).
+    let mut text = "output \"eDP-1\" {\n    scale 1.5\n    hdr mode=\"auto\" {\n        reference-luminance 203\n    }\n}\n".to_owned();
+    text = patch(&text, &Edit::string("output \"eDP-1\".transform", "90")).unwrap();
+    text = patch(&text, &Edit::string("output \"eDP-1\".hdr.mode", "hybrid")).unwrap();
+    text = patch(
+        &text,
+        &Edit::new("output \"eDP-1\".hdr.reference-luminance", "300"),
+    )
+    .unwrap();
+    text = patch(&text, &Edit::string("layout.main-axis", "horizontal")).unwrap();
+    text = patch(&text, &Edit::string("input.keyboard.xkb.layout", "us")).unwrap();
+
+    let path = std::env::temp_dir().join(format!(
+        "loom-settings-parse-{}-{}.kdl",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::write(&path, &text).unwrap();
+
+    let binary = ["loom-niri", "niri"].into_iter().find(|binary| {
+        std::process::Command::new(binary)
+            .arg("--version")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok()
+    });
+    let Some(binary) = binary else {
+        let _ = std::fs::remove_file(&path);
+        return;
+    };
+    let output = std::process::Command::new(binary)
+        .args(["validate", "--config"])
+        .arg(&path)
+        .output()
+        .expect("run the compositor validator");
+    let _ = std::fs::remove_file(&path);
+    assert!(
+        output.status.success(),
+        "{binary} rejected the patched config:\n{text}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }

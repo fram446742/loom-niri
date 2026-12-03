@@ -8,6 +8,7 @@ _loom_wallpaper() {
         'disable'
         'fallback'
         'apply'
+        'stop'
         'watch'
         'status'
     )

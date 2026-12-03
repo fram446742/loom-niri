@@ -65,18 +65,6 @@ impl ImageCache {
         Self::default()
     }
 
-    pub fn len(&self) -> usize {
-        self.entries.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
-    }
-
-    pub fn contains(&self, path: &Path) -> bool {
-        self.entries.contains_key(path)
-    }
-
     /// Whether the cached copy of `path` is older than the file on disk (or is
     /// absent, or the file disappeared).
     pub fn is_stale(&self, path: &Path) -> bool {
@@ -85,10 +73,6 @@ impl ImageCache {
             Some(entry) => needs_reload(entry.stamp.as_ref(), current.as_ref()),
             None => true,
         }
-    }
-
-    pub fn forget(&mut self, path: &Path) {
-        self.entries.remove(path);
     }
 
     /// Drops entries that are no longer referenced by `paths`.

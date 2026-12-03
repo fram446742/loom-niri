@@ -1,5 +1,9 @@
-use std::path::PathBuf;
-use std::process::ExitCode;
+use std::fs::{File, OpenOptions};
+use std::os::fd::AsRawFd;
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode, Stdio};
+use std::time::{Duration, Instant};
 
 use loom_wallpaper::backend::{Backend, Selection, select};
 use loom_wallpaper::geom::{Color, Fit};
@@ -15,7 +19,7 @@ fn usage() -> &'static str {
        scene set <scene> <workspace|default> <image>\n\
        scene unset <scene> <workspace|default>  Remove an image from a scene\n\
        scene use <scene>             Make a scene the global active one\n\
-       scene disable                 Clear the active scene (apply nothing)\n\
+       scene disable                 Clear the active scene (native paints the fallback colour)\n\
        scene session <session> <scene>  Bind a scene to a session name\n\
        scene fit <scene> <cover|contain|stretch|tile>\n\
        scene backdrop <scene> <#RRGGBB[AA]|none>\n\
@@ -39,7 +43,8 @@ fn usage() -> &'static str {
        enable                        Paint scenes again after `disable`\n\
        disable                       Stop painting and release surfaces (keeps scenes)\n\
        fallback <#RRGGBB[AA]|none>   Colour for outputs without an image\n\
-       apply [--dry-run]             Apply to every output now (native keeps running)\n\
+       apply [--dry-run]             Apply now; native starts a background renderer and returns\n\
+       stop                          Stop the background native renderer started by apply\n\
        watch [--dry-run]             Follow niri and reapply on focus changes\n\
        status                        Show the active scene, mappings and backend\n\n\
      Backends:\n\
@@ -48,6 +53,8 @@ fn usage() -> &'static str {
        command  external command template per output, from $LOOM_WALLPAPER_COMMAND\n\
                 (default `swaybg -i {image}`) with {image}, {workspace} and {output}\n\n\
      $LOOM_WALLPAPER_BACKEND sets the default backend; --socket defaults to $NIRI_SOCKET.\n\
+     apply (native) returns after (re)starting one background renderer; repeated\n\
+     applies replace it and `stop` ends it. `watch` stays in the foreground.\n\
      --session overrides $LOOM_WALLPAPER_SESSION / $LOOM_SESSION_CONTEXT for\n\
      per-session scene selection.\n\
      fit, backdrop, color and icc are native-backend settings; playlist, rule\n\
@@ -68,6 +75,7 @@ fn main() -> ExitCode {
 fn run_cli() -> Result<(), String> {
     let mut socket = std::env::var_os("NIRI_SOCKET").map(PathBuf::from);
     let mut dry_run = false;
+    let mut worker = false;
     let mut backend = None;
     let mut session = session_name();
     let mut args = Vec::new();
@@ -93,6 +101,8 @@ fn run_cli() -> Result<(), String> {
                 backend = Some(Backend::parse(&value)?);
             }
             "--dry-run" => dry_run = true,
+            // Private: the background child spawned by a detached `apply`.
+            "--apply-worker" => worker = true,
             "--version" | "-V" => {
                 println!("{} {}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
                 return Ok(());
@@ -145,6 +155,9 @@ fn run_cli() -> Result<(), String> {
                     let image = args
                         .get(4)
                         .ok_or_else(|| "scene set needs an image path".to_owned())?;
+                    if image.trim().is_empty() {
+                        return Err("scene image must not be empty".to_owned());
+                    }
                     let scene = store.scenes.entry(name.clone()).or_default();
                     if key == "default" {
                         scene.default = Some(image.clone());
@@ -301,6 +314,9 @@ fn run_cli() -> Result<(), String> {
                             let image = args.get(4).ok_or_else(|| {
                                 "scene playlist add needs an image path".to_owned()
                             })?;
+                            if image.trim().is_empty() {
+                                return Err("playlist image must not be empty".to_owned());
+                            }
                             let scene = edit_scene(&mut store, name)?;
                             let playlist = scene.playlist.get_or_insert_default();
                             if !playlist.images.iter().any(|existing| existing == image) {
@@ -481,8 +497,16 @@ fn run_cli() -> Result<(), String> {
                     let text = store.export_scene(name)?;
                     match args.get(3) {
                         Some(path) => {
-                            std::fs::write(path, format!("{text}\n"))
-                                .map_err(|err| format!("cannot write {path}: {err}"))?;
+                            // Write beside the target and rename, so an
+                            // interrupted export cannot truncate the old file.
+                            let target = PathBuf::from(path);
+                            let tmp = target.with_extension("loom-tmp");
+                            std::fs::write(&tmp, format!("{text}\n"))
+                                .map_err(|err| format!("cannot write {}: {err}", tmp.display()))?;
+                            if let Err(err) = std::fs::rename(&tmp, &target) {
+                                let _ = std::fs::remove_file(&tmp);
+                                return Err(format!("cannot replace {path}: {err}"));
+                            }
                             println!("{}", serde_json::json!({ "exported": name, "path": path }));
                         }
                         None => println!("{text}"),
@@ -522,6 +546,7 @@ fn run_cli() -> Result<(), String> {
                     if store.active.as_deref() == Some(name) {
                         store.active = None;
                     }
+                    store.session_scenes.retain(|_, scene| scene != name);
                     store
                         .save(&state)
                         .map_err(|err| format!("cannot save state: {err}"))?;
@@ -589,41 +614,38 @@ fn run_cli() -> Result<(), String> {
                 }));
                 return Ok(());
             }
-            if let Err(err) = print_plan(
-                requested,
-                &socket,
-                &session_store(&store, session.as_deref()),
-                false,
-                "apply",
-            ) {
-                eprintln!("loom-wallpaper: {err}; continuing with the scene default");
+            if !worker {
+                let images =
+                    match workspace_plan(&socket, &session_store(&store, session.as_deref())) {
+                        Ok(images) => images,
+                        Err(err) => {
+                            eprintln!("loom-wallpaper: {err}; continuing with the scene default");
+                            Default::default()
+                        }
+                    };
+                let pid = spawn_detached_apply(&socket, session.as_deref())?;
+                print_json(&serde_json::json!({
+                    "dry_run": false,
+                    "backend": "native",
+                    "detached": true,
+                    "pid": pid,
+                    "log": apply_log_path().display().to_string(),
+                    "images": images,
+                }));
+                return Ok(());
             }
-            eprintln!(
-                "loom-wallpaper: native apply keeps running to stay on screen; \
-                 use `watch` to follow workspaces"
-            );
-            match native::run(
+            // Background child: one renderer at a time. `apply` in the parent
+            // already asked the previous instance to exit; this lock also
+            // serialises two applies that raced each other.
+            let _lock = ApplyLock::acquire(&socket)?;
+            native::run(
                 &store,
                 Some(&state),
                 session.as_deref(),
                 Some(&socket),
                 Mode::Apply,
-            ) {
-                Ok(()) => Ok(()),
-                Err(native::NativeError::Unsupported(reason)) if requested == Backend::Auto => {
-                    eprintln!("loom-wallpaper: {reason}; using the command backend");
-                    let image =
-                        apply_once(&socket, &session_store(&store, session.as_deref()), false)?;
-                    print_json(&serde_json::json!({
-                        "dry_run": false,
-                        "backend": "command",
-                        "image": image,
-                        "template": command_template(),
-                    }));
-                    Ok(())
-                }
-                Err(err) => Err(err.to_string()),
-            }
+            )
+            .map_err(|err| err.to_string())
         }
         "watch" => {
             let requested = requested_backend(backend)?;
@@ -695,6 +717,11 @@ fn run_cli() -> Result<(), String> {
                     }
                 }
             }
+        }
+        "stop" => {
+            let stopped = stop_all_applies();
+            print_json(&serde_json::json!({ "stopped": stopped }));
+            Ok(())
         }
         "status" => {
             let requested = requested_backend(backend)?;
@@ -830,6 +857,257 @@ fn print_json(value: &serde_json::Value) {
     println!("{}", serde_json::to_string_pretty(value).unwrap());
 }
 
+// ---------------------------------------------------------------------------
+// Detached native apply
+//
+// `apply` with the native backend cannot return while it owns layer surfaces,
+// so the CLI process starts one background renderer (a copy of this binary
+// with `--apply-worker`), records its pid and exits. A second `apply` stops the
+// recorded renderer first; the worker takes a flock so two racing applies
+// cannot both paint. `watch` remains the foreground alternative.
+// ---------------------------------------------------------------------------
+
+/// How long the parent waits for the background renderer to record its pid.
+const APPLY_READY: Duration = Duration::from_secs(5);
+/// How long a worker waits for a previous renderer to release its lock.
+const APPLY_LOCK: Duration = Duration::from_secs(3);
+
+fn apply_dir() -> PathBuf {
+    std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .map(|dir| dir.join("loom-wallpaper"))
+        .or_else(|| state_path().parent().map(Path::to_path_buf))
+        .unwrap_or_else(|| std::env::temp_dir().join("loom-wallpaper"))
+}
+
+fn apply_log_path() -> PathBuf {
+    apply_dir().join("apply.log")
+}
+
+/// Lock and pid files keyed by the niri socket, so nested sessions do not
+/// replace each other's renderer.
+fn apply_paths(socket: &Path) -> (PathBuf, PathBuf) {
+    let dir = apply_dir();
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in socket.as_os_str().as_encoded_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(1_099_511_628_211);
+    }
+    (
+        dir.join(format!("apply-{hash:016x}.lock")),
+        dir.join(format!("apply-{hash:016x}.pid")),
+    )
+}
+
+fn read_pid(path: &Path) -> Option<u32> {
+    std::fs::read_to_string(path).ok()?.trim().parse().ok()
+}
+
+/// Whether `pid` still belongs to a loom-wallpaper process (guards against a
+/// stale pid file whose number was reused).
+fn is_apply_process(pid: u32) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        std::fs::read_to_string(format!("/proc/{pid}/comm"))
+            .map(|comm| comm.trim() == "loom-wallpaper")
+            .unwrap_or(false)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = pid;
+        true
+    }
+}
+
+fn open_log() -> std::io::Result<File> {
+    let dir = apply_dir();
+    std::fs::create_dir_all(&dir)?;
+    let path = dir.join("apply.log");
+    // Keep the log bounded: it is append-only across renderer restarts.
+    if std::fs::metadata(&path).is_ok_and(|metadata| metadata.len() > 1 << 20) {
+        let _ = std::fs::remove_file(&path);
+    }
+    OpenOptions::new().create(true).append(true).open(path)
+}
+
+/// Stops the renderer recorded for `socket`, waiting briefly for it to exit.
+fn stop_previous_apply(socket: &Path) {
+    let (_, pid_path) = apply_paths(socket);
+    let Some(pid) = read_pid(&pid_path) else {
+        return;
+    };
+    if pid < 2 || pid == std::process::id() {
+        return;
+    }
+    if !is_apply_process(pid) {
+        let _ = std::fs::remove_file(&pid_path);
+        return;
+    }
+    // SAFETY: the pid was verified to be a loom-wallpaper renderer.
+    if unsafe { libc::kill(pid as i32, libc::SIGTERM) } != 0 {
+        return;
+    }
+    for _ in 0..100 {
+        // SAFETY: signal 0 only probes whether the pid still exists.
+        if unsafe { libc::kill(pid as i32, 0) } != 0 {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn spawn_detached_apply(socket: &Path, session: Option<&str>) -> Result<u32, String> {
+    stop_previous_apply(socket);
+    let (_, pid_path) = apply_paths(socket);
+    let exe = std::env::current_exe()
+        .map_err(|err| format!("cannot find the loom-wallpaper binary: {err}"))?;
+    let mut command = Command::new(exe);
+    command
+        .arg("--socket")
+        .arg(socket)
+        .arg("--backend")
+        .arg("native")
+        .arg("apply")
+        .arg("--apply-worker");
+    if let Some(session) = session {
+        command.arg("--session").arg(session);
+    }
+    command.stdin(Stdio::null()).stdout(Stdio::null());
+    match open_log() {
+        Ok(file) => {
+            command.stderr(Stdio::from(file));
+        }
+        Err(_) => {
+            command.stderr(Stdio::null());
+        }
+    }
+    // Own process group: closing the launching terminal must not stop it.
+    command.process_group(0);
+    let mut child = command
+        .spawn()
+        .map_err(|err| format!("cannot start the background renderer: {err}"))?;
+    let pid = child.id();
+    let deadline = Instant::now() + APPLY_READY;
+    loop {
+        if read_pid(&pid_path) == Some(pid) {
+            // Give an immediately-failing session time to report itself.
+            std::thread::sleep(Duration::from_millis(150));
+            return match child.try_wait() {
+                Ok(None) => Ok(pid),
+                Ok(Some(status)) => Err(format!(
+                    "the background renderer exited immediately ({status}); see {}",
+                    apply_log_path().display()
+                )),
+                Err(err) => Err(format!("cannot check the background renderer: {err}")),
+            };
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                return Err(format!(
+                    "the background renderer exited before it was ready ({status}); see {}",
+                    apply_log_path().display()
+                ));
+            }
+            Ok(None) => {}
+            Err(err) => {
+                return Err(format!("cannot check the background renderer: {err}"));
+            }
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!(
+                "the background renderer did not become ready; see {}",
+                apply_log_path().display()
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Exclusive-lock guard held by the background renderer for its lifetime.
+struct ApplyLock {
+    _file: File,
+    pid_path: PathBuf,
+    pid: u32,
+}
+
+impl ApplyLock {
+    fn acquire(socket: &Path) -> Result<Self, String> {
+        let (lock_path, pid_path) = apply_paths(socket);
+        if let Some(dir) = lock_path.parent() {
+            std::fs::create_dir_all(dir)
+                .map_err(|err| format!("cannot create {}: {err}", dir.display()))?;
+        }
+        let file = OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .truncate(false)
+            .open(&lock_path)
+            .map_err(|err| format!("cannot open {}: {err}", lock_path.display()))?;
+        let deadline = Instant::now() + APPLY_LOCK;
+        loop {
+            // SAFETY: `file` owns a valid descriptor; flock locks this open
+            // file description only.
+            if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+                break;
+            }
+            let err = std::io::Error::last_os_error();
+            match err.kind() {
+                std::io::ErrorKind::WouldBlock => {
+                    if Instant::now() >= deadline {
+                        return Err("another loom-wallpaper apply is already running".to_owned());
+                    }
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                std::io::ErrorKind::Interrupted => {}
+                _ => return Err(format!("cannot lock {}: {err}", lock_path.display())),
+            }
+        }
+        let pid = std::process::id();
+        std::fs::write(&pid_path, format!("{pid}\n"))
+            .map_err(|err| format!("cannot write {}: {err}", pid_path.display()))?;
+        Ok(Self {
+            _file: file,
+            pid_path,
+            pid,
+        })
+    }
+}
+
+impl Drop for ApplyLock {
+    fn drop(&mut self) {
+        if read_pid(&self.pid_path) == Some(self.pid) {
+            let _ = std::fs::remove_file(&self.pid_path);
+        }
+    }
+}
+
+/// Stops every recorded native renderer (`loom-wallpaper stop`).
+fn stop_all_applies() -> Vec<u32> {
+    let Ok(entries) = std::fs::read_dir(apply_dir()) else {
+        return Vec::new();
+    };
+    let mut stopped = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|extension| extension.to_str()) != Some("pid") {
+            continue;
+        }
+        if let Some(pid) = read_pid(&path)
+            && pid >= 2
+            && is_apply_process(pid)
+            // SAFETY: the pid was verified to be a loom-wallpaper renderer.
+            && unsafe { libc::kill(pid as i32, libc::SIGTERM) } == 0
+        {
+            stopped.push(pid);
+        }
+        let _ = std::fs::remove_file(&path);
+    }
+    stopped
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -889,5 +1167,27 @@ mod tests {
         assert!(parse_transition("slow", None, None).is_err());
         assert!(parse_transition("10", Some("bounce"), None).is_err());
         assert_eq!(parse_easing("in-out").unwrap(), Easing::InOut);
+    }
+
+    #[test]
+    fn apply_lock_paths_are_stable_and_socket_specific() {
+        let first = apply_paths(Path::new("/run/user/1000/niri.sock"));
+        let same = apply_paths(Path::new("/run/user/1000/niri.sock"));
+        let other = apply_paths(Path::new("/run/user/1000/other.sock"));
+        assert_eq!(first, same);
+        assert_ne!(first.0, other.0);
+        assert_ne!(first.1, other.1);
+        assert_eq!(
+            first.0.file_name().unwrap().to_str().unwrap().len(),
+            "apply-0123456789abcdef.lock".len()
+        );
+        assert_eq!(
+            first.0.extension().and_then(|ext| ext.to_str()),
+            Some("lock")
+        );
+        assert_eq!(
+            first.1.extension().and_then(|ext| ext.to_str()),
+            Some("pid")
+        );
     }
 }

@@ -82,6 +82,45 @@ fn debug_log(args: std::fmt::Arguments<'_>) {
     }
 }
 
+/// Paces frame callbacks for transitions and videos.
+///
+/// An immediate wake is coalesced, and a frame callback never wakes the loop
+/// itself: it only reports whether the host must arm the next timer. The timer
+/// is the single pacer, so a video cannot turn into a busy loop.
+struct FrameClock {
+    sender: Sender<()>,
+    pending: bool,
+}
+
+impl FrameClock {
+    fn new(sender: Sender<()>) -> Self {
+        Self {
+            sender,
+            pending: false,
+        }
+    }
+
+    /// Requests one immediate frame, coalescing while one is outstanding.
+    fn wake(&mut self) {
+        if self.pending {
+            return;
+        }
+        self.pending = true;
+        let _ = self.sender.send(());
+    }
+
+    /// Ends a frame-channel tick: clears the outstanding wake and returns
+    /// whether the callback must arm the next timer. Never sends a message.
+    fn next(&mut self, active: bool) -> bool {
+        self.pending = false;
+        active
+    }
+
+    fn sender(&self) -> Sender<()> {
+        self.sender.clone()
+    }
+}
+
 /// Which `wp_image_description_v1` a surface commit attaches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ImageDesc {
@@ -264,8 +303,7 @@ struct Wallpaper {
     warned: Vec<String>,
     cache: ImageCache,
     surfaces: Vec<Surface>,
-    frame_sender: Sender<()>,
-    frame_pending: bool,
+    frame_clock: FrameClock,
     exit: bool,
 }
 
@@ -329,6 +367,27 @@ impl Color {
     }
 }
 
+/// Path, file stamp and decode format of the last failed video; a matching
+/// triple means do not retry.
+type VideoFailure = (PathBuf, Option<FileStamp>, DecodeFormat);
+
+/// Whether a decoder frame differs from the last committed one.
+fn frame_changed(last: Option<&Arc<Vec<u8>>>, frame: &Arc<Vec<u8>>) -> bool {
+    last.is_none_or(|last| !Arc::ptr_eq(last, frame))
+}
+
+/// Whether the recorded failure is for exactly this video request.
+fn video_failure_matches(
+    failure: Option<&VideoFailure>,
+    path: &Path,
+    stamp: Option<&FileStamp>,
+    format: DecodeFormat,
+) -> bool {
+    failure.is_some_and(|(failed_path, failed_stamp, failed_format)| {
+        failed_path == path && failed_stamp.as_ref() == stamp && *failed_format == format
+    })
+}
+
 struct Surface {
     output: wl_output::WlOutput,
     layer: LayerSurface,
@@ -354,6 +413,9 @@ struct Surface {
     video: Option<Video>,
     /// Decode format of `video`, so a format change restarts it.
     video_format: DecodeFormat,
+    /// Last failed video start/exit; retried only when path, stamp or format
+    /// changes, so a broken decoder does not respawn every tick.
+    video_failure: Option<VideoFailure>,
     /// The 10-bit buffer could not be created; keep this output on SDR.
     hdr_failed: bool,
     /// Buffer layout of the current still image (transitions reuse it).
@@ -467,8 +529,7 @@ fn session_run(
         warned: Vec::new(),
         cache: ImageCache::new(),
         surfaces: Vec::new(),
-        frame_sender,
-        frame_pending: false,
+        frame_clock: FrameClock::new(frame_sender),
         exit: false,
     };
 
@@ -519,10 +580,10 @@ fn session_run(
     let handle = event_loop.handle();
     let signal = event_loop.get_signal();
 
-    // Cross-fade frames are driven by a self-rearming one-shot timer: while no
-    // animation runs, the loop does not wake at the refresh rate.
+    // Cross-fade and video frames are driven by a self-rearming one-shot
+    // timer: while nothing animates, the loop does not wake. The frame channel
+    // is never fed from inside its own callback, so a video cannot busy-loop.
     let frame_loop = handle.clone();
-    let frame_sender = state.frame_sender.clone();
     handle
         .insert_source(frame_receiver, move |event, _, state: &mut Wallpaper| {
             if matches!(event, ChannelEvent::Closed) {
@@ -531,8 +592,9 @@ fn session_run(
             }
             state.step_transitions();
             state.step_videos();
-            if state.has_transitions() || state.has_videos() {
-                let sender = frame_sender.clone();
+            let active = state.has_transitions() || state.has_videos();
+            if state.frame_clock.next(active) {
+                let sender = state.frame_clock.sender();
                 if let Err(err) = frame_loop.insert_source(
                     Timer::from_duration(Duration::from_millis(FRAME_MS)),
                     move |_, _, _| {
@@ -982,6 +1044,7 @@ impl Wallpaper {
             pending: false,
             video: None,
             video_format: DecodeFormat::Sdr,
+            video_failure: None,
             hdr_failed: false,
             image_format: PixelFormat::Xrgb8888,
             image_desc: None,
@@ -1177,19 +1240,40 @@ impl Wallpaper {
         } else {
             video::decode_format(video::source(path), hdr_active, color_ready, ten_bit)
         };
+        let stamp = FileStamp::from_path(path);
+        if video_failure_matches(surface.video_failure.as_ref(), path, stamp.as_ref(), format) {
+            return;
+        }
         let matches = surface.video.as_ref().is_some_and(|video| {
             video.path() == path && video.size() == size && video.format() == format
         });
+        let mut warning = None;
         if !matches {
             surface.video = Video::start(path, size, format);
             surface.video_format = format;
             surface.last_frame = None;
-            debug_log(format_args!(
-                "video wallpaper: {} at {}x{} ({format:?})",
-                path.display(),
-                size.width,
-                size.height
-            ));
+            match &surface.video {
+                Some(_) => {
+                    surface.video_failure = None;
+                    debug_log(format_args!(
+                        "video wallpaper: {} at {}x{} ({format:?})",
+                        path.display(),
+                        size.width,
+                        size.height
+                    ));
+                }
+                None => {
+                    surface.video_failure = Some((path.to_path_buf(), stamp, format));
+                    warning = Some(format!(
+                        "cannot start the video decoder for {} (is ffmpeg installed?); \
+                         retrying when the file changes",
+                        path.display()
+                    ));
+                }
+            }
+        }
+        if let Some(message) = warning {
+            self.warn_once(message);
         }
     }
 
@@ -1217,13 +1301,20 @@ impl Wallpaper {
             let Some(frame) = self.surfaces[index].video.as_ref().and_then(Video::frame) else {
                 continue;
             };
+            // A decoder slower than the timer returns the same frame: do not
+            // copy and commit it again.
+            if !frame_changed(self.surfaces[index].last_frame.as_ref(), &frame) {
+                continue;
+            }
             let (format, desc) = match format {
                 DecodeFormat::Hdr => (PixelFormat::Xrgb2101010, Some(ImageDesc::Hdr)),
                 DecodeFormat::Sdr => (PixelFormat::Xrgb8888, None),
             };
             self.commit(index, scale, buffer, &frame, path, format, desc);
+            if let Some(surface) = self.surfaces.get_mut(index) {
+                surface.last_frame = Some(frame);
+            }
         }
-        self.schedule_frames();
     }
 
     fn has_transitions(&self) -> bool {
@@ -1234,16 +1325,11 @@ impl Wallpaper {
 
     /// Asks the event loop for a frame if one is not already scheduled.
     fn schedule_frames(&mut self) {
-        if self.frame_pending {
-            return;
-        }
-        self.frame_pending = true;
-        let _ = self.frame_sender.send(());
+        self.frame_clock.wake();
     }
 
     /// Advances every active cross-fade by one frame and commits the blend.
     fn step_transitions(&mut self) {
-        self.frame_pending = false;
         let readiness = self.description_readiness();
         for index in 0..self.surfaces.len() {
             if self.surfaces[index].transition.is_none() {
@@ -1465,14 +1551,27 @@ impl Wallpaper {
         if self.has_videos() {
             self.refresh_hdr();
         }
+        let mut video_warnings = Vec::new();
         for index in 0..self.surfaces.len() {
             if self.surfaces[index]
                 .video
                 .as_mut()
                 .is_some_and(|video| !video.alive())
             {
-                self.surfaces[index].video = None;
-                self.surfaces[index].pending = true;
+                let surface = &mut self.surfaces[index];
+                let path = surface.current.clone();
+                let stamp = path.as_deref().and_then(FileStamp::from_path);
+                let format = surface.video_format;
+                surface.video = None;
+                surface.last_frame = None;
+                surface.pending = true;
+                if let Some(path) = path {
+                    surface.video_failure = Some((path.clone(), stamp, format));
+                    video_warnings.push(format!(
+                        "the video decoder for {} exited; retrying when the file changes",
+                        path.display()
+                    ));
+                }
             }
             let Some(path) = self.surfaces[index].current.clone() else {
                 continue;
@@ -1484,6 +1583,9 @@ impl Wallpaper {
             ) {
                 self.surfaces[index].pending = true;
             }
+        }
+        for message in video_warnings {
+            self.warn_once(message);
         }
         self.draw_all();
         // Drop decoded images that no output displays any more.
@@ -1942,5 +2044,84 @@ mod tests {
         assert!(!off.enabled);
         assert_eq!(off.fallback, Some(Color::new(0x10, 0x20, 0x30, 0xFF)));
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn frame_clock_coalesces_wakes_and_never_self_wakes() {
+        let (sender, receiver) = channel::<()>();
+        let mut clock = FrameClock::new(sender);
+        assert!(receiver.try_recv().is_err());
+
+        clock.wake();
+        clock.wake();
+        assert!(receiver.try_recv().is_ok(), "one coalesced wake expected");
+        assert!(receiver.try_recv().is_err());
+
+        // A frame tick reports whether to arm the timer but must not enqueue
+        // another message: the timer is the only pacer (regression for the
+        // video busy-loop).
+        assert!(clock.next(true));
+        assert!(
+            receiver.try_recv().is_err(),
+            "frame tick self-woke the loop"
+        );
+        assert!(!clock.next(false));
+        assert!(receiver.try_recv().is_err());
+    }
+
+    #[test]
+    fn frame_change_detection_uses_arc_identity() {
+        let frame = Arc::new(vec![1u8, 2, 3, 4]);
+        let same = Arc::clone(&frame);
+        let other = Arc::new(vec![1u8, 2, 3, 4]);
+        assert!(!frame_changed(Some(&same), &frame));
+        assert!(frame_changed(Some(&other), &frame));
+        assert!(frame_changed(None, &frame));
+    }
+
+    #[test]
+    fn video_failure_backs_off_until_path_stamp_or_format_changes() {
+        let stamp = FileStamp {
+            modified: None,
+            len: 10,
+        };
+        let failure = (
+            PathBuf::from("/clip.mp4"),
+            Some(stamp.clone()),
+            DecodeFormat::Sdr,
+        );
+        assert!(video_failure_matches(
+            Some(&failure),
+            Path::new("/clip.mp4"),
+            Some(&stamp),
+            DecodeFormat::Sdr
+        ));
+        assert!(!video_failure_matches(
+            Some(&failure),
+            Path::new("/other.mp4"),
+            Some(&stamp),
+            DecodeFormat::Sdr
+        ));
+        assert!(!video_failure_matches(
+            Some(&failure),
+            Path::new("/clip.mp4"),
+            Some(&FileStamp {
+                modified: None,
+                len: 11,
+            }),
+            DecodeFormat::Sdr
+        ));
+        assert!(!video_failure_matches(
+            Some(&failure),
+            Path::new("/clip.mp4"),
+            Some(&stamp),
+            DecodeFormat::Hdr
+        ));
+        assert!(!video_failure_matches(
+            None,
+            Path::new("/clip.mp4"),
+            Some(&stamp),
+            DecodeFormat::Sdr
+        ));
     }
 }

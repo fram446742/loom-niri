@@ -1144,7 +1144,8 @@ impl SrgbToPqEncoder {
             return x.powf(2.2);
         }
         let pos = x.max(0.) * 255.;
-        let i = pos as usize;
+        // Clamp so `i + 1` stays in bounds; values just below 1.0 can round a float up.
+        let i = (pos as usize).min(255 - 1);
         let frac = pos - i as f32;
         self.eotf[i] + (self.eotf[i + 1] - self.eotf[i]) * frac
     }
@@ -1161,7 +1162,8 @@ impl SrgbToPqEncoder {
         }
         let t = lin.max(0.).sqrt().sqrt();
         let pos = t * (Self::PQ_SAMPLES - 1) as f32;
-        let i = pos as usize;
+        // Clamp so `i + 1` stays in bounds; values just below 1.0 can round a float up.
+        let i = (pos as usize).min(Self::PQ_SAMPLES - 2);
         let frac = pos - i as f32;
         self.pq[i] + (self.pq[i + 1] - self.pq[i]) * frac
     }
@@ -2239,7 +2241,7 @@ mod vulkan_tests {
             )
             .expect("draw the texture through the default path");
         frame.set_color_params_override(prev);
-        frame.finish().expect("finish frame");
+        let _ = frame.finish().expect("finish frame");
 
         let mapping = renderer
             .copy_framebuffer(

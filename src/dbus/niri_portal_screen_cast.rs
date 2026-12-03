@@ -9,6 +9,7 @@ use zbus::zvariant::{DeserializeDict, OwnedObjectPath, SerializeDict, Type};
 use zbus::{fdo, interface};
 
 use super::mutter_screen_cast::{ScreenCastToNiri, StreamTargetId};
+use super::sender_from_header;
 
 const RESPONSE_SUCCESS: u32 = 0;
 const RESPONSE_CANCELLED: u32 = 1;
@@ -451,13 +452,6 @@ impl SelectionTokens {
             .unwrap()
             .retain(|_, grant| &grant.sender != sender);
     }
-}
-
-fn sender_from_header(header: &Header<'_>) -> fdo::Result<OwnedUniqueName> {
-    header
-        .sender()
-        .map(|sender| OwnedUniqueName::from(sender.to_owned()))
-        .ok_or_else(|| fdo::Error::Failed("D-Bus call has no sender".to_owned()))
 }
 
 pub(super) fn validate_selection(

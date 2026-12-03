@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use zbus::{fdo, interface};
 
 use super::Start;
-use crate::dbus::gnome_shell_screenshot::ScreenshotToNiri;
+use crate::dbus::gnome_shell_screenshot::{ScreenshotToNiri, receive_path as receive_path_buf};
 use crate::ui::screenshot_ui::{ScreenshotPathReplySender, ScreenshotPortalError};
 
 /// KDE KWin screenshot D-Bus interface (`org.kde.kwin.Screenshot`).
@@ -28,24 +28,13 @@ impl KwinScreenshot {
     }
 }
 
-pub(super) fn portal_error(error: ScreenshotPortalError) -> fdo::Error {
-    match error {
-        ScreenshotPortalError::Cancelled => {
-            fdo::Error::Failed("screenshot was canceled".to_owned())
-        }
-        ScreenshotPortalError::Failed(message) => fdo::Error::Failed(message),
-    }
-}
-
 async fn receive_path(
     receiver: async_channel::Receiver<Result<PathBuf, ScreenshotPortalError>>,
 ) -> fdo::Result<String> {
-    let path = receiver
-        .recv()
-        .await
-        .map_err(|err| fdo::Error::Failed(format!("screenshot reply channel closed: {err}")))?
-        .map_err(portal_error)?;
-    Ok(path.to_string_lossy().into_owned())
+    Ok(receive_path_buf(receiver)
+        .await?
+        .to_string_lossy()
+        .into_owned())
 }
 
 #[interface(name = "org.kde.kwin.Screenshot")]

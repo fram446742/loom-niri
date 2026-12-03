@@ -185,6 +185,10 @@ impl DisplayConfig {
                     "Mirroring is not yet supported".to_owned(),
                 ));
             }
+            // FloatOrInt only enforces its bounds when parsing config text, so check the
+            // untrusted D-Bus value here before it reaches the output state.
+            let scale =
+                validate_scale(requested_config.scale).map_err(zbus::fdo::Error::InvalidArgs)?;
             for (connector, mode, _props) in requested_config.monitors {
                 if !current_conf.values().any(|o| o.name == connector) {
                     return Err(zbus::fdo::Error::Failed(format!(
@@ -196,7 +200,7 @@ impl DisplayConfig {
                     Some(niri_config::Output {
                         off: false,
                         name: connector,
-                        scale: Some(niri_config::FloatOrInt(requested_config.scale)),
+                        scale: Some(niri_config::FloatOrInt(scale)),
                         transform: match requested_config.transform {
                             0 => niri_ipc::Transform::Normal,
                             1 => niri_ipc::Transform::_90,
@@ -323,6 +327,15 @@ fn make_display_name(output: &niri_ipc::Output, is_laptop_panel: bool) -> String
     }
 }
 
+/// Validates a display scale sent over D-Bus before it reaches the output state.
+fn validate_scale(scale: f64) -> Result<f64, String> {
+    if scale.is_finite() && (0.1..=10.).contains(&scale) {
+        Ok(scale)
+    } else {
+        Err(format!("Scale {scale} is out of range"))
+    }
+}
+
 fn format_diagonal(diagonal_inches: f64) -> String {
     let known = [12.1, 13.3, 15.6];
     if let Some(d) = known.iter().find(|d| (*d - diagonal_inches).abs() < 0.1) {
@@ -337,6 +350,24 @@ mod tests {
     use insta::assert_snapshot;
 
     use super::*;
+
+    #[test]
+    fn rejects_non_finite_and_out_of_range_scales() {
+        assert_eq!(validate_scale(1.5), Ok(1.5));
+        assert_eq!(validate_scale(0.1), Ok(0.1));
+        assert_eq!(validate_scale(10.0), Ok(10.0));
+        for bad in [
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            0.0,
+            -1.5,
+            0.09,
+            10.01,
+        ] {
+            assert!(validate_scale(bad).is_err(), "{bad} should be rejected");
+        }
+    }
 
     #[test]
     fn test_format_diagonal() {

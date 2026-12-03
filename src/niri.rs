@@ -2804,15 +2804,18 @@ impl State {
             .as_ref()
             .is_none_or(|s| s.off);
 
-        self.niri.color_management_advertised.store(
-            config.outputs.0.iter().any(|o| o.hdr.is_some()),
-            Ordering::Relaxed,
-        );
         *old_config = config;
 
         if let Some(outputs) = preserved_output_config {
             old_config.outputs = outputs;
         }
+
+        // Compute from the effective outputs: transient IPC overrides restored above must keep
+        // (or drop) the advertisement just like config-file blocks do.
+        self.niri.color_management_advertised.store(
+            old_config.outputs.0.iter().any(|o| o.hdr.is_some()),
+            Ordering::Relaxed,
+        );
 
         // Release the borrow.
         drop(old_config);
@@ -3146,6 +3149,18 @@ impl State {
             }
         });
 
+        // Runtime HDR overrides add/clear an `hdr` block; keep the color-management
+        // advertisement in sync without waiting for a config-file reload.
+        self.niri.color_management_advertised.store(
+            self.niri
+                .config
+                .borrow()
+                .outputs
+                .0
+                .iter()
+                .any(|o| o.hdr.is_some()),
+            Ordering::Relaxed,
+        );
         self.reload_output_config();
     }
 
@@ -4017,6 +4032,14 @@ impl State {
     #[cfg(not(feature = "xdp-gnome-screencast"))]
     pub fn set_dynamic_cast_target(&mut self, _target: CastTarget) {}
 
+    /// Window-targeted captures and picks requested over D-Bus are refused while the session is
+    /// locked: the lock screen hides the windows, and a pick would take the pointer from the
+    /// lock UI.
+    #[cfg(feature = "dbus")]
+    fn dbus_window_capture_allowed(is_locked: bool) -> bool {
+        !is_locked
+    }
+
     #[cfg(feature = "dbus")]
     pub fn on_screen_shot_msg(&mut self, msg: ScreenshotToNiri) {
         match msg {
@@ -4086,6 +4109,13 @@ impl State {
 
     #[cfg(feature = "dbus")]
     fn handle_take_window(&mut self, reply: ScreenshotPathReplySender, include_cursor: bool) {
+        if !Self::dbus_window_capture_allowed(self.niri.is_locked()) {
+            let _ = reply.try_send(Err(ScreenshotPortalError::Failed(String::from(
+                "cannot take a window screenshot while the session is locked",
+            ))));
+            return;
+        }
+
         let Some((mapped, output)) = self.niri.layout.focus_with_output() else {
             let _ = reply.try_send(Err(ScreenshotPortalError::Failed(String::from(
                 "no focused window to screenshot",
@@ -4251,6 +4281,11 @@ impl State {
                 } => self.handle_screenshot2_area(x, y, width, height, reply),
             },
             KwinScreenshot2ToNiri::PickWindow(tx) => {
+                if !Self::dbus_window_capture_allowed(self.niri.is_locked()) {
+                    let _ = tx.try_send(None);
+                    return;
+                }
+
                 let pointer = self.niri.seat.get_pointer().unwrap();
                 let start_data = PointerGrabStartData {
                     focus: None,
@@ -4266,6 +4301,11 @@ impl State {
                 self.niri.queue_redraw_all();
             }
             KwinScreenshot2ToNiri::PickOutput(tx) => {
+                if !Self::dbus_window_capture_allowed(self.niri.is_locked()) {
+                    let _ = tx.try_send(None);
+                    return;
+                }
+
                 let pointer = self.niri.seat.get_pointer().unwrap();
                 let start_data = PointerGrabStartData {
                     focus: None,
@@ -4365,6 +4405,14 @@ impl State {
         include_cursor: bool,
         reply: Screenshot2ReplySender,
     ) {
+        if !Self::dbus_window_capture_allowed(self.niri.is_locked()) {
+            send_screenshot2_error(
+                reply,
+                "cannot take a window screenshot while the session is locked",
+            );
+            return;
+        }
+
         let target = match id {
             Some(id) => self.niri.find_mapped_output_by_id(id),
             None => self
@@ -4778,21 +4826,12 @@ impl Niri {
         }
         let name = output.user_data().get::<OutputName>()?;
         let output_config = self.config.borrow().outputs.find(name).cloned();
-        let mode = output_config
-            .as_ref()
-            .and_then(|output| output.hdr.as_ref())
-            .map(|hdr| hdr.mode)
-            .unwrap_or(HdrMode::Auto);
-        if mode == HdrMode::Off {
+        // HDR is opt-in: without an `hdr` block the output stays SDR, matching the
+        // `wp_color_manager_v1` advertisement gate and the backend's 10-bit format choice.
+        let hdr = output_config.and_then(|output| output.hdr)?;
+        if hdr.mode == HdrMode::Off {
             return None;
         }
-        let hdr = output_config
-            .and_then(|output| output.hdr)
-            .unwrap_or(niri_config::output::Hdr {
-                mode: HdrMode::Auto,
-                reference_luminance: None,
-                peak_luminance: None,
-            });
         let caps = caps.with_peak_luminance(hdr.peak_luminance.map(|v| v.0));
         Some((hdr, caps))
     }
@@ -6158,6 +6197,16 @@ impl Niri {
             .get::<OutputName>()
             .and_then(|name| config.outputs.find(name))
             .is_some_and(|c| c.isolated)
+    }
+
+    /// Whether `output` should render and deliver frame callbacks right now.
+    ///
+    /// Inactive monitors (or an inactive backend, e.g. another VT) normally stop both, but an
+    /// isolated output kept lit by `power-off-monitors skip-isolated=true` must keep updating,
+    /// including its clients' frame callbacks.
+    pub fn output_active(&self, output: &Output, backend_active: bool) -> bool {
+        (self.monitors_active && backend_active)
+            || (backend_active && self.power_off_skip_isolated && self.is_output_isolated(output))
     }
 
     pub fn trigger_hot_corner(&mut self, action: HotCornerAction, output: Option<&Output>) {
@@ -9960,15 +10009,11 @@ impl Niri {
             self.update_render_elements(Some(output));
         }
 
-        let monitors_active = self.monitors_active && backend.is_active();
-
+        let backend_active = backend.is_active();
         let mut res = RenderResult::Skipped;
         // Isolated outputs keep rendering while the rest are powered off with skip-isolated.
         // Don't redraw at all while the backend is inactive (e.g. another VT is focused).
-        let output_active = monitors_active
-            || (backend.is_active()
-                && self.power_off_skip_isolated
-                && self.is_output_isolated(output));
+        let output_active = self.output_active(output, backend_active);
         if output_active {
             // Check if shake-to-enlarge hold duration expired and update animation.
             self.update_pointer_scale_animation();
@@ -10270,7 +10315,8 @@ impl Niri {
         if is_virtual {
             self.send_frame_callbacks_for_virtual_output(output);
         } else {
-            self.send_frame_callbacks(output, monitors_active);
+            let output_active = self.output_active(output, backend.is_active());
+            self.send_frame_callbacks(output, output_active);
         }
 
         // Screencast is separate from the other capture paths because its element type is
@@ -10397,8 +10443,8 @@ impl Niri {
             if is_virtual {
                 self.send_frame_callbacks_for_virtual_output(&output);
             } else {
-                let monitors_active = self.monitors_active && backend.is_active();
-                self.send_frame_callbacks(&output, monitors_active);
+                let output_active = self.output_active(&output, backend.is_active());
+                self.send_frame_callbacks(&output, output_active);
             }
         }
 
@@ -10940,7 +10986,7 @@ impl Niri {
         }
     }
 
-    pub fn send_frame_callbacks(&mut self, output: &Output, monitors_active: bool) {
+    pub fn send_frame_callbacks(&mut self, output: &Output, output_active: bool) {
         let _span = tracy_client::span!("Niri::send_frame_callbacks");
 
         let mindbg = std::env::var_os("NIRI_MINDBG").is_some();
@@ -11017,7 +11063,7 @@ impl Niri {
         for mapped in self.layout.windows_for_output_mut(output) {
             if mapped.is_window_cast_target() {
                 ignore_primary_output.set(true);
-            } else if !monitors_active {
+            } else if !output_active {
                 // Don't normally send frame callbacks to windows when monitors are powered off.
                 continue;
             }
@@ -11032,6 +11078,7 @@ impl Niri {
                     Some(PREVIEW_FRAME_INTERVAL),
                     should_send,
                 );
+                ignore_primary_output.set(false);
                 continue;
             }
             // Fast-track callbacks also flow to minimized windows that haven't been suspended
@@ -11058,11 +11105,17 @@ impl Niri {
                     Some(PREVIEW_FRAME_INTERVAL),
                     |_, _| None,
                 );
+                ignore_primary_output.set(false);
                 continue;
             }
             mapped.send_frame(output, frame_callback_time, None, should_send);
 
             ignore_primary_output.set(false);
+        }
+
+        // Everything else is never force-redrawn.
+        if !output_active {
+            return;
         }
 
         for surface in layer_map_for_output(output).layers() {
@@ -14406,6 +14459,17 @@ mod shader_throttle_tests {
             }
             ShaderFrameDecision::Due => panic!("elapsed clamped to 0, so not due"),
         }
+    }
+}
+
+#[cfg(all(test, feature = "dbus"))]
+mod dbus_lock_tests {
+    use super::State;
+
+    #[test]
+    fn window_captures_and_picks_are_refused_while_locked() {
+        assert!(State::dbus_window_capture_allowed(false));
+        assert!(!State::dbus_window_capture_allowed(true));
     }
 }
 

@@ -43,6 +43,10 @@ pub enum Backend {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct OutputHdrCaps {
     pub supported: bool,
+    /// The sink accepts the SMPTE ST 2084 (PQ) EOTF.
+    pub pq: bool,
+    /// The sink supports BT.2020 RGB signal colorimetry.
+    pub bt2020_rgb: bool,
     /// Desired content max luminance from the EDID, in cd/m² (0 = not provided).
     pub max_luminance: u16,
     /// Desired content min luminance from the EDID, in 0.0001 cd/m² units (0 = not provided).
@@ -52,6 +56,24 @@ pub struct OutputHdrCaps {
 }
 
 impl OutputHdrCaps {
+    /// Parses the sink's HDR capabilities from its EDID (CTA HDR static metadata and
+    /// colorimetry blocks). `supported` is left false: the backend sets it after also
+    /// checking the driver's own capabilities.
+    pub fn from_edid(info: &libdisplay_info::info::Info) -> Self {
+        let hdr = info.hdr_static_metadata();
+        let colorimetry = info.supported_signal_colorimetry();
+        let lum_u16 = |v: f32| v.clamp(0.0, u16::MAX as f32).round() as u16;
+        Self {
+            supported: false,
+            pq: hdr.pq,
+            bt2020_rgb: colorimetry.bt2020_rgb,
+            max_luminance: lum_u16(hdr.desired_content_max_luminance),
+            // EDID reports cd/m²; the infoframe field is in 0.0001 cd/m² units.
+            min_luminance: lum_u16(hdr.desired_content_min_luminance * 10000.),
+            max_frame_avg_luminance: lum_u16(hdr.desired_content_max_frame_avg_luminance),
+        }
+    }
+
     /// Applies the `peak-luminance` override from the output's HDR config, if any.
     pub fn with_peak_luminance(self, peak_luminance: Option<f64>) -> Self {
         let Some(peak) = peak_luminance else {
@@ -199,7 +221,7 @@ impl Backend {
         match self {
             Backend::Tty(tty) => tty.render(niri, output, target_presentation_time),
             Backend::Winit(winit) => winit.render(niri, output),
-            Backend::Headless(headless) => headless.render(niri, output),
+            Backend::Headless(headless) => headless.render(niri, output, target_presentation_time),
         }
     }
 

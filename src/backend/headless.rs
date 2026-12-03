@@ -1,7 +1,6 @@
 //! Note: This backend has limited DMA-BUF support intended for screencopy.
 
 use std::collections::HashMap;
-use std::mem;
 use std::os::fd::{FromRawFd, OwnedFd};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -25,7 +24,6 @@ use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::backend::renderer::{ImportDma, ImportEgl};
 use smithay::output::{Mode, Output, PhysicalProperties, Subpixel};
 use smithay::reexports::calloop::LoopHandle;
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::input;
 use smithay::reexports::input::Libinput;
 use smithay::reexports::wayland_protocols::wp::presentation_time::server::wp_presentation_feedback;
@@ -36,7 +34,7 @@ use smithay::wayland::dmabuf::{DmabufFeedbackBuilder, DmabufGlobal};
 use smithay::wayland::presentation::Refresh;
 
 use super::{IpcOutputMap, OutputId, RenderResult, virtual_output};
-use crate::niri::{Niri, RedrawState, State};
+use crate::niri::{Niri, State};
 use crate::render_helpers::{resources, shaders};
 use crate::utils::{get_monotonic_time, logical_output};
 
@@ -418,7 +416,12 @@ impl Headless {
         None
     }
 
-    pub fn render(&mut self, niri: &mut Niri, output: &Output) -> RenderResult {
+    pub fn render(
+        &mut self,
+        niri: &mut Niri,
+        output: &Output,
+        target_presentation_time: Duration,
+    ) -> RenderResult {
         let now = get_monotonic_time();
 
         let states = RenderElementStates::default();
@@ -431,53 +434,12 @@ impl Headless {
         );
 
         let output_state = niri.output_state.get_mut(output).unwrap();
-        match mem::replace(&mut output_state.redraw_state, RedrawState::Idle) {
-            RedrawState::Idle => unreachable!(),
-            RedrawState::Queued => (),
-            RedrawState::WaitingForVBlank { .. } => unreachable!(),
-            RedrawState::WaitingForFrameCompletion { .. } => unreachable!(),
-            RedrawState::WaitingForEstimatedVBlank(token)
-            | RedrawState::WaitingForEstimatedVBlankAndQueued(token) => {
-                niri.event_loop.remove(token);
-            }
-        }
-
         output_state.frame_clock.presented(now);
-        output_state.frame_callback_sequence = output_state.frame_callback_sequence.wrapping_add(1);
 
-        let refresh_interval = output_state
-            .frame_clock
-            .refresh_interval()
-            .unwrap_or(Duration::from_micros(16_667));
-
-        let output_clone = output.clone();
-        let timer = Timer::from_duration(refresh_interval);
-        let token = niri
-            .event_loop
-            .insert_source(timer, move |_, _, data| {
-                let output_state = data.niri.output_state.get_mut(&output_clone).unwrap();
-                output_state.frame_callback_sequence =
-                    output_state.frame_callback_sequence.wrapping_add(1);
-
-                match mem::replace(&mut output_state.redraw_state, RedrawState::Idle) {
-                    RedrawState::WaitingForEstimatedVBlank(_) => (),
-                    RedrawState::WaitingForEstimatedVBlankAndQueued(_) => {
-                        output_state.redraw_state = RedrawState::Queued;
-                        return TimeoutAction::Drop;
-                    }
-                    _ => unreachable!(),
-                }
-
-                if output_state.unfinished_animations_remain {
-                    data.niri.queue_redraw(&output_clone);
-                } else {
-                    data.niri
-                        .send_frame_callbacks_for_virtual_output(&output_clone);
-                }
-                TimeoutAction::Drop
-            })
-            .unwrap();
-        output_state.redraw_state = RedrawState::WaitingForEstimatedVBlank(token);
+        // Pace redraws and frame callbacks through the same estimated-vblank path as physical
+        // and TTY virtual outputs, so FIFO barriers are released and rogue states are logged
+        // rather than panicking.
+        niri.queue_estimated_vblank_timer(output.clone(), target_presentation_time);
 
         RenderResult::Submitted
     }

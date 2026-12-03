@@ -2,7 +2,8 @@ use anyhow::Context as _;
 use futures_util::StreamExt as _;
 use zbus::blocking::Connection;
 use zbus::fdo::{self, RequestNameFlags, RequestNameReply};
-use zbus::names::{UniqueName, WellKnownName};
+use zbus::message::Header;
+use zbus::names::{OwnedUniqueName, UniqueName, WellKnownName};
 use zbus::object_server::Interface;
 use zbus::zvariant::NoneValue as _;
 
@@ -40,6 +41,14 @@ use self::mutter_service_channel::ServiceChannel;
 
 trait Start: Interface {
     fn start(self, monitor: bool) -> anyhow::Result<zbus::blocking::Connection>;
+}
+
+/// The caller's unique bus name, used to tell clients apart.
+pub(crate) fn sender_from_header(header: &Header<'_>) -> fdo::Result<OwnedUniqueName> {
+    header
+        .sender()
+        .map(|sender| OwnedUniqueName::from(sender.to_owned()))
+        .ok_or_else(|| fdo::Error::Failed("D-Bus call has no sender".to_owned()))
 }
 
 #[derive(Default)]

@@ -83,8 +83,7 @@ use wayland_protocols::wp::linux_dmabuf::zv1::server::zwp_linux_dmabuf_feedback_
 use wayland_protocols::wp::presentation_time::server::wp_presentation_feedback;
 
 use super::{
-    IpcOutputMap, OutputHdrCaps, OutputId, RenderResult, VirtualOutputMarker,
-    override_peak_luminance, virtual_output,
+    IpcOutputMap, OutputHdrCaps, OutputId, RenderResult, VirtualOutputMarker, virtual_output,
 };
 use crate::frame_clock::FrameClock;
 #[cfg(feature = "effects")]
@@ -103,9 +102,10 @@ use crate::utils::{PanelOrientation, get_monotonic_time, is_laptop_panel, logica
 const SUPPORTED_COLOR_FORMATS_10BIT: [Fourcc; 3] =
     [Fourcc::Abgr2101010, Fourcc::Argb8888, Fourcc::Abgr8888];
 
-/// Scanout formats offered on SDR outputs: 8-bit only, matching upstream niri. Requesting a 10-bit
-/// framebuffer is not free — some drivers (notably nvidia) hang the initial modeset when asked to
-/// scan out a 2101010 buffer — so outputs that did not opt into HDR stay 8-bit as before.
+/// 8-bit scanout formats, used when 10-bit cannot be used: HDR outputs whose 10-bit probe failed,
+/// `NIRI_HDR_FORCE_8BIT`, and `debug.disable-10bit-output`. Requesting a 10-bit framebuffer is not
+/// free — some drivers (notably nvidia) hang the initial modeset when asked to scan out a 2101010
+/// buffer — so these cases must not fall back to a list containing a 2101010 format.
 const SDR_COLOR_FORMATS: [Fourcc; 4] = [
     Fourcc::Xrgb8888,
     Fourcc::Xbgr8888,
@@ -599,7 +599,7 @@ struct Surface {
     /// advertises the PQ EOTF.
     hdr_supported: bool,
     /// HDR capabilities parsed from the sink's EDID.
-    edid_hdr: EdidHdrInfo,
+    edid_hdr: OutputHdrCaps,
     /// Whether HDR was enabled when this surface was created. Changing it requires recreating
     /// the surface so the 10-bit scanout formats are re-probed.
     hdr_enabled: bool,
@@ -642,52 +642,6 @@ pub struct SurfaceDmabufFeedback {
     pub render: DmabufFeedback,
     pub scanout: DmabufFeedback,
     pub r#async: DmabufFeedback,
-}
-
-/// HDR capabilities of the connected sink, parsed from its EDID (CTA HDR static metadata and
-/// colorimetry blocks).
-#[derive(Debug, Clone, Copy, Default)]
-struct EdidHdrInfo {
-    /// The sink accepts the SMPTE ST 2084 (PQ) EOTF.
-    pq: bool,
-    /// The sink supports BT.2020 RGB signal colorimetry.
-    bt2020_rgb: bool,
-    /// Desired content max luminance in cd/m² (0 = not provided).
-    max_luminance: u16,
-    /// Desired content min luminance in 0.0001 cd/m² units (0 = not provided).
-    min_luminance: u16,
-    /// Desired content max frame-average luminance in cd/m² (0 = not provided).
-    max_frame_avg_luminance: u16,
-}
-
-impl EdidHdrInfo {
-    fn from_edid(info: &libdisplay_info::info::Info) -> Self {
-        let hdr = info.hdr_static_metadata();
-        let colorimetry = info.supported_signal_colorimetry();
-        let lum_u16 = |v: f32| v.clamp(0.0, u16::MAX as f32).round() as u16;
-        Self {
-            pq: hdr.pq,
-            bt2020_rgb: colorimetry.bt2020_rgb,
-            max_luminance: lum_u16(hdr.desired_content_max_luminance),
-            // EDID reports cd/m²; the infoframe field is in 0.0001 cd/m² units.
-            min_luminance: lum_u16(hdr.desired_content_min_luminance * 10000.),
-            max_frame_avg_luminance: lum_u16(hdr.desired_content_max_frame_avg_luminance),
-        }
-    }
-
-    /// Applies the `peak-luminance` override from the output's HDR config, if any.
-    fn with_peak_luminance(self, peak_luminance: Option<f64>) -> Self {
-        let Some(peak) = peak_luminance else {
-            return self;
-        };
-        let (max_luminance, max_frame_avg_luminance) =
-            override_peak_luminance(peak, self.max_frame_avg_luminance);
-        Self {
-            max_luminance,
-            max_frame_avg_luminance,
-            ..self
-        }
-    }
 }
 
 struct GammaProps {
@@ -1750,7 +1704,7 @@ impl Tty {
             .hdr_metadata_supported(connector.handle())
             .unwrap_or(false);
         let edid_hdr = get_edid_info(&device.drm, connector.handle())
-            .map(|info| EdidHdrInfo::from_edid(&info))
+            .map(|info| OutputHdrCaps::from_edid(&info))
             .unwrap_or_default();
         let hdr_supported = supports_bt2020 && supports_hdr_metadata && edid_hdr.pq;
         debug!(
@@ -1824,9 +1778,7 @@ impl Tty {
         output.user_data().insert_if_missing(|| output_name.clone());
         output.user_data().insert_if_missing(|| OutputHdrCaps {
             supported: hdr_supported,
-            max_luminance: edid_hdr.max_luminance,
-            min_luminance: edid_hdr.min_luminance,
-            max_frame_avg_luminance: edid_hdr.max_frame_avg_luminance,
+            ..edid_hdr
         });
         if let Some(x) = orientation {
             output.user_data().insert_if_missing(|| PanelOrientation(x));
@@ -1888,7 +1840,9 @@ impl Tty {
         // outputs, while still emitting the HDR colorspace/metadata signalling. This isolates a
         // driver that hangs on 10-bit scanout (set the var -> boots fine) from one that hangs on
         // the HDR infoframe commit itself (still hangs). Remove once HDR on nvidia is understood.
-        let force_8bit = std::env::var_os("NIRI_HDR_FORCE_8BIT").is_some();
+        // The `debug { disable-10bit-output }` config flag does the same thing.
+        let force_8bit = std::env::var_os("NIRI_HDR_FORCE_8BIT").is_some()
+            || self.config.borrow().debug.disable_10bit_output;
         let mut using_10bit_formats = hdr_enabled && !force_8bit;
         let mut hdr_color_formats = Vec::new();
 
@@ -1985,7 +1939,14 @@ impl Tty {
 
         let mut color_formats: &[Fourcc] = if using_10bit_formats {
             &hdr_color_formats
+        } else if hdr_enabled || force_8bit || self.config.borrow().debug.disable_10bit_output {
+            // 8-bit fallback: a failed 10-bit probe, the diagnostic env var, or the debug flag
+            // must never leave a 10-bit format at the head of the list; otherwise the compositor
+            // re-selects the format whose rendering the probe just rejected.
+            &SDR_COLOR_FORMATS
         } else {
+            // Non-HDR outputs keep the upstream list, which deliberately offers Abgr2101010
+            // first for the NVIDIA dGPU -> iGPU copy path.
             &SUPPORTED_COLOR_FORMATS_10BIT
         };
 
@@ -2524,8 +2485,8 @@ impl Tty {
 
             niri.queue_redraw(&output);
         } else {
-            let monitors_active = niri.monitors_active && self.is_active();
-            niri.send_frame_callbacks(&output, monitors_active);
+            let output_active = niri.output_active(&output, self.is_active());
+            niri.send_frame_callbacks(&output, output_active);
         }
     }
 
@@ -2604,7 +2565,7 @@ impl Tty {
 
         // We'll put it back after successfully submitting a frame.
         // Otherwise, we won't be expecting a VBlank.
-        let vblank_frame = surface.vblank_frame.take();
+        let mut vblank_frame = surface.vblank_frame.take();
 
         if !device.drm.is_active() {
             // This branch hits any time we try to render while the user had switched to a
@@ -2633,7 +2594,9 @@ impl Tty {
                     .map(|v| v.0),
             );
             let hdr_mode = hdr_config.as_ref().map(|h| h.mode).unwrap_or(HdrMode::Auto);
-            let wants_hdr = surface.hdr_supported && hdr_mode != HdrMode::Off;
+            // Opt-in: no `hdr` block means SDR (see `is_hdr_enabled`).
+            let wants_hdr = hdr_config.as_ref().is_some_and(|h| h.mode != HdrMode::Off)
+                && surface.hdr_supported;
             let max_bpc = output_config
                 .map(|o| effective_max_bpc(o, &surface.max_bpc_range, wants_hdr))
                 .unwrap_or(None);
@@ -3099,6 +3062,10 @@ impl Tty {
                             }
                         }
 
+                        // The frame will be queued once the fences complete, so a VBlank is
+                        // still expected; keep the Tracy span alive until then.
+                        surface.vblank_frame = vblank_frame.take();
+
                         return RenderResult::Submitted;
                     }
 
@@ -3208,8 +3175,8 @@ impl Tty {
                 // The client buffers are latched only now, at actual KMS submission time.
                 output_state.frame_callback_sequence =
                     output_state.frame_callback_sequence.wrapping_add(1);
-                let monitors_active = niri.monitors_active && self.is_active();
-                niri.send_frame_callbacks(output, monitors_active);
+                let output_active = niri.output_active(output, self.is_active());
+                niri.send_frame_callbacks(output, output_active);
             }
             Err(err) => {
                 warn!("error queueing frame after completion on {name}: {err}");
@@ -3220,6 +3187,9 @@ impl Tty {
                     .and_then(|device| device.surfaces.get_mut(&crtc))
                 {
                     drop(surface.vblank_frame.take());
+                    // Match the normal render failure path, so a retry redraw is not skipped by
+                    // the damage tracker even though the elements did not change.
+                    surface.compositor.reset_buffer_ages();
                 }
 
                 // Match the normal render failure path: throttle until the predicted vblank,
@@ -3441,30 +3411,40 @@ impl Tty {
                     .as_ref()
                     .map(|hdr| hdr.mode)
                     .unwrap_or(HdrMode::Auto);
-                let hdr_enabled = hdr_supported && hdr_mode != HdrMode::Off;
+                let hdr_enabled = hdr_supported
+                    && hdr_config
+                        .as_ref()
+                        .is_some_and(|hdr| hdr.mode != HdrMode::Off);
                 let hdr_active = surface
                     .and_then(|surface| surface.last_blend)
                     .is_some_and(|blend| blend.is_some());
-                let hdr_reference_luminance = hdr_config
-                    .as_ref()
-                    .and_then(|hdr| hdr.reference_luminance)
-                    .map(|v| v.0)
-                    .or(Some(203.));
+                let hdr_reference_luminance = hdr_active.then(|| {
+                    hdr_config
+                        .as_ref()
+                        .and_then(|hdr| hdr.reference_luminance)
+                        .map(|v| v.0)
+                        .unwrap_or(203.)
+                });
                 // Same effective peak as the render path: EDID desired-content max
                 // luminance (cd/m²), overridden by the configured peak-luminance.
-                let hdr_peak_luminance = surface.map(|surface| {
-                    f64::from(
-                        surface
-                            .edid_hdr
-                            .with_peak_luminance(
-                                hdr_config
-                                    .as_ref()
-                                    .and_then(|hdr| hdr.peak_luminance)
-                                    .map(|v| v.0),
+                let hdr_peak_luminance = hdr_active
+                    .then(|| {
+                        surface.map(|surface| {
+                            f64::from(
+                                surface
+                                    .edid_hdr
+                                    .with_peak_luminance(
+                                        hdr_config
+                                            .as_ref()
+                                            .and_then(|hdr| hdr.peak_luminance)
+                                            .map(|v| v.0),
+                                    )
+                                    .max_luminance,
                             )
-                            .max_luminance,
-                    )
-                });
+                        })
+                    })
+                    .flatten()
+                    .filter(|peak| *peak > 0.);
 
                 let logical = niri
                     .global_space
@@ -4885,7 +4865,7 @@ fn get_edid_info(
 ///
 /// Luminance priority: what the client provided (clamped to the sink's EDID capabilities) >
 /// the sink's EDID desired-content values > conservative ~500 nit placeholders.
-fn build_hdr_metadata(desc: &ImageDescription, edid: &EdidHdrInfo) -> HdrOutputMetadata {
+fn build_hdr_metadata(desc: &ImageDescription, edid: &OutputHdrCaps) -> HdrOutputMetadata {
     let to_u16 = |v: u32| v.min(u16::MAX as u32) as u16;
     // Clamps a client-provided value to the sink's EDID capability, when the EDID has one.
     let clamp_to = |v: u16, edid_cap: u16| if edid_cap > 0 { v.min(edid_cap) } else { v };
@@ -4988,15 +4968,14 @@ impl ConnectorProperties {
     }
 }
 
-/// The HDR mode for an output: an explicit config block wins, otherwise HDR-capable outputs
-/// default to `auto` (HDR only while fullscreen HDR content is shown).
-fn output_hdr_mode(output: &niri_config::Output) -> HdrMode {
-    output.hdr.as_ref().map(|h| h.mode).unwrap_or(HdrMode::Auto)
-}
-
 /// Whether HDR should be enabled for this output at all (10-bit scanout, colour management).
+///
+/// Opt-in: an output needs an `hdr` config block (with a mode other than `off`) *and* sink/driver
+/// support. This matches the `wp_color_manager_v1` advertisement gate, which is driven by the
+/// same config blocks, so Auto/Hybrid can only be selected on an output where clients can
+/// actually attach an HDR image description.
 fn is_hdr_enabled(output: &niri_config::Output, hdr_supported: bool) -> bool {
-    hdr_supported && output_hdr_mode(output) != HdrMode::Off
+    hdr_supported && output.hdr.as_ref().is_some_and(|h| h.mode != HdrMode::Off)
 }
 
 /// Whether a client gamma ramp must wait: the session is inactive, the output carries an HDR
@@ -5106,17 +5085,18 @@ mod tests {
     use niri_ipc::{HSyncPolarity, VSyncPolarity};
     use smithay::wayland::color::management::ImageDescription;
 
+    use crate::backend::OutputHdrCaps;
     use crate::backend::tty::{
-        EdidHdrInfo, build_hdr_metadata, calculate_drm_mode_from_modeline, calculate_mode_cvt,
+        build_hdr_metadata, calculate_drm_mode_from_modeline, calculate_mode_cvt,
         effective_max_bpc, gamma_must_wait, hdr_can_scanout, is_hdr_enabled,
     };
 
     #[test]
-    fn hdr_defaults_to_auto_and_off_disables_it() {
+    fn hdr_is_opt_in_and_off_disables_it() {
         let mut output = niri_config::Output::default();
         assert!(
-            is_hdr_enabled(&output, true),
-            "absence of a block means auto"
+            !is_hdr_enabled(&output, true),
+            "absence of an hdr block means SDR, matching the color-management gate"
         );
         assert!(!is_hdr_enabled(&output, false), "the sink must support HDR");
 
@@ -5171,7 +5151,8 @@ mod tests {
             windows_scrgb: false,
             windows_bt2100: false,
         };
-        let edid = EdidHdrInfo {
+        let edid = OutputHdrCaps {
+            supported: true,
             pq: true,
             bt2020_rgb: true,
             max_luminance: 800,
@@ -5180,7 +5161,7 @@ mod tests {
         };
 
         // No client data, no EDID data: conservative placeholders.
-        let meta = build_hdr_metadata(&pq_desc, &EdidHdrInfo::default());
+        let meta = build_hdr_metadata(&pq_desc, &OutputHdrCaps::default());
         assert_eq!(meta.max_display_mastering_luminance, 500);
         assert_eq!(meta.min_display_mastering_luminance, 50);
         assert_eq!(meta.max_cll, 500);
@@ -5197,7 +5178,7 @@ mod tests {
         // caps the frame-average luminance.
         let meta = build_hdr_metadata(
             &pq_desc,
-            &EdidHdrInfo::default().with_peak_luminance(Some(350.)),
+            &OutputHdrCaps::default().with_peak_luminance(Some(350.)),
         );
         assert_eq!(meta.max_display_mastering_luminance, 350);
         assert_eq!(meta.max_cll, 350);
@@ -5272,7 +5253,7 @@ mod tests {
 
         // Without mastering primaries the infoframe carries the container primaries
         // (BT.2020, matching the previous hardcoded behavior).
-        let meta = build_hdr_metadata(&pq_desc, &EdidHdrInfo::default());
+        let meta = build_hdr_metadata(&pq_desc, &OutputHdrCaps::default());
         assert_eq!(meta.display_primaries[0], CtaCoordinate::BT2020_RED);
         assert_eq!(meta.display_primaries[1], CtaCoordinate::BT2020_GREEN);
         assert_eq!(meta.display_primaries[2], CtaCoordinate::BT2020_BLUE);
@@ -5285,7 +5266,7 @@ mod tests {
             mastering_primaries: Some(p3),
             ..pq_desc
         };
-        let meta = build_hdr_metadata(&desc, &EdidHdrInfo::default());
+        let meta = build_hdr_metadata(&desc, &OutputHdrCaps::default());
         // Display P3 red is (0.680, 0.320): x = 0.680 * 50000 = 34000.
         assert_eq!(
             meta.display_primaries[0],

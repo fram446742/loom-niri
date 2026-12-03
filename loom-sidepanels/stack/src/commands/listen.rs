@@ -1,4 +1,6 @@
-use anyhow::Result;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use anyhow::{Context as _, Result};
 use fslock::LockFile;
 use niri_ipc::socket::Socket;
 use niri_ipc::{Event, Request, Window, WindowLayout};
@@ -13,11 +15,101 @@ use crate::state::{get_default_cache_dir, load_state, save_state};
 use crate::window_rules::resolve_auto_add_side;
 use crate::{Ctx, NiriClient};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SignalKind {
+    Reload,
+    Stop,
+}
+
+pub(crate) fn signal_kind(signo: libc::c_int) -> Option<SignalKind> {
+    match signo {
+        libc::SIGHUP => Some(SignalKind::Reload),
+        libc::SIGTERM | libc::SIGINT => Some(SignalKind::Stop),
+        _ => None,
+    }
+}
+
+/// Block SIGHUP/SIGTERM/SIGINT in every thread and consume them on a
+/// dedicated `sigwait` thread. SIGHUP reloads the config and reorders with a
+/// fresh niri connection; SIGTERM/SIGINT exit immediately, which closes the
+/// Wayland socket and drops every spacer zone.
+///
+/// Call this before any other thread is spawned so the mask is inherited.
+/// Idempotent: `main` installs it before migration and `listen` calls it
+/// again.
+pub fn install_signal_handlers() -> Result<()> {
+    static INSTALLED: AtomicBool = AtomicBool::new(false);
+    if INSTALLED.load(Ordering::SeqCst) {
+        return Ok(());
+    }
+    // SAFETY: `sigset_t` is zero-initialized then filled with sigemptyset /
+    // sigaddset; the mask is applied to the calling thread and inherited.
+    let mut set: libc::sigset_t = unsafe { std::mem::zeroed() };
+    unsafe {
+        libc::sigemptyset(&mut set);
+        for signal in [libc::SIGHUP, libc::SIGTERM, libc::SIGINT] {
+            libc::sigaddset(&mut set, signal);
+        }
+        libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());
+    }
+
+    std::thread::Builder::new()
+        .name("sidepanels-signals".to_owned())
+        .spawn(move || {
+            loop {
+                let mut signo: libc::c_int = 0;
+                // SAFETY: `set` is a valid signal set for the process lifetime.
+                let err = unsafe { libc::sigwait(&set, &mut signo) };
+                if err != 0 {
+                    eprintln!("loom-sidepanels-stack: sigwait failed: {err}");
+                    return;
+                }
+                match signal_kind(signo) {
+                    Some(SignalKind::Reload) => match get_ctx() {
+                        Ok((mut ctx, _lock)) => {
+                            if let Err(err) = reorder(&mut ctx) {
+                                eprintln!("loom-sidepanels-stack: reload reorder failed: {err:#}");
+                            }
+                        }
+                        Err(err) => {
+                            eprintln!("loom-sidepanels-stack: reload failed: {err:#}");
+                            // At least release/tune the reservation from the
+                            // file, even when niri is unreachable.
+                            crate::spacer::reload();
+                        }
+                    },
+                    Some(SignalKind::Stop) => std::process::exit(0),
+                    None => {}
+                }
+            }
+        })
+        .context("cannot spawn the signal thread")?;
+    INSTALLED.store(true, Ordering::SeqCst);
+    Ok(())
+}
+
 pub fn listen(mut ctx: Ctx<Socket>) -> Result<()> {
+    install_signal_handlers()?;
+    if let Err(err) = crate::spacer::install() {
+        eprintln!("loom-sidepanels-stack: cannot reserve panel space: {err:#}");
+    }
+
     // Reconnect instead of exiting when niri drops the event stream (config
-    // reload, compositor hiccup): a dead listener silently stops strut sync
-    // and auto-add until the next logout.
+    // reload, compositor hiccup): a dead listener silently stops panel
+    // management and the reservation until the next login.
     loop {
+        // Establish the reservation/layout after every (re)connect; a changed
+        // zone releases or creates spacer surfaces. `get_ctx` takes the
+        // instance lock so this never races the signal thread or an event
+        // handler writing the same state file.
+        match get_ctx() {
+            Ok((mut fresh, _lock)) => {
+                if let Err(err) = reorder(&mut fresh) {
+                    eprintln!("loom-sidepanels-stack: reorder failed: {err:#}");
+                }
+            }
+            Err(err) => eprintln!("loom-sidepanels-stack: reorder skipped: {err:#}"),
+        }
         let _ = ctx.socket.send(Request::EventStream)?;
         let mut read_event = ctx.socket.read_events();
         println!("loom-sidepanels-stack: Listening for window events...");
@@ -234,6 +326,16 @@ mod tests {
     use crate::config::{Config, Panel, WindowRule};
     use crate::state::{AppState, WindowState};
     use crate::test_utils::{MockNiri, mock_window};
+
+    #[test]
+    fn sighup_reloads_and_term_stops() {
+        assert_eq!(signal_kind(libc::SIGHUP), Some(SignalKind::Reload));
+        assert_eq!(signal_kind(libc::SIGTERM), Some(SignalKind::Stop));
+        assert_eq!(signal_kind(libc::SIGINT), Some(SignalKind::Stop));
+        // SIGKILL cannot be caught; the compositor still drops the zone when
+        // the socket closes, which is the guarantee we rely on.
+        assert_eq!(signal_kind(libc::SIGKILL), None);
+    }
 
     #[test]
     fn test_process_close_removes_window_from_tracked_panel() {

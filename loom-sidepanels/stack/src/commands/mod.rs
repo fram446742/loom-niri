@@ -12,7 +12,7 @@ pub use close::close;
 pub use flip::toggle_flip;
 pub use focus::focus;
 pub use hide::toggle_visibility;
-pub use listen::listen;
+pub use listen::{install_signal_handlers, listen};
 pub use movefrom::move_from;
 pub use reorder::reorder;
 pub use send::{Target, send};

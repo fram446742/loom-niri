@@ -781,6 +781,11 @@ impl PanelOverrides {
 pub struct Config {
     #[serde(default = "default_version")]
     pub version: u32,
+    /// Master switch. `false` destroys the layer surfaces and releases their
+    /// exclusive zones while the daemon keeps running, so a reload/SIGHUP can
+    /// turn it back on without losing the process.
+    #[serde(default = "default_enabled")]
+    pub enabled: bool,
     /// Per-output overrides keyed by output connector name, e.g. `DP-1`.
     #[serde(default)]
     pub outputs: BTreeMap<String, PanelOverrides>,
@@ -804,10 +809,15 @@ fn default_version() -> u32 {
     CONFIG_VERSION
 }
 
+fn default_enabled() -> bool {
+    true
+}
+
 impl Default for Config {
     fn default() -> Self {
         Self {
             version: CONFIG_VERSION,
+            enabled: true,
             outputs: BTreeMap::new(),
             panels: vec![sidebar_panel()],
             profiles: BTreeMap::from([
@@ -879,6 +889,7 @@ impl Config {
             || value.get("profiles").is_some()
             || value.get("layouts").is_some()
             || value.get("version").is_some()
+            || value.get("enabled").is_some()
             || value.get("outputs").is_some()
             || value.get("rules").is_some()
             || value.get("active_profile").is_some()
@@ -888,6 +899,7 @@ impl Config {
         let panel: PanelConfig = serde_json::from_value(value).map_err(|err| err.to_string())?;
         Ok(Self {
             version: 1,
+            enabled: true,
             outputs: BTreeMap::new(),
             panels: vec![panel],
             profiles: BTreeMap::new(),
@@ -2380,6 +2392,23 @@ mod tests {
                 "missing `{expected}` in:\n{joined}"
             );
         }
+    }
+
+    #[test]
+    fn enabled_defaults_to_true_and_survives_round_trip() {
+        let config = Config::from_slice(br#"{"panels":[]}"#).unwrap();
+        assert!(config.enabled);
+        assert!(Config::default().enabled);
+
+        let disabled = Config::from_slice(br#"{"enabled":false,"panels":[]}"#).unwrap();
+        assert!(!disabled.enabled);
+        let json = serde_json::to_string(&disabled).unwrap();
+        assert!(json.contains("\"enabled\":false"));
+
+        // A v1 bare panel must not silently turn the master switch off.
+        let v1 = Config::from_slice(br#"{"side":"left","rows":[]}"#).unwrap();
+        assert!(v1.enabled);
+        assert_eq!(v1.version, 1);
     }
 
     #[test]

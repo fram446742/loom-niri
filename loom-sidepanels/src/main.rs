@@ -411,6 +411,9 @@ impl Sidepanels {
     }
 
     fn create_surfaces_for_output(&mut self, qh: &QueueHandle<Self>, output: wl_output::WlOutput) {
+        if !self.config.enabled {
+            return;
+        }
         let name = self.output_name(&output);
         let panels = self.config.panels_for(name.as_deref().unwrap_or(""));
         for config in panels {
@@ -498,6 +501,13 @@ impl Sidepanels {
     }
 
     fn apply_config(&mut self, config: Config, qh: &QueueHandle<Self>) {
+        // Disabled: drop every layer surface, which releases the exclusive
+        // zones, but keep the process (and its reload path) alive.
+        if !config.enabled {
+            self.surfaces.clear();
+            self.config = config;
+            return;
+        }
         let outputs: Vec<_> = self.output_state.outputs().collect();
         let mut layout = Vec::new();
         for output in &outputs {

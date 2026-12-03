@@ -109,6 +109,7 @@ pub fn mock_config() -> Config {
         },
     };
     Config {
+        enabled: true,
         left: Panel {
             enabled: false,
             ..Panel::default()

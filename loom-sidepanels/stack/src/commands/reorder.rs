@@ -122,6 +122,22 @@ fn equal_height(screen_h: i32, margins_top: i32, margins_bottom: i32, gap: i32, 
 }
 
 pub fn reorder<C: NiriClient>(ctx: &mut Ctx<C>) -> Result<()> {
+    // A disabled manager keeps running so a reload can re-enable it, but it
+    // must not move windows or hold any reservation.
+    if !ctx.config.enabled {
+        if crate::spacer::update(&ctx.config, [0, 0], [false, false]) {
+            // Releasing the zone rescales floating windows; the stored
+            // baselines no longer match, so do not treat them as user drift
+            // when the stack is re-enabled.
+            for side in Side::ALL {
+                for window in &mut ctx.state.panel_mut(side).windows {
+                    window.last_applied = None;
+                }
+            }
+            save_state(&ctx.state, &ctx.cache_dir)?;
+        }
+        return Ok(());
+    }
     let (display_w, display_h) = ctx.socket.get_screen_dimensions()?;
     let current_ws = ctx.socket.get_active_workspace()?.id;
     let all_windows = ctx.socket.get_windows()?;
@@ -233,28 +249,19 @@ pub fn reorder<C: NiriClient>(ctx: &mut Ctx<C>) -> Result<()> {
     // user-CLI invocation just wrote.
     save_state(&ctx.state, &ctx.cache_dir)?;
 
-    // If the user has opted into managed struts (any side has
-    // `panel.strut = Some(_)`), keep niri's `layout.struts` block in sync
-    // with current panel occupancy. Skips the file I/O entirely if no
-    // side is managed; skips the write+reload if the values haven't
-    // changed since last run. Errors are reported but not propagated —
-    // a stale strut value isn't worth aborting the user's command.
+    // Reserve the edges with layer-shell spacers. The zone follows panel
+    // occupancy and dies with this process, so a stale gutter cannot survive
+    // a kill. A changed zone moves the working area, which makes niri rescale
+    // floating windows; drop the baselines so the rescale is not mistaken for
+    // a user drag.
     let hidden = [ctx.state.left.is_hidden, ctx.state.right.is_hidden];
-    match crate::struts::sync_struts_to_niri_config(ctx, visible, hidden) {
-        Ok(true) => {
-            // The working area just changed, so niri rescaled every floating
-            // window. Drop the baselines; the next reorder pass (triggered by
-            // the reload's layout change) re-applies positions without
-            // mistaking the rescale for a user drag.
-            for side in Side::ALL {
-                for window in &mut ctx.state.panel_mut(side).windows {
-                    window.last_applied = None;
-                }
+    if crate::spacer::update(&ctx.config, visible, hidden) {
+        for side in Side::ALL {
+            for window in &mut ctx.state.panel_mut(side).windows {
+                window.last_applied = None;
             }
-            save_state(&ctx.state, &ctx.cache_dir)?;
         }
-        Ok(false) => {}
-        Err(e) => eprintln!("loom-sidepanels-stack: managed-struts sync failed: {e}"),
+        save_state(&ctx.state, &ctx.cache_dir)?;
     }
     Ok(())
 }

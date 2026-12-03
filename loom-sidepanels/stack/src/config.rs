@@ -31,6 +31,11 @@ impl Side {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Config {
+    /// Master switch. `false` releases this panel set's reserved space and
+    /// makes the panel commands refuse to run; the daemon keeps running so a
+    /// later reload can enable it again.
+    #[serde(default = "default_true")]
+    pub enabled: bool,
     #[serde(default)]
     pub left: Panel,
     #[serde(default = "default_right_panel")]
@@ -46,6 +51,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            enabled: true,
             left: Panel::default(),
             right: default_right_panel(),
             bars: Bars::default(),
@@ -53,6 +59,10 @@ impl Default for Config {
             window_rule: vec![],
         }
     }
+}
+
+fn default_true() -> bool {
+    true
 }
 
 /// Tunables for how the daemon handles niri's animations.
@@ -166,17 +176,16 @@ pub struct Panel {
     pub focus_peek: Option<i32>,
     #[serde(default)]
     pub sticky: bool,
-    /// Optional managed-struts base value. When set, loom-sidepanels-stack will
-    /// keep this side's strut in the user's `niri/config.kdl` in sync with
-    /// the panel's occupancy:
+    /// Optional reserved-width base value. When set, loom-sidepanels-stack
+    /// reserves this edge with a transparent layer-shell spacer:
     ///
-    /// - Empty panel → strut = `strut` (just the user's configured base).
-    /// - Non-empty panel → strut = `strut + panel.width` (so the tape contracts away from the
-    ///   panel windows).
+    /// - Empty panel → exclusive zone = `strut` (just the configured base).
+    /// - Non-empty panel → exclusive zone = `strut + panel.width`.
+    /// - Hidden panel → the peek sliver only.
     ///
-    /// `None` (the field omitted) → loom-sidepanels-stack will not touch this
-    /// side's strut at all. Negative values are allowed (niri permits
-    /// negative struts; they extend the working area past the screen edge).
+    /// `None` (the field omitted) → overlay mode: no reservation on this side.
+    /// `enabled = false` releases it too. Zero or negative values release the
+    /// edge (layer-shell cannot extend the working area past the output).
     pub strut: Option<i32>,
 }
 

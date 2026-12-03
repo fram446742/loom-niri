@@ -9,7 +9,7 @@ This workspace contains two binaries:
   manager adapted from [zgavin/niri-sidepanels](https://github.com/zgavin/niri-sidepanels)
   (MIT). It provides `toggle-window`, `send`, `toggle-visibility`, `flip`,
   `focus`, `reorder`, `close`, `move-from`, `init` and `listen`, with the
-  reference's TOML config and managed struts. Build/run it from `stack/`; it owns
+  reference's TOML config and layer-shell edge reservations. Build/run it from `stack/`; it owns
   its own `~/.config/loom-sidepanels-stack/config.toml` so it does not clash
   with the bar's JSON config.
 
@@ -416,7 +416,9 @@ An invalid reload is rejected and the previous config keeps running; run
 `loom-sidepanels --validate` to see every problem at once.
 
 ```sh
-pkill -HUP loom-sidepanels
+# Signal by exact PID: both binaries' comm truncates to `loom-sidepanels`,
+# so `pkill -x loom-sidepanels` would also reload/kill the stack.
+kill -HUP $(pgrep -f '^(\S*/)?loom-sidepanels( |$)')
 ```
 
 ## Security notes

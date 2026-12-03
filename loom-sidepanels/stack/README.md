@@ -148,9 +148,14 @@ cooldown_ms = 500   # default
 
 Tune this to roughly the duration of niri's longest window-move animation. Bump it up if you've slowed niri's animations down (e.g. via `animations { window-movement { duration-ms 800; } }` in `config.kdl`); leave it at the default if you use stock niri animations.
 
-### Managed struts
+### Reserved space
 
-If you'd like the niri tape to automatically contract and expand as panels gain and lose windows, set a `strut` value on the panel(s) you want managed. loom-sidepanels-stack will keep `layout.struts.left` / `layout.struts.right` in your niri `config.kdl` in sync and trigger a config reload after each change.
+Set a `strut` base value on a panel to make niri's tape contract and expand as
+panels gain and lose windows. The daemon reserves the edge with a transparent
+layer-shell spacer (exclusive zone), never by editing your niri config. The
+zone belongs to the daemon, so it disappears on `SIGTERM` or `SIGKILL` — no
+stale gutter and no backup files. A one-time migration zeroes the
+`layout.struts.left`/`right` values older releases wrote.
 
 ```toml
 [left]
@@ -159,10 +164,20 @@ strut = 20    # base padding around the left panel, in pixels
 
 Behavior with `strut = N`:
 
-- Panel empty → `layout.struts.<side> = N`. Just the user's base padding; the tape uses the rest of the screen.
-- Panel non-empty → `layout.struts.<side> = N + panel.width`. Tape contracts to leave the panel column visible.
+- Panel empty → exclusive zone `N`. Just the base padding; the tape uses the rest of the screen.
+- Panel non-empty → exclusive zone `N + panel.width`. Tape contracts to leave the panel column visible.
+- Hidden panel → the peek sliver only.
+- `enabled = false` (panel or top level) or `strut` omitted → overlay: no reservation (negative values also release, since layer-shell zones cannot be negative).
 
-Omit `strut` to leave that side's strut untouched in your niri config — loom-sidepanels-stack won't read or write it. The first time managed struts kick in, your existing niri config is backed up to `~/.config/niri/config.kdl.loom-sidepanels-stack.bak` so you can always recover the original.
+A left reservation shifts niri's working-area origin, so mirror the total left
+zone in `[bars].left` for correct panel-window placement (same requirement the
+old managed struts had). Right zones only shrink the working-area width and
+need no `[bars]` entry.
+
+`SIGHUP` reloads the config and re-applies the layout; `SIGTERM`/`SIGINT`
+exit cleanly. Signal the daemon by its exact PID (`kill -HUP <pid>`), not
+`pkill -x loom-sidepanels`: the kernel truncates both binaries' comm to the
+same 15 characters.
 
 ### Window rules
 

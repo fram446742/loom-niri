@@ -6,7 +6,8 @@
 //! `loom-audio`, panels in `loom-sidepanels/config.json` and automation in
 //! `loom-companion`. This module is deliberately thin: it shells out to each
 //! app's CLI (or reads its JSON config), parses the JSON the tool already
-//! prints, and never rewrites another app's files.
+//! prints, and only rewrites another app's file behind an explicit form
+//! control, atomically and with a timestamped backup.
 //!
 //! Everything goes through [`CommandRunner`] so the whole module can be tested
 //! without the tools installed and without a compositor. Mutating actions are
@@ -2184,6 +2185,105 @@ pub fn sidepanels_state_path() -> PathBuf {
         .unwrap_or_else(|| xdg_state_home().join("loom-sidepanels/state.json"))
 }
 
+/// `loom-sidepanels-stack` TOML config (`enabled`, panels, strut bases).
+pub fn stack_config_path() -> PathBuf {
+    xdg_config_home().join("loom-sidepanels-stack/config.toml")
+}
+
+/// Live daemon PIDs, split by component. Empty when that daemon is not
+/// running.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct SidepanelsProcesses {
+    pub bar: Vec<u32>,
+    pub stack: Vec<u32>,
+}
+
+/// Discovers the daemons by full argv. `pgrep -x` cannot do this: the stack's
+/// comm is truncated to `loom-sidepanels`, so an exact comm match conflates
+/// the two processes.
+pub fn sidepanels_processes() -> SidepanelsProcesses {
+    discover_sidepanels_processes(Path::new("/proc"))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Component {
+    Bar,
+    Stack,
+}
+
+impl Component {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Bar => "bar",
+            Self::Stack => "stack",
+        }
+    }
+}
+
+fn discover_sidepanels_processes(proc_root: &Path) -> SidepanelsProcesses {
+    let mut found = SidepanelsProcesses::default();
+    let Ok(entries) = std::fs::read_dir(proc_root) else {
+        return found;
+    };
+    for entry in entries.flatten() {
+        let Some(pid) = entry
+            .file_name()
+            .to_str()
+            .and_then(|name| name.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        let Ok(bytes) = std::fs::read(entry.path().join("cmdline")) else {
+            continue;
+        };
+        let argv: Vec<String> = bytes
+            .split(|byte| *byte == 0)
+            .filter(|part| !part.is_empty())
+            .map(|part| String::from_utf8_lossy(part).into_owned())
+            .collect();
+        match classify_sidepanels_argv(&argv) {
+            Some(Component::Bar) => found.bar.push(pid),
+            Some(Component::Stack) => found.stack.push(pid),
+            None => {}
+        }
+    }
+    found.bar.sort_unstable();
+    found.stack.sort_unstable();
+    found
+}
+
+fn classify_sidepanels_argv(argv: &[String]) -> Option<Component> {
+    let program = Path::new(argv.first()?).file_name()?.to_str()?;
+    match program {
+        // One-shot modes (`--init`/`--check`/`--validate`, `tray-list`,
+        // `--version`/`--help`) exit before installing the daemon's SIGHUP
+        // handler; signalling one would kill it mid-write.
+        "loom-sidepanels"
+            if !argv[1..].iter().any(|arg| {
+                matches!(
+                    arg.as_str(),
+                    "--init"
+                        | "--check"
+                        | "--validate"
+                        | "--help"
+                        | "-h"
+                        | "--version"
+                        | "-V"
+                        | "tray-list"
+                        | "tray-click"
+                )
+            }) =>
+        {
+            Some(Component::Bar)
+        }
+        // Only the daemon, never a one-shot `toggle-window`/`reorder` call.
+        "loom-sidepanels-stack" if argv.get(1).map(String::as_str) == Some("listen") => {
+            Some(Component::Stack)
+        }
+        _ => None,
+    }
+}
+
 /// Resolves the sidepanels config path exactly like the app does.
 pub fn sidepanels_path(explicit: Option<&Path>) -> PathBuf {
     if let Some(path) = explicit {
@@ -2400,45 +2500,76 @@ fn clear_sidepanels_profile_at(path: &Path) -> Result<bool, IntegrationError> {
 }
 
 /// Clears the remembered layout so the daemon falls back to the config
-/// default, then reloads it.
-pub fn clear_sidepanels_profile() -> Result<String, IntegrationError> {
+/// default, then reloads the bar.
+pub fn clear_sidepanels_profile(runner: &dyn CommandRunner) -> Result<String, IntegrationError> {
     let path = sidepanels_state_path();
     clear_sidepanels_profile_at(&path)?;
-    let reload = sidepanels_reload()?;
+    let reload = reload_sidepanels_with(runner, &sidepanels_processes())?;
     Ok(format!(
         "Layout profile cleared from {}. {reload}",
         path.display()
     ))
 }
 
-fn sidepanels_running() -> bool {
-    std::process::Command::new("pgrep")
-        .args(["-x", "loom-sidepanels"])
-        .output()
-        .map(|output| output.status.success())
-        .unwrap_or(false)
+/// Sends SIGHUP to the running bar daemon only.
+pub fn reload_bar(runner: &dyn CommandRunner) -> Result<String, IntegrationError> {
+    reload_component(runner, Component::Bar, &sidepanels_processes().bar)
 }
 
-/// Sends SIGHUP so a running daemon reloads its config and session state.
-pub fn sidepanels_reload() -> Result<String, IntegrationError> {
-    if !sidepanels_running() {
-        return Ok(
-            "loom-sidepanels is not running; the config will load on next start.".to_owned(),
-        );
-    }
-    let status = std::process::Command::new("pkill")
-        .args(["-HUP", "-x", "loom-sidepanels"])
-        .status()
-        .map_err(|err| {
-            IntegrationError::new(Tool::Sidepanels, format!("cannot signal the daemon: {err}"))
-        })?;
-    if !status.success() {
-        return Err(IntegrationError::new(
-            Tool::Sidepanels,
-            format!("cannot send SIGHUP to loom-sidepanels ({status})"),
+/// Sends SIGHUP to the running stack daemon only.
+pub fn reload_stack(runner: &dyn CommandRunner) -> Result<String, IntegrationError> {
+    reload_component(runner, Component::Stack, &sidepanels_processes().stack)
+}
+
+/// Reloads each running daemon, reporting them separately. Never uses
+/// `pkill -x`: both binaries' comm is `loom-sidepanels`, so an exact comm
+/// signal would hit the stack too.
+pub fn sidepanels_reload(runner: &dyn CommandRunner) -> Result<String, IntegrationError> {
+    reload_sidepanels_with(runner, &sidepanels_processes())
+}
+
+fn reload_sidepanels_with(
+    runner: &dyn CommandRunner,
+    processes: &SidepanelsProcesses,
+) -> Result<String, IntegrationError> {
+    let bar = reload_component(runner, Component::Bar, &processes.bar)?;
+    let stack = reload_component(runner, Component::Stack, &processes.stack)?;
+    Ok(format!("{bar}; {stack}"))
+}
+
+fn reload_component(
+    runner: &dyn CommandRunner,
+    component: Component,
+    pids: &[u32],
+) -> Result<String, IntegrationError> {
+    if pids.is_empty() {
+        return Ok(format!(
+            "{}: not running (config applies on next start)",
+            component.name()
         ));
     }
-    Ok("loom-sidepanels reloaded.".to_owned())
+    for pid in pids {
+        let pid_text = pid.to_string();
+        let result = runner.run("kill", &["-HUP", &pid_text]);
+        if !result.success() {
+            return Err(IntegrationError::new(
+                Tool::Sidepanels,
+                format!(
+                    "cannot send SIGHUP to {} (pid {pid}): {}",
+                    component.name(),
+                    result.stderr.trim()
+                ),
+            ));
+        }
+    }
+    Ok(format!(
+        "{}: reloaded (pid {})",
+        component.name(),
+        pids.iter()
+            .map(u32::to_string)
+            .collect::<Vec<_>>()
+            .join(", ")
+    ))
 }
 
 /// The command used to open the config in the user's editor. `$VISUAL` and
@@ -2466,7 +2597,13 @@ pub fn apply_sidepanels_layout(
     config: &Path,
     layout: &str,
 ) -> Result<String, IntegrationError> {
-    apply_sidepanels_layout_at(runner, config, layout, &sidepanels_state_path())
+    apply_sidepanels_layout_at(
+        runner,
+        config,
+        layout,
+        &sidepanels_state_path(),
+        &sidepanels_processes(),
+    )
 }
 
 fn apply_sidepanels_layout_at(
@@ -2474,6 +2611,7 @@ fn apply_sidepanels_layout_at(
     config: &Path,
     layout: &str,
     path: &Path,
+    processes: &SidepanelsProcesses,
 ) -> Result<String, IntegrationError> {
     check_sidepanels_layout(runner, config, layout)?;
     let mut state = match std::fs::read(path) {
@@ -2516,28 +2654,264 @@ fn apply_sidepanels_layout_at(
         )
     })?;
 
-    if !sidepanels_running() {
+    let report = reload_component(runner, Component::Bar, &processes.bar)?;
+    if processes.bar.is_empty() {
         return Ok(format!(
-            "Layout `{layout}` saved to {}; the daemon is not running, so it will apply on next start.",
+            "Layout `{layout}` saved to {}; {report}.",
             path.display()
         ));
     }
-    let signal = std::process::Command::new("pkill")
-        .args(["-HUP", "-x", "loom-sidepanels"])
-        .status()
-        .map_err(|err| {
-            IntegrationError::new(Tool::Sidepanels, format!("cannot signal the daemon: {err}"))
-        })?;
-    if !signal.success() {
-        return Err(IntegrationError::new(
-            Tool::Sidepanels,
-            format!("cannot send SIGHUP to loom-sidepanels ({signal})"),
-        ));
-    }
     Ok(format!(
-        "Layout `{layout}` applied; session state saved to {}.",
+        "Layout `{layout}` applied; session state saved to {}. {report}.",
         path.display()
     ))
+}
+
+/// Current enable/reserve state of both panel components.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SidepanelsToggles {
+    pub bar_enabled: bool,
+    /// True when the bar reserves space (`floating` false on its panels).
+    pub bar_reserve: bool,
+    pub stack_enabled: bool,
+    /// True when a stack panel has a `strut` base (layer-shell reservation).
+    pub stack_reserve: bool,
+}
+
+pub fn read_sidepanels_toggles(
+    bar: &Path,
+    stack: &Path,
+) -> Result<SidepanelsToggles, IntegrationError> {
+    let bar_value = read_bar_json(bar)?;
+    let bar_enabled = bar_value
+        .get("enabled")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    // The default layout's panels decide the switch; named profiles are
+    // edited with it but the active profile is session state.
+    let bar_reserve = bar_value
+        .get("panels")
+        .and_then(Value::as_array)
+        .is_none_or(|panels| {
+            panels
+                .iter()
+                .all(|panel| panel.get("floating").and_then(Value::as_bool) != Some(true))
+        });
+
+    let (stack_enabled, stack_reserve) = match std::fs::read_to_string(stack) {
+        Ok(text) => {
+            let doc: toml_edit::DocumentMut = text.parse().map_err(|err| {
+                IntegrationError::new(
+                    Tool::Sidepanels,
+                    format!("cannot parse {}: {err}", stack.display()),
+                )
+            })?;
+            let enabled = doc
+                .get("enabled")
+                .and_then(toml_edit::Item::as_bool)
+                .unwrap_or(true);
+            let reserve = ["left", "right"].iter().any(|side| {
+                doc.get(side)
+                    .and_then(toml_edit::Item::as_table)
+                    .and_then(|table| table.get("strut"))
+                    .is_some()
+            });
+            (enabled, reserve)
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => (true, false),
+        Err(err) => {
+            return Err(IntegrationError::new(
+                Tool::Sidepanels,
+                format!("cannot read {}: {err}", stack.display()),
+            ));
+        }
+    };
+
+    Ok(SidepanelsToggles {
+        bar_enabled,
+        bar_reserve,
+        stack_enabled,
+        stack_reserve,
+    })
+}
+
+/// Turns the bar master switch on or off; callers reload it afterwards.
+pub fn set_bar_enabled(path: &Path, enabled: bool) -> Result<(), IntegrationError> {
+    let mut value = read_bar_json(path)?;
+    ensure_bar_v2(&mut value);
+    value["enabled"] = Value::Bool(enabled);
+    write_bar_json(path, &value)
+}
+
+/// Reserve (`true`) or overlay (`false`): sets `floating` on every panel.
+pub fn set_bar_reserve(path: &Path, reserve: bool) -> Result<(), IntegrationError> {
+    let mut value = read_bar_json(path)?;
+    ensure_bar_v2(&mut value);
+    let floating = !reserve;
+    if let Some(panels) = value.get_mut("panels").and_then(Value::as_array_mut) {
+        set_floating(panels, floating);
+    }
+    for key in ["profiles", "layouts"] {
+        if let Some(profiles) = value.get_mut(key).and_then(Value::as_object_mut) {
+            for entry in profiles.values_mut() {
+                if let Some(panels) = entry.as_array_mut() {
+                    set_floating(panels, floating);
+                } else if let Some(panels) = entry.get_mut("panels").and_then(Value::as_array_mut) {
+                    set_floating(panels, floating);
+                }
+            }
+        }
+    }
+    write_bar_json(path, &value)
+}
+
+pub fn set_stack_enabled(path: &Path, enabled: bool) -> Result<(), IntegrationError> {
+    let mut doc = read_stack_toml(path)?;
+    doc.as_table_mut()
+        .insert("enabled", toml_edit::value(enabled));
+    write_stack_toml(path, &doc)
+}
+
+/// Reserve (`true`, strut base 0 if absent) or overlay (`false`, no strut).
+pub fn set_stack_reserve(path: &Path, reserve: bool) -> Result<(), IntegrationError> {
+    let mut doc = read_stack_toml(path)?;
+    for side in ["left", "right"] {
+        let Some(table) = doc.get_mut(side).and_then(toml_edit::Item::as_table_mut) else {
+            continue;
+        };
+        if reserve {
+            if table.get("strut").is_none() {
+                table.insert("strut", toml_edit::value(0));
+            }
+        } else {
+            table.remove("strut");
+        }
+    }
+    write_stack_toml(path, &doc)
+}
+
+/// Wraps a v1 bare-panel file in the v2 shape before adding top-level keys;
+/// otherwise serde would drop the panel fields when the file turns into a v2
+/// config.
+fn ensure_bar_v2(value: &mut Value) {
+    let v1 = value.get("panels").is_none()
+        && ["side", "rows", "title", "width"]
+            .iter()
+            .any(|key| value.get(*key).is_some());
+    if v1 {
+        let panel = std::mem::take(value);
+        *value = serde_json::json!({ "version": 2, "panels": [panel] });
+    }
+}
+
+fn set_floating(panels: &mut [Value], floating: bool) {
+    for panel in panels {
+        if let Some(map) = panel.as_object_mut() {
+            map.insert("floating".to_owned(), Value::Bool(floating));
+        }
+    }
+}
+
+fn read_bar_json(path: &Path) -> Result<Value, IntegrationError> {
+    let bytes = std::fs::read(path).map_err(|err| {
+        IntegrationError::new(
+            Tool::Sidepanels,
+            if err.kind() == std::io::ErrorKind::NotFound {
+                format!(
+                    "{} does not exist; run `loom-sidepanels --init` first",
+                    path.display()
+                )
+            } else {
+                format!("cannot read {}: {err}", path.display())
+            },
+        )
+    })?;
+    let value: Value = serde_json::from_slice(&bytes).map_err(|err| {
+        IntegrationError::new(
+            Tool::Sidepanels,
+            format!("cannot parse {}: {err}", path.display()),
+        )
+    })?;
+    if !value.is_object() {
+        return Err(IntegrationError::new(
+            Tool::Sidepanels,
+            format!("{} must contain a JSON object", path.display()),
+        ));
+    }
+    Ok(value)
+}
+
+fn read_stack_toml(path: &Path) -> Result<toml_edit::DocumentMut, IntegrationError> {
+    let text = std::fs::read_to_string(path).map_err(|err| {
+        IntegrationError::new(
+            Tool::Sidepanels,
+            if err.kind() == std::io::ErrorKind::NotFound {
+                format!(
+                    "{} does not exist; run `loom-sidepanels-stack init` first",
+                    path.display()
+                )
+            } else {
+                format!("cannot read {}: {err}", path.display())
+            },
+        )
+    })?;
+    text.parse().map_err(|err| {
+        IntegrationError::new(
+            Tool::Sidepanels,
+            format!("cannot parse {}: {err}", path.display()),
+        )
+    })
+}
+
+fn write_bar_json(path: &Path, value: &Value) -> Result<(), IntegrationError> {
+    let bytes = serde_json::to_vec_pretty(value).map_err(|err| {
+        IntegrationError::new(Tool::Sidepanels, format!("cannot encode config: {err}"))
+    })?;
+    write_config_atomic(path, &bytes, "json")
+}
+
+fn write_stack_toml(path: &Path, doc: &toml_edit::DocumentMut) -> Result<(), IntegrationError> {
+    write_config_atomic(path, doc.to_string().as_bytes(), "toml")
+}
+
+/// Backs up an existing file and replaces it atomically.
+fn write_config_atomic(path: &Path, bytes: &[u8], kind: &str) -> Result<(), IntegrationError> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|err| {
+            IntegrationError::new(
+                Tool::Sidepanels,
+                format!("cannot create {}: {err}", parent.display()),
+            )
+        })?;
+    }
+    if path.exists() {
+        let millis = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis();
+        let backup = path.with_extension(format!("{kind}.bak-{millis}"));
+        std::fs::copy(path, &backup).map_err(|err| {
+            IntegrationError::new(
+                Tool::Sidepanels,
+                format!("cannot back up to {}: {err}", backup.display()),
+            )
+        })?;
+    }
+    let tmp = path.with_extension(format!("{kind}.tmp-{}", std::process::id()));
+    std::fs::write(&tmp, bytes).map_err(|err| {
+        IntegrationError::new(
+            Tool::Sidepanels,
+            format!("cannot write {}: {err}", tmp.display()),
+        )
+    })?;
+    if let Err(err) = std::fs::rename(&tmp, path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(IntegrationError::new(
+            Tool::Sidepanels,
+            format!("cannot replace {}: {err}", path.display()),
+        ));
+    }
+    Ok(())
 }
 
 /// Opens the config for editing; never rewrites the file.
@@ -5559,8 +5933,15 @@ mod tests {
                 "",
             ),
         );
-        let text = apply_sidepanels_layout_at(&runner, &config, "media", &state).unwrap();
-        assert!(text.contains("daemon is not running"));
+        let text = apply_sidepanels_layout_at(
+            &runner,
+            &config,
+            "media",
+            &state,
+            &SidepanelsProcesses::default(),
+        )
+        .unwrap();
+        assert!(text.contains("not running"));
         let saved: Value = serde_json::from_slice(&std::fs::read(&state).unwrap()).unwrap();
         assert_eq!(saved["profile"], "media");
         assert_eq!(saved["visible"]["DP-1"], true);
@@ -6077,6 +6458,189 @@ mod tests {
         assert!(value.get("profile").is_none());
         assert_eq!(value["visible"]["DP-1"], true);
         assert!(!clear_sidepanels_profile_at(&state).unwrap());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn process_discovery_separates_bar_and_stack_daemons() {
+        let dir = temp_dir("sidepanels-procs");
+        for (pid, argv) in [
+            (101, "/usr/bin/loom-sidepanels\0"),
+            (102, "/usr/bin/loom-sidepanels-stack\0listen\0"),
+            // One-shot CLI calls must never be signalled.
+            (103, "loom-sidepanels-stack\0reorder\0"),
+            (104, "loom-sidepanels-stack\0toggle-window\0right\0"),
+            (105, "bash\0"),
+            (107, "loom-sidepanels\0--init\0"),
+            (
+                108,
+                "/usr/bin/loom-sidepanels\0--check\0--config\0/tmp/x.json\0",
+            ),
+            (109, "loom-sidepanels\0--validate\0"),
+            (110, "loom-sidepanels\0tray-list\0"),
+        ] {
+            let proc = dir.join(pid.to_string());
+            std::fs::create_dir_all(&proc).unwrap();
+            std::fs::write(proc.join("cmdline"), argv.as_bytes()).unwrap();
+        }
+        // Kernel threads have an empty cmdline and are skipped.
+        std::fs::create_dir_all(dir.join("106")).unwrap();
+        std::fs::write(dir.join("106/cmdline"), b"").unwrap();
+
+        let found = discover_sidepanels_processes(&dir);
+        assert_eq!(found.bar, vec![101]);
+        assert_eq!(found.stack, vec![102]);
+
+        assert_eq!(
+            classify_sidepanels_argv(&["/home/u/.cargo/bin/loom-sidepanels".to_owned()]),
+            Some(Component::Bar)
+        );
+        assert_eq!(
+            classify_sidepanels_argv(&["loom-sidepanels-stack".to_owned(), "listen".to_owned()]),
+            Some(Component::Stack)
+        );
+        assert_eq!(
+            classify_sidepanels_argv(&["loom-sidepanels".to_owned(), "--init".to_owned()]),
+            None
+        );
+        assert_eq!(
+            classify_sidepanels_argv(&["loom-sidepanels".to_owned(), "--check".to_owned()]),
+            None
+        );
+        assert_eq!(
+            classify_sidepanels_argv(&["loom-sidepanels".to_owned(), "--validate".to_owned()]),
+            None
+        );
+        assert_eq!(
+            classify_sidepanels_argv(&["loom-sidepanels".to_owned(), "tray-list".to_owned()]),
+            None
+        );
+        assert_eq!(
+            classify_sidepanels_argv(&["loom-sidepanels-stack".to_owned()]),
+            None
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn reload_signals_each_component_by_exact_pid() {
+        let runner = ScriptedRunner::new()
+            .on(
+                "kill",
+                &["-HUP", "101"],
+                CommandResult::output("kill", ["-HUP", "101"], 0, "", ""),
+            )
+            .on(
+                "kill",
+                &["-HUP", "102"],
+                CommandResult::output("kill", ["-HUP", "102"], 0, "", ""),
+            );
+        let processes = SidepanelsProcesses {
+            bar: vec![101],
+            stack: vec![102],
+        };
+        let report = reload_sidepanels_with(&runner, &processes).unwrap();
+        assert!(report.contains("bar: reloaded (pid 101)"));
+        assert!(report.contains("stack: reloaded (pid 102)"));
+        assert_eq!(
+            runner.calls(),
+            vec!["kill -HUP 101".to_owned(), "kill -HUP 102".to_owned()]
+        );
+
+        // With nothing running, no signal is sent and the report says so.
+        let idle = ScriptedRunner::new();
+        let report = reload_sidepanels_with(&idle, &SidepanelsProcesses::default()).unwrap();
+        assert!(report.contains("bar: not running"));
+        assert!(report.contains("stack: not running"));
+        assert!(idle.calls().is_empty());
+
+        // A failing signal names the component instead of silently succeeding.
+        let failing = ScriptedRunner::new().on(
+            "kill",
+            &["-HUP", "7"],
+            CommandResult::output("kill", ["-HUP", "7"], 1, "", "No such process"),
+        );
+        let err = reload_component(&failing, Component::Stack, &[7]).unwrap_err();
+        assert!(err.to_string().contains("stack (pid 7)"));
+    }
+
+    #[test]
+    fn toggles_edit_both_configs_and_release_the_reservation() {
+        let dir = temp_dir("sidepanels-toggles");
+        let bar = dir.join("config.json");
+        let stack = dir.join("config.toml");
+        std::fs::write(
+            &bar,
+            r#"{"version":2,"enabled":true,"panels":[{"side":"left","floating":false}],"profiles":{"compact":[{"side":"left","floating":false}]}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            &stack,
+            "# keep this comment\n[left]\nenabled = false\n\n[right]\nenabled = true\nstrut = 10\n",
+        )
+        .unwrap();
+
+        let toggles = read_sidepanels_toggles(&bar, &stack).unwrap();
+        assert!(toggles.bar_enabled);
+        assert!(toggles.bar_reserve);
+        assert!(toggles.stack_enabled);
+        assert!(toggles.stack_reserve);
+
+        set_bar_enabled(&bar, false).unwrap();
+        set_bar_reserve(&bar, false).unwrap();
+        set_stack_enabled(&stack, false).unwrap();
+        set_stack_reserve(&stack, false).unwrap();
+
+        let toggles = read_sidepanels_toggles(&bar, &stack).unwrap();
+        assert!(!toggles.bar_enabled);
+        assert!(!toggles.bar_reserve);
+        assert!(!toggles.stack_enabled);
+        assert!(!toggles.stack_reserve);
+
+        let bar_value: Value = serde_json::from_slice(&std::fs::read(&bar).unwrap()).unwrap();
+        assert_eq!(bar_value["enabled"], false);
+        assert_eq!(bar_value["panels"][0]["floating"], true);
+        assert_eq!(bar_value["profiles"]["compact"][0]["floating"], true);
+        let stack_text = std::fs::read_to_string(&stack).unwrap();
+        assert!(stack_text.contains("# keep this comment"));
+        assert!(stack_text.contains("enabled = false"));
+        assert!(!stack_text.contains("strut"));
+
+        // Turning reservation back on writes a base instead of losing the
+        // overlay choice; the user's other keys survive.
+        set_stack_reserve(&stack, true).unwrap();
+        let doc: toml_edit::DocumentMut = std::fs::read_to_string(&stack).unwrap().parse().unwrap();
+        let right = doc
+            .get("right")
+            .and_then(toml_edit::Item::as_table)
+            .unwrap();
+        assert_eq!(
+            right.get("strut").and_then(toml_edit::Item::as_integer),
+            Some(0)
+        );
+        let left = doc.get("left").and_then(toml_edit::Item::as_table).unwrap();
+        assert_eq!(
+            left.get("enabled").and_then(toml_edit::Item::as_bool),
+            Some(false)
+        );
+
+        let backups = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().contains(".bak-"))
+            .count();
+        assert!(backups > 0, "edits must leave a timestamped backup");
+
+        // A legacy v1 bare-panel file keeps its panel when a toggle adds
+        // top-level keys.
+        let v1 = dir.join("v1.json");
+        std::fs::write(&v1, r#"{"side":"top","title":"LOOM","rows":[]}"#).unwrap();
+        set_bar_enabled(&v1, false).unwrap();
+        let value: Value = serde_json::from_slice(&std::fs::read(&v1).unwrap()).unwrap();
+        assert_eq!(value["version"], 2);
+        assert_eq!(value["enabled"], false);
+        assert_eq!(value["panels"][0]["side"], "top");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

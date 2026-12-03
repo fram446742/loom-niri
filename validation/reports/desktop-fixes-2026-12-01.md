@@ -173,3 +173,33 @@ The installed package (`b62ae887`) and HEAD match; the compositor actually
 running is `6ed2a33`. Therefore the CI/randomized-layout fixes and the
 sizing-sync fix become live only after the pinned `/var/tmp` build is
 rebuilt and the session restarted. No live claim is made for them.
+
+## Post-restart verification — 2026-12-03 11:21
+
+The drop-in was moved to `90-loom-hdr-verify.conf.bak-20261203`, the user
+manager reloaded, and the session restarted onto the packaged binary. The
+restart was executed by the transient unit `loom-restart-verify`, which wrote
+`/tmp/loom-post-restart-evidence.txt`.
+
+| Check | Observed |
+|---|---|
+| Live compositor | pid 216757, `/usr/bin/loom-niri --session`, `niri 26.4.0+loom.1 (b62ae887)`, ActiveEnter `2026-12-03 11:21:51`, socket `loom-niri.wayland-1.216757.sock` |
+| ExecStart | `loom-niri --session` (bare name resolves to `/usr/bin/loom-niri`); drop-in absent |
+| Package | `loom-niri-git r4045.gb62ae88-1`, `loom-sidepanels-git r4045.gb62ae88-1` |
+| Clipboard | Wayland→X11 and X11→Wayland both delivered clipboard and primary text on the new session (GTK4 probe, unique app ids; X11 leg lists TIMESTAMP/UTF8_STRING/COMPOUND_TEXT/TEXT/STRING) |
+| Layers | Top: `loom-sidepanels`; Background: `loom-wallpaper`, `noctalia-wallpaper`; Bottom: Noctalia desktop widgets |
+| `loom doctor` | 0 failures, 2 warnings (`no portals.conf`; DDC/CI present) |
+| HDR IPC | `hdr_mode hybrid`, `hdr_active false`, `hdr_peak_luminance 1083.0`, reference 300 |
+
+The six layout commits are therefore **LIVE** at `b62ae887` from this point
+on, for the process-level checks above. Visual sidepanels/wallpaper behaviour
+was not captured in a controlled before/after and stays unclaimed.
+
+**Restart hygiene defect (not fixed):** four scopes created by the previous
+session survived the compositor restart — `app-niri-loom\x2daudio-7163`,
+`app-niri-noctalia-7156`, `app-niri-nsticky-7196` and the companion wrapper
+`app-niri-sh-7209` — leaving duplicate audio and companion processes until
+they were stopped manually. `nsticky` was restarted and one companion remains
+(pid 216990; `loomctl status` answers). The compositor does not stop its
+`app-niri-*` scopes when it exits, so a session restart leaves stale daemons
+behind. This is a code-level follow-up, not a configuration deviation.

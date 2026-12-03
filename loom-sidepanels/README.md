@@ -129,7 +129,9 @@ renders each item's `IconPixmap` (or a themed PNG/SVG resolved through
 `rsvg-convert`). Its left-click calls `Activate` on the item. Items without a
 usable icon fall back to their title. The watcher is polled every 30 s and
 woken by registration signals. `loom-sidepanels tray-list` prints the current
-items as JSON for diagnostics.
+items as JSON for diagnostics, and `loom-sidepanels tray-click SERVICE PATH
+[left|right|middle]` activates or opens an item's menu the way a panel click
+would.
 
 ## Configuration
 
@@ -374,6 +376,12 @@ the choice is remembered in session state:
   }
 }
 ```
+
+`--init`/`Config::default()` ship four named layouts: `compact` (floating
+240x560 utility dock), `bar` (top bar with workspaces, window title, stack and
+terminal actions), `hidden` (auto-hiding left dock) and `info` (the default
+sidebar rows). Start one with `--profile compact`; `--profile` and
+`--layout` are aliases.
 
 A row can switch layouts at runtime:
 

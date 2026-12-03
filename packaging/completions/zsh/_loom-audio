@@ -11,6 +11,7 @@ _loom_audio() {
         'mute'
         'rules'
         'default'
+        'default-source'
         'profile'
         'apply'
         'restore'

@@ -404,6 +404,7 @@ package_loom-audio-git() {
 
 package_loom-sidepanels-git() {
   _install_completions loom-sidepanels
+  _install_completions loom-sidepanels-stack
   pkgdesc="Layer-shell panels with exclusive zones for Loom"
   depends=(cairo gcc-libs glib2 glibc wayland)
   optdepends=(
@@ -488,6 +489,7 @@ package_loom-desktop-git() {
     'systemd: systemctl, loginctl and busctl integration'
   )
   install=loom-desktop-git.install
+  _install_completions loom
 
   install -Dm755 "${srcdir}/target/release/loom" "${pkgdir}/usr/bin/loom"
   install -Dm644 "${srcdir}/loom-desktop-git.README.md" \

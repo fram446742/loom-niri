@@ -4,7 +4,7 @@ _loom_settingsctl() {
     COMPREPLY=()
     cur="${COMP_WORDS[COMP_CWORD]}"
     prev="${COMP_WORDS[COMP_CWORD-1]}"
-    local commands="get set unset add-bind remove-bind add-window-rule remove-window-rule add-layer-rule remove-layer-rule add-startup remove-startup list validate export import diff integrations displays sessions wallpaper audio sidepanels companion"
+    local commands="get set unset add-bind remove-bind add-window-rule remove-window-rule add-layer-rule remove-layer-rule add-startup remove-startup add-preset-width remove-preset-width list validate export import diff integrations overview compositor portal noctalia displays sessions wallpaper audio sidepanels companion"
     local options="--config --dry-run --raw --help --version"
 
     if [[ $cur == -* ]]; then

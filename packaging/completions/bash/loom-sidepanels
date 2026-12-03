@@ -4,13 +4,18 @@ _loom_sidepanels() {
     COMPREPLY=()
     cur="${COMP_WORDS[COMP_CWORD]}"
     prev="${COMP_WORDS[COMP_CWORD-1]}"
-    local commands=""
+    local commands="tray-list tray-click"
     local options="--config --profile --layout --check --validate --init --help --version"
 
     if [[ $cur == -* ]]; then
         COMPREPLY=($(compgen -W "$options" -- "$cur"))
         return 0
     fi
+    if [[ $COMP_CWORD -eq 1 ]]; then
+        COMPREPLY=($(compgen -W "$commands" -- "$cur"))
+        return 0
+    fi
+    cmd="${COMP_WORDS[1]}"
     COMPREPLY=($(compgen -f -- "$cur"))
 }
 complete -F _loom_sidepanels loom-sidepanels

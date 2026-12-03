@@ -443,6 +443,13 @@ brightness control over HDR PQ content: the compositor rescales HDR linear light
 content's reference white to this value, so dimming or brightening the output does not need the
 monitor's DDC brightness (which most panels lock while in HDR).
 
+The optional `peak-luminance` child (in cd/m², 1–10000) overrides the display's peak luminance
+from its EDID. Set it for displays whose EDID lacks HDR luminance data (many TVs), where niri
+otherwise assumes a conservative 500 cd/m². It is used for tone mapping, the
+`HDR_OUTPUT_METADATA` sent to the display, and the luminances advertised to clients. Unlike
+`mode` and `reference-luminance`, `peak-luminance` has no runtime `niri msg output ... hdr`
+override: `niri msg output DP-1 hdr ...` sets the mode and `--reference-luminance` only.
+
 Screenshots and screencasts of HDR outputs are rendered in SDR; HDR application content appears
 washed out in them.
 
@@ -463,6 +470,8 @@ output "DP-1" {
 output "DP-1" {
     hdr mode="on" {
         reference-luminance 203
+        // Display whose EDID has no HDR luminance data.
+        peak-luminance 800
     }
 }
 

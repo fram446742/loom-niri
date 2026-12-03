@@ -15,13 +15,13 @@
 | Component | Source | Revision | Notes |
 | --- | --- | --- | --- |
 | loom-niri | `fram446742/loom-niri` | branch `main` | niri upstream + niri-elite feature base, reconciled. |
-| loom-smithay | `fram446742/loom-smithay` | `c76148907cf6dae4441aa7224ac518bc120e356a` | MEKCCK/smithay `66b0670` + losnoco Vulkan/DRM-colour/SurfaceBarrier. |
-| smithay-drm-extras | same loom-smithay commit | `c7614890…` | |
+| loom-smithay | `fram446742/loom-smithay` | `f57c8bf9d3ab1e088fa4991ef0021f79d357190b` | MEKCCK/smithay `66b0670` + losnoco Vulkan/DRM-colour/SurfaceBarrier, plus the hybrid-NVIDIA GL fence workaround. |
+| smithay-drm-extras | same loom-smithay commit | `f57c8bf9…` | |
 | niri-config / niri-ipc | workspace | `26.4.0+loom.1` | Loom build metadata, no elite suffix. |
 | Rust | toolchain | MSRV 1.95 (edition 2024) | |
 
 Verified at this pin: `cargo check --workspace`, `cargo test --workspace`
-(894 tests), `cargo test -p niri --no-default-features` (425 tests),
+(942 tests), `cargo test -p niri --no-default-features` (461 tests),
 `cargo clippy --workspace --all-targets` (no errors) and `cargo fmt --check`.
 Hardware: DP-1 on RADV passed Vulkan, VRR, 10-bit, explicit sync, multi-device
 and HDR signalling; other GPUs/panels are still untested.

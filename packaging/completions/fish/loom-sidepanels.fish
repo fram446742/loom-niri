@@ -8,3 +8,5 @@ complete -c loom-sidepanels -l validate
 complete -c loom-sidepanels -l init
 complete -c loom-sidepanels -l help
 complete -c loom-sidepanels -l version
+complete -c loom-sidepanels -n '__fish_use_subcommand' -a 'tray-list'
+complete -c loom-sidepanels -n '__fish_use_subcommand' -a 'tray-click'

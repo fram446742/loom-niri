@@ -16,6 +16,10 @@ environment {
     DISPLAY null
 }
 
+agent {
+    hide-seat-from "my-client"
+}
+
 cursor {
     xcursor-theme "breeze_cursors"
     xcursor-size 48
@@ -534,6 +538,26 @@ By default, it's just `xwayland-satellite`, so it's looked up like any other non
 // Use a custom build of xwayland-satellite.
 xwayland-satellite {
     path "~/source/rs/xwayland-satellite/target/release/xwayland-satellite"
+}
+```
+
+### `agent`
+
+Settings for the agent seat, which gives automation its own pointer, keyboard and
+clipboard without disturbing the user's.
+
+`hide-seat-from` takes one or more client executable names that must not see the agent
+seat. It is meant for clients that keep the last seat they see or bind every seat, which would
+otherwise take the user's input or clipboard away when the agent seat appears. The built-in
+list already covers `zed-editor`, `fcitx5`, `ibus-wayland` and `xwayland-satellite`; the option
+adds to it.
+
+The trade-off: a client that does not see the agent seat also cannot receive agent input, so
+automation cannot drive that client's windows. Hide only the clients that misbehave.
+
+```kdl
+agent {
+    hide-seat-from "my-client" "another-client"
 }
 ```
 

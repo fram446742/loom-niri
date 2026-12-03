@@ -1,4 +1,6 @@
 {
+  "enabled": true,
+  "fallback": "#101014",
   "active": "night",
   "scenes": {
     "day": {
@@ -11,6 +13,9 @@
         "1": "/home/user/Pictures/night-1.png"
       }
     }
+  },
+  "session_scenes": {
+    "game": "night"
   },
   "template": "swaybg -i {image}",
   "backend": {

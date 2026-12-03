@@ -30,11 +30,15 @@ fn usage() -> &'static str {
        scene rule <scene> list\n\
        scene transition <scene> <milliseconds|none> [linear|in|out|in-out]\n\
        scene random <scene> <on|off>\n\
+       scene session <session> none  Remove a session binding\n\
        scene list\n\
        scene show <scene>\n\
        scene export <scene> [path]   Print (or write) scene JSON\n\
        scene import <path> [name]    Import scene JSON\n\
        scene delete <scene>\n\
+       enable                        Paint scenes again after `disable`\n\
+       disable                       Stop painting and release surfaces (keeps scenes)\n\
+       fallback <#RRGGBB[AA]|none>   Colour for outputs without an image\n\
        apply [--dry-run]             Apply to every output now (native keeps running)\n\
        watch [--dry-run]             Follow niri and reapply on focus changes\n\
        status                        Show the active scene, mappings and backend\n\n\
@@ -114,9 +118,13 @@ fn run_cli() -> Result<(), String> {
     let socket = || {
         match socket.clone() {
             Some(path) => Ok(path),
-            // A disabled store applies nothing, so a GUI-launched detached
-            // `apply` must work even when $NIRI_SOCKET was not inherited.
+            // No active scene applies nothing, so a GUI-launched detached
+            // `apply`/`watch` works even without $NIRI_SOCKET (historical).
             None if store.scene_for_session(session.as_deref()).is_none() => Ok(PathBuf::new()),
+            // Suspended with a configured scene: `apply` has nothing to draw,
+            // but `watch` still needs a real socket to reconnect when niri
+            // returns and the store is re-enabled.
+            None if command == "apply" && !store.enabled => Ok(PathBuf::new()),
             None => Err("NIRI_SOCKET is not set; run inside niri or pass --socket".to_owned()),
         }
     };
@@ -199,10 +207,14 @@ fn run_cli() -> Result<(), String> {
                     let session = args
                         .get(2)
                         .ok_or_else(|| "scene session needs a session name".to_owned())?;
-                    let scene = args
-                        .get(3)
-                        .ok_or_else(|| "scene session needs a scene name".to_owned())?;
-                    store.use_scene_for_session(session, scene)?;
+                    let scene = args.get(3).ok_or_else(|| {
+                        "scene session needs a scene name or `none` to unbind".to_owned()
+                    })?;
+                    if scene.eq_ignore_ascii_case("none") {
+                        store.session_scenes.remove(session);
+                    } else {
+                        store.use_scene_for_session(session, scene)?;
+                    }
                     store
                         .save(&state)
                         .map_err(|err| format!("cannot save state: {err}"))?;
@@ -519,9 +531,29 @@ fn run_cli() -> Result<(), String> {
             }
             Ok(())
         }
+        "enable" | "disable" => {
+            let enabled = command == "enable";
+            store.enabled = enabled;
+            if !dry_run {
+                save_store(&store, &state)?;
+            }
+            print_json(&serde_json::json!({ "enabled": enabled, "dry_run": dry_run }));
+            Ok(())
+        }
+        "fallback" => {
+            let text = args
+                .get(1)
+                .ok_or_else(|| "fallback needs #RRGGBB, #RRGGBBAA or none".to_owned())?;
+            let fallback = parse_backdrop(text)?;
+            store.fallback = fallback;
+            if !dry_run {
+                save_store(&store, &state)?;
+            }
+            print_json(&serde_json::json!({ "fallback": fallback, "dry_run": dry_run }));
+            Ok(())
+        }
         "apply" => {
             let requested = requested_backend(backend)?;
-            let scene = active_scene(&store, session.as_deref());
             let socket = socket()?;
             if dry_run {
                 if requested == Backend::Command {
@@ -570,7 +602,13 @@ fn run_cli() -> Result<(), String> {
                 "loom-wallpaper: native apply keeps running to stay on screen; \
                  use `watch` to follow workspaces"
             );
-            match native::run(&scene, None, session.as_deref(), Some(&socket), Mode::Apply) {
+            match native::run(
+                &store,
+                Some(&state),
+                session.as_deref(),
+                Some(&socket),
+                Mode::Apply,
+            ) {
                 Ok(()) => Ok(()),
                 Err(native::NativeError::Unsupported(reason)) if requested == Backend::Auto => {
                     eprintln!("loom-wallpaper: {reason}; using the command backend");
@@ -589,7 +627,6 @@ fn run_cli() -> Result<(), String> {
         }
         "watch" => {
             let requested = requested_backend(backend)?;
-            let scene = active_scene(&store, session.as_deref());
             let socket = socket()?;
             if dry_run {
                 print_plan(
@@ -606,7 +643,8 @@ fn run_cli() -> Result<(), String> {
                 Selection::Command => {
                     let applied = watch(
                         &socket,
-                        &session_store(&store, session.as_deref()),
+                        &state,
+                        session.as_deref(),
                         &command_template(),
                         false,
                     )?;
@@ -627,7 +665,7 @@ fn run_cli() -> Result<(), String> {
                         eprintln!("loom-wallpaper: {err}; continuing with the scene default");
                     }
                     match native::run(
-                        &scene,
+                        &store,
                         Some(&state),
                         session.as_deref(),
                         Some(&socket),
@@ -642,7 +680,8 @@ fn run_cli() -> Result<(), String> {
                             );
                             let applied = watch(
                                 &socket,
-                                &session_store(&store, session.as_deref()),
+                                &state,
+                                session.as_deref(),
                                 &command_template(),
                                 false,
                             )?;
@@ -661,6 +700,8 @@ fn run_cli() -> Result<(), String> {
             let requested = requested_backend(backend)?;
             let probe = native::probe();
             print_json(&serde_json::json!({
+                "enabled": store.enabled,
+                "fallback": store.fallback,
                 "active": store.active,
                 "selected_scene": store.scene_name_for_session(session.as_deref()),
                 "session": session,
@@ -765,15 +806,6 @@ fn session_store(store: &Store, session: Option<&str>) -> Store {
         copy.active = Some(name.to_owned());
     }
     copy
-}
-
-fn active_scene(store: &Store, session: Option<&str>) -> Scene {
-    // A disabled store (no active scene) applies nothing; the native backend
-    // draws its fallback colour instead of failing.
-    store
-        .scene_for_session(session)
-        .cloned()
-        .unwrap_or_default()
 }
 
 fn print_plan(

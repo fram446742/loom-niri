@@ -4,7 +4,7 @@ _loom_wallpaper() {
     COMPREPLY=()
     cur="${COMP_WORDS[COMP_CWORD]}"
     prev="${COMP_WORDS[COMP_CWORD-1]}"
-    local commands="scene apply watch status"
+    local commands="scene enable disable fallback apply watch status"
     local options="--socket --backend --dry-run --session --help --version"
 
     if [[ $cur == -* ]]; then
@@ -18,7 +18,7 @@ _loom_wallpaper() {
     cmd="${COMP_WORDS[1]}"
     case "$cmd" in
         scene)
-            COMPREPLY=($(compgen -W "set use session list show export import delete" -- "$cur"))
+            COMPREPLY=($(compgen -W "set unset use disable session fit backdrop color icc playlist rule transition random list show export import delete" -- "$cur"))
             ;;
     esac
 }

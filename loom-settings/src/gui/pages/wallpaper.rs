@@ -1,5 +1,6 @@
 //! Wallpaper: scenes, apply previews and workspace/session bindings.
 
+use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -18,6 +19,18 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     let status_group = widgets::group("Status", Some("Read-only state from loom-wallpaper."));
     match &status {
         Ok(status) => {
+            status_group.add(&widgets::info_row(
+                "Enabled",
+                if status.enabled {
+                    "yes"
+                } else {
+                    "no (suspended)"
+                },
+            ));
+            status_group.add(&widgets::info_row(
+                "Fallback colour",
+                status.fallback.as_deref().unwrap_or("built-in"),
+            ));
             status_group.add(&widgets::info_row(
                 "Active scene",
                 status.active.as_deref().unwrap_or("(none)"),
@@ -65,6 +78,70 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         }
     }
     page.add(&status_group);
+
+    let daemon_group = widgets::group(
+        "Daemon",
+        Some(
+            "Disabling releases the background surfaces but keeps every scene; re-enabling repaints without a restart. The fallback colour fills outputs with no image unless the scene sets a backdrop.",
+        ),
+    );
+    {
+        let app = app.clone();
+        let active = status.as_ref().map(|status| status.enabled).unwrap_or(true);
+        let (row, switch) = toggle_row(
+            "Enabled",
+            "When off, `apply`/`watch` paint nothing and the command backend spawns no process.",
+            active,
+        );
+        let guard = Rc::new(Cell::new(false));
+        {
+            let app = app.clone();
+            let guard = guard.clone();
+            let reset = switch.clone();
+            switch.connect_notify_local(Some("active"), move |switch, _| {
+                if guard.get() {
+                    return;
+                }
+                let on = switch.is_active();
+                if let Err(err) = integrations::wallpaper_set_enabled(app.runner.as_ref(), on) {
+                    app.report("Enable/disable failed", &err.to_string());
+                    guard.set(true);
+                    reset.set_active(!on);
+                    guard.set(false);
+                }
+            });
+        }
+        daemon_group.add(&row);
+    }
+    let fallback = adw::EntryRow::new();
+    fallback.set_title("Fallback colour");
+    fallback.set_text(
+        status
+            .as_ref()
+            .ok()
+            .and_then(|status| status.fallback.as_deref())
+            .unwrap_or("none"),
+    );
+    fallback.set_tooltip_text(Some("#RRGGBB, #RRGGBBAA or none"));
+    daemon_group.add(&fallback);
+    {
+        let app = app.clone();
+        let fallback = fallback.clone();
+        daemon_group.add(&widgets::button_row(
+            "Save fallback colour",
+            "Global colour for outputs without an image; a scene backdrop still wins.",
+            "Save",
+            false,
+            move || {
+                let text = fallback.text().to_string();
+                match integrations::wallpaper_fallback(app.runner.as_ref(), text.trim()) {
+                    Ok(value) => app.toast(format!("Fallback colour: {}", format::pretty(&value))),
+                    Err(err) => app.report("Fallback colour failed", &err.to_string()),
+                }
+            },
+        ));
+    }
+    page.add(&daemon_group);
 
     let scenes = integrations::wallpaper_scenes(app.runner.as_ref()).unwrap_or_default();
     let scenes_group = widgets::group(
@@ -146,7 +223,9 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                     "Delete scene",
                     move || match integrations::wallpaper_delete(app.runner.as_ref(), &name) {
                         Ok(value) => {
-                            app.toast(format!("Deleted `{name}`: {}", format::pretty(&value)))
+                            app.toast(format!("Deleted `{name}`: {}", format::pretty(&value)));
+                            let rebuild_app = app.clone();
+                            gtk::glib::idle_add_local_once(move || rebuild_app.rebuild());
                         }
                         Err(err) => app.report("Delete scene failed", &err.to_string()),
                     },
@@ -281,6 +360,60 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     }
     page.add(&scenes_group);
 
+    if !scenes.is_empty() {
+        page.add(&scene_editor(app, &scenes));
+    }
+
+    let sessions_group = widgets::group(
+        "Session bindings",
+        Some("A session name selects its scene with `--session` or $LOOM_WALLPAPER_SESSION."),
+    );
+    let bindings_text = status
+        .as_ref()
+        .map(|status| {
+            if status.session_scenes.is_empty() {
+                "none".to_owned()
+            } else {
+                status
+                    .session_scenes
+                    .iter()
+                    .map(|(session, scene)| format!("{session} → {scene}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            }
+        })
+        .unwrap_or_else(|_| "unavailable".to_owned());
+    sessions_group.add(&widgets::info_row("Bindings", &bindings_text));
+    let session_name = adw::EntryRow::new();
+    session_name.set_title("Session name");
+    sessions_group.add(&session_name);
+    {
+        let app = app.clone();
+        let session_name = session_name.clone();
+        sessions_group.add(&widgets::button_row(
+            "Unbind session",
+            "Clears `scene session <session> none` so the active scene is used.",
+            "Unbind",
+            false,
+            move || {
+                let session = session_name.text().to_string();
+                let session = session.trim();
+                if session.is_empty() {
+                    app.toast("Enter a session name");
+                    return;
+                }
+                match integrations::wallpaper_unbind_session(app.runner.as_ref(), session) {
+                    Ok(value) => app.toast(format!(
+                        "Session `{session}` unbound: {}",
+                        format::pretty(&value)
+                    )),
+                    Err(err) => app.report("Unbind failed", &err.to_string()),
+                }
+            },
+        ));
+    }
+    page.add(&sessions_group);
+
     let edit_group = widgets::group(
         "Create or update a scene",
         Some(
@@ -350,10 +483,14 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                     workspace,
                     &PathBuf::from(image),
                 ) {
-                    Ok(value) => app.toast(format!(
-                        "Saved `{scene}` ({workspace}): {}",
-                        format::pretty(&value)
-                    )),
+                    Ok(value) => {
+                        app.toast(format!(
+                            "Saved `{scene}` ({workspace}): {}",
+                            format::pretty(&value)
+                        ));
+                        let rebuild_app = app.clone();
+                        gtk::glib::idle_add_local_once(move || rebuild_app.rebuild());
+                    }
                     Err(err) => app.report("Save scene failed", &err.to_string()),
                 }
             },
@@ -446,7 +583,11 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                     &PathBuf::from(path),
                     name,
                 ) {
-                    Ok(value) => app.toast(format!("Imported: {}", format::pretty(&value))),
+                    Ok(value) => {
+                        app.toast(format!("Imported: {}", format::pretty(&value)));
+                        let rebuild_app = app.clone();
+                        gtk::glib::idle_add_local_once(move || rebuild_app.rebuild());
+                    }
                     Err(err) => app.report("Import failed", &err.to_string()),
                 }
             },
@@ -502,6 +643,491 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     ));
 
     page.upcast()
+}
+
+/// A row with a suffix switch, returned separately so callers can connect it.
+fn toggle_row(title: &str, subtitle: &str, active: bool) -> (adw::ActionRow, gtk::Switch) {
+    let row = widgets::info_row(title, subtitle);
+    let switch = gtk::Switch::new();
+    switch.set_active(active);
+    switch.set_valign(gtk::Align::Center);
+    row.add_suffix(&switch);
+    (row, switch)
+}
+
+const FITS: [&str; 4] = ["cover", "contain", "stretch", "tile"];
+const EASINGS: [&str; 4] = ["linear", "in", "out", "in-out"];
+
+/// Editors for one scene: fit, backdrop, transition, random, playlist and time
+/// rules. Every control writes through the CLI and refreshes from `show`.
+fn scene_editor(app: &Rc<App>, scenes: &[String]) -> adw::PreferencesGroup {
+    let group = widgets::group(
+        "Scene appearance and rotation",
+        Some(
+            "Edits apply to the selected scene through `loom-wallpaper scene …`; the daemon picks them up without a restart.",
+        ),
+    );
+
+    let combo = adw::ComboRow::new();
+    combo.set_title("Scene");
+    let model = gtk::StringList::new(&scenes.iter().map(String::as_str).collect::<Vec<_>>());
+    combo.set_model(Some(&model));
+    let items = Rc::new(scenes.to_vec());
+    group.add(&combo);
+
+    let fit = adw::ComboRow::new();
+    fit.set_title("Fit");
+    let fit_model = gtk::StringList::new(&FITS);
+    fit.set_model(Some(&fit_model));
+    fit.set_subtitle("How the image is fitted to each output.");
+    group.add(&fit);
+
+    let (random_row, random) = toggle_row(
+        "Random image",
+        "Pick a scene image per five-minute slot instead of the default.",
+        false,
+    );
+    group.add(&random_row);
+
+    let backdrop = adw::EntryRow::new();
+    backdrop.set_title("Backdrop colour");
+    backdrop.set_text("none");
+    backdrop.set_tooltip_text(Some("#RRGGBB, #RRGGBBAA or none"));
+    group.add(&backdrop);
+
+    let transition_ms = adw::EntryRow::new();
+    transition_ms.set_title("Transition (milliseconds)");
+    transition_ms.set_text("none");
+    transition_ms.set_tooltip_text(Some("A duration in ms, or none"));
+    group.add(&transition_ms);
+
+    let easing = adw::ComboRow::new();
+    easing.set_title("Easing");
+    let easing_model = gtk::StringList::new(&EASINGS);
+    easing.set_model(Some(&easing_model));
+    group.add(&easing);
+
+    let playlist_row = widgets::info_row("Playlist", "none");
+    group.add(&playlist_row);
+    let playlist_image = adw::EntryRow::new();
+    playlist_image.set_title("Playlist image");
+    group.add(&playlist_image);
+    let playlist_interval = adw::EntryRow::new();
+    playlist_interval.set_title("Playlist interval (seconds)");
+    playlist_interval.set_text("300");
+    group.add(&playlist_interval);
+    let (shuffle_row, shuffle) = toggle_row(
+        "Shuffle playlist",
+        "Rotate playlist images in a stable shuffled order.",
+        false,
+    );
+    group.add(&shuffle_row);
+
+    let rules_row = widgets::info_row("Time rules", "none");
+    group.add(&rules_row);
+    let rule_start = adw::EntryRow::new();
+    rule_start.set_title("Rule start (HH:MM)");
+    group.add(&rule_start);
+    let rule_end = adw::EntryRow::new();
+    rule_end.set_title("Rule end (HH:MM)");
+    group.add(&rule_end);
+    let rule_image = adw::EntryRow::new();
+    rule_image.set_title("Rule image");
+    group.add(&rule_image);
+    let rule_index = adw::EntryRow::new();
+    rule_index.set_title("Rule index to remove (1-based)");
+    group.add(&rule_index);
+
+    let guard = Rc::new(Cell::new(false));
+    let current: Rc<dyn Fn() -> Option<String>> = {
+        let combo = combo.clone();
+        let items = items.clone();
+        Rc::new(move || widgets::selected(&combo, &items))
+    };
+
+    let refresh: Rc<dyn Fn()> = {
+        let app = app.clone();
+        let combo = combo.clone();
+        let items = items.clone();
+        let guard = guard.clone();
+        let fit = fit.clone();
+        let random = random.clone();
+        let backdrop = backdrop.clone();
+        let transition_ms = transition_ms.clone();
+        let easing = easing.clone();
+        let playlist_row = playlist_row.clone();
+        let playlist_interval = playlist_interval.clone();
+        let shuffle = shuffle.clone();
+        let rules_row = rules_row.clone();
+        Rc::new(move || {
+            let Some(name) = widgets::selected(&combo, &items) else {
+                return;
+            };
+            let value = match integrations::wallpaper_show(app.runner.as_ref(), &name) {
+                Ok(value) => value,
+                Err(err) => {
+                    let text =
+                        gtk::glib::markup_escape_text(&format!("scene details unavailable: {err}"));
+                    playlist_row.set_subtitle(&text);
+                    rules_row.set_subtitle(&text);
+                    return;
+                }
+            };
+            let Some(object) = value.as_object() else {
+                return;
+            };
+            let fit_name = object
+                .get("fit")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("cover");
+            let backdrop_text = object
+                .get("backdrop")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned);
+            let transition = object.get("transition");
+            let transition_text = transition
+                .and_then(|transition| transition.get("duration_ms"))
+                .and_then(serde_json::Value::as_u64)
+                .map(|ms| ms.to_string());
+            let easing_name = transition
+                .and_then(|transition| transition.get("easing"))
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("in-out");
+            let random_on = object
+                .get("random")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false);
+            let playlist = object.get("playlist");
+            let images = playlist
+                .and_then(|playlist| playlist.get("images"))
+                .and_then(serde_json::Value::as_array)
+                .map(|images| {
+                    images
+                        .iter()
+                        .filter_map(serde_json::Value::as_str)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                })
+                .filter(|images| !images.is_empty())
+                .unwrap_or_else(|| "none".to_owned());
+            let interval = playlist
+                .and_then(|playlist| playlist.get("interval_secs"))
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(300)
+                .to_string();
+            let shuffle_on = playlist
+                .and_then(|playlist| playlist.get("shuffle"))
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false);
+            let rules = object
+                .get("time_rules")
+                .and_then(serde_json::Value::as_array)
+                .map(|rules| {
+                    rules
+                        .iter()
+                        .enumerate()
+                        .map(|(index, rule)| {
+                            format!(
+                                "{}. {}–{} {}",
+                                index + 1,
+                                rule.get("start")
+                                    .and_then(serde_json::Value::as_str)
+                                    .unwrap_or("?"),
+                                rule.get("end")
+                                    .and_then(serde_json::Value::as_str)
+                                    .unwrap_or("?"),
+                                rule.get("image")
+                                    .and_then(serde_json::Value::as_str)
+                                    .unwrap_or("?"),
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                })
+                .filter(|rules| !rules.is_empty())
+                .unwrap_or_else(|| "none".to_owned());
+
+            guard.set(true);
+            fit.set_selected(
+                FITS.iter()
+                    .position(|candidate| *candidate == fit_name)
+                    .unwrap_or(0) as u32,
+            );
+            backdrop.set_text(backdrop_text.as_deref().unwrap_or("none"));
+            transition_ms.set_text(transition_text.as_deref().unwrap_or("none"));
+            easing.set_selected(
+                EASINGS
+                    .iter()
+                    .position(|candidate| *candidate == easing_name)
+                    .unwrap_or(3) as u32,
+            );
+            random.set_active(random_on);
+            playlist_interval.set_text(&interval);
+            shuffle.set_active(shuffle_on);
+            playlist_row.set_subtitle(&gtk::glib::markup_escape_text(&images));
+            rules_row.set_subtitle(&gtk::glib::markup_escape_text(&rules));
+            guard.set(false);
+        })
+    };
+
+    {
+        let app = app.clone();
+        let guard = guard.clone();
+        let current = current.clone();
+        let refresh = refresh.clone();
+        fit.connect_selected_notify(move |combo| {
+            if guard.get() {
+                return;
+            }
+            let Some(scene) = current() else {
+                return;
+            };
+            let fit = FITS[combo.selected() as usize];
+            match integrations::wallpaper_fit(app.runner.as_ref(), &scene, fit) {
+                Ok(_) => refresh(),
+                Err(err) => app.report("Fit failed", &err.to_string()),
+            }
+        });
+    }
+    {
+        let app = app.clone();
+        let guard = guard.clone();
+        let current = current.clone();
+        let refresh = refresh.clone();
+        random.connect_notify_local(Some("active"), move |switch, _| {
+            if guard.get() {
+                return;
+            }
+            let Some(scene) = current() else {
+                return;
+            };
+            match integrations::wallpaper_random(app.runner.as_ref(), &scene, switch.is_active()) {
+                Ok(_) => refresh(),
+                Err(err) => app.report("Random toggle failed", &err.to_string()),
+            }
+        });
+    }
+    {
+        let app = app.clone();
+        let backdrop = backdrop.clone();
+        let current = current.clone();
+        let refresh = refresh.clone();
+        group.add(&widgets::button_row(
+            "Save backdrop",
+            "Colour behind letterboxed images and on outputs with no image.",
+            "Save",
+            false,
+            move || {
+                let Some(scene) = current() else {
+                    return;
+                };
+                let text = backdrop.text().to_string();
+                match integrations::wallpaper_backdrop(app.runner.as_ref(), &scene, text.trim()) {
+                    Ok(_) => refresh(),
+                    Err(err) => app.report("Backdrop failed", &err.to_string()),
+                }
+            },
+        ));
+    }
+    {
+        let app = app.clone();
+        let transition_ms = transition_ms.clone();
+        let easing = easing.clone();
+        let current = current.clone();
+        let refresh = refresh.clone();
+        group.add(&widgets::button_row(
+            "Save transition",
+            "Cross-fade duration used by the native backend; `none` disables it.",
+            "Save",
+            false,
+            move || {
+                let Some(scene) = current() else {
+                    return;
+                };
+                let text = transition_ms.text().to_string();
+                let text = text.trim();
+                let duration = if text.is_empty() { "none" } else { text };
+                let easing = EASINGS[easing.selected() as usize];
+                match integrations::wallpaper_transition(
+                    app.runner.as_ref(),
+                    &scene,
+                    duration,
+                    easing,
+                ) {
+                    Ok(_) => refresh(),
+                    Err(err) => app.report("Transition failed", &err.to_string()),
+                }
+            },
+        ));
+    }
+    {
+        let app = app.clone();
+        let playlist_image = playlist_image.clone();
+        let current = current.clone();
+        let refresh = refresh.clone();
+        group.add(&widgets::button_row(
+            "Add playlist image",
+            "Adds an image to the rotation for the selected scene.",
+            "Add",
+            false,
+            move || {
+                let Some(scene) = current() else {
+                    return;
+                };
+                let image = playlist_image.text().to_string();
+                let image = image.trim();
+                if image.is_empty() {
+                    app.toast("Enter a playlist image path");
+                    return;
+                }
+                match integrations::wallpaper_playlist_add(app.runner.as_ref(), &scene, image) {
+                    Ok(_) => refresh(),
+                    Err(err) => app.report("Playlist add failed", &err.to_string()),
+                }
+            },
+        ));
+    }
+    {
+        let app = app.clone();
+        let playlist_image = playlist_image.clone();
+        let current = current.clone();
+        let refresh = refresh.clone();
+        group.add(&widgets::button_row(
+            "Remove playlist image",
+            "Removes the path from the selected scene's playlist.",
+            "Remove",
+            false,
+            move || {
+                let Some(scene) = current() else {
+                    return;
+                };
+                let image = playlist_image.text().to_string();
+                let image = image.trim();
+                if image.is_empty() {
+                    app.toast("Enter a playlist image path");
+                    return;
+                }
+                match integrations::wallpaper_playlist_remove(app.runner.as_ref(), &scene, image) {
+                    Ok(_) => refresh(),
+                    Err(err) => app.report("Playlist remove failed", &err.to_string()),
+                }
+            },
+        ));
+    }
+    {
+        let app = app.clone();
+        let playlist_interval = playlist_interval.clone();
+        let current = current.clone();
+        let refresh = refresh.clone();
+        group.add(&widgets::button_row(
+            "Save playlist interval",
+            "Seconds each playlist image stays; at least 1.",
+            "Save",
+            false,
+            move || {
+                let Some(scene) = current() else {
+                    return;
+                };
+                let text = playlist_interval.text().to_string();
+                match integrations::wallpaper_playlist_interval(
+                    app.runner.as_ref(),
+                    &scene,
+                    text.trim(),
+                ) {
+                    Ok(_) => refresh(),
+                    Err(err) => app.report("Playlist interval failed", &err.to_string()),
+                }
+            },
+        ));
+    }
+    {
+        let app = app.clone();
+        let guard = guard.clone();
+        let current = current.clone();
+        let refresh = refresh.clone();
+        shuffle.connect_notify_local(Some("active"), move |switch, _| {
+            if guard.get() {
+                return;
+            }
+            let Some(scene) = current() else {
+                return;
+            };
+            match integrations::wallpaper_playlist_shuffle(
+                app.runner.as_ref(),
+                &scene,
+                switch.is_active(),
+            ) {
+                Ok(_) => refresh(),
+                Err(err) => app.report("Shuffle toggle failed", &err.to_string()),
+            }
+        });
+    }
+    {
+        let app = app.clone();
+        let rule_start = rule_start.clone();
+        let rule_end = rule_end.clone();
+        let rule_image = rule_image.clone();
+        let current = current.clone();
+        let refresh = refresh.clone();
+        group.add(&widgets::button_row(
+            "Add time rule",
+            "First matching HH:MM–HH:MM range wins over workspace and playlist images.",
+            "Add",
+            false,
+            move || {
+                let Some(scene) = current() else {
+                    return;
+                };
+                let start = rule_start.text().to_string();
+                let end = rule_end.text().to_string();
+                let image = rule_image.text().to_string();
+                if start.trim().is_empty() || end.trim().is_empty() || image.trim().is_empty() {
+                    app.toast("Enter start, end and image for the rule");
+                    return;
+                }
+                match integrations::wallpaper_rule_add(
+                    app.runner.as_ref(),
+                    &scene,
+                    start.trim(),
+                    end.trim(),
+                    image.trim(),
+                ) {
+                    Ok(_) => refresh(),
+                    Err(err) => app.report("Add rule failed", &err.to_string()),
+                }
+            },
+        ));
+    }
+    {
+        let app = app.clone();
+        let rule_index = rule_index.clone();
+        let current = current.clone();
+        let refresh = refresh.clone();
+        group.add(&widgets::button_row(
+            "Remove time rule",
+            "Uses the 1-based index shown in the time rules list.",
+            "Remove",
+            false,
+            move || {
+                let Some(scene) = current() else {
+                    return;
+                };
+                let index = rule_index.text().to_string();
+                match integrations::wallpaper_rule_remove(app.runner.as_ref(), &scene, index.trim())
+                {
+                    Ok(_) => refresh(),
+                    Err(err) => app.report("Remove rule failed", &err.to_string()),
+                }
+            },
+        ));
+    }
+
+    {
+        let refresh = refresh.clone();
+        combo.connect_selected_notify(move |_| refresh());
+    }
+    refresh();
+    group
 }
 
 fn remove_wallpaper(app: &Rc<App>, scene: &str, workspace: &str) {

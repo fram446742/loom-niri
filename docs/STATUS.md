@@ -374,9 +374,11 @@ picked up without re-auditing.
    (validated, dry-run, rollback), loom-audio `volume`/`mute` for sinks and
    sources, a GTK display arrangement editor (drag, snap, overlap validation,
    preview/apply) and an audio mixer with sliders and mute toggles.
-   The live Noctalia check is done: all 8 plugins loaded in the running shell
-   with no Lua errors (see `docs/validation/noctalia-live-2026-11-24.md`) and the
-   temporary source/plugins were removed afterwards. loom-nsticky has the
+   A live Noctalia check is recorded for 8 of the 9 plugins: they loaded in the
+   running shell with no Lua errors (see
+   `docs/validation/noctalia-live-2026-11-24.md`); `loom-screentime` was added
+   after that run and has no live load yet. The temporary source/plugins were
+   removed afterwards. loom-nsticky has the
    capability-gated native sticky delegation as
    `contrib/patches/nsticky-native-sticky.patch` (applied to the local external
    checkout, 473 tests): `sticky add/remove/list` and the focused/app-id/title

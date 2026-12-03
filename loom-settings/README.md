@@ -34,7 +34,7 @@ shown relative to the config root; output settings are generated once per
 | Input / Touch | `off`, `map-to-output` |
 | Input / Tablet | `off`, `map-to-output`, `map-to-focused-output`, `left-handed`, `calibration-matrix` |
 | Input / Global | `disable-power-key-handling`, `warp-mouse-to-focus`, `focus-follows-mouse`, `confine-mouse-to-fullscreen`, `workspace-auto-back-and-forth`, `mod-key`, `mod-key-nested` |
-| Outputs | `off`, `create-virtual`, `mode`, `scale`, `transform`, `position`, `variable-refresh-rate`, `focus-at-startup`, `isolated`, `drm-lease`, `backdrop-color`, `background-color`, `max-bpc`, `hdr.mode`, `hdr.reference-luminance`, `hot-corners.off`, `layout.gaps`, `layout.center-focused-column`, `layout.always-center-single-column`, `layout.default-column-width` |
+| Outputs | `off`, `create-virtual`, `mode`, `scale`, `transform`, `position`, `variable-refresh-rate`, `focus-at-startup`, `isolated`, `drm-lease`, `backdrop-color`, `background-color`, `max-bpc`, `hdr.mode`, `hdr.reference-luminance`, `hdr.peak-luminance`, `hot-corners.off`, `layout.gaps`, `layout.center-focused-column`, `layout.always-center-single-column`, `layout.default-column-width` |
 | Binds | list, add/replace, remove; multi-action binds and `repeat`, `cooldown-ms`, `allow-when-locked`, `allow-inhibiting`, `hotkey-overlay-title` |
 | Window rules | list, add, remove (matches, excludes and raw property/nested-block lines) |
 | Layer rules | list, add, remove |
@@ -294,8 +294,10 @@ Mutating commands print the tool's own preview and refuse to act without
 `--apply`. The GTK window has the same split: read-only groups plus explicit
 buttons, with previews shown in a scrollable report dialog. Header **Preview**
 shows the config diff, **Reload** re-reads everything and **Save** patches only
-changed rows. Sidebar pages are the CLI sections; the CLI remains the scriptable
-surface for everything the window can do.
+changed rows. Sidebar pages are the CLI sections; the CLI covers the read,
+preview and apply actions documented above, while the window also exposes each
+tool's store-management controls (rename/delete/export, profile editing, and so
+on).
 
 Tool paths can be redirected for wrappers or tests:
 `LOOM_SETTINGS_LOOM_MONITOR`, `LOOM_SETTINGS_LOOM_SESSION`,

@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::catalog::{Kind, catalog_for};
+use crate::catalog::{Kind, catalog_for, find, kind_of};
 use crate::nodes::{
     Bind, RuleKind, RuleSpec, add_rule, binds, environment, remove_bind, remove_rule,
     remove_startup, rules, set_bind, spawn_at_startup,
@@ -119,10 +119,15 @@ pub fn import_model(text: &str, model: &Model) -> Result<String, PatchError> {
     }
 
     for setting in &model.settings {
+        let kind = find(&out, &setting.path)
+            .map(|spec| spec.kind)
+            .or_else(|| kind_of(&setting.path));
         let edit = if setting.flag && !setting.raw {
             Edit::flag(setting.path.clone(), setting.value != "false")
         } else if setting.raw {
             Edit::raw(setting.path.clone(), setting.value.clone())
+        } else if matches!(kind, Some(Kind::Text | Kind::Choice(_))) {
+            Edit::string(setting.path.clone(), setting.value.clone())
         } else {
             Edit::new(setting.path.clone(), setting.value.clone())
         };

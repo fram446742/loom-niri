@@ -308,8 +308,49 @@ CLIS: dict[str, tuple[list[str], list[tuple[str, bool]], dict[str, list[str]]]] 
             "sidepanels",
             "companion",
         ],
-        [("config", True), ("dry-run", False), ("raw", True), ("help", False), ("version", False)],
-        {},
+        [("config", True), ("dry-run", False), ("raw", False), ("apply", False), ("help", False), ("version", False)],
+        {
+            "compositor": ["status", "reload"],
+            "displays": [
+                "list",
+                "show",
+                "preview",
+                "apply",
+                "restore",
+                "positions",
+                "arrange",
+                "confirm",
+                "cancel",
+            ],
+            "sessions": ["list", "show", "explain", "history", "capture", "activate"],
+            "wallpaper": ["status", "scenes", "use", "apply"],
+            "audio": [
+                "status",
+                "sinks",
+                "rules",
+                "devices",
+                "volume",
+                "mute",
+                "default",
+                "apply",
+                "restore",
+            ],
+            "sidepanels": ["status", "layouts", "check", "path", "validate", "open"],
+            "companion": [
+                "describe",
+                "status",
+                "list",
+                "history",
+                "explain",
+                "rules",
+                "idle",
+                "rotate",
+                "marks",
+                "run",
+            ],
+            "portal": ["status"],
+            "noctalia": ["status"],
+        },
     ),
     "loom-sidepanels": (
         ["tray-list", "tray-click"],
@@ -427,9 +468,28 @@ def zsh(binary: str, commands, options, nested) -> str:
             "    )",
             "    if (( CURRENT == 2 )); then",
             "        _describe 'command' commands",
-            "    else",
-            "        _files",
-            "    fi",
+        ]
+        if binary == "loom-settingsctl" and nested:
+            lines += [
+                "    else",
+                "        case \"${words[2]}\" in",
+            ]
+            for group, subs in nested.items():
+                lines.append(
+                    f"            {group}) _values 'subcommand' {' '.join(subs)} ;;"
+                )
+            lines += [
+                "            *) _files ;;",
+                "        esac",
+                "    fi",
+            ]
+        else:
+            lines += [
+                "    else",
+                "        _files",
+                "    fi",
+            ]
+        lines += [
             "}",
             f'{func} "$@"',
         ]

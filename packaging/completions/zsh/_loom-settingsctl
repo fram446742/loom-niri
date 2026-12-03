@@ -36,7 +36,18 @@ _loom_settingsctl() {
     if (( CURRENT == 2 )); then
         _describe 'command' commands
     else
-        _files
+        case "${words[2]}" in
+            compositor) _values 'subcommand' status reload ;;
+            displays) _values 'subcommand' list show preview apply restore positions arrange confirm cancel ;;
+            sessions) _values 'subcommand' list show explain history capture activate ;;
+            wallpaper) _values 'subcommand' status scenes use apply ;;
+            audio) _values 'subcommand' status sinks rules devices volume mute default apply restore ;;
+            sidepanels) _values 'subcommand' status layouts check path validate open ;;
+            companion) _values 'subcommand' describe status list history explain rules idle rotate marks run ;;
+            portal) _values 'subcommand' status ;;
+            noctalia) _values 'subcommand' status ;;
+            *) _files ;;
+        esac
     fi
 }
 _loom_settingsctl "$@"

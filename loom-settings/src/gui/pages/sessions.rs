@@ -12,7 +12,10 @@ use crate::gui::{App, format, widgets};
 pub fn build(app: &Rc<App>) -> gtk::Widget {
     let page = widgets::preferences_page();
 
-    let contexts = integrations::session_contexts(app.runner.as_ref()).unwrap_or_default();
+    let (contexts, contexts_error) = match integrations::session_contexts(app.runner.as_ref()) {
+        Ok(contexts) => (contexts, None),
+        Err(err) => (Vec::new(), Some(err.to_string())),
+    };
     let group = widgets::group(
         "Contexts",
         Some(
@@ -21,10 +24,16 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     );
     let detail = widgets::info_row("Details", "Select a context to see its shape.");
     let selected = if contexts.is_empty() {
-        group.add(&widgets::info_row(
-            "No saved contexts",
-            "Capture the current session below, save one with loom-session, or import an exported store.",
-        ));
+        if let Some(err) = &contexts_error {
+            let row = widgets::info_row("Contexts unavailable", err);
+            row.add_css_class("error");
+            group.add(&row);
+        } else {
+            group.add(&widgets::info_row(
+                "No saved contexts",
+                "Capture the current session below, save one with loom-session, or import an exported store.",
+            ));
+        }
         group.add(&widgets::button_row(
             "Import contexts",
             "Merges a context or store exported by loom-session into the current store.",

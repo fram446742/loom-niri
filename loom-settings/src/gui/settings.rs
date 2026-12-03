@@ -149,6 +149,13 @@ pub fn pending_edits(rows: &[CatalogRow]) -> PendingEdits {
                 }
             },
             Kind::Raw => Some(Edit::raw(row.spec.path.clone(), raw.trim())),
+            Kind::Text | Kind::Choice(_) => match normalize(row.spec.kind, &raw) {
+                Ok(value) => Some(Edit::string(row.spec.path.clone(), value)),
+                Err(err) => {
+                    pending.errors.push(format!("{}: {err}", row.spec.label));
+                    None
+                }
+            },
             kind => match normalize(kind, &raw) {
                 Ok(value) => Some(Edit::new(row.spec.path.clone(), value)),
                 Err(err) => {

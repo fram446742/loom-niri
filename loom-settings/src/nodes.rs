@@ -411,7 +411,7 @@ fn line_indent(line: &str) -> usize {
     indent_of(line)
 }
 
-fn quote_always(value: &str) -> String {
+pub(crate) fn quote_always(value: &str) -> String {
     format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
@@ -1210,6 +1210,8 @@ pub fn validate(text: &str) -> Validation {
                 Edit::flag(spec.path.clone(), true)
             } else if spec.kind == Kind::Raw {
                 Edit::raw(spec.path.clone(), value)
+            } else if matches!(spec.kind, Kind::Text | Kind::Choice(_)) {
+                Edit::string(spec.path.clone(), value)
             } else {
                 Edit::new(spec.path.clone(), value)
             };

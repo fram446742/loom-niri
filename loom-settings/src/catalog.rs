@@ -1185,6 +1185,13 @@ pub const OUTPUT_TEMPLATES: &[OutputTemplate] = &[
         section: "Outputs",
     },
     OutputTemplate {
+        suffix: "hdr.peak-luminance",
+        label: "HDR peak luminance (nits)",
+        help: "Peak luminance of the display, overriding EDID HDR metadata (1-10000).",
+        kind: Kind::Int { min: 1, max: 10000 },
+        section: "Outputs",
+    },
+    OutputTemplate {
         suffix: "hot-corners.off",
         label: "Hot corners disabled",
         help: "Disable hot corners on this output.",
@@ -1281,6 +1288,32 @@ pub fn find(text: &str, path: &str) -> Option<OwnedSetting> {
     catalog_for(text)
         .into_iter()
         .find(|setting| setting.path == path)
+}
+
+/// The catalog kind for a path even before the path exists in the text (for
+/// example an output setting imported before its `output "NAME"` block).
+pub fn kind_of(path: &str) -> Option<Kind> {
+    let parsed = crate::parse_path(path).ok()?;
+    let last = parsed.last()?.name.as_str();
+    if last == "default-column-width" || last == "preset-column-widths" {
+        return Some(Kind::Raw);
+    }
+    CATALOG
+        .iter()
+        .find(|spec| spec.path == path)
+        .or_else(|| {
+            CATALOG
+                .iter()
+                .find(|spec| spec.path.rsplit('.').next() == Some(last))
+        })
+        .map(|spec| spec.kind)
+        .or_else(|| {
+            OUTPUT_TEMPLATES
+                .iter()
+                .filter(|template| path.ends_with(&format!(".{}", template.suffix)))
+                .max_by_key(|template| template.suffix.len())
+                .map(|template| template.kind)
+        })
 }
 
 /// Validates a raw value against a setting kind, normalizing it for KDL.

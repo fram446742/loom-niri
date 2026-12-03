@@ -52,7 +52,16 @@ fn profiles_group(app: &Rc<App>) -> libadwaita::PreferencesGroup {
         "Monitor profiles",
         Some("Profiles live in loom-monitor. Preview is a dry run; Apply changes the compositor."),
     );
-    let profiles = integrations::display_profiles(app.runner.as_ref()).unwrap_or_default();
+    let profiles = match integrations::display_profiles(app.runner.as_ref()) {
+        Ok(profiles) => profiles,
+        Err(err) => {
+            let row = widgets::info_row("Profiles unavailable", &err.to_string());
+            row.add_css_class("error");
+            group.add(&row);
+            save_and_migrate_rows(app, &group);
+            return group;
+        }
+    };
     if profiles.is_empty() {
         group.add(&widgets::info_row(
             "No saved profiles",

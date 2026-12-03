@@ -143,7 +143,10 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     }
     page.add(&daemon_group);
 
-    let scenes = integrations::wallpaper_scenes(app.runner.as_ref()).unwrap_or_default();
+    let (scenes, scenes_error) = match integrations::wallpaper_scenes(app.runner.as_ref()) {
+        Ok(scenes) => (scenes, None),
+        Err(err) => (Vec::new(), Some(err.to_string())),
+    };
     let scenes_group = widgets::group(
         "Scenes",
         Some(
@@ -151,10 +154,16 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         ),
     );
     if scenes.is_empty() {
-        scenes_group.add(&widgets::info_row(
-            "No scenes",
-            "No scenes configured (empty state). Create one below or import a scene file.",
-        ));
+        if let Some(err) = &scenes_error {
+            let row = widgets::info_row("Scenes unavailable", err);
+            row.add_css_class("error");
+            scenes_group.add(&row);
+        } else {
+            scenes_group.add(&widgets::info_row(
+                "No scenes",
+                "No scenes configured (empty state). Create one below or import a scene file.",
+            ));
+        }
     } else {
         let combo = adw::ComboRow::new();
         combo.set_title("Scene");
@@ -351,6 +360,8 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                     move || match integrations::wallpaper_clear_store(&state_path) {
                         Ok(text) => {
                             app.toast(text);
+                            let app = app.clone();
+                            gtk::glib::idle_add_local_once(move || app.rebuild());
                         }
                         Err(err) => app.report("Clear scenes failed", &err.to_string()),
                     },
@@ -1132,10 +1143,14 @@ fn scene_editor(app: &Rc<App>, scenes: &[String]) -> adw::PreferencesGroup {
 
 fn remove_wallpaper(app: &Rc<App>, scene: &str, workspace: &str) {
     match integrations::wallpaper_unset(app.runner.as_ref(), scene, workspace) {
-        Ok(value) => app.toast(format!(
-            "Removed {workspace} from `{scene}`: {}",
-            format::pretty(&value)
-        )),
+        Ok(value) => {
+            app.toast(format!(
+                "Removed {workspace} from `{scene}`: {}",
+                format::pretty(&value)
+            ));
+            let app = app.clone();
+            gtk::glib::idle_add_local_once(move || app.rebuild());
+        }
         Err(err) => app.report("Remove wallpaper failed", &err.to_string()),
     }
 }

@@ -5,7 +5,7 @@ _loom_settingsctl() {
     cur="${COMP_WORDS[COMP_CWORD]}"
     prev="${COMP_WORDS[COMP_CWORD-1]}"
     local commands="get set unset add-bind remove-bind add-window-rule remove-window-rule add-layer-rule remove-layer-rule add-startup remove-startup add-preset-width remove-preset-width list validate export import diff integrations overview compositor portal noctalia displays sessions wallpaper audio sidepanels companion"
-    local options="--config --dry-run --raw --help --version"
+    local options="--config --dry-run --raw --apply --help --version"
 
     if [[ $cur == -* ]]; then
         COMPREPLY=($(compgen -W "$options" -- "$cur"))
@@ -16,6 +16,34 @@ _loom_settingsctl() {
         return 0
     fi
     cmd="${COMP_WORDS[1]}"
-    COMPREPLY=($(compgen -f -- "$cur"))
+    case "$cmd" in
+        compositor)
+            COMPREPLY=($(compgen -W "status reload" -- "$cur"))
+            ;;
+        displays)
+            COMPREPLY=($(compgen -W "list show preview apply restore positions arrange confirm cancel" -- "$cur"))
+            ;;
+        sessions)
+            COMPREPLY=($(compgen -W "list show explain history capture activate" -- "$cur"))
+            ;;
+        wallpaper)
+            COMPREPLY=($(compgen -W "status scenes use apply" -- "$cur"))
+            ;;
+        audio)
+            COMPREPLY=($(compgen -W "status sinks rules devices volume mute default apply restore" -- "$cur"))
+            ;;
+        sidepanels)
+            COMPREPLY=($(compgen -W "status layouts check path validate open" -- "$cur"))
+            ;;
+        companion)
+            COMPREPLY=($(compgen -W "describe status list history explain rules idle rotate marks run" -- "$cur"))
+            ;;
+        portal)
+            COMPREPLY=($(compgen -W "status" -- "$cur"))
+            ;;
+        noctalia)
+            COMPREPLY=($(compgen -W "status" -- "$cur"))
+            ;;
+    esac
 }
 complete -F _loom_settingsctl loom-settingsctl

@@ -16,7 +16,9 @@
 
 use std::cell::RefCell;
 use std::fmt;
+use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde_json::Value;
@@ -157,16 +159,75 @@ pub trait CommandRunner {
 #[derive(Debug, Default, Clone, Copy)]
 pub struct SystemRunner;
 
+/// Companion probes are local socket/file reads; a wedged daemon must not
+/// block the GTK main thread forever.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(30);
+
+fn spawn_with_timeout(
+    program: &str,
+    args: &[String],
+) -> std::io::Result<(Option<i32>, String, String)> {
+    let mut child = std::process::Command::new(program)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()?;
+    let mut stdout = child.stdout.take();
+    let mut stderr = child.stderr.take();
+    let stdout_reader = std::thread::spawn(move || {
+        let mut buffer = Vec::new();
+        if let Some(pipe) = stdout.as_mut() {
+            let _ = pipe.read_to_end(&mut buffer);
+        }
+        buffer
+    });
+    let stderr_reader = std::thread::spawn(move || {
+        let mut buffer = Vec::new();
+        if let Some(pipe) = stderr.as_mut() {
+            let _ = pipe.read_to_end(&mut buffer);
+        }
+        buffer
+    });
+
+    let deadline = Instant::now() + PROBE_TIMEOUT;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) if Instant::now() >= deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(25)),
+            Err(_) => break None,
+        }
+    };
+    let stdout = stdout_reader.join().unwrap_or_default();
+    let stderr = stderr_reader.join().unwrap_or_default();
+    let stderr = String::from_utf8_lossy(&stderr).into_owned();
+    let stderr = if status.is_none() && stderr.trim().is_empty() {
+        format!("timed out after {}s", PROBE_TIMEOUT.as_secs())
+    } else {
+        stderr
+    };
+    Ok((
+        Some(status.and_then(|status| status.code()).unwrap_or(-1)),
+        String::from_utf8_lossy(&stdout).into_owned(),
+        stderr,
+    ))
+}
+
 impl CommandRunner for SystemRunner {
     fn run(&self, program: &str, args: &[&str]) -> CommandResult {
         let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
-        match std::process::Command::new(program).args(&args).output() {
-            Ok(output) => CommandResult {
+        match spawn_with_timeout(program, &args) {
+            Ok((status, stdout, stderr)) => CommandResult {
                 program: program.to_owned(),
-                args: args.clone(),
-                status: output.status.code().or(Some(-1)),
-                stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-                stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+                args,
+                status,
+                stdout,
+                stderr,
             },
             Err(err) => CommandResult {
                 program: program.to_owned(),
@@ -1839,7 +1900,7 @@ pub fn wallpaper_apply(runner: &dyn CommandRunner) -> Result<Value, IntegrationE
 /// not needed to refresh the status view.
 pub fn wallpaper_apply_detached() -> Result<String, IntegrationError> {
     let program = program_for(Tool::Wallpaper);
-    let child = std::process::Command::new(&program)
+    let mut child = std::process::Command::new(&program)
         .arg("apply")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -1848,9 +1909,14 @@ pub fn wallpaper_apply_detached() -> Result<String, IntegrationError> {
         .map_err(|err| {
             IntegrationError::new(Tool::Wallpaper, format!("cannot run {program}: {err}"))
         })?;
+    let pid = child.id();
+    // The GUI is long-lived; reap the detached backend instead of leaving a
+    // zombie for every Apply press.
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
     Ok(format!(
-        "started {program} apply (pid {}); use loom-wallpaper watch to follow workspaces",
-        child.id()
+        "started {program} apply (pid {pid}); use loom-wallpaper watch to follow workspaces"
     ))
 }
 
@@ -2658,12 +2724,7 @@ fn clear_sidepanels_profile_at(path: &Path) -> Result<bool, IntegrationError> {
     let bytes = serde_json::to_vec_pretty(&state).map_err(|err| {
         IntegrationError::new(Tool::Sidepanels, format!("cannot encode state: {err}"))
     })?;
-    std::fs::write(path, bytes).map_err(|err| {
-        IntegrationError::new(
-            Tool::Sidepanels,
-            format!("cannot write {}: {err}", path.display()),
-        )
-    })?;
+    write_config_atomic(path, &bytes, "json")?;
     Ok(had_profile)
 }
 
@@ -2815,12 +2876,7 @@ fn apply_sidepanels_layout_at(
     let bytes = serde_json::to_vec_pretty(&state).map_err(|err| {
         IntegrationError::new(Tool::Sidepanels, format!("cannot encode state: {err}"))
     })?;
-    std::fs::write(path, bytes).map_err(|err| {
-        IntegrationError::new(
-            Tool::Sidepanels,
-            format!("cannot write {}: {err}", path.display()),
-        )
-    })?;
+    write_config_atomic(path, &bytes, "json")?;
 
     let report = reload_component(runner, Component::Bar, &processes.bar)?;
     if processes.bar.is_empty() {
@@ -2911,24 +2967,13 @@ pub fn set_bar_enabled(path: &Path, enabled: bool) -> Result<(), IntegrationErro
     write_bar_json(path, &value)
 }
 
-/// Reserve (`true`) or overlay (`false`): sets `floating` on every panel.
+/// Reserve (`true`) or overlay (`false`): sets `floating` on the top-level
+/// panels only. Named layouts keep their own floating intent.
 pub fn set_bar_reserve(path: &Path, reserve: bool) -> Result<(), IntegrationError> {
     let mut value = read_bar_json(path)?;
     ensure_bar_v2(&mut value);
-    let floating = !reserve;
     if let Some(panels) = value.get_mut("panels").and_then(Value::as_array_mut) {
-        set_floating(panels, floating);
-    }
-    for key in ["profiles", "layouts"] {
-        if let Some(profiles) = value.get_mut(key).and_then(Value::as_object_mut) {
-            for entry in profiles.values_mut() {
-                if let Some(panels) = entry.as_array_mut() {
-                    set_floating(panels, floating);
-                } else if let Some(panels) = entry.get_mut("panels").and_then(Value::as_array_mut) {
-                    set_floating(panels, floating);
-                }
-            }
-        }
+        set_floating(panels, !reserve);
     }
     write_bar_json(path, &value)
 }
@@ -3555,13 +3600,6 @@ pub fn companion_adapter_set_enabled(
 /// Window marks tracked by the companion (`marks.list`).
 pub fn companion_marks(runner: &dyn CommandRunner) -> Result<Value, IntegrationError> {
     companion_run(runner, "marks", "list", None, false)
-}
-
-/// A validated automatic-rotation or idle action pair for the Automation page.
-pub fn companion_adapters(
-    runner: &dyn CommandRunner,
-) -> [Result<CompanionAdapterStatus, IntegrationError>; 2] {
-    [idle_status(runner), rotate_status(runner)]
 }
 
 // ---------------------------------------------------------------------------
@@ -6840,7 +6878,9 @@ mod tests {
         let bar_value: Value = serde_json::from_slice(&std::fs::read(&bar).unwrap()).unwrap();
         assert_eq!(bar_value["enabled"], false);
         assert_eq!(bar_value["panels"][0]["floating"], true);
-        assert_eq!(bar_value["profiles"]["compact"][0]["floating"], true);
+        // Named layouts keep their own floating intent; only the active
+        // top-level panels change.
+        assert_eq!(bar_value["profiles"]["compact"][0]["floating"], false);
         let stack_text = std::fs::read_to_string(&stack).unwrap();
         assert!(stack_text.contains("# keep this comment"));
         assert!(stack_text.contains("enabled = false"));

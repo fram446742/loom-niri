@@ -261,6 +261,11 @@ impl Arrangement {
             if display.output.trim().is_empty() {
                 errors.push(format!("display {index} has no output name"));
             }
+            // A turned-off output is reported with a zero-sized rectangle and
+            // is skipped by `plan()`, so its geometry must not block Apply.
+            if !display.enabled {
+                continue;
+            }
             if i64::from(display.x).abs() > i64::from(MAX_COORDINATE)
                 || i64::from(display.y).abs() > i64::from(MAX_COORDINATE)
             {
@@ -523,6 +528,21 @@ mod tests {
                 .validate()
                 .iter()
                 .any(|error| error.contains("at least one output"))
+        );
+    }
+
+    #[test]
+    fn validation_ignores_turned_off_outputs() {
+        let mut arrangement = arrangement();
+        arrangement.displays[1].enabled = false;
+        arrangement.displays[1].width = 0;
+        arrangement.displays[1].height = 0;
+        assert!(arrangement.ok(), "{:?}", arrangement.validate());
+        let plan = arrangement.plan();
+        assert!(
+            plan["outputs"]
+                .get(&arrangement.displays[1].output)
+                .is_none()
         );
     }
 

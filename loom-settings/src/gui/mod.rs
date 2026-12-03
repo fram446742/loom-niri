@@ -6,7 +6,7 @@
 //! Mutations stay explicit: preview-then-apply where the companion CLI has a
 //! dry run, otherwise a confirmation dialog.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -253,7 +253,26 @@ impl App {
 
     /// Validates and saves a config produced by a structured form (binds,
     /// rules, startup commands), not by a catalog row.
+    ///
+    /// Unsaved catalog rows are folded in first, because the rebuild that
+    /// follows this write would otherwise discard them.
     pub fn commit_text(self: &Rc<Self>, patched: String, what: &str) {
+        let pending = settings::pending_edits(&self.rows.borrow());
+        if !pending.errors.is_empty() {
+            self.report("Cannot save", &pending.errors.join("\n"));
+            return;
+        }
+        let patched = if pending.edits.is_empty() {
+            patched
+        } else {
+            match patch_many(&patched, &pending.edits) {
+                Ok(patched) => patched,
+                Err(err) => {
+                    self.report("Cannot merge setting changes", &err.to_string());
+                    return;
+                }
+            }
+        };
         let report = validate(&patched);
         if !report.ok() {
             self.report(
@@ -312,12 +331,16 @@ impl App {
     ) -> adw::PreferencesGroup {
         let group = widgets::group(title, Some(description));
         group.add(&widgets::info_row("File", &path.display().to_string()));
-        let initial = read(path).unwrap_or_else(|_| default.to_owned());
-        let initial = if initial.trim().is_empty() {
-            default.to_owned()
-        } else {
-            initial
+        let (initial, read_error) = match read(path) {
+            Ok(text) if text.trim().is_empty() => (default.to_owned(), None),
+            Ok(text) => (text, None),
+            Err(err) => (default.to_owned(), Some(err)),
         };
+        if let Some(err) = &read_error {
+            let row = widgets::info_row("Cannot read this file", err);
+            row.add_css_class("error");
+            group.add(&row);
+        }
         let buffer = gtk::TextBuffer::new(None);
         buffer.set_text(&initial);
         let default = default.to_owned();
@@ -352,6 +375,13 @@ impl App {
                     .to_string()
             }
         };
+        // Saving is disabled until a successful Reload when the file could not
+        // be read: showing the default document must not lead to overwriting a
+        // file the editor never saw.
+        let writable = Rc::new(Cell::new(read_error.is_none()));
+        let save_button = gtk::Button::with_label("Save");
+        save_button.add_css_class("suggested-action");
+        save_button.set_sensitive(writable.get());
 
         {
             let button = gtk::Button::with_label("Validate");
@@ -383,6 +413,8 @@ impl App {
             let buffer = buffer.clone();
             let path = path.to_path_buf();
             let default = default.clone();
+            let writable = writable.clone();
+            let save_button = save_button.clone();
             button.connect_clicked(move |_| match read(&path) {
                 Ok(text) => {
                     buffer.set_text(if text.trim().is_empty() {
@@ -390,6 +422,8 @@ impl App {
                     } else {
                         &text
                     });
+                    writable.set(true);
+                    save_button.set_sensitive(true);
                     app.toast(format!("Reloaded {}", path.display()));
                 }
                 Err(err) => app.report("Cannot reload", &err),
@@ -427,6 +461,8 @@ impl App {
             let buffer = buffer.clone();
             let read = buffer_text.clone();
             let default = default.clone();
+            let writable_for_reset = writable.clone();
+            let save_button_for_reset = save_button.clone();
             button.connect_clicked(move |_| {
                 let current = read();
                 let unchanged = current.trim().is_empty() || current == default;
@@ -434,14 +470,20 @@ impl App {
                 let path_for_reset = path.clone();
                 let buffer_for_reset = buffer.clone();
                 let default_for_reset = default.clone();
+                let writable_for_reset = writable_for_reset.clone();
+                let save_button_for_reset = save_button_for_reset.clone();
                 let reset = move || {
                     match save_json_text(&path_for_reset, &default_for_reset) {
                         Ok(_) => {
                             buffer_for_reset.set_text(&default_for_reset);
+                            writable_for_reset.set(true);
+                            save_button_for_reset.set_sensitive(true);
                             app_for_reset.toast(format!(
                                 "Reset {} to the empty document",
                                 path_for_reset.display()
                             ));
+                            let app = app_for_reset.clone();
+                            gtk::glib::idle_add_local_once(move || app.rebuild());
                         }
                         Err(err) => app_for_reset.report(
                             "Cannot reset the file",
@@ -466,8 +508,7 @@ impl App {
             actions.append(&button);
         }
         {
-            let button = gtk::Button::with_label("Save");
-            button.add_css_class("suggested-action");
+            let button = save_button.clone();
             let app = self.clone();
             let path = path.to_path_buf();
             let read = buffer_text.clone();
@@ -480,6 +521,8 @@ impl App {
                         None => format!("Saved {}", path.display()),
                     };
                     app.toast(summary);
+                    let app = app.clone();
+                    gtk::glib::idle_add_local_once(move || app.rebuild());
                 }
                 Err(err) => app.report("Cannot save JSON", &format!("{}: {err}", path.display())),
             });
@@ -1031,10 +1074,10 @@ mod tests {
     /// controls are constructed by the headless build).
     fn button_labels(widget: &gtk::Widget) -> Vec<String> {
         fn walk(widget: &gtk::Widget, out: &mut Vec<String>) {
-            if let Some(button) = widget.downcast_ref::<gtk::Button>() {
-                if let Some(label) = button.label() {
-                    out.push(label.to_string());
-                }
+            if let Some(button) = widget.downcast_ref::<gtk::Button>()
+                && let Some(label) = button.label()
+            {
+                out.push(label.to_string());
             }
             let mut child = widget.first_child();
             while let Some(current) = child {

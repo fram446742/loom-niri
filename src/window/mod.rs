@@ -209,6 +209,9 @@ pub struct ResolvedWindowRules {
     /// Whether to keep floating windows out of the grid overview.
     pub ignore_grid_overview: Option<bool>,
 
+    /// Keep sending frame callbacks at this FPS even when this window is invisible.
+    pub offscreen_fps: f64,
+
     /// Background effect configuration.
     pub background_effect: BackgroundEffect,
 
@@ -437,6 +440,9 @@ impl ResolvedWindowRules {
                 }
                 if let Some(x) = rule.ignore_grid_overview {
                     resolved.ignore_grid_overview = Some(x);
+                }
+                if let Some(x) = rule.offscreen_fps {
+                    resolved.offscreen_fps = x.0;
                 }
 
                 resolved

@@ -15,6 +15,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 
@@ -226,7 +227,7 @@ impl Store {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let tmp = path.with_extension("json.tmp");
+        let tmp = temp_path(path);
         let bytes = serde_json::to_vec_pretty(self)
             .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
         std::fs::write(&tmp, bytes)?;
@@ -252,6 +253,18 @@ impl Store {
         let key = restore_key(app, media_name);
         self.restore.iter().find(|entry| entry.key() == key)
     }
+}
+
+/// A unique sibling temp path so concurrent writers cannot clobber each other's
+/// partial file (same directory so the final rename stays atomic).
+fn temp_path(path: &Path) -> PathBuf {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "rules.json".to_owned());
+    let serial = COUNTER.fetch_add(1, Ordering::Relaxed);
+    path.with_file_name(format!(".{name}.{}.{serial}.tmp", std::process::id()))
 }
 
 /// Case-insensitive glob match supporting `*` and `?`, or a substring match
@@ -353,12 +366,6 @@ pub fn resolve_rule_with_context<'a>(
         b.priority.cmp(&a.priority).then(index_a.cmp(index_b))
     });
     candidates.first().map(|(_, rule)| *rule)
-}
-
-/// Picks the winning rule for an app name (no focused-window context). Kept
-/// for compatibility with rule listing and simple app-only rules.
-pub fn resolve_rule<'a>(rules: &'a [Rule], app: &str) -> Option<&'a Rule> {
-    resolve_rule_with_context(rules, app, None, "", None)
 }
 
 /// Resolves a sink reference: exact name first, then a unique substring.
@@ -709,17 +716,6 @@ impl DeviceSnapshot {
             default_source: backend.default_source()?,
         })
     }
-
-    pub fn sink_names(&self) -> Vec<&str> {
-        self.sinks.iter().map(|sink| sink.name.as_str()).collect()
-    }
-
-    pub fn source_names(&self) -> Vec<&str> {
-        self.sources
-            .iter()
-            .map(|source| source.name.as_str())
-            .collect()
-    }
 }
 
 /// Poll-based hotplug watcher: reports a change only when the device set
@@ -1036,13 +1032,12 @@ pub fn explain_stream(store: &Store, stream: &Stream, focus: Option<&FocusContex
     }
 }
 
-/// Applies rules once with a focused-window context.
-pub fn apply_once_with_context(
+/// Plans one routing pass with a focused-window context.
+pub fn plan_apply_with_context(
     backend: &dyn AudioBackend,
     store: &Store,
     focus: Option<&FocusContext>,
-    dry_run: bool,
-) -> Result<(Plan, Vec<String>), String> {
+) -> Result<Plan, String> {
     let sinks = backend.sinks()?;
     let streams = backend.streams()?;
     let default = backend.default_sink()?;
@@ -1050,6 +1045,17 @@ pub fn apply_once_with_context(
     let sources = backend.sources()?;
     plan.default_source =
         plan_default_source(store, &sources, backend.default_source()?.as_deref());
+    Ok(plan)
+}
+
+/// Applies rules once with a focused-window context.
+pub fn apply_once_with_context(
+    backend: &dyn AudioBackend,
+    store: &Store,
+    focus: Option<&FocusContext>,
+    dry_run: bool,
+) -> Result<(Plan, Vec<String>), String> {
+    let plan = plan_apply_with_context(backend, store, focus)?;
     let log = execute(backend, &plan, dry_run)?;
     Ok((plan, log))
 }
@@ -1127,9 +1133,12 @@ mod tests {
             rule("spotify", "headset", 10),
             rule("spot*", "hdmi", 10),
         ];
-        assert_eq!(resolve_rule(&rules, "Spotify").unwrap().sink, "headset");
-        assert_eq!(resolve_rule(&rules, "Chromium").unwrap().sink, "hdmi");
-        assert!(resolve_rule(&[], "Spotify").is_none());
+        let pick = |rules: &[Rule], app: &str| {
+            resolve_rule_with_context(rules, app, None, "", None).map(|rule| rule.sink.clone())
+        };
+        assert_eq!(pick(&rules, "Spotify").as_deref(), Some("headset"));
+        assert_eq!(pick(&rules, "Chromium").as_deref(), Some("hdmi"));
+        assert!(pick(&[], "Spotify").is_none());
     }
 
     #[test]

@@ -200,3 +200,80 @@ fn dry_run_reports_without_calling_the_mutator() {
     let calls = std::fs::read_to_string(&log).unwrap();
     assert!(!calls.contains("set-sink-volume"), "{calls}");
 }
+
+#[test]
+fn default_command_resolves_and_applies_a_sink() {
+    let dir = temp_dir("default");
+    let log = dir.join("calls.log");
+    let pactl = script(&dir, &log);
+    let config = dir.join("rules.json");
+
+    let output = run(&["default", "hdmi"], &pactl, &config);
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let json = stdout_json(&output);
+    assert_eq!(json["default_sink"], "alsa_output.hdmi");
+    let calls = std::fs::read_to_string(&log).unwrap();
+    assert!(
+        calls.contains("set-default-sink alsa_output.hdmi"),
+        "{calls}"
+    );
+    let saved: Value = serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
+    assert_eq!(saved["default_sink"], "alsa_output.hdmi");
+}
+
+#[test]
+fn default_and_rules_honour_dry_run_and_reject_bad_input() {
+    let dir = temp_dir("dry-rules");
+    let log = dir.join("calls.log");
+    let pactl = script(&dir, &log);
+    let config = dir.join("rules.json");
+
+    let output = run(&["default", "hdmi", "--dry-run"], &pactl, &config);
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(!config.exists(), "dry run wrote {}", config.display());
+    assert!(
+        !std::fs::read_to_string(&log)
+            .unwrap_or_default()
+            .contains("set-default-sink")
+    );
+
+    let output = run(
+        &["rules", "add", "spotify", "hdmi", "--dry-run"],
+        &pactl,
+        &config,
+    );
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(!config.exists(), "dry run wrote {}", config.display());
+
+    let output = run(&["rules", "add", "", "hdmi"], &pactl, &config);
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("non-empty app pattern"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let output = run(
+        &["rules", "add", "spotify", "hdmi", "--volume", "1.5"],
+        &pactl,
+        &config,
+    );
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("outside 0..1"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

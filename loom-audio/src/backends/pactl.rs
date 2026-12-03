@@ -19,10 +19,6 @@ impl PactlBackend {
         }
     }
 
-    pub fn program(&self) -> &str {
-        &self.program
-    }
-
     fn run(&self, args: &[&str]) -> Result<String, String> {
         // A just-written script can briefly fail with ETXTBSY; retry it.
         let mut attempts = 0;

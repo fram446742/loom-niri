@@ -112,7 +112,11 @@ impl AudioBackend for WpctlBackend {
     }
 
     fn set_default_source(&self, source: &str) -> Result<(), String> {
-        self.wpctl(&["set-default", source]).map(|_| ())
+        let dump = self.dump()?;
+        let source = crate::resolve_source(&dump.sources, source)
+            .ok_or_else(|| format!("source `{source}` does not resolve"))?;
+        self.wpctl(&["set-default", &source.id.to_string()])
+            .map(|_| ())
     }
 
     fn move_stream(&self, stream_id: u32, sink: &str) -> Result<(), String> {
@@ -197,7 +201,11 @@ impl AudioBackend for WpctlBackend {
     }
 
     fn set_default_sink(&self, sink: &str) -> Result<(), String> {
-        self.wpctl(&["set-default", sink]).map(|_| ())
+        let dump = self.dump()?;
+        let sink = resolve_sink(&dump.sinks, sink)
+            .ok_or_else(|| format!("sink `{sink}` does not resolve"))?;
+        self.wpctl(&["set-default", &sink.id.to_string()])
+            .map(|_| ())
     }
 
     fn set_stream_volume(&self, stream_id: u32, volume: f32) -> Result<(), String> {
@@ -357,6 +365,11 @@ mod tests {
                 "#!/bin/sh\nprintf 'wpctl %s\\n' \"$*\" >> '{log}'\n\
                  if [ \"$1\" = inspect ]; then\n\
                    printf '  * node.name = \"alsa_output.hdmi\"\\n'\n\
+                 fi\n\
+                 if [ \"$1\" = set-default ]; then\n\
+                   case \"$2\" in\n\
+                     ''|*[!0-9]*) printf \"wpctl: '%s' is not a valid number\\n\" \"$2\" >&2; exit 1 ;;\n\
+                   esac\n\
                  fi\n",
                 log = log.display()
             ),
@@ -402,10 +415,8 @@ mod tests {
         backend.set_stream_volume(165, 0.25).unwrap();
         backend.set_stream_mute(165, true).unwrap();
         let calls = std::fs::read_to_string(&log).unwrap();
-        assert!(
-            calls.contains("wpctl set-default alsa_output.usb-headset"),
-            "{calls}"
-        );
+        assert!(calls.contains("wpctl set-default 58"), "{calls}");
+        assert!(!calls.contains("set-default alsa_output"), "{calls}");
         assert!(
             calls.contains(r#"pw-cli set-param 165 Props {"channelVolumes":[0.25,0.25]}"#),
             "{calls}"

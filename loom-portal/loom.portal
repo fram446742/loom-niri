@@ -13,4 +13,4 @@
 [portal]
 DBusName=org.freedesktop.impl.portal.desktop.loom
 Interfaces=org.freedesktop.impl.portal.Screenshot;org.freedesktop.impl.portal.ScreenCast;
-UseIn=loom-niri
+UseIn=loom-niri;niri;

@@ -80,7 +80,7 @@ fn render_frame(
         }
     }
 
-    frame.finish().context("finishing frame")?;
+    let _ = frame.finish().context("finishing frame")?;
 
     let mapping =
         copy_framebuffer(renderer, &target, Fourcc::Xrgb8888).context("copying framebuffer")?;

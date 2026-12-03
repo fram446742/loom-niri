@@ -247,7 +247,7 @@ mod vulkan_tests {
     use smithay::backend::renderer::element::Kind;
     use smithay::backend::renderer::vulkan::VulkanRenderer;
     use smithay::backend::renderer::{
-        Bind, Color32F, ExportMem, Frame as _, Offscreen as _, Renderer as _, Texture as _,
+        Bind, Color32F, ExportMem, Frame as _, Offscreen as _, Renderer as _,
     };
     use smithay::backend::vulkan::version::Version;
     use smithay::backend::vulkan::{Instance, PhysicalDevice};

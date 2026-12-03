@@ -1713,7 +1713,7 @@ mod tests {
             frame
                 .render_custom(&program, dst, &damage, &uniforms, &[], 1.0)
                 .expect("custom draw");
-            frame.finish().expect("finish");
+            let _ = frame.finish().expect("finish");
 
             let mapping = renderer
                 .copy_framebuffer(

@@ -457,7 +457,7 @@ mod vulkan_tests {
                         1.0,
                     )
                     .expect("draw the baked texture");
-                frame.finish().expect("finish frame");
+                let _ = frame.finish().expect("finish frame");
             }
 
             let pixels = read_back(renderer, &mut target, size);
@@ -517,7 +517,7 @@ mod vulkan_tests {
                         1.0,
                     )
                     .expect("draw the blurred texture");
-                frame.finish().expect("finish frame");
+                let _ = frame.finish().expect("finish frame");
             }
 
             let pixels = read_back(renderer, &mut target, size);

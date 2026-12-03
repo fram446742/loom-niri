@@ -943,7 +943,7 @@ mod vulkan_tests {
             element
                 .draw_vulkan(&mut frame, dst, &[dst])
                 .expect("draw the textured panel element");
-            frame.finish().expect("finish frame");
+            let _ = frame.finish().expect("finish frame");
 
             let mapping = renderer
                 .copy_framebuffer(&fb, Rectangle::from_size(buffer_size), Fourcc::Argb8888)

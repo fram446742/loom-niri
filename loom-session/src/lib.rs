@@ -109,6 +109,10 @@ pub struct OutputSnapshot {
         skip_serializing_if = "Option::is_none"
     )]
     pub vrr: Option<bool>,
+    /// Only engage VRR while a VRR window rule matches. Not exposed by niri
+    /// over IPC, so this only travels from a `loom-monitor` profile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vrr_on_demand: Option<bool>,
 }
 
 impl OutputSnapshot {
@@ -131,6 +135,7 @@ impl OutputSnapshot {
             transform: Some(logical.transform),
             position: Some((logical.x, logical.y)),
             vrr: Some(output.vrr_enabled),
+            ..Self::default()
         }
     }
 }
@@ -184,9 +189,6 @@ pub struct Context {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub template: Option<String>,
 }
-
-/// Backwards-compatible name for the window/workspace snapshot.
-pub type Session = Context;
 
 /// Versioned on-disk store.
 #[derive(Debug, Serialize)]
@@ -251,9 +253,12 @@ fn state_dir() -> PathBuf {
     dir.join("loom-session")
 }
 
-/// State path: `$XDG_STATE_HOME/loom-session/contexts.json`.
+/// State path: `$LOOM_SESSION_STATE`, else
+/// `$XDG_STATE_HOME/loom-session/contexts.json`.
 pub fn state_path() -> PathBuf {
-    state_dir().join("contexts.json")
+    std::env::var_os("LOOM_SESSION_STATE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| state_dir().join("contexts.json"))
 }
 
 /// Legacy snapshot path, read when `contexts.json` does not exist yet.
@@ -410,6 +415,9 @@ pub fn capture(
 
     let mut window_snapshots: Vec<WindowSnapshot> = windows
         .iter()
+        // Sticky and agent-seat windows have no restorable workspace, and the
+        // restore actions are no-ops or harmful for them.
+        .filter(|win| !win.is_sticky && !win.is_agent && win.workspace_id.is_some())
         .map(|win| {
             let workspace = win.workspace_id.and_then(|id| by_id.get(&id).copied());
             WindowSnapshot {
@@ -440,21 +448,6 @@ pub fn capture(
         hooks,
         ..Context::default()
     }
-}
-
-/// Legacy capture helper without outputs or hooks.
-pub fn snapshot(
-    workspaces: &[Workspace],
-    windows: &[Window],
-    command_map: BTreeMap<String, String>,
-) -> Context {
-    capture(
-        workspaces,
-        windows,
-        &BTreeMap::new(),
-        command_map,
-        Hooks::default(),
-    )
 }
 
 fn same_window(saved: &WindowSnapshot, current: &Window) -> bool {
@@ -501,7 +494,8 @@ fn find_match<'a>(
     workspaces: &[Workspace],
     used: &BTreeSet<u64>,
 ) -> Option<&'a Window> {
-    let available = |window: &&Window| !used.contains(&window.id);
+    let available =
+        |window: &&Window| !used.contains(&window.id) && !window.is_sticky && !window.is_agent;
     let mut candidates: Vec<&Window> = current
         .iter()
         .filter(available)
@@ -736,7 +730,7 @@ pub fn plan_outputs(context: &Context, current: &Outputs) -> (Vec<Step>, Vec<Ski
                 OutputAction::Vrr {
                     vrr: VrrToSet {
                         vrr,
-                        on_demand: false,
+                        on_demand: desired.vrr_on_demand.unwrap_or(false),
                     },
                 },
             ));
@@ -865,26 +859,6 @@ pub fn plan_workspaces(context: &Context, current: &[Workspace]) -> (Vec<Step>, 
     (steps, skipped)
 }
 
-/// Plans window spawns and moves against the current niri state.
-///
-/// Only an explicit `command_map` is used to resolve launches. Use
-/// [`plan_windows_with`] to also resolve `.desktop` files, Flatpaks and
-/// executables.
-pub fn plan_windows(
-    context: &Context,
-    current_workspaces: &[Workspace],
-    current_windows: &[Window],
-    allow_spawn: bool,
-) -> WindowPlan {
-    plan_windows_with(
-        context,
-        current_workspaces,
-        current_windows,
-        allow_spawn,
-        &LaunchEnv::default(),
-    )
-}
-
 /// Plans window spawns and moves, resolving missing apps with `launch_env`.
 ///
 /// A given app id is spawned at most once per plan even when several saved
@@ -902,6 +876,12 @@ pub fn plan_windows_with(
     let mut spawned = BTreeSet::new();
 
     for saved in &context.windows {
+        // Legacy contexts can still contain windows captured without a
+        // workspace (sticky, agent or interactively moved); they cannot be
+        // placed, so leave them alone instead of spawning a duplicate.
+        if saved.workspace_id == 0 {
+            continue;
+        }
         let Some(current) = find_match(saved, current_windows, current_workspaces, &used) else {
             if allow_spawn {
                 if spawned.contains(&saved.app_id) {
@@ -1011,7 +991,7 @@ pub fn plan_windows_with(
     }
 
     for window in current_windows {
-        if !used.contains(&window.id) {
+        if !used.contains(&window.id) && !window.is_sticky && !window.is_agent {
             plan.extra.push(ExtraWindow {
                 id: window.id,
                 app_id: window.app_id.clone().unwrap_or_default(),
@@ -1021,22 +1001,6 @@ pub fn plan_windows_with(
     }
 
     plan
-}
-
-/// Plans every phase in restore order: outputs, workspaces, then windows.
-pub fn plan_context(
-    context: &Context,
-    current_workspaces: &[Workspace],
-    current_windows: &[Window],
-    current_outputs: &Outputs,
-) -> ContextPlan {
-    plan_context_with(
-        context,
-        current_workspaces,
-        current_windows,
-        current_outputs,
-        &LaunchEnv::default(),
-    )
 }
 
 /// Plans every phase, resolving missing apps with `launch_env`.
@@ -1070,86 +1034,6 @@ pub fn plan_context_with(
     plan.unmatched.extend(windows.unmatched);
 
     plan
-}
-
-/// Legacy window/workspace planner kept for the original `Session` API.
-pub fn plan(
-    session: &Context,
-    current_workspaces: &[Workspace],
-    current_windows: &[Window],
-) -> (Vec<(String, Action)>, Vec<String>) {
-    let mut actions = Vec::new();
-    let mut missing = Vec::new();
-
-    let mut named: Vec<&str> = session
-        .workspaces
-        .iter()
-        .filter_map(|ws| ws.name.as_deref())
-        .collect();
-    named.sort_unstable();
-    named.dedup();
-    for name in named {
-        actions.push((
-            format!("focus workspace {name}"),
-            Action::FocusWorkspace {
-                reference: WorkspaceReferenceArg::Name(name.to_owned()),
-            },
-        ));
-    }
-
-    let mut focused_current = None;
-    for saved in &session.windows {
-        let matched = current_windows
-            .iter()
-            .find(|current| same_window(saved, current));
-        let Some(current) = matched else {
-            if let Some(command) = session.command_map.get(&saved.app_id) {
-                actions.push((
-                    format!("spawn {}", saved.app_id),
-                    Action::SpawnSh {
-                        command: command.clone(),
-                    },
-                ));
-            } else {
-                missing.push(saved.app_id.clone());
-            }
-            continue;
-        };
-
-        if !workspace_matches(saved, current, current_workspaces) {
-            actions.push((
-                format!("move window {} to workspace", current.id),
-                Action::MoveWindowToWorkspace {
-                    window_id: Some(current.id),
-                    reference: workspace_reference(saved),
-                    focus: false,
-                },
-            ));
-        }
-        if current.is_floating != saved.is_floating {
-            actions.push((
-                format!("set floating {}", current.id),
-                if saved.is_floating {
-                    Action::MoveWindowToFloating {
-                        id: Some(current.id),
-                    }
-                } else {
-                    Action::MoveWindowToTiling {
-                        id: Some(current.id),
-                    }
-                },
-            ));
-        }
-        if saved.is_focused {
-            focused_current = Some(current.id);
-        }
-    }
-
-    if let Some(id) = focused_current {
-        actions.push((format!("focus window {id}"), Action::FocusWindow { id }));
-    }
-
-    (actions, missing)
 }
 
 pub fn send(socket: &Path, request: Request) -> Result<Response, String> {
@@ -1341,26 +1225,6 @@ fn current_workspaces(socket: &Path, retries: u32) -> Result<Vec<Workspace>, Str
         Response::Workspaces(workspaces) => Ok(workspaces),
         other => Err(format!("unexpected niri response: {other:?}")),
     }
-}
-
-/// Legacy action executor.
-pub fn execute(
-    socket: &Path,
-    actions: &[(String, Action)],
-    dry_run: bool,
-) -> Result<Vec<Value>, String> {
-    let steps: Vec<Step> = actions
-        .iter()
-        .map(|(label, action)| Step {
-            phase: Phase::Window,
-            target: label.clone(),
-            action: label.clone(),
-            request: Request::Action(action.clone()),
-            guard: None,
-        })
-        .collect();
-    let applied = execute_steps(socket, &steps, dry_run)?;
-    Ok(applied.into_iter().map(|applied| applied.request).collect())
 }
 
 /// Runs one hook command with the context environment.
@@ -1668,7 +1532,7 @@ pub fn restore_context(
         hook_failure = Some(format!("{message} (continuing due to --force)"));
     }
 
-    let (mut workspaces, mut windows, outputs) = query_with_retry(socket, options.retries)?;
+    let (_, _, outputs) = query_with_retry(socket, options.retries)?;
 
     // 2. Outputs.
     let (steps, skipped) = plan_outputs(context, &outputs);
@@ -1682,6 +1546,10 @@ pub fn restore_context(
     report.applied.extend(outcome.applied);
     report.skipped.extend(outcome.skipped);
     report.skipped.extend(skipped);
+
+    // Output changes can move workspaces between outputs, so every later
+    // decision must read the post-output state.
+    let (mut workspaces, mut windows, _) = query_with_retry(socket, options.retries)?;
 
     // 3. Optional monitor profile, before workspaces so geometry is final.
     if let Some(monitor) = &context.profiles.monitor {
@@ -2065,6 +1933,30 @@ mod tests {
         .unwrap()
     }
 
+    fn sticky_window(id: u64, app_id: &str) -> Window {
+        serde_json::from_value(json!({
+            "id": id,
+            "title": format!("{app_id}-title"),
+            "app_id": app_id,
+            "pid": 1,
+            "workspace_id": null,
+            "is_focused": false,
+            "is_floating": true,
+            "is_sticky": true,
+            "is_urgent": false,
+            "is_minimized": false,
+            "layout": {
+                "pos_in_scrolling_layout": null,
+                "tile_size": [100.0, 100.0],
+                "window_size": [100, 100],
+                "tile_pos_in_workspace_view": null,
+                "window_offset_in_tile": [0.0, 0.0]
+            },
+            "focus_timestamp": null
+        }))
+        .unwrap()
+    }
+
     fn output(name: &str, scale: f64, vrr: bool) -> Output {
         serde_json::from_value(json!({
             "name": name,
@@ -2437,7 +2329,13 @@ mod tests {
     fn snapshots_workspaces_and_windows() {
         let workspaces = vec![workspace(1, 1, Some("main")), workspace(2, 2, Some("web"))];
         let windows = vec![window(10, "firefox", 2, true)];
-        let session = snapshot(&workspaces, &windows, BTreeMap::new());
+        let session = capture(
+            &workspaces,
+            &windows,
+            &BTreeMap::new(),
+            BTreeMap::new(),
+            Hooks::default(),
+        );
         assert_eq!(session.workspaces.len(), 2);
         assert_eq!(session.windows[0].workspace_name.as_deref(), Some("web"));
         assert_eq!(session.windows[0].workspace_idx, 2);
@@ -2453,37 +2351,54 @@ mod tests {
         ];
         let mut commands = BTreeMap::new();
         commands.insert("editor".to_owned(), "editor".to_owned());
-        let session = snapshot(&saved_workspaces, &saved_windows, commands);
+        let session = capture(
+            &saved_workspaces,
+            &saved_windows,
+            &BTreeMap::new(),
+            commands,
+            Hooks::default(),
+        );
 
         // Current state: firefox on main, tiled; editor is missing.
         let current_workspaces = vec![workspace(7, 1, Some("main"))];
         let current_windows = vec![window(20, "firefox", 7, false)];
-        let (actions, missing) = plan(&session, &current_workspaces, &current_windows);
-        assert!(missing.is_empty());
+        let plan = plan_windows_with(
+            &session,
+            &current_workspaces,
+            &current_windows,
+            true,
+            &LaunchEnv::default(),
+        );
+        assert!(plan.unmatched.is_empty());
 
-        let labels: Vec<&str> = actions.iter().map(|(label, _)| label.as_str()).collect();
-        assert!(labels.contains(&"focus workspace main"));
-        assert!(labels.contains(&"focus workspace web"));
+        let labels: Vec<&str> = plan.steps.iter().map(|step| step.action.as_str()).collect();
         assert!(labels.contains(&"move window 20 to workspace"));
         assert!(labels.contains(&"set floating 20"));
-        assert!(labels.contains(&"spawn editor"));
-        assert!(labels.contains(&"focus window 20"));
-        assert!(matches!(
-            actions.last().unwrap().1,
-            Action::FocusWindow { id: 20 }
-        ));
+        assert!(plan.spawns.iter().any(|step| step.action == "spawn editor"));
+        assert!(
+            plan.skipped
+                .iter()
+                .any(|skipped| skipped.reason == "already focused")
+        );
+
+        let (workspace_steps, _) = plan_workspaces(&session, &current_workspaces);
+        assert!(workspace_steps.iter().any(|step| step.target == "web"));
     }
 
     #[test]
     fn missing_apps_without_commands_are_reported() {
-        let session = snapshot(
+        let session = capture(
             &[workspace(1, 1, None)],
             &[window(10, "gone", 1, false)],
+            &BTreeMap::new(),
             BTreeMap::new(),
+            Hooks::default(),
         );
-        let (actions, missing) = plan(&session, &[], &[]);
-        assert!(actions.is_empty());
-        assert_eq!(missing, ["gone"]);
+        let plan = plan_windows_with(&session, &[], &[], true, &LaunchEnv::default());
+        assert!(plan.spawns.is_empty());
+        assert!(plan.steps.is_empty());
+        assert_eq!(plan.unmatched.len(), 1);
+        assert_eq!(plan.unmatched[0].target, "gone");
     }
 
     #[test]
@@ -2651,6 +2566,108 @@ mod tests {
             .filter(|request| matches!(request, Request::Windows))
             .count();
         assert!(windows_queries >= 3, "queries: {windows_queries}");
+    }
+
+    #[test]
+    fn output_plan_carries_vrr_on_demand() {
+        let context = Context {
+            outputs: BTreeMap::from([(
+                "eDP-1".to_owned(),
+                OutputSnapshot {
+                    off: false,
+                    vrr: Some(true),
+                    vrr_on_demand: Some(true),
+                    ..OutputSnapshot::default()
+                },
+            )]),
+            ..Context::default()
+        };
+        let (steps, _) = plan_outputs(&context, &outputs([output("eDP-1", 1., false)]));
+        let vrr = steps
+            .iter()
+            .find_map(|step| match &step.request {
+                Request::Output {
+                    action: OutputAction::Vrr { vrr },
+                    ..
+                } => Some(vrr),
+                _ => None,
+            })
+            .expect("vrr step");
+        assert!(vrr.vrr);
+        assert!(vrr.on_demand);
+    }
+
+    #[test]
+    fn capture_and_plan_ignore_sticky_and_agent_windows() {
+        let sticky = sticky_window(30, "pin");
+        let mut agent = window_state(31, "agent-app", 1, false, false);
+        agent.is_agent = true;
+        let live = vec![sticky, agent];
+
+        let context = capture(
+            &[],
+            &live,
+            &BTreeMap::new(),
+            BTreeMap::new(),
+            Hooks::default(),
+        );
+        assert!(context.windows.is_empty());
+
+        let plan = plan_windows_with(&context, &[], &live, true, &LaunchEnv::default());
+        assert!(plan.spawns.is_empty());
+        assert!(plan.steps.is_empty());
+        assert!(plan.unmatched.is_empty());
+        assert!(plan.extra.is_empty());
+
+        // Contexts written before this filter can still contain windows with no
+        // workspace; they must not spawn a duplicate or be moved.
+        let legacy = Context {
+            windows: vec![WindowSnapshot {
+                app_id: "pin".to_owned(),
+                title: "pin-title".to_owned(),
+                workspace_id: 0,
+                ..WindowSnapshot::default()
+            }],
+            ..Context::default()
+        };
+        let plan = plan_windows_with(&legacy, &[], &live, true, &LaunchEnv::default());
+        assert!(plan.spawns.is_empty());
+        assert!(plan.steps.is_empty());
+    }
+
+    #[test]
+    fn restore_is_idempotent_with_a_sticky_window() {
+        let sticky = sticky_window(30, "pin");
+        let saved_workspaces = vec![workspace(1, 1, Some("work"))];
+        let saved_outputs = outputs([output("eDP-1", 1., false)]);
+        let context = capture(
+            &saved_workspaces,
+            std::slice::from_ref(&sticky),
+            &saved_outputs,
+            BTreeMap::new(),
+            Hooks::default(),
+        );
+        assert!(context.windows.is_empty());
+
+        let fake = start_fake(
+            "sticky-idempotent",
+            FakeState {
+                outputs: outputs([output("eDP-1", 1., false)]),
+                workspaces: vec![workspace_state(1, 1, Some("work"), "eDP-1", true, true)],
+                windows: vec![sticky],
+                ..FakeState::default()
+            },
+        );
+        let options = RestoreOptions::default();
+        let first = restore_context(&fake.path, "work", &context, &options)
+            .unwrap()
+            .report;
+        let second = restore_context(&fake.path, "work", &context, &options)
+            .unwrap()
+            .report;
+        assert!(first.applied.is_empty(), "{first:?}");
+        assert!(second.applied.is_empty(), "{second:?}");
+        assert!(second.unmatched.is_empty());
     }
 
     #[test]

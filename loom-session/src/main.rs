@@ -15,7 +15,7 @@ use loom_session::{
 use serde_json::{Value, json};
 
 fn usage() -> &'static str {
-    r#"loom-session [--socket PATH] <command>
+    r#"loom-session [--socket PATH] [--state PATH] <command>
 
 Contexts:
   list                          List saved contexts
@@ -71,6 +71,12 @@ Templates:
   template list                 Built-in Development/Gaming/Work shapes
   template show <name>          Raw template blueprint
   template apply <name> <ctx> [--set K=V]... [--force]
+
+Options:
+  --socket PATH                 Niri IPC socket (default $NIRI_SOCKET)
+  --state PATH                  Context store (default $LOOM_SESSION_STATE or XDG state)
+  --companion-socket PATH       loomctl socket for companion profile calls
+  --json                        Accepted for scripts; output is always JSON
 
 Socket defaults to $NIRI_SOCKET; state to $LOOM_SESSION_STATE or
 $XDG_STATE_HOME/loom-session/contexts.json (legacy sessions.json is read).
@@ -232,6 +238,9 @@ impl Cli {
                     print!("{}", usage());
                     std::process::exit(0);
                 }
+                other if other.starts_with('-') => {
+                    return Err(format!("unknown option `{other}`"));
+                }
                 other => cli.args.push(other.to_owned()),
             }
         }
@@ -352,8 +361,13 @@ fn run() -> Result<(), String> {
     let Some(command) = cli.args.first().cloned() else {
         return Err(format!("missing command\n\n{}", usage()));
     };
+    if let Some(max) = max_positional(&command)
+        && cli.args.len() > max
+    {
+        return Err(format!("unexpected argument `{}`", cli.args[max]));
+    }
     let state = cli.state();
-    let mut store = Store::load(&state).map_err(|err| format!("cannot load state: {err}"))?;
+    let load = || Store::load(&state).map_err(|err| format!("cannot load state: {err}"));
     let socket = || {
         cli.socket
             .clone()
@@ -367,10 +381,12 @@ fn run() -> Result<(), String> {
 
     match command.as_str() {
         "list" => {
+            let store = load()?;
             let names: Vec<_> = store.contexts.keys().cloned().collect();
             println!("{}", serde_json::to_string_pretty(&names).unwrap());
         }
         "show" => {
+            let store = load()?;
             let name = positional(&cli.args, 1, "show needs a context name")?;
             let context = store
                 .get(name)
@@ -378,6 +394,7 @@ fn run() -> Result<(), String> {
             println!("{}", serde_json::to_string_pretty(context).unwrap());
         }
         "delete" => {
+            let mut store = load()?;
             let name = positional(&cli.args, 1, "delete needs a context name")?;
             if !store.remove(name) {
                 return Err(format!("unknown context `{name}`"));
@@ -386,6 +403,7 @@ fn run() -> Result<(), String> {
             println!("{}", json!({ "deleted": name }));
         }
         "rename" => {
+            let mut store = load()?;
             let from = positional(&cli.args, 1, "rename needs an old and a new name")?;
             let to = positional(&cli.args, 2, "rename needs an old and a new name")?;
             store.rename(from, to)?;
@@ -393,6 +411,7 @@ fn run() -> Result<(), String> {
             println!("{}", json!({ "renamed": from, "to": to }));
         }
         "capture" | "save" => {
+            let mut store = load()?;
             let name = positional(&cli.args, 1, &format!("{command} needs a context name"))?;
             let (workspaces, windows, outputs) = query(&socket()?)?;
             let existing = store.get(name).cloned();
@@ -436,6 +455,7 @@ fn run() -> Result<(), String> {
             println!("{}", serde_json::to_string_pretty(&context).unwrap());
         }
         "restore" | "explain" => {
+            let store = load()?;
             let name = positional(&cli.args, 1, &format!("{command} needs a context name"))?;
             let context = store
                 .get(name)
@@ -444,7 +464,7 @@ fn run() -> Result<(), String> {
             let explain = cli.explain || command == "explain";
             let dry_run = cli.dry_run || explain;
             if cli.snapshot_before && !dry_run {
-                record_snapshot(&cli, &store, name, "pre-restore", &socket()?)?;
+                record_snapshot(&cli, Some(&store), name, "pre-restore", &socket()?)?;
             }
             let options = cli.restore_options(dry_run);
             let outcome = restore_context(&socket()?, name, &context, &options)?;
@@ -454,6 +474,7 @@ fn run() -> Result<(), String> {
             }
         }
         "deactivate" => {
+            let store = load()?;
             let name = positional(&cli.args, 1, "deactivate needs a context name")?;
             let context = store
                 .get(name)
@@ -467,14 +488,32 @@ fn run() -> Result<(), String> {
                     .unwrap_or_else(|| "deactivation failed".to_owned()));
             }
         }
-        "history" => run_history(&cli, &mut store, &socket)?,
-        "snapshot" => run_snapshot(&cli, &store, &socket)?,
-        "export" => run_export(&cli, &store)?,
-        "import" => run_import(&cli, &mut store, &save)?,
-        "template" => run_template(&cli, &mut store, &save)?,
+        "history" => run_history(&cli, &socket)?,
+        "snapshot" => run_snapshot(&cli, load().ok().as_ref(), &socket)?,
+        "export" => {
+            let store = load()?;
+            run_export(&cli, &store)?;
+        }
+        "import" => {
+            let mut store = load()?;
+            run_import(&cli, &mut store, &save)?;
+        }
+        "template" => run_template(&cli, &state, &save)?,
         other => return Err(format!("unknown command `{other}`\n\n{}", usage())),
     }
     Ok(())
+}
+
+/// Maximum positional arguments (including the command) a command accepts.
+fn max_positional(command: &str) -> Option<usize> {
+    Some(match command {
+        "list" | "snapshot" | "import" => 1,
+        "show" | "delete" | "capture" | "save" | "restore" | "explain" | "deactivate"
+        | "export" => 2,
+        "rename" | "history" => 3,
+        "template" => 4,
+        _ => return None,
+    })
 }
 
 fn positional<'a>(args: &'a [String], index: usize, message: &str) -> Result<&'a str, String> {
@@ -594,13 +633,13 @@ fn apply_capture_template(
 
 fn record_snapshot(
     cli: &Cli,
-    store: &Store,
+    store: Option<&Store>,
     name: &str,
     trigger: &str,
     socket: &Path,
 ) -> Result<loom_session::HistoryEntry, String> {
     let (workspaces, windows, outputs) = query(socket)?;
-    let existing = store.get(name);
+    let existing = store.and_then(|store| store.get(name));
     let mut context = capture(
         &workspaces,
         &windows,
@@ -626,7 +665,7 @@ fn record_snapshot(
 
 fn run_snapshot(
     cli: &Cli,
-    store: &Store,
+    store: Option<&Store>,
     socket: &dyn Fn() -> Result<PathBuf, String>,
 ) -> Result<(), String> {
     let name = cli.name.clone().unwrap_or_else(|| "auto".to_owned());
@@ -655,7 +694,7 @@ fn run_snapshot(
             break;
         }
         let interval = cli.interval_ms.unwrap_or(0);
-        if interval == 0 {
+        if interval == 0 && cli.count.is_none() {
             break;
         }
         std::thread::sleep(Duration::from_millis(interval));
@@ -663,11 +702,7 @@ fn run_snapshot(
     Ok(())
 }
 
-fn run_history(
-    cli: &Cli,
-    _store: &mut Store,
-    socket: &dyn Fn() -> Result<PathBuf, String>,
-) -> Result<(), String> {
+fn run_history(cli: &Cli, socket: &dyn Fn() -> Result<PathBuf, String>) -> Result<(), String> {
     let sub = positional(&cli.args, 1, "history needs list/show/restore/prune")?;
     let history = cli.history();
     match sub {
@@ -787,7 +822,7 @@ fn run_import(
 
 fn run_template(
     cli: &Cli,
-    store: &mut Store,
+    state: &Path,
     save: &dyn Fn(&Store) -> Result<(), String>,
 ) -> Result<(), String> {
     let sub = positional(&cli.args, 1, "template needs list/show/apply")?;
@@ -810,13 +845,15 @@ fn run_template(
                 templates::get(template).ok_or_else(|| format!("unknown template `{template}`"))?;
             let values = templates::values_from_sets(definition, &cli.template_sets)?;
             let context = templates::render(template, &values)?;
+            let mut store =
+                Store::load(state).map_err(|err| format!("cannot load state: {err}"))?;
             if store.get(name).is_some() && !cli.force {
                 return Err(format!(
                     "context `{name}` already exists (pass --force to replace it)"
                 ));
             }
             store.insert(name, context.clone());
-            save(store)?;
+            save(&store)?;
             println!("{}", serde_json::to_string_pretty(&context).unwrap());
         }
         other => return Err(format!("unknown template command `{other}`")),

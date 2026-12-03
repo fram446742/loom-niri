@@ -166,6 +166,8 @@ impl<R: Renderer> RenderElement<R> for SolidColorRenderElement {
 
     #[inline]
     fn underlying_storage(&self, _renderer: &mut R) -> Option<UnderlyingStorage<'_>> {
+        // Solid-color direct scanout needs loom-smithay's `UnderlyingStorage::SolidColor`
+        // (upstream Smithay 54cf9c10); re-enable when the fork pin is bumped.
         None
     }
 }

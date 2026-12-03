@@ -1,5 +1,5 @@
-//! Pure geometry for background surfaces: aspect-fill ("cover") crops, output
-//! rotation and scale.
+//! Pure geometry and colour for background surfaces: aspect-fill ("cover")
+//! crops, letterbox ("contain") rectangles, output rotation and scale.
 //!
 //! Nothing here talks to Wayland or the filesystem, so every rule below is unit
 //! testable. A layer-shell background surface is configured by the compositor
@@ -9,6 +9,117 @@
 //! compositor to scale the buffer (see [`Size::scaled`]); the image content is
 //! never pre-rotated at runtime, [`Rotation`] exists for clients that choose to
 //! pre-rotate a buffer instead.
+
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+/// How an image is fitted to the output surface.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Fit {
+    /// Fill the surface, cropping the overflowing edges (the historical
+    /// behaviour and the default).
+    #[default]
+    Cover,
+    /// Show the whole image, centered, with the backdrop filling the rest.
+    Contain,
+    /// Resize the image to the surface without preserving its aspect ratio.
+    Stretch,
+    /// Repeat the image at its native pixel size from the top-left corner.
+    Tile,
+}
+
+impl Fit {
+    pub fn parse(text: &str) -> Option<Self> {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "cover" => Some(Self::Cover),
+            "contain" => Some(Self::Contain),
+            "stretch" => Some(Self::Stretch),
+            "tile" => Some(Self::Tile),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Cover => "cover",
+            Self::Contain => "contain",
+            Self::Stretch => "stretch",
+            Self::Tile => "tile",
+        }
+    }
+
+    /// `cover` is the default and is omitted from serialized scenes.
+    pub fn is_cover(&self) -> bool {
+        *self == Self::Cover
+    }
+}
+
+/// An `#RRGGBB` / `#RRGGBBAA` colour.
+///
+/// The alpha channel is parsed and preserved, but the native backend renders
+/// opaque `Xrgb8888` buffers, so rendering uses the RGB channels only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Color {
+    pub r: u8,
+    pub g: u8,
+    pub b: u8,
+    pub a: u8,
+}
+
+impl Color {
+    pub const fn new(r: u8, g: u8, b: u8, a: u8) -> Self {
+        Self { r, g, b, a }
+    }
+
+    /// Parses `#RRGGBB` or `#RRGGBBAA`; the leading `#` is optional.
+    pub fn parse(text: &str) -> Option<Self> {
+        let hex = text.trim();
+        let hex = hex.strip_prefix('#').unwrap_or(hex);
+        let byte = |range: std::ops::Range<usize>| {
+            hex.get(range)
+                .and_then(|hex| u8::from_str_radix(hex, 16).ok())
+        };
+        match hex.len() {
+            6 => Some(Self::new(byte(0..2)?, byte(2..4)?, byte(4..6)?, 0xFF)),
+            8 => Some(Self::new(
+                byte(0..2)?,
+                byte(2..4)?,
+                byte(4..6)?,
+                byte(6..8)?,
+            )),
+            _ => None,
+        }
+    }
+
+    pub fn to_hex(self) -> String {
+        if self.a == 0xFF {
+            format!("#{:02x}{:02x}{:02x}", self.r, self.g, self.b)
+        } else {
+            format!("#{:02x}{:02x}{:02x}{:02x}", self.r, self.g, self.b, self.a)
+        }
+    }
+
+    pub const fn rgb(self) -> [u8; 3] {
+        [self.r, self.g, self.b]
+    }
+}
+
+impl Serialize for Color {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.to_hex())
+    }
+}
+
+impl<'de> Deserialize<'de> for Color {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        Self::parse(&text).ok_or_else(|| {
+            serde::de::Error::custom(format!(
+                "invalid colour `{text}`; expected #RRGGBB or #RRGGBBAA"
+            ))
+        })
+    }
+}
 
 /// A width/height pair in pixels (or logical units).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -136,6 +247,29 @@ pub fn cover(image: Size, dest: Size) -> Option<Cover> {
     })
 }
 
+/// Computes the centered aspect-fit ("contain") rectangle: the whole image is
+/// scaled down or up to fit inside `dest` and centered, leaving the rest of
+/// `dest` for the backdrop.
+///
+/// Returns `None` when either size is zero.
+pub fn contain(image: Size, dest: Size) -> Option<Rect> {
+    if image.is_empty() || dest.is_empty() {
+        return None;
+    }
+    let scale = f64::min(
+        dest.width as f64 / image.width as f64,
+        dest.height as f64 / image.height as f64,
+    );
+    let width = ((image.width as f64 * scale).round() as u32).clamp(1, dest.width);
+    let height = ((image.height as f64 * scale).round() as u32).clamp(1, dest.height);
+    Some(Rect {
+        x: (dest.width - width) / 2,
+        y: (dest.height - height) / 2,
+        width,
+        height,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -220,5 +354,95 @@ mod tests {
         assert_eq!(landscape_plan.source.width, 1080);
         assert_eq!(landscape_plan.source.height, 608);
         assert_eq!(landscape_plan.source.y, (1920 - 608) / 2);
+    }
+
+    #[test]
+    fn contain_letterboxes_wide_images_centered() {
+        let rect = contain(Size::new(1920, 1080), Size::new(1024, 768)).unwrap();
+        assert_eq!(
+            rect,
+            Rect {
+                x: 0,
+                y: 96,
+                width: 1024,
+                height: 576,
+            }
+        );
+    }
+
+    #[test]
+    fn contain_pillarboxes_tall_images_centered() {
+        let rect = contain(Size::new(1080, 2400), Size::new(1920, 1080)).unwrap();
+        // scale = min(1920/1080, 1080/2400) = 0.45 -> 486x1080.
+        assert_eq!(
+            rect,
+            Rect {
+                x: (1920 - 486) / 2,
+                y: 0,
+                width: 486,
+                height: 1080,
+            }
+        );
+    }
+
+    #[test]
+    fn contain_is_full_when_aspect_matches_and_rejects_empty() {
+        let rect = contain(Size::new(16, 9), Size::new(1920, 1080)).unwrap();
+        assert_eq!(
+            rect,
+            Rect {
+                x: 0,
+                y: 0,
+                width: 1920,
+                height: 1080,
+            }
+        );
+        assert!(contain(Size::new(0, 10), Size::new(10, 10)).is_none());
+        assert!(contain(Size::new(10, 10), Size::new(10, 0)).is_none());
+    }
+
+    #[test]
+    fn fit_parses_and_cover_is_the_default() {
+        assert_eq!(Fit::default(), Fit::Cover);
+        for fit in [Fit::Cover, Fit::Contain, Fit::Stretch, Fit::Tile] {
+            assert_eq!(Fit::parse(fit.as_str()), Some(fit));
+        }
+        assert_eq!(Fit::parse(" Contain "), Some(Fit::Contain));
+        assert_eq!(Fit::parse("fill"), None);
+        assert_eq!(serde_json::to_string(&Fit::Cover).unwrap(), "\"cover\"");
+        assert_eq!(serde_json::from_str::<Fit>("\"tile\"").unwrap(), Fit::Tile);
+    }
+
+    #[test]
+    fn colour_parses_hex_and_serializes_as_a_string() {
+        assert_eq!(
+            Color::parse("#112233"),
+            Some(Color::new(0x11, 0x22, 0x33, 0xFF))
+        );
+        assert_eq!(
+            Color::parse("11223344"),
+            Some(Color::new(0x11, 0x22, 0x33, 0x44))
+        );
+        assert_eq!(
+            Color::parse("#AbCdEf"),
+            Some(Color::new(0xAB, 0xCD, 0xEF, 0xFF))
+        );
+        assert_eq!(Color::parse("#12345"), None);
+        assert_eq!(Color::parse("#1234567"), None);
+        assert_eq!(Color::parse("#gggggg"), None);
+        // Byte lengths can cross a UTF-8 boundary; parsing must not panic.
+        assert_eq!(Color::parse("aéxxxxx"), None);
+        assert_eq!(Color::parse("ééé"), None);
+        assert_eq!(Color::parse("#ééé"), None);
+        assert_eq!(Color::new(1, 2, 3, 0xFF).to_hex(), "#010203");
+        let alpha = Color::new(1, 2, 3, 0x80);
+        assert_eq!(alpha.to_hex(), "#01020380");
+        assert_eq!(alpha.rgb(), [1, 2, 3]);
+
+        let text = serde_json::to_string(&alpha).unwrap();
+        assert_eq!(text, "\"#01020380\"");
+        assert_eq!(serde_json::from_str::<Color>(&text).unwrap(), alpha);
+        assert!(serde_json::from_str::<Color>("\"red\"").is_err());
+        assert!(serde_json::from_str::<Color>("\"aéxxxxx\"").is_err());
     }
 }

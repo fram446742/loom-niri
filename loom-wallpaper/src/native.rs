@@ -3,9 +3,11 @@
 //!
 //! Each surface is anchored to all four edges with an exclusive zone of `0`, so
 //! the compositor makes it cover exactly the output (including scale and
-//! rotation, which the compositor applies to the surface). Images are scaled to
-//! cover the surface and centered; the image for an output is the one resolved
-//! for that output's active workspace, falling back to the scene `default`.
+//! rotation, which the compositor applies to the surface). Images are fitted
+//! with the scene's `fit` mode (cover by default) and centered; the scene
+//! `backdrop` is painted behind images and on outputs without one. The image
+//! for an output is the one resolved for that output's active workspace,
+//! falling back to the scene `default`.
 //!
 //! Images and SDR video use 8-bit `Xrgb8888`. When niri reports the output as
 //! HDR-active and the compositor advertises `wp_color_manager_v1` with a
@@ -560,7 +562,28 @@ fn query_hdr(socket: &Path) -> Result<BTreeMap<String, bool>, String> {
     }
 }
 
+/// Scene a running `watch` should switch to after re-reading `path`.
+///
+/// `None` means the file could not be read or parsed; the caller keeps the
+/// scene it is already showing. A successfully loaded but disabled store
+/// yields an empty scene, which draws the fallback.
+fn reloaded_scene(path: &Path, session: Option<&str>) -> Option<Scene> {
+    Store::load(path).ok().map(|store| {
+        store
+            .scene_for_session(session)
+            .cloned()
+            .unwrap_or_default()
+    })
+}
+
 impl Wallpaper {
+    /// Colour behind images and on outputs without one.
+    fn backdrop(&self) -> [u8; 3] {
+        self.scene
+            .backdrop
+            .map_or(FALLBACK_COLOR, |color| color.rgb())
+    }
+
     fn scale_of(&self, output: &wl_output::WlOutput) -> u32 {
         self.output_state
             .info(output)
@@ -757,6 +780,7 @@ impl Wallpaper {
         if buffer.is_empty() {
             return;
         }
+        let backdrop = self.backdrop();
         if path.as_deref().is_some_and(video::is_video) {
             let video_path = path.clone().expect("video path");
             self.ensure_video(index, &video_path, buffer);
@@ -767,8 +791,8 @@ impl Wallpaper {
                 Some(frame) => frame,
                 None => {
                     fallback = match format {
-                        DecodeFormat::Hdr => hdr::render_solid(buffer, FALLBACK_COLOR),
-                        DecodeFormat::Sdr => images::render_solid(buffer, FALLBACK_COLOR),
+                        DecodeFormat::Hdr => hdr::render_solid(buffer, backdrop),
+                        DecodeFormat::Sdr => images::render_solid(buffer, backdrop),
                     };
                     &fallback
                 }
@@ -790,21 +814,22 @@ impl Wallpaper {
             surface.video = None;
             surface.last_frame = None;
         }
+        let fit = self.scene.fit;
         let pixels = match path.as_deref() {
             Some(path) => match self.cache.get(path) {
-                Ok(image) => match images::render_cover(image, buffer) {
+                Ok(image) => match images::render(image, buffer, fit, backdrop) {
                     Ok(pixels) => pixels,
                     Err(err) => {
                         eprintln!("loom-wallpaper: {err}");
-                        images::render_solid(buffer, FALLBACK_COLOR)
+                        images::render_solid(buffer, backdrop)
                     }
                 },
                 Err(err) => {
                     eprintln!("loom-wallpaper: {err}");
-                    images::render_solid(buffer, FALLBACK_COLOR)
+                    images::render_solid(buffer, backdrop)
                 }
             },
-            None => images::render_solid(buffer, FALLBACK_COLOR),
+            None => images::render_solid(buffer, backdrop),
         };
         let switching = self.surfaces[index].current != path;
         let transition = if switching {
@@ -1070,13 +1095,9 @@ impl Wallpaper {
         let Some(path) = &self.state else {
             return;
         };
-        let Ok(store) = Store::load(path) else {
+        let Some(next) = reloaded_scene(path, self.session.as_deref()) else {
             return;
         };
-        let next = store
-            .scene_for_session(self.session.as_deref())
-            .cloned()
-            .unwrap_or_default();
         if next == self.scene {
             return;
         }
@@ -1407,3 +1428,60 @@ impl Dispatch<WpColorManagementSurfaceV1, ()> for Wallpaper {
 
 delegate_registry!(Wallpaper);
 smithay_client_toolkit::delegate_dispatch2!(Wallpaper);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::geom::Color;
+
+    fn temp_state(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "loom-wallpaper-native-{}-{name}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.join("scenes.json")
+    }
+
+    #[test]
+    fn invalid_state_keeps_the_previous_scene_and_valid_state_reloads() {
+        let path = temp_state("reload");
+        // A non-ASCII backdrop whose byte length lands mid-UTF-8 must be a
+        // clean load error, not a panic: `watch` keeps the previous scene.
+        std::fs::write(
+            &path,
+            r#"{"active":"work","scenes":{"work":{"backdrop":"aéxxxxx"}}}"#,
+        )
+        .unwrap();
+        assert!(Store::load(&path).is_err());
+        assert!(reloaded_scene(&path, None).is_none());
+
+        std::fs::write(
+            &path,
+            r##"{"active":"work","scenes":{"work":{"backdrop":"#112233"}}}"##,
+        )
+        .unwrap();
+        let scene = reloaded_scene(&path, None).unwrap();
+        assert_eq!(scene.backdrop, Some(Color::new(0x11, 0x22, 0x33, 0xFF)));
+
+        // Unknown sessions still fall back to the active scene.
+        std::fs::write(
+            &path,
+            r#"{"active":"work","scenes":{"work":{"default":"/a.png"}}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            reloaded_scene(&path, Some("missing"))
+                .unwrap()
+                .default
+                .as_deref(),
+            Some("/a.png")
+        );
+
+        // A disabled store swaps in the empty fallback scene.
+        std::fs::write(&path, "{}").unwrap();
+        assert_eq!(reloaded_scene(&path, None), Some(Scene::default()));
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+}

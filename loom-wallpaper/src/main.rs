@@ -2,7 +2,9 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use loom_wallpaper::backend::{Backend, Selection, select};
+use loom_wallpaper::geom::{Color, Fit};
 use loom_wallpaper::native::{self, Mode};
+use loom_wallpaper::schedule::{Easing, TransitionSpec};
 use loom_wallpaper::{
     Scene, Store, apply_once, command_template, session_name, state_path, watch, workspace_plan,
 };
@@ -15,6 +17,17 @@ fn usage() -> &'static str {
        scene use <scene>             Make a scene the global active one\n\
        scene disable                 Clear the active scene (apply nothing)\n\
        scene session <session> <scene>  Bind a scene to a session name\n\
+       scene fit <scene> <cover|contain|stretch|tile>\n\
+       scene backdrop <scene> <#RRGGBB[AA]|none>\n\
+       scene playlist <scene> add|remove <image>\n\
+       scene playlist <scene> list\n\
+       scene playlist <scene> interval <seconds>\n\
+       scene playlist <scene> shuffle <on|off>\n\
+       scene rule <scene> add <HH:MM> <HH:MM> <image>\n\
+       scene rule <scene> remove <index>   1-based index from `list`\n\
+       scene rule <scene> list\n\
+       scene transition <scene> <milliseconds|none> [linear|in|out|in-out]\n\
+       scene random <scene> <on|off>\n\
        scene list\n\
        scene show <scene>\n\
        scene export <scene> [path]   Print (or write) scene JSON\n\
@@ -30,7 +43,9 @@ fn usage() -> &'static str {
                 (default `swaybg -i {image}`) with {image}, {workspace} and {output}\n\n\
      $LOOM_WALLPAPER_BACKEND sets the default backend; --socket defaults to $NIRI_SOCKET.\n\
      --session overrides $LOOM_WALLPAPER_SESSION / $LOOM_SESSION_CONTEXT for\n\
-     per-session scene selection."
+     per-session scene selection.\n\
+     fit and backdrop are native-backend settings; playlist, rule and random\n\
+     resolve for both backends; transitions belong to the native renderer."
 }
 
 fn main() -> ExitCode {
@@ -192,6 +207,221 @@ fn run_cli() -> Result<(), String> {
                         "{}",
                         serde_json::json!({ "session": session, "scene": scene })
                     );
+                }
+                "fit" => {
+                    let name = args
+                        .get(2)
+                        .ok_or_else(|| "scene fit needs a scene name".to_owned())?;
+                    let text = args.get(3).ok_or_else(|| {
+                        "scene fit needs cover, contain, stretch or tile".to_owned()
+                    })?;
+                    let fit = parse_fit(text)?;
+                    edit_scene(&mut store, name)?.fit = fit;
+                    save_store(&store, &state)?;
+                    println!(
+                        "{}",
+                        serde_json::json!({ "scene": name, "fit": fit.as_str() })
+                    );
+                }
+                "backdrop" => {
+                    let name = args
+                        .get(2)
+                        .ok_or_else(|| "scene backdrop needs a scene name".to_owned())?;
+                    let text = args.get(3).ok_or_else(|| {
+                        "scene backdrop needs #RRGGBB, #RRGGBBAA or none".to_owned()
+                    })?;
+                    let backdrop = parse_backdrop(text)?;
+                    edit_scene(&mut store, name)?.backdrop = backdrop;
+                    save_store(&store, &state)?;
+                    println!(
+                        "{}",
+                        serde_json::json!({ "scene": name, "backdrop": backdrop })
+                    );
+                }
+                "playlist" => {
+                    let name = args
+                        .get(2)
+                        .ok_or_else(|| "scene playlist needs a scene name".to_owned())?;
+                    let action = args.get(3).ok_or_else(|| {
+                        "scene playlist needs add/remove/list/interval/shuffle".to_owned()
+                    })?;
+                    match action.as_str() {
+                        "add" => {
+                            let image = args.get(4).ok_or_else(|| {
+                                "scene playlist add needs an image path".to_owned()
+                            })?;
+                            let scene = edit_scene(&mut store, name)?;
+                            let playlist = scene.playlist.get_or_insert_default();
+                            if !playlist.images.iter().any(|existing| existing == image) {
+                                playlist.images.push(image.clone());
+                            }
+                            let playlist = playlist.clone();
+                            save_store(&store, &state)?;
+                            println!(
+                                "{}",
+                                serde_json::json!({ "scene": name, "playlist": playlist })
+                            );
+                        }
+                        "remove" => {
+                            let image = args.get(4).ok_or_else(|| {
+                                "scene playlist remove needs an image path".to_owned()
+                            })?;
+                            let scene = edit_scene(&mut store, name)?;
+                            let Some(playlist) = scene.playlist.as_mut() else {
+                                return Err(format!("scene `{name}` has no playlist"));
+                            };
+                            let before = playlist.images.len();
+                            playlist.images.retain(|existing| existing != image);
+                            if playlist.images.len() == before {
+                                return Err(format!("`{image}` is not in the playlist"));
+                            }
+                            let playlist = playlist.clone();
+                            save_store(&store, &state)?;
+                            println!(
+                                "{}",
+                                serde_json::json!({ "scene": name, "playlist": playlist })
+                            );
+                        }
+                        "list" => {
+                            let scene = store
+                                .scenes
+                                .get(name)
+                                .ok_or_else(|| format!("unknown scene `{name}`"))?;
+                            println!(
+                                "{}",
+                                serde_json::json!({ "scene": name, "playlist": scene.playlist })
+                            );
+                        }
+                        "interval" => {
+                            let text = args.get(4).ok_or_else(|| {
+                                "scene playlist interval needs seconds".to_owned()
+                            })?;
+                            let interval_secs: u64 = text.parse().map_err(|_| {
+                                format!("playlist interval must be seconds, not `{text}`")
+                            })?;
+                            if interval_secs == 0 {
+                                return Err(
+                                    "playlist interval must be at least 1 second".to_owned()
+                                );
+                            }
+                            let scene = edit_scene(&mut store, name)?;
+                            let playlist = scene.playlist.get_or_insert_default();
+                            playlist.interval_secs = interval_secs;
+                            let playlist = playlist.clone();
+                            save_store(&store, &state)?;
+                            println!(
+                                "{}",
+                                serde_json::json!({ "scene": name, "playlist": playlist })
+                            );
+                        }
+                        "shuffle" => {
+                            let text = args.get(4).ok_or_else(|| {
+                                "scene playlist shuffle needs on or off".to_owned()
+                            })?;
+                            let shuffle = parse_toggle(text)?;
+                            let scene = edit_scene(&mut store, name)?;
+                            let playlist = scene.playlist.get_or_insert_default();
+                            playlist.shuffle = shuffle;
+                            let playlist = playlist.clone();
+                            save_store(&store, &state)?;
+                            println!(
+                                "{}",
+                                serde_json::json!({ "scene": name, "playlist": playlist })
+                            );
+                        }
+                        other => return Err(format!("unknown playlist command `{other}`")),
+                    }
+                }
+                "rule" => {
+                    let name = args
+                        .get(2)
+                        .ok_or_else(|| "scene rule needs a scene name".to_owned())?;
+                    let action = args
+                        .get(3)
+                        .ok_or_else(|| "scene rule needs add/remove/list".to_owned())?;
+                    match action.as_str() {
+                        "add" => {
+                            let rule = loom_wallpaper::schedule::TimeRule {
+                                start: args
+                                    .get(4)
+                                    .ok_or_else(|| "scene rule add needs a start HH:MM".to_owned())?
+                                    .clone(),
+                                end: args
+                                    .get(5)
+                                    .ok_or_else(|| "scene rule add needs an end HH:MM".to_owned())?
+                                    .clone(),
+                                image: args
+                                    .get(6)
+                                    .ok_or_else(|| "scene rule add needs an image path".to_owned())?
+                                    .clone(),
+                            };
+                            rule.validate()?;
+                            edit_scene(&mut store, name)?.time_rules.push(rule.clone());
+                            save_store(&store, &state)?;
+                            println!("{}", serde_json::json!({ "scene": name, "rule": rule }));
+                        }
+                        "remove" => {
+                            let text = args.get(4).ok_or_else(|| {
+                                "scene rule remove needs a 1-based index".to_owned()
+                            })?;
+                            let index: usize = text.parse().map_err(|_| {
+                                format!("time rule index must be a number, not `{text}`")
+                            })?;
+                            let scene = edit_scene(&mut store, name)?;
+                            if index == 0 || index > scene.time_rules.len() {
+                                return Err(format!(
+                                    "time rule index {index} is out of range (1..={})",
+                                    scene.time_rules.len()
+                                ));
+                            }
+                            let rule = scene.time_rules.remove(index - 1);
+                            save_store(&store, &state)?;
+                            println!("{}", serde_json::json!({ "scene": name, "removed": rule }));
+                        }
+                        "list" => {
+                            let scene = store
+                                .scenes
+                                .get(name)
+                                .ok_or_else(|| format!("unknown scene `{name}`"))?;
+                            println!(
+                                "{}",
+                                serde_json::json!({
+                                    "scene": name,
+                                    "time_rules": scene.time_rules,
+                                })
+                            );
+                        }
+                        other => return Err(format!("unknown rule command `{other}`")),
+                    }
+                }
+                "transition" => {
+                    let name = args
+                        .get(2)
+                        .ok_or_else(|| "scene transition needs a scene name".to_owned())?;
+                    let text = args
+                        .get(3)
+                        .ok_or_else(|| "scene transition needs milliseconds or none".to_owned())?;
+                    let scene = edit_scene(&mut store, name)?;
+                    let transition =
+                        parse_transition(text, args.get(4).map(String::as_str), scene.transition)?;
+                    scene.transition = transition;
+                    save_store(&store, &state)?;
+                    println!(
+                        "{}",
+                        serde_json::json!({ "scene": name, "transition": transition })
+                    );
+                }
+                "random" => {
+                    let name = args
+                        .get(2)
+                        .ok_or_else(|| "scene random needs a scene name".to_owned())?;
+                    let text = args
+                        .get(3)
+                        .ok_or_else(|| "scene random needs on or off".to_owned())?;
+                    let random = parse_toggle(text)?;
+                    edit_scene(&mut store, name)?.random = random;
+                    save_store(&store, &state)?;
+                    println!("{}", serde_json::json!({ "scene": name, "random": random }));
                 }
                 "export" => {
                     let name = args
@@ -410,6 +640,78 @@ fn run_cli() -> Result<(), String> {
     }
 }
 
+/// Scene mutated by a CLI command; unknown names are an error (typos must not
+/// silently create a scene).
+fn edit_scene<'a>(store: &'a mut Store, name: &str) -> Result<&'a mut Scene, String> {
+    store
+        .scenes
+        .get_mut(name)
+        .ok_or_else(|| format!("unknown scene `{name}`"))
+}
+
+fn save_store(store: &Store, state: &std::path::Path) -> Result<(), String> {
+    store
+        .save(state)
+        .map_err(|err| format!("cannot save state: {err}"))
+}
+
+fn parse_fit(text: &str) -> Result<Fit, String> {
+    Fit::parse(text)
+        .ok_or_else(|| format!("fit must be cover, contain, stretch or tile, not `{text}`"))
+}
+
+fn parse_backdrop(text: &str) -> Result<Option<Color>, String> {
+    if text.eq_ignore_ascii_case("none") {
+        return Ok(None);
+    }
+    Color::parse(text)
+        .map(Some)
+        .ok_or_else(|| format!("backdrop must be #RRGGBB, #RRGGBBAA or none, not `{text}`"))
+}
+
+fn parse_toggle(text: &str) -> Result<bool, String> {
+    match text.trim().to_ascii_lowercase().as_str() {
+        "on" | "true" | "1" | "yes" => Ok(true),
+        "off" | "false" | "0" | "no" => Ok(false),
+        other => Err(format!("expected on or off, not `{other}`")),
+    }
+}
+
+fn parse_easing(text: &str) -> Result<Easing, String> {
+    match text.trim().to_ascii_lowercase().as_str() {
+        "linear" => Ok(Easing::Linear),
+        "in" => Ok(Easing::In),
+        "out" => Ok(Easing::Out),
+        "in-out" | "inout" => Ok(Easing::InOut),
+        other => Err(format!(
+            "easing must be linear, in, out or in-out, not `{other}`"
+        )),
+    }
+}
+
+/// `none` removes the transition; a duration keeps the current easing unless
+/// one is given.
+fn parse_transition(
+    text: &str,
+    easing: Option<&str>,
+    current: Option<TransitionSpec>,
+) -> Result<Option<TransitionSpec>, String> {
+    if text.eq_ignore_ascii_case("none") {
+        return Ok(None);
+    }
+    let duration_ms: u64 = text
+        .parse()
+        .map_err(|_| format!("transition duration must be milliseconds or none, not `{text}`"))?;
+    let easing = match easing {
+        Some(text) => parse_easing(text)?,
+        None => current.map_or(Easing::InOut, |spec| spec.easing),
+    };
+    Ok(Some(TransitionSpec {
+        duration_ms,
+        easing,
+    }))
+}
+
 /// Backend from `--backend`, else `$LOOM_WALLPAPER_BACKEND`, else `auto`.
 fn requested_backend(explicit: Option<Backend>) -> Result<Backend, String> {
     match explicit {
@@ -455,4 +757,66 @@ fn print_plan(
 
 fn print_json(value: &serde_json::Value) {
     println!("{}", serde_json::to_string_pretty(value).unwrap());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_fit_backdrop_and_toggles() {
+        assert_eq!(parse_fit("contain").unwrap(), Fit::Contain);
+        assert_eq!(parse_fit("TILE").unwrap(), Fit::Tile);
+        assert!(parse_fit("fill").is_err());
+
+        assert_eq!(
+            parse_backdrop("#112233").unwrap(),
+            Some(Color::new(0x11, 0x22, 0x33, 0xFF))
+        );
+        assert_eq!(
+            parse_backdrop("#11223380").unwrap(),
+            Some(Color::new(0x11, 0x22, 0x33, 0x80))
+        );
+        assert_eq!(parse_backdrop("none").unwrap(), None);
+        assert!(parse_backdrop("#12345").is_err());
+
+        assert!(parse_toggle("on").unwrap());
+        assert!(!parse_toggle("OFF").unwrap());
+        assert!(parse_toggle("maybe").is_err());
+    }
+
+    #[test]
+    fn transition_parsing_keeps_or_overrides_easing() {
+        assert_eq!(parse_transition("none", None, None).unwrap(), None);
+
+        let spec = parse_transition("250", Some("out"), None).unwrap().unwrap();
+        assert_eq!(
+            spec,
+            TransitionSpec {
+                duration_ms: 250,
+                easing: Easing::Out,
+            }
+        );
+
+        let current = TransitionSpec {
+            duration_ms: 100,
+            easing: Easing::Linear,
+        };
+        // A new duration without an easing keeps the existing easing.
+        assert_eq!(
+            parse_transition("900", None, Some(current)).unwrap(),
+            Some(TransitionSpec {
+                duration_ms: 900,
+                easing: Easing::Linear,
+            })
+        );
+        // No current transition and no easing falls back to the default.
+        assert_eq!(
+            parse_transition("10", None, None).unwrap().unwrap().easing,
+            Easing::InOut
+        );
+        assert!(parse_transition("slow", None, None).is_err());
+        assert!(parse_transition("10", Some("bounce"), None).is_err());
+        assert_eq!(parse_easing("in-out").unwrap(), Easing::InOut);
+    }
 }

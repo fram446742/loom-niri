@@ -634,6 +634,28 @@ pub fn display_profile(
 fn display_report(value: &Value, command: &str) -> Result<DisplayPlan, IntegrationError> {
     let data = monitor_data(value, Tool::Monitor, command)?;
     let status = required_string(data, "status", Tool::Monitor)?;
+    let ok = value.get("ok").and_then(Value::as_bool).unwrap_or(true);
+    Ok(display_plan_fields(data, command, ok, status))
+}
+
+/// Builds a plan from a bare `plan_profile` object, which has no status: an
+/// empty error list means the plan is valid.
+fn display_plan_summary(data: &Value, command: &str) -> Result<DisplayPlan, IntegrationError> {
+    let errors = compact_list(data.get("errors"));
+    let status = if errors.is_empty() {
+        "planned"
+    } else {
+        "invalid"
+    };
+    Ok(display_plan_fields(
+        data,
+        command,
+        errors.is_empty(),
+        status.to_owned(),
+    ))
+}
+
+fn display_plan_fields(data: &Value, command: &str, ok: bool, status: String) -> DisplayPlan {
     let actions = data
         .get("actions")
         .map(|actions| {
@@ -666,9 +688,9 @@ fn display_report(value: &Value, command: &str) -> Result<DisplayPlan, Integrati
                 .collect()
         })
         .unwrap_or_default();
-    Ok(DisplayPlan {
+    DisplayPlan {
         command: command.to_owned(),
-        ok: value.get("ok").and_then(Value::as_bool).unwrap_or(true),
+        ok,
         dry_run: data
             .get("dry_run")
             .and_then(Value::as_bool)
@@ -678,7 +700,7 @@ fn display_report(value: &Value, command: &str) -> Result<DisplayPlan, Integrati
         warnings: compact_list(data.get("warnings")),
         errors: compact_list(data.get("errors")),
         resolved,
-    })
+    }
 }
 
 /// Runs `loom-monitor apply <name> --dry-run` and parses the report.
@@ -723,6 +745,133 @@ pub fn display_confirm(runner: &dyn CommandRunner) -> Result<Value, IntegrationE
 /// Cancels a pending safe-apply and rolls the previous layout back.
 pub fn display_cancel(runner: &dyn CommandRunner) -> Result<Value, IntegrationError> {
     tool_json(runner, Tool::Monitor, &["--json", "cancel"])
+}
+
+/// Saves the current outputs as a profile (`loom-monitor save NAME`).
+pub fn display_save(runner: &dyn CommandRunner, name: &str) -> Result<Value, IntegrationError> {
+    tool_json(runner, Tool::Monitor, &["--json", "save", name])
+}
+
+/// Deletes a saved display profile.
+pub fn display_delete(runner: &dyn CommandRunner, name: &str) -> Result<Value, IntegrationError> {
+    tool_json(runner, Tool::Monitor, &["--json", "delete", name])
+}
+
+/// Rewrites the profile and rules stores in the current schema.
+pub fn display_migrate(runner: &dyn CommandRunner) -> Result<Value, IntegrationError> {
+    tool_json(runner, Tool::Monitor, &["--json", "migrate"])
+}
+
+/// Names of the output matching rules, in store order.
+pub fn monitor_rules(runner: &dyn CommandRunner) -> Result<Vec<String>, IntegrationError> {
+    let value = tool_json(runner, Tool::Monitor, &["--json", "rules", "list"])?;
+    let data = monitor_data(&value, Tool::Monitor, "rules list")?;
+    let rules = data
+        .get("rules")
+        .ok_or_else(|| IntegrationError::new(Tool::Monitor, "rules list JSON has no `rules`"))?;
+    as_array(rules, Tool::Monitor, "rules")?
+        .iter()
+        .map(|rule| required_string(rule, "name", Tool::Monitor))
+        .collect()
+}
+
+/// What `loom-monitor rules explain` decided for each connected output.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RulesExplanation {
+    pub decisions: Vec<String>,
+    pub warnings: Vec<String>,
+    pub plan: DisplayPlan,
+}
+
+pub fn monitor_rules_explain(
+    runner: &dyn CommandRunner,
+) -> Result<RulesExplanation, IntegrationError> {
+    // `rules explain` exits 1 when the planned profile has errors but still
+    // prints the full envelope, so the JSON is parsed regardless of status.
+    let result = run_tool(runner, Tool::Monitor, &["--json", "rules", "explain"]);
+    if !result.installed() {
+        return Err(IntegrationError::missing(Tool::Monitor));
+    }
+    let value: Value = serde_json::from_str(&result.stdout).map_err(|err| {
+        IntegrationError::new(
+            Tool::Monitor,
+            format!(
+                "cannot parse `{}` output as JSON: {err}: {}",
+                result.describe(),
+                detail_of(&result)
+            ),
+        )
+    })?;
+    let data = value.get("data").ok_or_else(|| {
+        IntegrationError::new(Tool::Monitor, "`rules explain` JSON has no `data` field")
+    })?;
+    let decisions = data
+        .get("decisions")
+        .and_then(Value::as_array)
+        .map(|decisions| {
+            decisions
+                .iter()
+                .map(|decision| {
+                    let output = decision
+                        .get("output")
+                        .and_then(Value::as_str)
+                        .unwrap_or("?");
+                    let rule = decision
+                        .get("rule")
+                        .and_then(Value::as_str)
+                        .unwrap_or("no matching rule");
+                    let reason = decision
+                        .get("reason")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default();
+                    format!("{output}: {rule} ({reason})")
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let plan = data
+        .get("plan")
+        .ok_or_else(|| IntegrationError::new(Tool::Monitor, "rules explain JSON has no `plan`"))?;
+    Ok(RulesExplanation {
+        decisions,
+        warnings: compact_list(data.get("warnings")),
+        plan: display_plan_summary(plan, "rules explain")?,
+    })
+}
+
+/// Applies the winning rule for every output (`loom-monitor rules apply`).
+pub fn monitor_rules_apply(
+    runner: &dyn CommandRunner,
+    dry_run: bool,
+) -> Result<DisplayPlan, IntegrationError> {
+    let mut args = vec!["--json", "rules", "apply"];
+    if dry_run {
+        args.push("--dry-run");
+    }
+    let value = tool_json(runner, Tool::Monitor, &args)?;
+    let data = monitor_data(&value, Tool::Monitor, "rules apply")?;
+    match data.get("report").filter(|report| report.is_object()) {
+        Some(report) => Ok(display_plan_fields(
+            report,
+            "rules apply",
+            value.get("ok").and_then(Value::as_bool).unwrap_or(true),
+            report
+                .get("status")
+                .and_then(Value::as_str)
+                .unwrap_or("applied")
+                .to_owned(),
+        )),
+        None => Ok(DisplayPlan {
+            command: "rules apply".to_owned(),
+            ok: value.get("ok").and_then(Value::as_bool).unwrap_or(true),
+            dry_run,
+            status: "no matching rules".to_owned(),
+            actions: Vec::new(),
+            warnings: compact_list(data.get("warnings")),
+            errors: Vec::new(),
+            resolved: Vec::new(),
+        }),
+    }
 }
 
 /// Reads the current logical output geometry for the arrangement editor.
@@ -903,6 +1052,8 @@ pub struct SessionContext {
     pub windows: usize,
     pub outputs: Vec<String>,
     pub commands: usize,
+    pub profiles: usize,
+    pub hooks: usize,
     pub template: Option<String>,
 }
 
@@ -953,6 +1104,22 @@ fn session_context_value(name: &str, value: &Value) -> SessionContext {
             .get("command_map")
             .and_then(Value::as_object)
             .map(|commands| commands.len())
+            .unwrap_or(0),
+        profiles: value
+            .get("profiles")
+            .and_then(Value::as_object)
+            .map(|profiles| profiles.len())
+            .unwrap_or(0),
+        hooks: value
+            .get("hooks")
+            .and_then(Value::as_object)
+            .map(|hooks| {
+                hooks
+                    .values()
+                    .filter_map(Value::as_array)
+                    .map(Vec::len)
+                    .sum()
+            })
             .unwrap_or(0),
         template: option_string(value.get("template")),
     }
@@ -1051,6 +1218,197 @@ pub fn session_activate(
 ) -> Result<SessionOutcome, IntegrationError> {
     let value = tool_json(runner, Tool::Session, &["restore", name])?;
     session_outcome(&value)
+}
+
+/// Deletes a saved context (`loom-session delete NAME`).
+pub fn session_delete(runner: &dyn CommandRunner, name: &str) -> Result<Value, IntegrationError> {
+    tool_json(runner, Tool::Session, &["delete", name])
+}
+
+/// Renames a context in place (`loom-session rename OLD NEW`).
+pub fn session_rename(
+    runner: &dyn CommandRunner,
+    from: &str,
+    to: &str,
+) -> Result<Value, IntegrationError> {
+    tool_json(runner, Tool::Session, &["rename", from, to])
+}
+
+/// One built-in context template.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SessionTemplate {
+    pub name: String,
+    pub description: String,
+    pub placeholders: Vec<String>,
+}
+
+pub fn session_templates(
+    runner: &dyn CommandRunner,
+) -> Result<Vec<SessionTemplate>, IntegrationError> {
+    let value = tool_json(runner, Tool::Session, &["template", "list"])?;
+    as_array(&value, Tool::Session, "templates")?
+        .iter()
+        .map(|template| {
+            Ok(SessionTemplate {
+                name: required_string(template, "name", Tool::Session)?,
+                description: template
+                    .get("description")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned(),
+                placeholders: template
+                    .get("placeholders")
+                    .map(|placeholders| string_list(placeholders, Tool::Session, "placeholders"))
+                    .transpose()?
+                    .unwrap_or_default(),
+            })
+        })
+        .collect()
+}
+
+/// Raw blueprint for one template (`loom-session template show NAME`).
+pub fn session_template_show(
+    runner: &dyn CommandRunner,
+    name: &str,
+) -> Result<Value, IntegrationError> {
+    tool_json(runner, Tool::Session, &["template", "show", name])
+}
+
+/// Renders a template into a context. `force` replaces an existing context.
+pub fn session_template_apply(
+    runner: &dyn CommandRunner,
+    template: &str,
+    context: &str,
+    values: &[(String, String)],
+    force: bool,
+) -> Result<SessionContext, IntegrationError> {
+    let mut args = vec![
+        "template".to_owned(),
+        "apply".to_owned(),
+        template.to_owned(),
+        context.to_owned(),
+    ];
+    for (key, value) in values {
+        args.push("--set".to_owned());
+        args.push(format!("{key}={value}"));
+    }
+    if force {
+        args.push("--force".to_owned());
+    }
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    let value = tool_json(runner, Tool::Session, &refs)?;
+    Ok(session_context_value(context, &value))
+}
+
+/// Outcome of `loom-session deactivate`: hooks only, no compositor changes.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SessionDeactivate {
+    pub context: String,
+    pub dry_run: bool,
+    pub ok: bool,
+    pub profiles: usize,
+    pub error: Option<String>,
+}
+
+pub fn session_deactivate(
+    runner: &dyn CommandRunner,
+    name: &str,
+    dry_run: bool,
+) -> Result<SessionDeactivate, IntegrationError> {
+    let mut args = vec!["deactivate", name];
+    if dry_run {
+        args.push("--dry-run");
+    }
+    let value = tool_json(runner, Tool::Session, &args)?;
+    Ok(SessionDeactivate {
+        context: value
+            .get("context")
+            .and_then(Value::as_str)
+            .unwrap_or(name)
+            .to_owned(),
+        dry_run: value
+            .get("dry_run")
+            .and_then(Value::as_bool)
+            .unwrap_or(dry_run),
+        ok: value.get("ok").and_then(Value::as_bool).unwrap_or(false),
+        profiles: value
+            .get("profiles")
+            .and_then(Value::as_array)
+            .map(Vec::len)
+            .unwrap_or(0),
+        error: option_string(value.get("error")),
+    })
+}
+
+/// Writes one context (or the whole store when `name` is `None`) to `path`.
+pub fn session_export(
+    runner: &dyn CommandRunner,
+    name: Option<&str>,
+    path: &std::path::Path,
+) -> Result<Value, IntegrationError> {
+    let path = path.display().to_string();
+    let mut args = vec!["export"];
+    if let Some(name) = name {
+        args.push(name);
+    }
+    args.push("--file");
+    args.push(&path);
+    tool_json(runner, Tool::Session, &args)
+}
+
+/// Imports a store or one context from `path` (merge unless `replace`).
+pub fn session_import(
+    runner: &dyn CommandRunner,
+    path: &std::path::Path,
+    replace: bool,
+    name: Option<&str>,
+) -> Result<Value, IntegrationError> {
+    let path = path.display().to_string();
+    let mut args = vec!["import", "--file", &path];
+    if replace {
+        args.push("--replace");
+    }
+    if let Some(name) = name {
+        args.push("--name");
+        args.push(name);
+    }
+    tool_json(runner, Tool::Session, &args)
+}
+
+// --- History -------------------------------------------------------------
+
+pub fn session_history_show(
+    runner: &dyn CommandRunner,
+    key: &str,
+) -> Result<Value, IntegrationError> {
+    tool_json(runner, Tool::Session, &["history", "show", key])
+}
+
+pub fn session_history_restore(
+    runner: &dyn CommandRunner,
+    key: &str,
+) -> Result<SessionOutcome, IntegrationError> {
+    let value = tool_json(runner, Tool::Session, &["history", "restore", key])?;
+    session_outcome(&value)
+}
+
+/// Prunes history to the newest `keep` entries (`None` keeps the CLI default).
+pub fn session_history_prune(
+    runner: &dyn CommandRunner,
+    keep: Option<usize>,
+) -> Result<Value, IntegrationError> {
+    let keep = keep.map(|keep| keep.to_string());
+    let mut args = vec!["history", "prune"];
+    if let Some(keep) = &keep {
+        args.push("--keep");
+        args.push(keep);
+    }
+    tool_json(runner, Tool::Session, &args)
+}
+
+/// Records one manual history snapshot without changing any context.
+pub fn session_snapshot(runner: &dyn CommandRunner, name: &str) -> Result<Value, IntegrationError> {
+    tool_json(runner, Tool::Session, &["snapshot", "--name", name])
 }
 
 // ---------------------------------------------------------------------------
@@ -4016,6 +4374,8 @@ mod tests {
         assert_eq!((context.workspaces, context.windows), (2, 1));
         assert_eq!(context.outputs, vec!["DP-1"]);
         assert_eq!(context.commands, 1);
+        assert_eq!(context.profiles, 1);
+        assert_eq!(context.hooks, 1);
         assert_eq!(context.template.as_deref(), Some("Development"));
         let outcome = session_explain(&runner, "work").unwrap();
         assert!(outcome.dry_run);
@@ -4622,6 +4982,413 @@ mod tests {
                 .calls()
                 .contains(&"loom-session capture work".to_owned())
         );
+    }
+
+    #[test]
+    fn session_management_commands_reach_the_cli() {
+        let runner = ScriptedRunner::new()
+            .on(
+                "loom-session",
+                &["delete", "work"],
+                result(
+                    "loom-session",
+                    &["delete", "work"],
+                    &serde_json::json!({ "deleted": "work" }),
+                ),
+            )
+            .on(
+                "loom-session",
+                &["rename", "work", "day"],
+                result(
+                    "loom-session",
+                    &["rename", "work", "day"],
+                    &serde_json::json!({ "renamed": "work", "to": "day" }),
+                ),
+            )
+            .on(
+                "loom-session",
+                &["deactivate", "work"],
+                result(
+                    "loom-session",
+                    &["deactivate", "work"],
+                    &serde_json::json!({
+                        "context": "work",
+                        "dry_run": false,
+                        "ok": true,
+                        "profiles": [{ "kind": "monitor" }],
+                        "error": null,
+                    }),
+                ),
+            )
+            .on(
+                "loom-session",
+                &["export", "work", "--file", "/tmp/work.json"],
+                result(
+                    "loom-session",
+                    &["export", "work", "--file", "/tmp/work.json"],
+                    &serde_json::json!({ "exported": "/tmp/work.json" }),
+                ),
+            )
+            .on(
+                "loom-session",
+                &["import", "--file", "/tmp/work.json"],
+                result(
+                    "loom-session",
+                    &["import", "--file", "/tmp/work.json"],
+                    &serde_json::json!({
+                        "added": ["work"],
+                        "updated": [],
+                        "removed": [],
+                        "replaced": false,
+                    }),
+                ),
+            )
+            .on(
+                "loom-session",
+                &["history", "show", "id1"],
+                result(
+                    "loom-session",
+                    &["history", "show", "id1"],
+                    &serde_json::json!({ "id": "id1", "name": "work" }),
+                ),
+            )
+            .on(
+                "loom-session",
+                &["history", "restore", "id1"],
+                result(
+                    "loom-session",
+                    &["history", "restore", "id1"],
+                    &fixture("session-restore.json"),
+                ),
+            )
+            .on(
+                "loom-session",
+                &["history", "prune", "--keep", "20"],
+                result(
+                    "loom-session",
+                    &["history", "prune", "--keep", "20"],
+                    &serde_json::json!({ "removed": 2, "keep": 20 }),
+                ),
+            )
+            .on(
+                "loom-session",
+                &["snapshot", "--name", "manual"],
+                result(
+                    "loom-session",
+                    &["snapshot", "--name", "manual"],
+                    &serde_json::json!({ "id": "id2", "name": "manual" }),
+                ),
+            );
+
+        assert_eq!(session_delete(&runner, "work").unwrap()["deleted"], "work");
+        assert_eq!(session_rename(&runner, "work", "day").unwrap()["to"], "day");
+        let deactivated = session_deactivate(&runner, "work", false).unwrap();
+        assert!(deactivated.ok);
+        assert_eq!(deactivated.profiles, 1);
+        assert_eq!(
+            session_export(
+                &runner,
+                Some("work"),
+                std::path::Path::new("/tmp/work.json")
+            )
+            .unwrap()["exported"],
+            "/tmp/work.json"
+        );
+        assert_eq!(
+            session_import(&runner, std::path::Path::new("/tmp/work.json"), false, None).unwrap()["added"]
+                [0],
+            "work"
+        );
+        assert_eq!(session_history_show(&runner, "id1").unwrap()["id"], "id1");
+        let restored = session_history_restore(&runner, "id1").unwrap();
+        assert!(restored.ok);
+        assert_eq!(restored.context, "work");
+        assert_eq!(
+            session_history_prune(&runner, Some(20)).unwrap()["removed"],
+            2
+        );
+        assert_eq!(
+            session_snapshot(&runner, "manual").unwrap()["name"],
+            "manual"
+        );
+        assert_eq!(
+            runner.calls(),
+            vec![
+                "loom-session delete work",
+                "loom-session rename work day",
+                "loom-session deactivate work",
+                "loom-session export work --file /tmp/work.json",
+                "loom-session import --file /tmp/work.json",
+                "loom-session history show id1",
+                "loom-session history restore id1",
+                "loom-session history prune --keep 20",
+                "loom-session snapshot --name manual",
+            ]
+        );
+    }
+
+    #[test]
+    fn session_templates_parse_and_apply() {
+        let runner = ScriptedRunner::new()
+            .on(
+                "loom-session",
+                &["template", "list"],
+                result(
+                    "loom-session",
+                    &["template", "list"],
+                    &serde_json::json!([{
+                        "name": "development",
+                        "description": "Code, web and terminal.",
+                        "placeholders": ["code_app"],
+                    }]),
+                ),
+            )
+            .on(
+                "loom-session",
+                &["template", "show", "development"],
+                result(
+                    "loom-session",
+                    &["template", "show", "development"],
+                    &serde_json::json!({ "workspaces": [] }),
+                ),
+            )
+            .on(
+                "loom-session",
+                &[
+                    "template",
+                    "apply",
+                    "development",
+                    "dev",
+                    "--set",
+                    "code_app=Code",
+                    "--force",
+                ],
+                result(
+                    "loom-session",
+                    &[
+                        "template",
+                        "apply",
+                        "development",
+                        "dev",
+                        "--set",
+                        "code_app=Code",
+                        "--force",
+                    ],
+                    &fixture("session-show.json"),
+                ),
+            );
+
+        let templates = session_templates(&runner).unwrap();
+        assert_eq!(templates.len(), 1);
+        assert_eq!(templates[0].name, "development");
+        assert_eq!(templates[0].placeholders, vec!["code_app"]);
+        assert!(session_template_show(&runner, "development").is_ok());
+        let context = session_template_apply(
+            &runner,
+            "development",
+            "dev",
+            &[("code_app".to_owned(), "Code".to_owned())],
+            true,
+        )
+        .unwrap();
+        assert_eq!(context.name, "dev");
+        assert_eq!(
+            runner.calls(),
+            vec![
+                "loom-session template list",
+                "loom-session template show development",
+                "loom-session template apply development dev --set code_app=Code --force",
+            ]
+        );
+    }
+
+    #[test]
+    fn monitor_profile_and_rules_commands_reach_the_cli() {
+        let runner = ScriptedRunner::new()
+            .on(
+                "loom-monitor",
+                &["--json", "save", "desk"],
+                result(
+                    "loom-monitor",
+                    &["--json", "save", "desk"],
+                    &serde_json::json!({ "command": "save", "ok": true, "data": { "name": "desk" } }),
+                ),
+            )
+            .on(
+                "loom-monitor",
+                &["--json", "delete", "desk"],
+                result(
+                    "loom-monitor",
+                    &["--json", "delete", "desk"],
+                    &serde_json::json!({
+                        "command": "delete",
+                        "ok": true,
+                        "data": { "deleted": "desk" },
+                    }),
+                ),
+            )
+            .on(
+                "loom-monitor",
+                &["--json", "migrate"],
+                result(
+                    "loom-monitor",
+                    &["--json", "migrate"],
+                    &serde_json::json!({
+                        "command": "migrate",
+                        "ok": true,
+                        "data": { "version": 2 },
+                    }),
+                ),
+            )
+            .on(
+                "loom-monitor",
+                &["--json", "rules", "list"],
+                result(
+                    "loom-monitor",
+                    &["--json", "rules", "list"],
+                    &serde_json::json!({
+                        "command": "rules list",
+                        "ok": true,
+                        "data": { "version": 2, "rules": [{ "name": "docked", "profile": "desk" }] },
+                    }),
+                ),
+            )
+            .on(
+                "loom-monitor",
+                &["--json", "rules", "explain"],
+                result(
+                    "loom-monitor",
+                    &["--json", "rules", "explain"],
+                    &serde_json::json!({
+                        "command": "rules explain",
+                        "ok": true,
+                        "data": {
+                            "decisions": [{
+                                "output": "DP-1",
+                                "rule": "docked",
+                                "profile": "desk",
+                                "reason": "matched",
+                            }],
+                            "warnings": ["one"],
+                            "profile": { "outputs": {} },
+                            "plan": { "actions": [], "errors": [], "warnings": [], "resolved": {} },
+                        },
+                    }),
+                ),
+            )
+            .on(
+                "loom-monitor",
+                &["--json", "rules", "apply", "--dry-run"],
+                result(
+                    "loom-monitor",
+                    &["--json", "rules", "apply", "--dry-run"],
+                    &serde_json::json!({
+                        "command": "rules apply",
+                        "ok": true,
+                        "data": { "report": {
+                            "status": "planned",
+                            "dry_run": true,
+                            "resolved": {},
+                            "actions": [],
+                            "warnings": [],
+                            "errors": [],
+                        } },
+                    }),
+                ),
+            )
+            .on(
+                "loom-monitor",
+                &["--json", "rules", "apply"],
+                result(
+                    "loom-monitor",
+                    &["--json", "rules", "apply"],
+                    &serde_json::json!({
+                        "command": "rules apply",
+                        "ok": true,
+                        "data": { "report": {
+                            "status": "applied",
+                            "dry_run": false,
+                            "resolved": { "DP-1": "DP-1" },
+                            "actions": [{ "output": "DP-1", "action": "On" }],
+                            "warnings": [],
+                            "errors": [],
+                        } },
+                    }),
+                ),
+            );
+
+        assert_eq!(
+            display_save(&runner, "desk").unwrap()["data"]["name"],
+            "desk"
+        );
+        assert_eq!(
+            display_delete(&runner, "desk").unwrap()["data"]["deleted"],
+            "desk"
+        );
+        assert_eq!(display_migrate(&runner).unwrap()["data"]["version"], 2);
+        assert_eq!(monitor_rules(&runner).unwrap(), vec!["docked"]);
+        let explanation = monitor_rules_explain(&runner).unwrap();
+        assert_eq!(explanation.decisions, vec!["DP-1: docked (matched)"]);
+        assert_eq!(explanation.warnings, vec!["one"]);
+        assert!(explanation.plan.errors.is_empty());
+        let preview = monitor_rules_apply(&runner, true).unwrap();
+        assert!(preview.dry_run);
+        assert_eq!(preview.status, "planned");
+        let applied = monitor_rules_apply(&runner, false).unwrap();
+        assert_eq!(applied.status, "applied");
+        assert_eq!(applied.actions, vec!["DP-1: On"]);
+        assert_eq!(
+            runner.calls(),
+            vec![
+                "loom-monitor --json save desk",
+                "loom-monitor --json delete desk",
+                "loom-monitor --json migrate",
+                "loom-monitor --json rules list",
+                "loom-monitor --json rules explain",
+                "loom-monitor --json rules apply --dry-run",
+                "loom-monitor --json rules apply",
+            ]
+        );
+    }
+
+    #[test]
+    fn monitor_rules_explain_parses_invalid_plan_exit_1() {
+        let runner = ScriptedRunner::new().on(
+            "loom-monitor",
+            &["--json", "rules", "explain"],
+            CommandResult::output(
+                "loom-monitor",
+                ["--json", "rules", "explain"],
+                1,
+                serde_json::json!({
+                    "command": "rules explain",
+                    "ok": false,
+                    "data": {
+                        "decisions": [{
+                            "output": "DP-1",
+                            "rule": "docked",
+                            "profile": "desk",
+                            "reason": "matched",
+                        }],
+                        "warnings": [],
+                        "profile": { "outputs": {} },
+                        "plan": {
+                            "actions": [],
+                            "errors": ["unknown output `DP-9`"],
+                            "warnings": [],
+                            "resolved": {},
+                        },
+                    },
+                })
+                .to_string(),
+                "",
+            ),
+        );
+        let explanation = monitor_rules_explain(&runner).unwrap();
+        assert_eq!(explanation.decisions, vec!["DP-1: docked (matched)"]);
+        assert_eq!(explanation.plan.status, "invalid");
+        assert!(!explanation.plan.ok);
+        assert_eq!(explanation.plan.errors, vec!["unknown output `DP-9`"]);
     }
 
     fn companion_automation_runner() -> ScriptedRunner {

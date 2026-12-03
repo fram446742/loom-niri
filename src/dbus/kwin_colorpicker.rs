@@ -1,8 +1,7 @@
 use zbus::blocking::Connection;
-use zbus::fdo::RequestNameFlags;
 use zbus::{fdo, interface};
 
-use crate::dbus::Start;
+use crate::dbus::{Start, request_name};
 
 pub enum KwinColorpickerToNiri {
     PickColor(async_channel::Sender<Option<niri_ipc::PickedColor>>),
@@ -47,16 +46,10 @@ impl KwinColorpicker {
 }
 
 impl Start for KwinColorpicker {
-    fn start(self, _monitor: bool) -> anyhow::Result<Connection> {
+    fn start(self, monitor: bool) -> anyhow::Result<Connection> {
         let conn = zbus::blocking::Connection::session()?;
-
-        let flags = RequestNameFlags::AllowReplacement
-            | RequestNameFlags::ReplaceExisting
-            | RequestNameFlags::DoNotQueue;
-
         conn.object_server().at("/ColorPicker", self)?;
-        conn.request_name_with_flags("org.kde.kwin.ColorPicker", flags)?;
-
+        request_name(&conn, "org.kde.kwin.ColorPicker", monitor)?;
         Ok(conn)
     }
 }

@@ -37,7 +37,7 @@ pub enum ScreenshotToNiri {
     PickColor(async_channel::Sender<Option<PickedColor>>),
 }
 
-fn portal_error(error: ScreenshotPortalError) -> fdo::Error {
+pub(super) fn portal_error(error: ScreenshotPortalError) -> fdo::Error {
     match error {
         ScreenshotPortalError::Cancelled => {
             fdo::Error::Failed("screenshot was canceled".to_owned())
@@ -46,7 +46,7 @@ fn portal_error(error: ScreenshotPortalError) -> fdo::Error {
     }
 }
 
-async fn receive_path(
+pub(super) async fn receive_path(
     receiver: async_channel::Receiver<Result<PathBuf, ScreenshotPortalError>>,
 ) -> fdo::Result<PathBuf> {
     receiver

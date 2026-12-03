@@ -27,7 +27,7 @@ use super::niri_portal_screen_cast::{
     PickSourcesReply, PickSourcesRequest, PickerCursorMode, PickerOptions, PickerPersistMode,
     PickerRequestId, PickerSelection, PickerSourceTypes, validate_selection,
 };
-use super::request_name;
+use super::{request_name, sender_from_header};
 use crate::backend::IpcOutputMap;
 use crate::ui::screenshot_ui::ScreenshotPortalError;
 use crate::utils::{CastSessionId, CastStreamId};
@@ -125,6 +125,7 @@ pub struct Session {
 
 pub struct Request {
     on_close: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    owner: OwnedUniqueName,
 }
 
 /// Restore data as transported on the wire: (vendor, version, payload).
@@ -222,7 +223,7 @@ impl ScreenCastBackend {
         self.0
             .sessions
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(session_handle, state);
 
         let n = self.0.session_counter.fetch_add(1, Ordering::Relaxed);
@@ -372,7 +373,8 @@ impl ScreenCastBackend {
                     }
                 }
             };
-            let request_exported = export_request(server, &handle, Box::new(on_close)).await;
+            let request_exported =
+                export_request(server, &handle, owner.clone(), Box::new(on_close)).await;
 
             let send_res = self
                 .0
@@ -427,7 +429,7 @@ impl ScreenCastBackend {
         self.0
             .cast_paths
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(cast_session, session_handle.clone());
         {
             let mut sessions = self
@@ -477,10 +479,15 @@ impl ScreenCastBackend {
             streams.push((node_id, self.stream_properties(target)));
         }
 
-        let restore_data = if persist_mode > PickerPersistMode::None {
-            self.serialize_restore_data(&sources, creation_time)
+        // Only claim persistence when a restore token is actually produced, otherwise the
+        // frontend would think persistence was granted and silently drop it.
+        let (persist_mode, restore_data) = if persist_mode > PickerPersistMode::None {
+            match self.serialize_restore_data(&sources, creation_time) {
+                Some(restore_data) => (persist_mode, Some(restore_data)),
+                None => (PickerPersistMode::None, None),
+            }
         } else {
-            None
+            (PickerPersistMode::None, None)
         };
 
         let results = StartResults {
@@ -515,6 +522,7 @@ impl ScreenshotBackend {
     async fn screenshot(
         &self,
         #[zbus(object_server)] server: &ObjectServer,
+        #[zbus(header)] header: Header<'_>,
         handle: OwnedObjectPath,
         app_id: String,
         _parent_window: String,
@@ -529,13 +537,14 @@ impl ScreenshotBackend {
             .and_then(|value| bool::try_from(value).ok())
             .unwrap_or_default();
 
+        let owner = sender_from_header(&header)?;
         let on_close = {
             let to_niri = self.0.to_niri_screenshot.clone();
             move || {
                 let _ = to_niri.send(ScreenshotToNiri::CancelScreenshot);
             }
         };
-        let request_exported = export_request(server, &handle, Box::new(on_close)).await;
+        let request_exported = export_request(server, &handle, owner, Box::new(on_close)).await;
 
         let (reply_tx, reply_rx) = async_channel::bounded(1);
         let request = if interactive {
@@ -585,6 +594,7 @@ impl ScreenshotBackend {
     async fn pick_color(
         &self,
         #[zbus(object_server)] server: &ObjectServer,
+        #[zbus(header)] header: Header<'_>,
         handle: OwnedObjectPath,
         app_id: String,
         _parent_window: String,
@@ -592,13 +602,14 @@ impl ScreenshotBackend {
     ) -> fdo::Result<(u32, PickColorResults)> {
         debug!(app_id, "portal PickColor");
 
+        let owner = sender_from_header(&header)?;
         let on_close = {
             let to_niri = self.0.to_niri_screenshot.clone();
             move || {
                 let _ = to_niri.send(ScreenshotToNiri::CancelScreenshot);
             }
         };
-        let request_exported = export_request(server, &handle, Box::new(on_close)).await;
+        let request_exported = export_request(server, &handle, owner, Box::new(on_close)).await;
 
         let (reply_tx, reply_rx) = async_channel::bounded(1);
         let send_res = self
@@ -647,7 +658,23 @@ impl Session {
         &self,
         #[zbus(object_server)] server: &ObjectServer,
         #[zbus(signal_context)] ctxt: SignalEmitter<'_>,
+        #[zbus(header)] header: Header<'_>,
     ) -> fdo::Result<()> {
+        let caller = sender_from_header(&header)?;
+        let owned_by_caller = self
+            .shared
+            .sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&self.path)
+            .map(|state| owner_matches(&state.owner, &caller));
+        // A session that is already closed needs no owner check.
+        if owned_by_caller == Some(false) {
+            return Err(fdo::Error::AccessDenied(
+                "portal session belongs to another D-Bus client".to_owned(),
+            ));
+        }
+
         debug!(path = %self.path, "portal Session Close");
         self.do_close(server, &ctxt, true).await;
         Ok(())
@@ -664,7 +691,13 @@ impl Session {
 
 #[interface(name = "org.freedesktop.impl.portal.Request")]
 impl Request {
-    async fn close(&self) -> fdo::Result<()> {
+    async fn close(&self, #[zbus(header)] header: Header<'_>) -> fdo::Result<()> {
+        let caller = sender_from_header(&header)?;
+        if !owner_matches(&self.owner, &caller) {
+            return Err(fdo::Error::AccessDenied(
+                "portal request belongs to another D-Bus client".to_owned(),
+            ));
+        }
         if let Some(on_close) = self
             .on_close
             .lock()
@@ -992,13 +1025,20 @@ async fn select_or_closed<T>(
     }
 }
 
+/// Whether `caller` is the client recorded as the owner of a portal object.
+fn owner_matches(owner: &OwnedUniqueName, caller: &OwnedUniqueName) -> bool {
+    owner == caller
+}
+
 async fn export_request(
     server: &ObjectServer,
     path: &OwnedObjectPath,
+    owner: OwnedUniqueName,
     on_close: Box<dyn FnOnce() + Send>,
 ) -> bool {
     let request = Request {
         on_close: Mutex::new(Some(on_close)),
+        owner,
     };
     match server.at(path, request).await {
         Ok(true) => true,
@@ -1144,13 +1184,6 @@ impl ScreenCastSelectionBackend {
     }
 }
 
-fn sender_from_header(header: &Header<'_>) -> fdo::Result<OwnedUniqueName> {
-    header
-        .sender()
-        .map(|sender| OwnedUniqueName::from(sender.to_owned()))
-        .ok_or_else(|| fdo::Error::Failed("D-Bus call has no sender".to_owned()))
-}
-
 /// Starts the portal backend and returns its connection along with the cast
 /// session registry used by [`crate::niri::Niri::stop_cast`].
 pub fn start(
@@ -1223,7 +1256,7 @@ async fn monitor_disappeared_clients(
         let paths: Vec<OwnedObjectPath> = shared
             .sessions
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .iter()
             .filter(|(_, state)| state.owner == owner)
             .map(|(path, _)| path.clone())
@@ -1251,6 +1284,15 @@ mod tests {
         assert!(!selection_sender_authorized(Some(":1.43"), Some(":1.42")));
         assert!(!selection_sender_authorized(None, Some(":1.42")));
         assert!(!selection_sender_authorized(Some(":1.42"), None));
+    }
+
+    #[test]
+    fn portal_objects_only_close_for_their_owner() {
+        let owner = OwnedUniqueName::try_from(":1.42".to_owned()).unwrap();
+        let owner_again = OwnedUniqueName::try_from(":1.42".to_owned()).unwrap();
+        let other = OwnedUniqueName::try_from(":1.43".to_owned()).unwrap();
+        assert!(owner_matches(&owner, &owner_again));
+        assert!(!owner_matches(&owner, &other));
     }
 
     fn output(name: &str, make: &str, model: &str, serial: Option<&str>) -> niri_ipc::Output {

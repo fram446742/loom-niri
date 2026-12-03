@@ -15,7 +15,6 @@ use super::{Start, request_name};
 #[derive(Clone)]
 pub struct ScreenSaver {
     is_inhibited: Arc<AtomicBool>,
-    is_broken: Arc<AtomicBool>,
     inhibitors: Arc<Mutex<HashMap<u32, OwnedUniqueName>>>,
     counter: Arc<AtomicU32>,
     monitor_task: Arc<OnceLock<Task<()>>>,
@@ -60,20 +59,30 @@ impl ScreenSaver {
         cookie.ok_or_else(|| fdo::Error::Failed(String::from("no available cookie")))
     }
 
-    async fn un_inhibit(&mut self, cookie: u32) -> fdo::Result<()> {
+    async fn un_inhibit(
+        &mut self,
+        #[zbus(header)] hdr: Header<'_>,
+        cookie: u32,
+    ) -> fdo::Result<()> {
         trace!("fdo uninhibit, cookie: {cookie}");
 
-        let mut inhibitors = self.inhibitors.lock().unwrap();
-
-        if inhibitors.remove(&cookie).is_some() {
-            if inhibitors.is_empty() {
-                self.is_inhibited.store(false, Ordering::SeqCst);
-            }
-
-            Ok(())
-        } else {
-            Err(fdo::Error::Failed(String::from("invalid cookie")))
+        let owner_matches = hdr.sender().is_some_and(|sender| {
+            self.inhibitors
+                .lock()
+                .unwrap()
+                .get(&cookie)
+                .is_some_and(|owner| owner.as_str() == sender.as_str())
+        });
+        if !owner_matches {
+            return Err(fdo::Error::Failed(String::from("invalid cookie")));
         }
+
+        let mut inhibitors = self.inhibitors.lock().unwrap();
+        inhibitors.remove(&cookie);
+        if inhibitors.is_empty() {
+            self.is_inhibited.store(false, Ordering::SeqCst);
+        }
+        Ok(())
     }
 }
 
@@ -81,7 +90,6 @@ impl ScreenSaver {
     pub fn new(is_inhibited: Arc<AtomicBool>) -> Self {
         Self {
             is_inhibited,
-            is_broken: Arc::new(AtomicBool::new(false)),
             inhibitors: Arc::new(Mutex::new(HashMap::new())),
             // Start from 1 because some clients don't like 0.
             counter: Arc::new(AtomicU32::new(1)),
@@ -130,7 +138,6 @@ async fn monitor_disappeared_clients(
 impl Start for ScreenSaver {
     fn start(self, monitor: bool) -> anyhow::Result<zbus::blocking::Connection> {
         let is_inhibited = self.is_inhibited.clone();
-        let is_broken = self.is_broken.clone();
         let inhibitors = self.inhibitors.clone();
         let monitor_task = self.monitor_task.clone();
 
@@ -155,7 +162,6 @@ impl Start for ScreenSaver {
                         .await
                 {
                     warn!("error monitoring org.freedesktop.ScreenSaver clients: {err:?}");
-                    is_broken.store(true, Ordering::SeqCst);
                     is_inhibited.store(false, Ordering::SeqCst);
                     inhibitors.lock().unwrap().clear();
                 }

@@ -15,7 +15,7 @@ use zbus::{ObjectServer, fdo, interface};
 use super::niri_portal_screen_cast::{
     ConsumeTokenError, PickSourcesRequest, PickerRequestId, PortalScreenCast, SelectionTokens,
 };
-use super::{Start, request_name};
+use super::{Start, request_name, sender_from_header};
 use crate::backend::IpcOutputMap;
 use crate::utils::{CastSessionId, CastStreamId};
 
@@ -573,13 +573,6 @@ impl StreamTarget {
             StreamTarget::Window { id } => StreamTargetId::Window { id: *id },
         }
     }
-}
-
-fn sender_from_header(header: &Header<'_>) -> fdo::Result<OwnedUniqueName> {
-    header
-        .sender()
-        .map(|sender| OwnedUniqueName::from(sender.to_owned()))
-        .ok_or_else(|| fdo::Error::Failed("D-Bus call has no sender".to_owned()))
 }
 
 fn target_is_authorized(

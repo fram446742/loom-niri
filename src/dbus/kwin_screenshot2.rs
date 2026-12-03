@@ -7,7 +7,7 @@ use zbus::zvariant::{OwnedValue, Value};
 use zbus::{fdo, interface};
 
 use super::Start;
-use super::kwin_screenshot::portal_error;
+use super::gnome_shell_screenshot::portal_error;
 use crate::ui::screenshot_ui::ScreenshotPortalError;
 use crate::window::mapped::MappedId;
 

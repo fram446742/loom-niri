@@ -452,10 +452,6 @@ impl<W: LayoutElement> FloatingSpace<W> {
         self.tiles.iter().position(|tile| tile.has_window(id))
     }
 
-    fn contains(&self, id: &W::Id) -> bool {
-        self.idx_of(id).is_some()
-    }
-
     pub fn active_window(&self) -> Option<&W> {
         let id = self.active_window_id.as_ref()?;
         self.tiles
@@ -1670,7 +1666,10 @@ impl<W: LayoutElement> FloatingSpace<W> {
 
         if let Some(id) = &self.active_window_id {
             assert!(!self.tiles.is_empty());
-            assert!(self.contains(id), "active window must be present in tiles");
+            assert!(
+                self.has_window(id),
+                "active window must be present in tiles"
+            );
             let active = self.tiles.iter().find(|t| t.window().id() == id).unwrap();
             assert!(
                 !active.window().is_minimized(),
@@ -1685,7 +1684,7 @@ impl<W: LayoutElement> FloatingSpace<W> {
 
         if let Some(resize) = &self.interactive_resize {
             assert!(
-                self.contains(&resize.window),
+                self.has_window(&resize.window),
                 "interactive resize window must be present in tiles"
             );
         }

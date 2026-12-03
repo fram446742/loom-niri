@@ -1332,7 +1332,7 @@ impl<W: LayoutElement> Layout<W> {
                                     None
                                 }
                             })
-                            .filter(|move_| next_to == move_.tile.window().id())
+                            .filter(|move_| move_.tile.has_window(next_to))
                             .map(|move_| move_.output.clone())
                         {
                             // The next_to window is being interactively moved.
@@ -1426,7 +1426,7 @@ impl<W: LayoutElement> Layout<W> {
                                     None
                                 }
                             })
-                            .filter(|move_| next_to == move_.tile.window().id())
+                            .filter(|move_| move_.tile.has_window(next_to))
                             .is_some()
                         {
                             // The next_to window is being interactively moved. If there are no
@@ -1813,9 +1813,12 @@ impl<W: LayoutElement> Layout<W> {
 
     pub fn find_window_and_output(&self, wl_surface: &WlSurface) -> Option<(&W, Option<&Output>)> {
         if let Some(InteractiveMoveState::Moving(move_)) = &self.interactive_move
-            && move_.tile.window().is_wl_surface(wl_surface)
+            && let Some(window) = move_
+                .tile
+                .windows()
+                .find(|window| window.is_wl_surface(wl_surface))
         {
-            return Some((move_.tile.window(), Some(&move_.output)));
+            return Some((window, Some(&move_.output)));
         }
 
         match &self.monitor_set {
@@ -1824,8 +1827,8 @@ impl<W: LayoutElement> Layout<W> {
                     if let Some(window) = mon
                         .sticky
                         .tiles()
-                        .find(|tile| tile.window().is_wl_surface(wl_surface))
-                        .map(Tile::window)
+                        .flat_map(Tile::windows)
+                        .find(|window| window.is_wl_surface(wl_surface))
                     {
                         return Some((window, Some(&mon.output)));
                     }
@@ -1854,9 +1857,12 @@ impl<W: LayoutElement> Layout<W> {
         wl_surface: &WlSurface,
     ) -> Option<(&mut W, Option<&Output>)> {
         if let Some(InteractiveMoveState::Moving(move_)) = &mut self.interactive_move
-            && move_.tile.window().is_wl_surface(wl_surface)
+            && let Some(window) = move_
+                .tile
+                .windows_mut()
+                .find(|window| window.is_wl_surface(wl_surface))
         {
-            return Some((move_.tile.window_mut(), Some(&move_.output)));
+            return Some((window, Some(&move_.output)));
         }
 
         match &mut self.monitor_set {
@@ -1865,8 +1871,8 @@ impl<W: LayoutElement> Layout<W> {
                     if let Some(window) = mon
                         .sticky
                         .tiles_mut()
-                        .find(|tile| tile.window().is_wl_surface(wl_surface))
-                        .map(Tile::window_mut)
+                        .flat_map(Tile::windows_mut)
+                        .find(|window| window.is_wl_surface(wl_surface))
                     {
                         return Some((window, Some(&mon.output)));
                     }
@@ -1899,7 +1905,7 @@ impl<W: LayoutElement> Layout<W> {
     /// IME popups where this is a more expected behavior.
     pub fn popup_target_rect(&self, window: &W::Id, overflow: bool) -> Rectangle<f64, Logical> {
         if let Some(InteractiveMoveState::Moving(move_)) = &self.interactive_move
-            && move_.tile.window().id() == window
+            && move_.tile.has_window(window)
         {
             // Follow the scrolling layout logic.
             let output_size = output_size(&move_.output);
@@ -1963,7 +1969,7 @@ impl<W: LayoutElement> Layout<W> {
 
     pub fn scroll_amount_to_activate(&self, window: &W::Id) -> f64 {
         if let Some(InteractiveMoveState::Moving(move_)) = &self.interactive_move
-            && move_.tile.window().id() == window
+            && move_.tile.has_window(window)
         {
             return 0.;
         }
@@ -1987,7 +1993,7 @@ impl<W: LayoutElement> Layout<W> {
         // This function allows focus-follows-mouse to trigger only on the animation target
         // workspace.
         if let Some(InteractiveMoveState::Moving(move_)) = &self.interactive_move
-            && move_.tile.window().id() == window
+            && move_.tile.has_window(window)
         {
             return true;
         }
@@ -2028,7 +2034,7 @@ impl<W: LayoutElement> Layout<W> {
 
     pub fn activate_window(&mut self, window: &W::Id) {
         if let Some(InteractiveMoveState::Moving(move_)) = &self.interactive_move
-            && move_.tile.window().id() == window
+            && move_.tile.has_window(window)
         {
             return;
         }
@@ -2121,7 +2127,7 @@ impl<W: LayoutElement> Layout<W> {
 
     pub fn activate_window_without_raising(&mut self, window: &W::Id) {
         if let Some(InteractiveMoveState::Moving(move_)) = &self.interactive_move
-            && move_.tile.window().id() == window
+            && move_.tile.has_window(window)
         {
             return;
         }
@@ -3073,7 +3079,7 @@ impl<W: LayoutElement> Layout<W> {
             return;
         }
         if let Some(InteractiveMoveState::Moving(move_)) = &mut self.interactive_move
-            && (window.is_none() || window == Some(move_.tile.window().id()))
+            && window.is_none_or(|window| move_.tile.has_window(window))
         {
             return;
         }
@@ -3123,7 +3129,7 @@ impl<W: LayoutElement> Layout<W> {
             return;
         }
         if let Some(InteractiveMoveState::Moving(move_)) = &mut self.interactive_move
-            && (window.is_none() || window == Some(move_.tile.window().id()))
+            && window.is_none_or(|window| move_.tile.has_window(window))
         {
             return;
         }
@@ -3580,7 +3586,7 @@ impl<W: LayoutElement> Layout<W> {
             return;
         }
         if let Some(InteractiveMoveState::Moving(move_)) = &mut self.interactive_move
-            && (window.is_none() || window == Some(move_.tile.window().id()))
+            && window.is_none_or(|window| move_.tile.has_window(window))
         {
             return;
         }
@@ -3884,6 +3890,14 @@ impl<W: LayoutElement> Layout<W> {
         if self.grid_move_guard() {
             return false;
         }
+        if window.is_some_and(|window| self.is_sticky_window(window))
+            || (window.is_none()
+                && self
+                    .active_monitor_ref()
+                    .is_some_and(|mon| mon.sticky_is_active()))
+        {
+            return false;
+        }
         let Some(workspace) = self.active_workspace_mut() else {
             return false;
         };
@@ -3899,6 +3913,14 @@ impl<W: LayoutElement> Layout<W> {
         if self.grid_move_guard() {
             return;
         }
+        if window.is_some_and(|window| self.is_sticky_window(window))
+            || (window.is_none()
+                && self
+                    .active_monitor_ref()
+                    .is_some_and(|mon| mon.sticky_is_active()))
+        {
+            return;
+        }
         let Some(workspace) = self.active_workspace_mut() else {
             return;
         };
@@ -3910,6 +3932,12 @@ impl<W: LayoutElement> Layout<W> {
         if self.grid_move_guard() {
             return false;
         }
+        if self
+            .active_monitor_ref()
+            .is_some_and(|mon| mon.sticky_is_active())
+        {
+            return false;
+        }
         let Some(workspace) = self.active_workspace_mut() else {
             return false;
         };
@@ -3919,6 +3947,12 @@ impl<W: LayoutElement> Layout<W> {
     /// Focuses the previous tab of the active grouped tile.
     pub fn focus_prev_tab(&mut self) -> bool {
         if self.grid_move_guard() {
+            return false;
+        }
+        if self
+            .active_monitor_ref()
+            .is_some_and(|mon| mon.sticky_is_active())
+        {
             return false;
         }
         let Some(workspace) = self.active_workspace_mut() else {
@@ -4002,7 +4036,7 @@ impl<W: LayoutElement> Layout<W> {
             return;
         }
         if let Some(InteractiveMoveState::Moving(move_)) = &mut self.interactive_move
-            && (id.is_none() || id == Some(move_.tile.window().id()))
+            && id.is_none_or(|id| move_.tile.has_window(id))
         {
             return;
         }
@@ -4065,9 +4099,9 @@ impl<W: LayoutElement> Layout<W> {
                 // While a cell is being dragged, the grid focus is the dragged window, which is
                 // held by the interactive move rather than by any workspace.
                 if let Some(InteractiveMoveState::Moving(move_)) = &self.interactive_move
-                    && move_.tile.window().id() == &id
+                    && let Some(window) = move_.tile.windows().find(|window| window.id() == &id)
                 {
-                    return Some(move_.tile.window());
+                    return Some(window);
                 }
 
                 if let Some(win) = self
@@ -5140,7 +5174,7 @@ impl<W: LayoutElement> Layout<W> {
             return;
         }
         if let Some(InteractiveMoveState::Moving(move_)) = &mut self.interactive_move
-            && (window.is_none() || window == Some(move_.tile.window().id()))
+            && window.is_none_or(|window| move_.tile.has_window(window))
         {
             return;
         }
@@ -5176,7 +5210,7 @@ impl<W: LayoutElement> Layout<W> {
             return;
         }
         if let Some(InteractiveMoveState::Moving(move_)) = &mut self.interactive_move
-            && (window.is_none() || window == Some(move_.tile.window().id()))
+            && window.is_none_or(|window| move_.tile.has_window(window))
         {
             return;
         }
@@ -5236,7 +5270,7 @@ impl<W: LayoutElement> Layout<W> {
             return;
         }
         if let Some(InteractiveMoveState::Moving(move_)) = &mut self.interactive_move
-            && (window.is_none() || window == Some(move_.tile.window().id()))
+            && window.is_none_or(|window| move_.tile.has_window(window))
         {
             return;
         }
@@ -5272,7 +5306,7 @@ impl<W: LayoutElement> Layout<W> {
             return;
         }
         if let Some(InteractiveMoveState::Moving(move_)) = &mut self.interactive_move
-            && (window.is_none() || window == Some(move_.tile.window().id()))
+            && window.is_none_or(|window| move_.tile.has_window(window))
         {
             return;
         }
@@ -5308,7 +5342,7 @@ impl<W: LayoutElement> Layout<W> {
             return;
         }
         if let Some(InteractiveMoveState::Moving(move_)) = &mut self.interactive_move
-            && (window.is_none() || window == Some(move_.tile.window().id()))
+            && window.is_none_or(|window| move_.tile.has_window(window))
         {
             return;
         }
@@ -5352,9 +5386,9 @@ impl<W: LayoutElement> Layout<W> {
         }
         if self.grid_move_guard() {
             let moving_target = self.interactive_move.as_ref().is_some_and(|move_| {
-                move_.moving().is_some_and(|move_| {
-                    window.is_none() || window == Some(move_.tile.window().id())
-                })
+                move_
+                    .moving()
+                    .is_some_and(|move_| window.is_none_or(|window| move_.tile.has_window(window)))
             });
             if !moving_target {
                 self.run_grid_window_action(window, |ws, window| ws.toggle_window_floating(window));
@@ -5362,9 +5396,13 @@ impl<W: LayoutElement> Layout<W> {
             }
         }
         if let Some(InteractiveMoveState::Moving(move_)) = &mut self.interactive_move
-            && (window.is_none() || window == Some(move_.tile.window().id()))
+            && window.is_none_or(|window| move_.tile.has_window(window))
         {
             if move_.is_sticky {
+                return;
+            }
+            // A tile group has no floating tab UI; keep it tiling.
+            if !move_.is_floating && move_.tile.windows().count() > 1 {
                 return;
             }
 
@@ -5435,7 +5473,7 @@ impl<W: LayoutElement> Layout<W> {
 
     pub fn toggle_window_sticky(&mut self, window: Option<&W::Id>) {
         if let Some(InteractiveMoveState::Moving(move_)) = &mut self.interactive_move
-            && (window.is_none() || window == Some(move_.tile.window().id()))
+            && window.is_none_or(|window| move_.tile.has_window(window))
         {
             return;
         }
@@ -5589,6 +5627,16 @@ impl<W: LayoutElement> Layout<W> {
             .is_some_and(|win| win.id() == &target_id);
 
         let ws = &mut mon.workspaces[ws_idx];
+
+        // Sticky windows have no tab UI; only a single window can be made sticky.
+        if ws
+            .tiles()
+            .find(|tile| tile.has_window(&target_id))
+            .is_some_and(|tile| tile.windows().count() > 1)
+        {
+            return;
+        }
+
         let restore_info =
             ws.sticky_restore_info_for_window(&target_id)
                 .unwrap_or(StickyRestoreInfo {
@@ -5620,7 +5668,7 @@ impl<W: LayoutElement> Layout<W> {
             return;
         }
         if let Some(InteractiveMoveState::Moving(move_)) = &mut self.interactive_move
-            && (window.is_none() || window == Some(move_.tile.window().id()))
+            && window.is_none_or(|window| move_.tile.has_window(window))
         {
             if move_.is_sticky {
                 return;
@@ -5703,7 +5751,7 @@ impl<W: LayoutElement> Layout<W> {
             return;
         }
         if let Some(InteractiveMoveState::Moving(move_)) = &mut self.interactive_move
-            && (id.is_none() || id == Some(move_.tile.window().id()))
+            && id.is_none_or(|id| move_.tile.has_window(id))
         {
             return;
         }
@@ -5860,7 +5908,7 @@ impl<W: LayoutElement> Layout<W> {
         activate: ActivateWindow,
     ) {
         if let Some(InteractiveMoveState::Moving(move_)) = &mut self.interactive_move
-            && (window.is_none() || window == Some(move_.tile.window().id()))
+            && window.is_none_or(|window| move_.tile.has_window(window))
         {
             return;
         }
@@ -6173,7 +6221,7 @@ impl<W: LayoutElement> Layout<W> {
         }
 
         if let Some(InteractiveMoveState::Moving(move_)) = &self.interactive_move
-            && move_.tile.window().id() == id
+            && move_.tile.has_window(id)
         {
             return;
         }
@@ -6193,7 +6241,7 @@ impl<W: LayoutElement> Layout<W> {
             return;
         }
         if let Some(InteractiveMoveState::Moving(move_)) = &self.interactive_move
-            && move_.tile.window().id() == id
+            && move_.tile.has_window(id)
         {
             return;
         }
@@ -6261,7 +6309,7 @@ impl<W: LayoutElement> Layout<W> {
             return;
         }
         if let Some(InteractiveMoveState::Moving(move_)) = &self.interactive_move
-            && move_.tile.window().id() == id
+            && move_.tile.has_window(id)
         {
             return;
         }
@@ -6316,7 +6364,7 @@ impl<W: LayoutElement> Layout<W> {
         // Can't minimize a window that is being interactively moved (including a move that
         // hasn't crossed the drag threshold yet).
         match &self.interactive_move {
-            Some(InteractiveMoveState::Moving(move_)) if move_.tile.window().id() == id => {
+            Some(InteractiveMoveState::Moving(move_)) if move_.tile.has_window(id) => {
                 return;
             }
             Some(InteractiveMoveState::Starting { window_id, .. }) if window_id == id => {
@@ -6379,7 +6427,7 @@ impl<W: LayoutElement> Layout<W> {
             return;
         }
         if let Some(InteractiveMoveState::Moving(move_)) = &self.interactive_move
-            && move_.tile.window().id() == id
+            && move_.tile.has_window(id)
         {
             return;
         }
@@ -7088,7 +7136,7 @@ impl<W: LayoutElement> Layout<W> {
                 self.interactive_move = Some(InteractiveMoveState::Moving(data));
             }
             InteractiveMoveState::Moving(mut move_) => {
-                if window != move_.tile.window().id() {
+                if !move_.tile.has_window(window) {
                     self.interactive_move = Some(InteractiveMoveState::Moving(move_));
                     return false;
                 }
@@ -7216,7 +7264,7 @@ impl<W: LayoutElement> Layout<W> {
             InteractiveMoveState::Moving(move_) => move_,
         };
 
-        if window != move_.tile.window().id() {
+        if !move_.tile.has_window(window) {
             return;
         }
 
@@ -7628,7 +7676,7 @@ impl<W: LayoutElement> Layout<W> {
         delta: Point<f64, Logical>,
     ) -> bool {
         if let Some(InteractiveMoveState::Moving(move_)) = &self.interactive_move
-            && move_.tile.window().id() == window
+            && move_.tile.has_window(window)
         {
             return false;
         }
@@ -7661,7 +7709,7 @@ impl<W: LayoutElement> Layout<W> {
 
     pub fn interactive_resize_end(&mut self, window: &W::Id) {
         if let Some(InteractiveMoveState::Moving(move_)) = &self.interactive_move
-            && move_.tile.window().id() == window
+            && move_.tile.has_window(window)
         {
             return;
         }
@@ -8403,7 +8451,7 @@ impl<W: LayoutElement> Layout<W> {
         // a grid window rather than one sitting on top of the grid (like an ignore-grid-overview
         // one), e.g. the wheel over it should keep switching workspaces.
         if let Some(InteractiveMoveState::Moving(move_)) = &self.interactive_move
-            && move_.tile.window().id() == id
+            && move_.tile.has_window(id)
         {
             return self.is_grid_overview_open_on(&move_.output);
         }

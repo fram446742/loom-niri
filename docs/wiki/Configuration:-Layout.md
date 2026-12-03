@@ -70,6 +70,8 @@ layout {
         on
         hide-when-single-tab
         place-within-column
+        // hide-titles
+        title-font-size 12
         gap 5
         width 4
         length total-proportion=1.0
@@ -651,6 +653,11 @@ Set `hide-when-single-tab` to hide the indicator for tabbed columns that only ha
 
 Set `place-within-column` to put the tab indicator "within" the column, rather than outside.
 This will include it in column sizing and avoid overlaying adjacent columns.
+
+Set `hide-titles` to hide the window titles drawn on tabs of grouped tiles.
+
+`title-font-size` sets the window title font size in logical pixels.
+It defaults to 12 and accepts values between 1 and 512.
 
 `gap` sets the gap between the tab indicator and the window in logical pixels.
 The gap can be negative, this will put the tab indicator on top of the window.

@@ -456,19 +456,31 @@ impl<W: LayoutElement> ScrollingSpace<W> {
         options: Rc<Options>,
         struts: Struts,
         resize_anim: Option<niri_config::Animation>,
-        view_offset_delta: f64,
+        rebase: bool,
     ) {
         let axis = AxisMap::new(options.layout.main_axis);
         // Transpose the incoming physical geometry into scrolling space, where X is the main axis.
         // compute_working_area() works on physical geometry (struts apply to physical edges), so
         // it runs before the transposition.
+        let old_working_area = self.working_area;
         let working_area = axis.rect_in(compute_working_area(parent_area, scale, struts));
         let view_size = axis.size_in(view_size);
         let parent_area = axis.rect_in(parent_area);
 
-        // The view offset is absolute in workspace coordinates. When the workspace origin moves
-        // (the overview rebase), shift it by the same amount so this frame stays screen-identical
-        // and only the working-area size delta animates.
+        // The view offset is absolute in workspace coordinates. On the overview rebase, the
+        // working area rebases to the origin (it drops the layout struts too); compensate both
+        // axes so this frame stays screen-identical and only the size delta animates. The cross
+        // axis has no view offset, so columns start at their old position instead.
+        let view_offset_delta = if rebase {
+            old_working_area.loc.x - working_area.loc.x
+        } else {
+            0.
+        };
+        let cross_offset_delta = if rebase {
+            old_working_area.loc.y - working_area.loc.y
+        } else {
+            0.
+        };
         if view_offset_delta != 0. {
             self.view_offset.offset(view_offset_delta);
         }
@@ -492,10 +504,19 @@ impl<W: LayoutElement> ScrollingSpace<W> {
         self.scale = scale;
         self.options = options;
 
-        // Apply always-center and such right away. On an origin shift, any remaining delta
-        // (from the working-area size change) animates together with the window resize.
+        // The cross-axis rebase moves every tile at once; start the columns at their old
+        // position.
+        if cross_offset_delta != 0. {
+            let config = resize_anim.unwrap_or(self.options.animations.window_movement.anim);
+            for column in &mut self.columns {
+                column.animate_move_y_from_with_config(cross_offset_delta, config);
+            }
+        }
+
+        // Apply always-center and such right away. On a rebase, any remaining delta (from the
+        // working-area size change) animates together with the window resize.
         if !self.columns.is_empty() && !self.view_offset.is_gesture() {
-            let config = if view_offset_delta != 0. {
+            let config = if rebase {
                 resize_anim.unwrap_or(self.options.animations.horizontal_view_movement.0)
             } else {
                 self.options.animations.horizontal_view_movement.0
@@ -1369,13 +1390,29 @@ impl<W: LayoutElement> ScrollingSpace<W> {
         self.add_column(col_idx, column, activate, anim);
     }
 
+    /// Adds a tile to a column. Returns how many tiles were inserted.
     pub fn add_tile_to_column(
         &mut self,
         col_idx: usize,
         tile_idx: Option<usize>,
         tile: Tile<W>,
         activate: bool,
-    ) {
+    ) -> usize {
+        // A tabbed column and a grouped tile are two tab systems; keep only the column's, like
+        // set_column_display() does when a column becomes tabbed. Grouped tiles reach this path
+        // by swap, consume/expel, sticky restore and interactive-move drops.
+        if self.columns[col_idx].display_mode == ColumnDisplay::Tabbed && tile.is_grouped_tile() {
+            let mut tile = tile;
+            let new_tiles = tile.ungroup_all();
+            let count = 1 + new_tiles.len();
+            let base = tile_idx.unwrap_or(self.columns[col_idx].tiles.len());
+            self.add_tile_to_column(col_idx, Some(base), tile, activate);
+            for (offset, tile) in new_tiles.into_iter().enumerate() {
+                self.add_tile_to_column(col_idx, Some(base + 1 + offset), tile, false);
+            }
+            return count;
+        }
+
         let prev_next_x = self.column_x(col_idx + 1);
 
         let target_column = &mut self.columns[col_idx];
@@ -1422,6 +1459,8 @@ impl<W: LayoutElement> ScrollingSpace<W> {
                 col.animate_move_x_from(offset);
             }
         }
+
+        1
     }
 
     pub fn add_tile_right_of(
@@ -3680,7 +3719,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
                     target_column_idx
                 };
 
-            self.add_tile_to_column(
+            let inserted = self.add_tile_to_column(
                 adjusted_target_column_idx,
                 Some(target_tile_idx),
                 source_removed.tile,
@@ -3691,7 +3730,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
                 tile: target_tile, ..
             } = self.remove_tile_by_idx(
                 adjusted_target_column_idx,
-                target_tile_idx + 1,
+                target_tile_idx + inserted,
                 transaction.clone(),
                 None,
             );

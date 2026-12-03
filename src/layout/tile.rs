@@ -158,6 +158,13 @@ impl<W: LayoutElement> WindowInner<W> {
                 if let Some(to_remove_idx) = windows.iter().position(|w| w.id() == id) {
                     windows.remove(to_remove_idx);
 
+                    // A group that lost a tab down to one window becomes a plain tile again.
+                    if windows.len() == 1 {
+                        let remaining = windows.pop().expect("should have one window left");
+                        *self = Self::Single(Some(remaining));
+                        return 1;
+                    }
+
                     *focus_idx = windows
                         .iter()
                         .position(|w| *w.id() == current_focus_id)
@@ -1479,9 +1486,16 @@ impl<W: LayoutElement> Tile<W> {
     pub fn remove_window(&mut self, id: &W::Id) -> usize {
         let current_size = self.window.focused_window().size();
         let current_mode = self.window.focused_window().pending_sizing_mode();
+        let content_offset = self.tab_indicator_content_offset();
+        let extra_size = self.tab_indicator_extra_size();
         self.window_size_override.set(current_size);
 
         let out = self.window.remove_window(id);
+
+        if matches!(&self.window, WindowInner::Single(_)) && extra_size.h > 0. {
+            // The remaining window moves back up as the tabs disappear.
+            self.animate_move_from(content_offset);
+        }
 
         self.window
             .focused_window_mut()
@@ -1509,13 +1523,14 @@ impl<W: LayoutElement> Tile<W> {
     pub fn ungroup_single(&mut self, id: &W::Id) -> Option<W> {
         let current_size = self.window.focused_window().size();
         let current_mode = self.window.focused_window().pending_sizing_mode();
+        let content_offset = self.tab_indicator_content_offset();
         let extra_size = self.tab_indicator_extra_size();
 
         let out = self.window.ungroup_single(id);
 
         if matches!(&self.window, WindowInner::Single(_)) && extra_size.h > 0. {
             // The remaining window moves back up as the tabs disappear.
-            self.animate_move_from(self.tab_indicator_content_offset());
+            self.animate_move_from(content_offset);
         }
 
         self.window
@@ -1528,10 +1543,11 @@ impl<W: LayoutElement> Tile<W> {
 
     /// Ungroups every window but the active one, returning them as new tiles.
     pub fn ungroup_all(&mut self) -> Vec<Self> {
+        let content_offset = self.tab_indicator_content_offset();
         let extra_size = self.tab_indicator_extra_size();
 
         if extra_size.h > 0. {
-            self.animate_move_from(self.tab_indicator_content_offset());
+            self.animate_move_from(content_offset);
         }
 
         self.window.ungroup_all(

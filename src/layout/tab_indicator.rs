@@ -312,7 +312,7 @@ impl TabIndicator {
                 Some(tab.title.clone()),
                 Some(scale),
                 Some(Size::new((rect.size.w - MIN_DIST_TO_EDGES).max(0.), 16384.)),
-                Some(self.config.title_font_size),
+                Some(self.config.title_font_size as u32),
             );
         }
 
@@ -520,7 +520,7 @@ impl TabIndicator {
         // the tile resize animation starts right away.
         self.title_textures
             .iter()
-            .fold(self.config.title_font_size as f64, |acc, tex| {
+            .fold(self.config.title_font_size, |acc, tex| {
                 if let Some(texture) = tex.texture.borrow().as_ref() {
                     texture.logical_size().h.max(acc)
                 } else {

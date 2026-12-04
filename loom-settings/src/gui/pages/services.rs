@@ -290,9 +290,11 @@ fn service_switch(
         }
         let switch = switch.clone();
         let guard = guard.clone();
+        let guard_for_revert = guard.clone();
         let app = app.clone();
+        let revert = switch.clone();
         guard.set(true);
-        app.run_with_runner(
+        let started = app.run_with_runner(
             move |runner| integrations::service_set_active(runner, unit, want),
             move |app, result| {
                 guard.set(false);
@@ -308,6 +310,10 @@ fn service_switch(
                 }
             },
         );
+        if !started {
+            guard_for_revert.set(false);
+            revert.set_active(!want);
+        }
     });
     row
 }

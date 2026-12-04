@@ -383,9 +383,11 @@ where
                 }
                 let switch = switch.clone();
                 let guard = guard.clone();
+                let guard_for_revert = guard.clone();
                 let app = app.clone();
+                let revert = switch.clone();
                 guard.set(true);
-                app.run_with_runner(
+                let started = app.run_with_runner(
                     move |runner| {
                         integrations::companion_adapter_set_enabled(runner, namespace, want, false)
                     },
@@ -407,6 +409,10 @@ where
                         }
                     },
                 );
+                if !started {
+                    guard_for_revert.set(false);
+                    revert.set_active(!want);
+                }
             });
 
             for line in &status.lines {

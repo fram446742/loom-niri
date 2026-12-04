@@ -2,7 +2,7 @@
 
 Scope: `loom-settings` GUI, the effective compositor configuration, companion stores,
 file pickers, colour pickers and the Noctalia palette. Baseline `a70c2cab`, audited
-through `309ecd26`.
+through `974a234d`.
 
 ## Root causes corrected
 
@@ -65,5 +65,7 @@ and no `NIRI_SOCKET`.
   path propagation and validation are automated.
 - Live PipeWire, systemd, niri IPC, HDR and display mutations are not exercised
   without explicit authorization.
-- AUR recipe is regenerated from the canonical `packaging/aur/loom-niri-git`; the
-  package build/publication follows the packaging workflow separately.
+- AUR: the canonical `packaging/aur/loom-niri-git` recipe was published as
+  `loom-niri-git r4133.g609146f-1` after a clean `/tmp` makepkg build of all 14
+  packages. The packaged `loom-niri` reports `26.4.0+loom.1 (609146f4)`; packaged
+  `loom-settings` contains the new pickers and effective-config code.

@@ -18,12 +18,13 @@ use libadwaita::prelude::*;
 use loom_settings::integrations::{
     CommandRunner, IntegrationView, SystemRunner, sidepanels_open_command,
 };
-use loom_settings::{config_path, patch_many, save as save_config, unified_diff, validate};
+use loom_settings::{ConfigSet, config_path, save as save_config, unified_diff, validate};
 use settings::CatalogRow;
 
 pub mod format;
 pub mod pages;
 pub mod settings;
+pub mod theme;
 pub mod widgets;
 
 use pages::Page;
@@ -36,49 +37,71 @@ pub(crate) struct App {
     pub stack: gtk::Stack,
     pub sidebar: gtk::ListBox,
     pub content_title: gtk::Label,
-    pub config_files: Vec<PathBuf>,
+    /// The root config and every include it reaches.
+    pub config: RefCell<ConfigSet>,
+    /// Root of the include tree; never changes while the app runs.
+    pub root: PathBuf,
+    /// File shown in the Advanced viewer and opened by "Open in editor".
     pub active: RefCell<PathBuf>,
-    pub text: RefCell<String>,
     pub rows: RefCell<Vec<CatalogRow>>,
     pub runner: Arc<dyn CommandRunner>,
     pub busy: gtk::Spinner,
 }
 
 impl App {
-    /// The current config text.
+    /// The effective config: includes substituted at their include point.
+    ///
+    /// This is for reading and validating; writes target individual files.
     pub fn config_text(&self) -> String {
-        self.text.borrow().clone()
+        self.config.borrow().merged_text()
     }
 
-    /// The config file currently being viewed and edited.
+    /// Effective value of one setting, if any file defines it.
+    pub fn value(&self, path: &str) -> Option<String> {
+        settings::effective_value(&self.config.borrow(), path)
+    }
+
+    /// Files taking part in the config, root first.
+    pub fn config_files(&self) -> Vec<PathBuf> {
+        self.config.borrow().paths()
+    }
+
+    /// Text of the file shown in the viewer.
+    pub fn active_text(&self) -> String {
+        let active = self.active_path();
+        self.config
+            .borrow()
+            .files
+            .iter()
+            .find(|file| file.path == active)
+            .map(|file| file.text.clone())
+            .unwrap_or_else(|| self.config_text())
+    }
+
+    /// The config file currently shown in the Advanced viewer.
     pub fn active_path(&self) -> PathBuf {
         self.active.borrow().clone()
     }
 
-    /// Switches the editor to another include file and reloads its contents.
-    ///
-    /// Unsaved catalog edits are never discarded silently.
+    /// Switches the file shown in the viewer. Catalog edits are unaffected:
+    /// they always go to the file that owns each setting.
     pub fn set_active_path(self: &Rc<Self>, path: PathBuf) {
-        let pending = settings::pending_edits(&self.rows.borrow());
-        if pending.changed > 0 {
-            let app = self.clone();
-            let target = path.clone();
-            self.confirm(
-                "Discard unsaved changes?",
-                &format!(
-                    "{} changed setting(s) are not saved. Switching file discards them.",
-                    pending.changed
-                ),
-                "Discard and switch",
-                move || {
-                    *app.active.borrow_mut() = target.clone();
-                    app.reload();
-                },
-            );
-            return;
-        }
         *self.active.borrow_mut() = path;
-        self.reload();
+        self.rebuild_deferred();
+    }
+
+    /// The last file whose text contains `marker`; the root when none does.
+    ///
+    /// Used to place a new bind, rule or startup command next to its peers.
+    pub fn section_file(&self, marker: &str) -> PathBuf {
+        let config = self.config.borrow();
+        config
+            .files
+            .iter()
+            .rev()
+            .find(|file| file.text.contains(marker))
+            .map(|file| file.path.clone())
+            .unwrap_or_else(|| self.root.clone())
     }
 
     /// Shows a short toast.
@@ -221,15 +244,23 @@ impl App {
         dialog.present(Some(&self.window));
     }
 
-    /// Re-reads the config file and rebuilds every page.
+    /// Re-reads the root and its includes, then rebuilds every page.
     pub fn reload(self: &Rc<Self>) {
-        match read(&self.active_path()) {
-            Ok(text) => {
-                *self.text.borrow_mut() = text;
+        match ConfigSet::load(&self.root) {
+            Ok(config) => {
+                *self.config.borrow_mut() = config;
+                if !self
+                    .config_files()
+                    .iter()
+                    .any(|path| *path == self.active_path())
+                {
+                    *self.active.borrow_mut() = self.root.clone();
+                }
                 self.rebuild_deferred();
-                self.toast(validation_message(&self.config_text()));
+                let report = config_report(&self.config.borrow());
+                self.toast(report.summary());
             }
-            Err(err) => self.report("Cannot reload config", &err),
+            Err(err) => self.report("Cannot reload config", &err.to_string()),
         }
     }
 
@@ -246,6 +277,7 @@ impl App {
 
     /// Rebuilds every page from the in-memory text.
     pub fn rebuild(self: &Rc<Self>) {
+        theme::refresh(&self.config.borrow());
         let current = self
             .stack
             .visible_child_name()
@@ -262,19 +294,22 @@ impl App {
         self.stack.set_visible_child_name(&current);
     }
 
-    /// A combo that switches which config file (main or include) pages edit.
-    pub fn config_file_selector(self: &Rc<Self>, title: &str) -> adw::ComboRow {
+    /// A combo that picks the file shown in the Advanced viewer.
+    ///
+    /// It does not change where settings are written: each setting is saved
+    /// to the file that defines it, and new settings go to the file that owns
+    /// the enclosing block.
+    pub fn view_file_selector(self: &Rc<Self>, title: &str) -> adw::ComboRow {
         let row = adw::ComboRow::new();
         row.set_title(title);
-        row.set_subtitle("Main config or an included KDL file.");
-        let root = self
-            .config_files
+        row.set_subtitle("Inspect one file; settings still save to the file that owns them.");
+        let files = self.config_files();
+        let root = files
             .first()
             .and_then(|path| path.parent())
             .unwrap_or_else(|| Path::new("/"))
             .to_path_buf();
-        let labels: Vec<String> = self
-            .config_files
+        let labels: Vec<String> = files
             .iter()
             .map(|file| {
                 file.strip_prefix(&root)
@@ -286,16 +321,12 @@ impl App {
         let model = gtk::StringList::new(&labels.iter().map(String::as_str).collect::<Vec<_>>());
         row.set_model(Some(&model));
         let active = self.active_path();
-        let index = self
-            .config_files
-            .iter()
-            .position(|file| file == &active)
-            .unwrap_or(0);
+        let index = files.iter().position(|file| file == &active).unwrap_or(0);
         row.set_selected(index as u32);
 
         let app = self.clone();
-        let files = self.config_files.clone();
         row.connect_selected_notify(move |row| {
+            let files = app.config_files();
             let Some(file) = files.get(row.selected() as usize) else {
                 return;
             };
@@ -306,11 +337,14 @@ impl App {
         row
     }
 
-    /// A read-only view of the active KDL config, for Advanced tabs.
+    /// A read-only view of the selected KDL file, for Advanced tabs.
     pub fn config_viewer(self: &Rc<Self>) -> adw::PreferencesGroup {
         let group = widgets::group(
-            "Configuration file (KDL)",
-            Some("The file the compositor reads. JSON stores below belong to companion tools."),
+            "Viewed file (KDL)",
+            Some(
+                "One file from the config and its includes. Settings are read from the \
+                 effective config and saved to the file that defines them.",
+            ),
         );
         group.add(&widgets::info_row(
             "File",
@@ -334,7 +368,7 @@ impl App {
         view.set_right_margin(12);
         view.set_top_margin(12);
         view.set_bottom_margin(12);
-        view.buffer().set_text(&self.config_text());
+        view.buffer().set_text(&self.active_text());
         let scrolled = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Automatic)
             .vscrollbar_policy(gtk::PolicyType::Automatic)
@@ -345,7 +379,32 @@ impl App {
         group
     }
 
-    /// Collects changed rows and shows the unified diff without writing.
+    /// Applies a text-preserving operation to one config file and saves it.
+    pub fn edit_file<F>(self: &Rc<Self>, path: PathBuf, what: &str, op: F)
+    where
+        F: FnOnce(&str) -> Result<String, loom_settings::PatchError>,
+    {
+        let text = self
+            .config
+            .borrow()
+            .files
+            .iter()
+            .find(|file| file.path == path)
+            .map(|file| file.text.clone());
+        let Some(text) = text else {
+            self.report(
+                "Cannot edit config",
+                &format!("{} is no longer part of the config", path.display()),
+            );
+            return;
+        };
+        match op(&text) {
+            Ok(patched) => self.commit_file(&path, patched, what),
+            Err(err) => self.report("Cannot edit config", &err.to_string()),
+        }
+    }
+
+    /// Collects changed rows and shows each owning file's diff without writing.
     pub fn preview(self: &Rc<Self>) {
         let pending = settings::pending_edits(&self.rows.borrow());
         if !pending.errors.is_empty() {
@@ -356,27 +415,41 @@ impl App {
             self.toast("No changes to preview");
             return;
         }
-        let current = self.config_text();
-        match patch_many(&current, &pending.edits) {
-            Ok(patched) => {
-                let diff = unified_diff(&current, &patched, "current", "patched");
-                if diff.trim().is_empty() {
-                    self.toast("No changes to preview");
-                } else {
-                    let report = validate(&patched);
-                    let suffix = if report.ok() {
-                        String::new()
-                    } else {
-                        format!("\n\nValidation problems:\n{}", report.errors.join("\n"))
-                    };
-                    self.report("Preview changes", &format!("{diff}{suffix}"));
-                }
+        let patches = match self.config.borrow().apply(&pending.edits) {
+            Ok(patches) => patches,
+            Err(err) => {
+                self.report("Cannot patch config", &err.to_string());
+                return;
             }
-            Err(err) => self.report("Cannot patch config", &err.to_string()),
+        };
+        if patches.is_empty() {
+            self.toast("No changes to preview");
+            return;
         }
+        let mut body = String::new();
+        let mut problems = Vec::new();
+        for patch in &patches {
+            let label = patch.path.display().to_string();
+            body.push_str(&unified_diff(
+                &patch.before,
+                &patch.after,
+                &format!("{label} (current)"),
+                &format!("{label} (patched)"),
+            ));
+            body.push('\n');
+            let report = validate(&patch.after);
+            if !report.ok() {
+                problems.push(format!("{label}: {}", report.errors.join("; ")));
+            }
+        }
+        if !problems.is_empty() {
+            body.push_str("\nValidation problems:\n");
+            body.push_str(&problems.join("\n"));
+        }
+        self.report("Preview changes", &body);
     }
 
-    /// Validates and saves changed rows through the text-preserving patcher.
+    /// Validates and saves changed rows to the files that own them.
     pub fn save(self: &Rc<Self>) {
         let pending = settings::pending_edits(&self.rows.borrow());
         if !pending.errors.is_empty() {
@@ -387,41 +460,56 @@ impl App {
             self.toast("No changes");
             return;
         }
-        let current = self.config_text();
-        let patched = match patch_many(&current, &pending.edits) {
-            Ok(patched) => patched,
+        let patches = match self.config.borrow().apply(&pending.edits) {
+            Ok(patches) => patches,
             Err(err) => {
                 self.report("Cannot patch config", &err.to_string());
                 return;
             }
         };
-        let report = validate(&patched);
-        if !report.ok() {
-            self.report(
-                "Refusing to save an invalid config",
-                &report.errors.join("\n"),
-            );
+        let mut problems = Vec::new();
+        for patch in &patches {
+            let report = validate(&patch.after);
+            if !report.ok() {
+                problems.push(format!(
+                    "{}: {}",
+                    patch.path.display(),
+                    report.errors.join("; ")
+                ));
+            }
+        }
+        if !problems.is_empty() {
+            self.report("Refusing to save an invalid config", &problems.join("\n"));
             return;
         }
-        match save_config(&self.active_path(), &patched, false) {
-            Ok(backup) => {
-                *self.text.borrow_mut() = patched;
-                self.rebuild_deferred();
-                let summary = match backup {
-                    Some(backup) => format!(
-                        "Saved {} setting(s); backup at {}",
-                        pending.changed,
-                        backup.display()
-                    ),
-                    None => format!("Saved {} setting(s)", pending.changed),
-                };
-                self.toast(summary);
+        let mut backups = Vec::new();
+        for patch in &patches {
+            match save_config(&patch.path, &patch.after, false) {
+                Ok(Some(backup)) => backups.push(backup),
+                Ok(None) => {}
+                Err(err) => {
+                    self.report(
+                        "Cannot write config",
+                        &format!("{}: {err}", patch.path.display()),
+                    );
+                    return;
+                }
             }
-            Err(err) => self.report(
-                "Cannot write config",
-                &format!("{}: {err}", self.active_path().display()),
-            ),
         }
+        self.reload();
+        let files = patches.len();
+        let summary = if backups.is_empty() {
+            format!(
+                "Saved {} setting(s) across {} file(s)",
+                pending.changed, files
+            )
+        } else {
+            format!(
+                "Saved {} setting(s) across {} file(s); backups kept",
+                pending.changed, files
+            )
+        };
+        self.toast(summary);
     }
 
     /// Opens the config in `$VISUAL`/`$EDITOR` (or the desktop opener).
@@ -439,28 +527,17 @@ impl App {
         }
     }
 
-    /// Validates and saves a config produced by a structured form (binds,
-    /// rules, startup commands), not by a catalog row.
-    ///
-    /// Unsaved catalog rows are folded in first, because the rebuild that
-    /// follows this write would otherwise discard them.
-    pub fn commit_text(self: &Rc<Self>, patched: String, what: &str) {
+    /// Validates and saves one file after a structured change (bind, rule,
+    /// startup command). Catalog rows are never silently discarded.
+    pub fn commit_file(self: &Rc<Self>, path: &Path, patched: String, what: &str) {
         let pending = settings::pending_edits(&self.rows.borrow());
-        if !pending.errors.is_empty() {
-            self.report("Cannot save", &pending.errors.join("\n"));
+        if pending.changed > 0 || !pending.errors.is_empty() {
+            self.report(
+                "Save setting changes first",
+                "Binds, rules and startup commands cannot be changed while setting edits are unsaved.",
+            );
             return;
         }
-        let patched = if pending.edits.is_empty() {
-            patched
-        } else {
-            match patch_many(&patched, &pending.edits) {
-                Ok(patched) => patched,
-                Err(err) => {
-                    self.report("Cannot merge setting changes", &err.to_string());
-                    return;
-                }
-            }
-        };
         let report = validate(&patched);
         if !report.ok() {
             self.report(
@@ -469,29 +546,23 @@ impl App {
             );
             return;
         }
-        match save_config(&self.active_path(), &patched, false) {
+        match save_config(path, &patched, false) {
             Ok(backup) => {
-                *self.text.borrow_mut() = patched;
-                self.rebuild_deferred();
+                self.reload();
                 let summary = match backup {
                     Some(backup) => format!("{what}; backup at {}", backup.display()),
                     None => what.to_owned(),
                 };
                 self.toast(summary);
             }
-            Err(err) => self.report(
-                "Cannot write config",
-                &format!("{}: {err}", self.active_path().display()),
-            ),
+            Err(err) => self.report("Cannot write config", &format!("{}: {err}", path.display())),
         }
     }
 
-    /// Re-runs structural and catalog validation.
+    /// Re-runs structural and catalog validation on every file.
     pub fn validate(self: &Rc<Self>) {
-        self.report(
-            "Config validation",
-            &validation_message(&self.config_text()),
-        );
+        let report = config_report(&self.config.borrow());
+        self.report("Config validation", &report.detail());
     }
 
     /// Builds an editable, syntactically validated JSON file group.
@@ -846,17 +917,65 @@ fn open_folder(path: &Path) -> Result<(), String> {
     }
 }
 
-pub(crate) fn validation_message(text: &str) -> String {
-    let report = validate(text);
-    if report.ok() {
-        format!("Config OK: {} blocks, {} keys", report.blocks, report.keys)
-    } else {
-        format!(
-            "Config problems ({}):\n{}",
-            report.errors.len(),
-            report.errors.join("\n")
-        )
+/// Per-file validation result for the effective configuration.
+struct ConfigReport {
+    files: usize,
+    blocks: usize,
+    keys: usize,
+    errors: Vec<String>,
+}
+
+impl ConfigReport {
+    fn ok(&self) -> bool {
+        self.errors.is_empty()
     }
+
+    fn summary(&self) -> String {
+        if self.ok() {
+            format!(
+                "Config OK: {} file(s), {} blocks, {} keys",
+                self.files, self.blocks, self.keys
+            )
+        } else {
+            format!(
+                "Config problems ({}): {}",
+                self.errors.len(),
+                self.errors.first().cloned().unwrap_or_default()
+            )
+        }
+    }
+
+    fn detail(&self) -> String {
+        if self.ok() {
+            format!(
+                "{} file(s), {} blocks, {} keys. Each setting is read from the effective \
+                 config and written to the file that defines it.",
+                self.files, self.blocks, self.keys
+            )
+        } else {
+            self.errors.join("\n")
+        }
+    }
+}
+
+fn config_report(set: &ConfigSet) -> ConfigReport {
+    let mut report = ConfigReport {
+        files: set.files.len(),
+        blocks: 0,
+        keys: 0,
+        errors: Vec::new(),
+    };
+    for file in &set.files {
+        let validation = validate(&file.text);
+        report.blocks += validation.blocks;
+        report.keys += validation.keys;
+        for error in validation.errors {
+            report
+                .errors
+                .push(format!("{}: {error}", file.path.display()));
+        }
+    }
+    report
 }
 
 /// Parses an editor document; an empty one is the empty object.
@@ -937,47 +1056,19 @@ fn sidebar_row(page: Page) -> gtk::ListBoxRow {
     row
 }
 
-/// Main config plus `include` files, resolved relative to the including file.
-fn config_files(path: &Path, _text: &str) -> Vec<PathBuf> {
-    let mut files = vec![path.to_path_buf()];
-    let mut seen = std::collections::BTreeSet::new();
-    seen.insert(path.to_path_buf());
-    let mut index = 0;
-    while index < files.len() {
-        let current = files[index].clone();
-        index += 1;
-        let Ok(body) = std::fs::read_to_string(&current) else {
-            continue;
-        };
-        let base = current.parent().unwrap_or_else(|| Path::new("."));
-        for line in body.lines() {
-            let line = line.trim();
-            let Some(rest) = line.strip_prefix("include") else {
-                continue;
-            };
-            let rest = rest.trim();
-            let rest = rest
-                .strip_prefix("optional=true")
-                .map(str::trim)
-                .unwrap_or(rest);
-            let token = rest.split_whitespace().next().unwrap_or("");
-            let token = token.trim_matches('"');
-            if token.is_empty() {
-                continue;
-            }
-            let candidate = base.join(token);
-            if candidate.is_file() && seen.insert(candidate.clone()) {
-                files.push(candidate);
-            }
-        }
-    }
-    files
-}
-
+#[cfg(test)]
 fn build_application(
     application: &adw::Application,
     path: PathBuf,
     text: String,
+    runner: Arc<dyn CommandRunner>,
+) -> Rc<App> {
+    build_application_with_config(application, ConfigSet::single(path, text), runner)
+}
+
+fn build_application_with_config(
+    application: &adw::Application,
+    config: ConfigSet,
     runner: Arc<dyn CommandRunner>,
 ) -> Rc<App> {
     let window = adw::ApplicationWindow::builder()
@@ -994,7 +1085,8 @@ fn build_application(
     stack.set_vexpand(true);
     stack.set_transition_type(gtk::StackTransitionType::Crossfade);
 
-    let config_files = config_files(&path, &text);
+    let root = config.root().path.clone();
+    let active_path = root.clone();
 
     let content_title = gtk::Label::new(Some("Overview"));
     content_title.add_css_class("title-4");
@@ -1133,7 +1225,6 @@ fn build_application(
     toasts.set_child(Some(&split));
     window.set_content(Some(&toasts));
 
-    let active = RefCell::new(path.clone());
     let app = Rc::new(App {
         window: window.clone(),
         toasts,
@@ -1141,9 +1232,9 @@ fn build_application(
         stack,
         sidebar: sidebar.clone(),
         content_title: content_title.clone(),
-        config_files,
-        active,
-        text: RefCell::new(text),
+        config: RefCell::new(config),
+        root,
+        active: RefCell::new(active_path),
         rows: RefCell::new(Vec::new()),
         runner,
         busy,
@@ -1298,9 +1389,19 @@ pub fn run() -> gtk::glib::ExitCode {
 
 fn build_ui(application: &adw::Application) {
     let path = configured_path();
-    let text = read(&path).unwrap_or_default();
+    let config = match ConfigSet::load(&path) {
+        Ok(config) => config,
+        Err(err) => {
+            // Keep the window usable and show the unreadable root as empty.
+            eprintln!(
+                "loom-settings: cannot read includes of {}: {err}",
+                path.display()
+            );
+            ConfigSet::single(path.clone(), read(&path).unwrap_or_default())
+        }
+    };
     let runner: Arc<dyn CommandRunner> = Arc::new(SystemRunner);
-    let app = build_application(application, path, text, runner);
+    let app = build_application_with_config(application, config, runner);
     app.window.present();
 }
 
@@ -1397,7 +1498,7 @@ mod tests {
 
     /// Whether a page contains an ActionRow with this title.
     fn has_row_title(widget: &gtk::Widget, title: &str) -> bool {
-        if let Some(row) = widget.downcast_ref::<adw::ActionRow>()
+        if let Some(row) = widget.downcast_ref::<adw::PreferencesRow>()
             && row.title().contains(title)
         {
             return true;
@@ -1405,6 +1506,67 @@ mod tests {
         let mut child = widget.first_child();
         while let Some(current) = child {
             if has_row_title(&current, title) {
+                return true;
+            }
+            child = current.next_sibling();
+        }
+        false
+    }
+
+    fn has_group_title(widget: &gtk::Widget, title: &str) -> bool {
+        if let Some(group) = widget.downcast_ref::<adw::PreferencesGroup>()
+            && group.title() == title
+        {
+            return true;
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            if has_group_title(&current, title) {
+                return true;
+            }
+            child = current.next_sibling();
+        }
+        false
+    }
+
+    fn find_view_stack(widget: &gtk::Widget) -> Option<adw::ViewStack> {
+        if let Some(stack) = widget.downcast_ref::<adw::ViewStack>() {
+            return Some(stack.clone());
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            if let Some(stack) = find_view_stack(&current) {
+                return Some(stack);
+            }
+            child = current.next_sibling();
+        }
+        None
+    }
+
+    fn has_tooltip(widget: &gtk::Widget, text: &str) -> bool {
+        if widget
+            .tooltip_text()
+            .is_some_and(|tooltip| tooltip.contains(text))
+        {
+            return true;
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            if has_tooltip(&current, text) {
+                return true;
+            }
+            child = current.next_sibling();
+        }
+        false
+    }
+
+    fn has_color_picker(widget: &gtk::Widget) -> bool {
+        if widget.is::<gtk::ColorDialogButton>() {
+            return true;
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            if has_color_picker(&current) {
                 return true;
             }
             child = current.next_sibling();
@@ -1425,7 +1587,18 @@ mod tests {
         assert_eq!(Page::from_name("nope"), None);
     }
 
+    /// GTK objects have thread affinity, so every widget test runs here, in
+    /// one test process and on one thread.
     #[test]
+    fn gui_workflows() {
+        if !ensure_gtk() {
+            return;
+        }
+        headless_control_center_builds_every_page();
+        async_work_shows_the_busy_state_and_returns_on_the_main_loop();
+        saving_edits_writes_the_owning_include_and_not_the_root();
+    }
+
     fn headless_control_center_builds_every_page() {
         // GTK is not initialized twice per process; this is the only widget test.
         if !ensure_gtk() {
@@ -1788,7 +1961,6 @@ mod tests {
         assert_eq!(app.rows.borrow().len(), rows_before);
     }
 
-    #[test]
     fn async_work_shows_the_busy_state_and_returns_on_the_main_loop() {
         if !ensure_gtk() {
             return;
@@ -1848,6 +2020,142 @@ mod tests {
         assert!(
             !duplicate.load(std::sync::atomic::Ordering::SeqCst),
             "a second action ran while the first was busy"
+        );
+    }
+
+    fn saving_edits_writes_the_owning_include_and_not_the_root() {
+        if !ensure_gtk() {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("loom-settings-save-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let layout = dir.join("layout.kdl");
+        std::fs::write(
+            &layout,
+            "// keep this comment\nlayout {\n    gaps 16\n    background-color \"#003300\"\n    border {\n        off\n        width 4\n    }\n}\nbinds {\n    Mod+A { spawn \"a\"; }\n}\nspawn-at-startup \"waybar\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("noctalia.kdl"),
+            "layout {\n    focus-ring {\n        active-color \"#e4a067\"\n        inactive-color \"#000000\"\n        urgent-color \"#c89367\"\n    }\n    insert-hint {\n        color \"#e4a06780\"\n    }\n}\n",
+        )
+        .unwrap();
+        let root = dir.join("config.kdl");
+        std::fs::write(
+            &root,
+            "include \"noctalia.kdl\"\ninclude \"layout.kdl\"\nbinds {\n    Mod+B { spawn \"b\"; }\n}\n",
+        )
+        .unwrap();
+
+        let application = adw::Application::builder()
+            .application_id("org.loom.Settings.SaveTest")
+            .build();
+        let _ = application.register(None::<&gtk::gio::Cancellable>);
+        application.connect_activate(|_| {});
+        application.activate();
+        let app = build_application_with_config(
+            &application,
+            ConfigSet::load(&root).unwrap(),
+            Arc::new(ScriptedRunner::new()) as Arc<dyn CommandRunner>,
+        );
+
+        if let Some(compositor) = app.stack.child_by_name(Page::Compositor.name()) {
+            assert!(
+                has_group_title(&compositor, "Binds (2)"),
+                "binds from every file were not listed"
+            );
+            assert!(
+                has_group_title(&compositor, "Startup (1)"),
+                "startup commands were not listed"
+            );
+            assert!(
+                has_row_title(&compositor, "Border enabled"),
+                "border row is missing"
+            );
+            let mut color_found = false;
+            let mut child = compositor.first_child();
+            while let Some(current) = child {
+                if has_row_title(&current, "Background color") && has_color_picker(&current) {
+                    color_found = true;
+                }
+                child = current.next_sibling();
+            }
+            assert!(
+                color_found,
+                "the color row has no color picker (row={}, any picker={})",
+                has_row_title(&compositor, "Background color"),
+                has_color_picker(&compositor)
+            );
+            let tabs = find_view_stack(&compositor).expect("compositor tabs are missing");
+            tabs.set_visible_child_name("theme");
+            assert_eq!(tabs.visible_child_name().as_deref(), Some("theme"));
+            tabs.set_visible_child_name("rules");
+            assert_eq!(tabs.visible_child_name().as_deref(), Some("rules"));
+            tabs.set_visible_child_name("appearance");
+            assert!(
+                has_tooltip(&compositor, "Noctalia theme"),
+                "the picker has no theme palette menu"
+            );
+            assert!(
+                has_group_title(&compositor, "Noctalia theme colours"),
+                "the theme colour section is missing"
+            );
+            assert!(
+                has_row_title(&compositor, "Primary"),
+                "the theme palette row is missing"
+            );
+            assert!(
+                super::theme::swatches()
+                    .iter()
+                    .any(|(_, value)| value == "#e4a067"),
+                "the palette swatches were not loaded"
+            );
+        }
+
+        {
+            let rows = app.rows.borrow();
+            for (label, active) in [
+                ("Border enabled", true),
+                ("Always center single column", true),
+            ] {
+                let row = rows
+                    .iter()
+                    .find(|row| row.spec.label == label)
+                    .unwrap_or_else(|| panic!("missing row {label}"));
+                match &row.control {
+                    settings::Control::Switch(switch) => switch.set_active(active),
+                    _ => panic!("{label} is not a switch"),
+                }
+            }
+        }
+        app.save();
+
+        let written = std::fs::read_to_string(&layout).unwrap();
+        assert!(written.contains("// keep this comment"), "{written}");
+        assert!(written.contains("gaps 16"), "{written}");
+        assert!(written.contains("always-center-single-column"), "{written}");
+        assert!(written.contains("width 4"), "{written}");
+        assert!(!written.contains("        off"), "{written}");
+        assert_eq!(
+            std::fs::read_to_string(&root).unwrap(),
+            "include \"noctalia.kdl\"\ninclude \"layout.kdl\"\nbinds {\n    Mod+B { spawn \"b\"; }\n}\n"
+        );
+
+        let reloaded = ConfigSet::load(&root).unwrap();
+        assert_eq!(
+            reloaded
+                .switch_value("layout.border.on")
+                .unwrap()
+                .as_deref(),
+            Some("true")
+        );
+        assert_eq!(
+            reloaded
+                .value("layout.always-center-single-column")
+                .unwrap()
+                .as_deref(),
+            Some("true")
         );
     }
 

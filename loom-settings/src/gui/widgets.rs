@@ -155,6 +155,13 @@ pub fn tabs_with_stack(
     if let Some(name) = saved {
         stack.set_visible_child_name(&name);
     }
+    // Automation aid for screenshots and integration runs; the same idea as
+    // LOOM_SETTINGS_PAGE, and ignored when the name does not belong here.
+    if let Ok(name) = std::env::var("LOOM_SETTINGS_TAB")
+        && stack.child_by_name(&name).is_some()
+    {
+        stack.set_visible_child_name(&name);
+    }
     {
         let signature = signature.clone();
         stack.connect_visible_child_name_notify(move |stack| {
@@ -179,4 +186,16 @@ pub fn tabs_with_stack(
     body.append(&switcher);
     body.append(&stack);
     (body.upcast(), stack)
+}
+
+/// A single file filter (name plus glob patterns) for `GtkFileDialog`.
+pub fn file_filters(name: &str, patterns: &[&str]) -> gtk::gio::ListStore {
+    let filter = gtk::FileFilter::new();
+    filter.set_name(Some(name));
+    for pattern in patterns {
+        filter.add_pattern(pattern);
+    }
+    let filters = gtk::gio::ListStore::new::<gtk::FileFilter>();
+    filters.append(&filter);
+    filters
 }

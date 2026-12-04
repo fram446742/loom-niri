@@ -314,7 +314,7 @@ impl App {
             let app = self.clone();
             group.add(&widgets::action_row(
                 "Open in editor",
-                "Edit the KDL file with $VISUAL, $EDITOR or the desktop opener.",
+                "Open the KDL file with your default editor.",
                 "document-open-symbolic",
                 move || app.open_config(),
             ));
@@ -519,9 +519,7 @@ impl App {
             Err(err) => (default.to_owned(), Some(err)),
         };
         if let Some(err) = &read_error {
-            let row = widgets::info_row("Cannot read this file", err);
-            row.add_css_class("error");
-            group.add(&row);
+            group.add(&self.error_row("Cannot read this file", err));
         }
         let buffer = gtk::TextBuffer::new(None);
         buffer.set_text(&initial);
@@ -743,27 +741,70 @@ impl App {
         self.split.set_show_content(true);
     }
 
-    /// Adds a compact card-style group with a status and optional lines.
+    /// Adds a compact card-style group with a status badge and optional lines.
     pub fn view_group(
-        &self,
+        self: &Rc<Self>,
         group: &adw::PreferencesGroup,
+        label: &str,
         view: &IntegrationView,
     ) -> adw::PreferencesGroup {
         let details = view.lines.join("\n");
-        let row = widgets::info_row(&view.status, &details);
+        let (status, tone) = status_badge(&view.status);
+        let row = widgets::status_row(label, &details, &status, tone);
         if !details.is_empty() {
             row.set_subtitle_lines(0);
         }
-        group.add(&row);
         if let Some(error) = &view.error {
-            let row = widgets::info_row("error", error);
+            row.set_subtitle("Could not read the configuration.");
             row.add_css_class("error");
-            let icon = gtk::Image::from_icon_name("dialog-warning-symbolic");
-            icon.add_css_class("error");
-            row.add_suffix(&icon);
-            group.add(&row);
+            row.set_tooltip_text(Some(error));
+            let app = self.clone();
+            let title = label.to_owned();
+            let error = error.clone();
+            let button = gtk::Button::with_label("Details");
+            button.add_css_class("pill");
+            button.set_valign(gtk::Align::Center);
+            button.connect_clicked(move |_| app.report(&title, &error));
+            row.add_suffix(&button);
         }
+        group.add(&row);
         group.clone()
+    }
+
+    /// A failed probe: a concise row whose technical report opens on demand.
+    pub fn error_row(self: &Rc<Self>, title: &str, detail: &str) -> adw::ActionRow {
+        let row = widgets::status_row(
+            title,
+            "Could not read this component.",
+            "Error",
+            widgets::Tone::Error,
+        );
+        row.add_css_class("error");
+        row.set_tooltip_text(Some(detail));
+        let app = self.clone();
+        let title = title.to_owned();
+        let detail = detail.to_owned();
+        let button = gtk::Button::with_label("Details");
+        button.add_css_class("pill");
+        button.set_valign(gtk::Align::Center);
+        button.connect_clicked(move |_| app.report(&title, &detail));
+        row.add_suffix(&button);
+        row
+    }
+}
+
+/// A human label and tone for an integration status string.
+fn status_badge(status: &str) -> (String, widgets::Tone) {
+    if status == "installed" {
+        ("Installed".to_owned(), widgets::Tone::Ok)
+    } else if status.starts_with("not installed") {
+        ("Not installed".to_owned(), widgets::Tone::Warn)
+    } else if status.starts_with("file only") {
+        ("Config only".to_owned(), widgets::Tone::Warn)
+    } else if status == "error" {
+        ("Error".to_owned(), widgets::Tone::Error)
+    } else {
+        (status.to_owned(), widgets::Tone::Neutral)
     }
 }
 

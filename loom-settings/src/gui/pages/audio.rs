@@ -76,7 +76,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             ));
         }
         Err(err) => {
-            let row = widgets::info_row("Backend unavailable", &err.to_string());
+            let row = app.error_row("Backend unavailable", &err.to_string());
             row.add_css_class("error");
             status_group.add(&row);
         }
@@ -132,7 +132,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         Err(err) => {
             let group =
                 widgets::group("Devices", Some("Sinks and sources reported by loom-audio."));
-            let row = widgets::info_row("Devices unavailable", &err.to_string());
+            let row = app.error_row("Devices unavailable", &err.to_string());
             row.add_css_class("error");
             group.add(&row);
             devices_page.add(&group);
@@ -429,7 +429,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     );
     if profiles.is_empty() {
         if let Some(err) = &profiles_error {
-            let row = widgets::info_row("Profiles unavailable", err);
+            let row = app.error_row("Profiles unavailable", err);
             row.add_css_class("error");
             profiles_group.add(&row);
         } else {
@@ -591,7 +591,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             "No rules",
             "No per-app routing rules are configured (empty state).",
         )),
-        Err(err) => rules_group.add(&widgets::info_row("Rules unavailable", &err.to_string())),
+        Err(err) => rules_group.add(&app.error_row("Rules unavailable", &err.to_string())),
     }
     let rule_app = adw::EntryRow::new();
     rule_app.set_title("App pattern");

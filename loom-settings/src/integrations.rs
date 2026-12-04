@@ -973,9 +973,9 @@ pub struct HdrOutput {
     pub reference_luminance: Option<f64>,
 }
 
-/// Runs the global `loom doctor` entrypoint and returns its report.
+/// Runs the global `loomctl doctor` entrypoint and returns its report.
 pub fn doctor_report(runner: &dyn CommandRunner) -> Result<String, IntegrationError> {
-    let result = runner.run("loom", &["doctor", "--all"]);
+    let result = runner.run("loomctl", &["doctor", "--all"]);
     ensure_success(&result, Tool::Monitor)?;
     Ok(format!("{}\n{}", result.stdout, result.stderr))
 }
@@ -4713,6 +4713,17 @@ mod tests {
     fn reference_runner() -> ScriptedRunner {
         ScriptedRunner::new()
             .on(
+                "loomctl",
+                &["doctor", "--all"],
+                CommandResult::output(
+                    "loomctl",
+                    ["doctor", "--all"],
+                    0,
+                    "reference doctor report\n",
+                    "",
+                ),
+            )
+            .on(
                 "loom-monitor",
                 &["--version"],
                 ready("loom-monitor", &["--version"]),
@@ -5651,6 +5662,17 @@ mod tests {
                 .iter()
                 .any(|line| line.contains("parking: park"))
         );
+    }
+
+    #[test]
+    fn doctor_uses_the_dispatcher_binary() {
+        let runner = ScriptedRunner::new().on(
+            "loomctl",
+            &["doctor", "--all"],
+            CommandResult::output("loomctl", ["doctor", "--all"], 0, "ok\n", ""),
+        );
+        assert_eq!(doctor_report(&runner).unwrap().trim(), "ok");
+        assert_eq!(runner.calls(), vec!["loomctl doctor --all"]);
     }
 
     #[test]

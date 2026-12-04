@@ -47,6 +47,19 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                 Tone::Neutral
             },
         );
+        let icon = match status.tool.program() {
+            "loom-monitor" => "video-display-symbolic",
+            "loom-session" => "view-restore-symbolic",
+            "loom-wallpaper" => "preferences-desktop-wallpaper-symbolic",
+            "loom-audio" => "audio-speakers-symbolic",
+            "loom-sidepanels" => "sidebar-show-symbolic",
+            "loom-companion" => "emblem-system-symbolic",
+            "loom-shot" => "camera-photo-symbolic",
+            "loom-portal" => "emblem-shared-symbolic",
+            "loom-tui" => "utilities-terminal-symbolic",
+            _ => "application-x-executable-symbolic",
+        };
+        row.add_prefix(&gtk::Image::from_icon_name(icon));
         row.set_tooltip_text(Some(&status.program));
         tools.add(&row);
     }

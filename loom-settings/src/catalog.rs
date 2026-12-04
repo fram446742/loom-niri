@@ -826,6 +826,27 @@ pub const CATALOG: &[SettingSpec] = &[
         },
         section: "Animations",
     },
+    SettingSpec {
+        path: "animations.window-movement",
+        label: "Window movement",
+        help: "Spring used when windows move, including the side panel stack. Example: spring damping-ratio=1.0 stiffness=800 epsilon=0.0001",
+        kind: Kind::Raw,
+        section: "Animations",
+    },
+    SettingSpec {
+        path: "animations.overview-open-close",
+        label: "Overview open/close",
+        help: "Spring for overview and working-area changes, for example when a bar shows or hides.",
+        kind: Kind::Raw,
+        section: "Animations",
+    },
+    SettingSpec {
+        path: "animations.overview-window-resize",
+        label: "Overview/working-area resize",
+        help: "Overrides the spring for workspace reflow when struts change. Example: duration-ms 120; curve \"ease-out-quad\"",
+        kind: Kind::Raw,
+        section: "Animations",
+    },
     // ---------------------------------------------------------------- gestures
     SettingSpec {
         path: "gestures.dnd-edge-view-scroll.trigger-width",

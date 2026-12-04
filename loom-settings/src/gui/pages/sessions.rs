@@ -25,7 +25,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     let detail = widgets::info_row("Details", "Select a context to see its shape.");
     let selected = if contexts.is_empty() {
         if let Some(err) = &contexts_error {
-            let row = widgets::info_row("Contexts unavailable", err);
+            let row = app.error_row("Contexts unavailable", err);
             row.add_css_class("error");
             group.add(&row);
         } else {
@@ -554,7 +554,7 @@ fn history_group(app: &Rc<App>) -> adw::PreferencesGroup {
     let entries = match integrations::session_history(app.runner.as_ref()) {
         Ok(entries) => entries,
         Err(err) => {
-            let row = widgets::info_row("History unavailable", &err.to_string());
+            let row = app.error_row("History unavailable", &err.to_string());
             row.add_css_class("error");
             history.add(&row);
             return history;

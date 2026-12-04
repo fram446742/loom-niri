@@ -79,10 +79,17 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     let advanced_index = Rc::new(settings::SearchIndex::new());
 
     let mut grouped: BTreeMap<&'static str, Vec<loom_settings::OwnedSetting>> = BTreeMap::new();
+    let mut legacy = Vec::new();
     for spec in loom_settings::catalog_for(&text) {
         // HDR is edited on the Displays page next to the runtime controls, so
         // there is exactly one row per setting.
         if spec.path.ends_with(".hdr.mode") || spec.path.ends_with(".hdr.reference-luminance") {
+            continue;
+        }
+        // `off` duplicates the `on` switch for these blocks; keep the legacy
+        // key available under Advanced instead of showing two opposite rows.
+        if is_legacy_switch(&spec.path) {
+            legacy.push(spec);
             continue;
         }
         grouped
@@ -183,6 +190,15 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         &text,
         &mut grouped,
         &["Misc"],
+    );
+    add_spec_group(
+        app,
+        &advanced_page,
+        &advanced_index,
+        &text,
+        "Legacy switches",
+        Some("Older alternatives to the enabled switches. Set only one of each pair."),
+        legacy,
     );
 
     let file_group = widgets::group(
@@ -294,8 +310,7 @@ fn file_hint(app: &Rc<App>, page: &libadwaita::PreferencesPage, text: &str, tab:
     page.add(&group);
 }
 
-/// Which config construct belongs to a compositor tab./// Which config construct belongs to a
-/// compositor tab.
+/// Which config construct belongs to a compositor tab.
 fn section_marker(tab: &str) -> Option<&'static str> {
     match tab {
         "appearance" => Some("layout {"),
@@ -304,6 +319,16 @@ fn section_marker(tab: &str) -> Option<&'static str> {
         "rules" => Some("binds {"),
         _ => None,
     }
+}
+
+fn is_legacy_switch(path: &str) -> bool {
+    matches!(
+        path,
+        "layout.focus-ring.off"
+            | "layout.border.off"
+            | "layout.shadow.off"
+            | "layout.insert-hint.off"
+    )
 }
 
 fn add_catalog_groups(
@@ -318,20 +343,43 @@ fn add_catalog_groups(
         let Some(specs) = grouped.remove(title) else {
             continue;
         };
-        let group = widgets::group(title, group_description(title));
-        let group_index = index.group(&group);
-        for spec in specs {
-            let haystack = format!(
-                "{} {} {} {}",
-                spec.label, spec.path, spec.help, spec.section
-            );
-            let row = settings::build_row(spec, text);
-            group.add(&row.widget);
-            index.row(group_index, &row.widget, haystack);
-            app.rows.borrow_mut().push(row);
-        }
-        page.add(&group);
+        add_spec_group(
+            app,
+            page,
+            index,
+            text,
+            title,
+            group_description(title),
+            specs,
+        );
     }
+}
+
+fn add_spec_group(
+    app: &Rc<App>,
+    page: &libadwaita::PreferencesPage,
+    index: &Rc<settings::SearchIndex>,
+    text: &str,
+    title: &str,
+    description: Option<&str>,
+    specs: Vec<loom_settings::OwnedSetting>,
+) {
+    if specs.is_empty() {
+        return;
+    }
+    let group = widgets::group(title, description);
+    let group_index = index.group(&group);
+    for spec in specs {
+        let haystack = format!(
+            "{} {} {} {}",
+            spec.label, spec.path, spec.help, spec.section
+        );
+        let row = settings::build_row(spec, text);
+        group.add(&row.widget);
+        index.row(group_index, &row.widget, haystack);
+        app.rows.borrow_mut().push(row);
+    }
+    page.add(&group);
 }
 
 fn add_read_only(

@@ -72,7 +72,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     add_link(&docs, "Loom README", "https://github.com/fram446742/loom");
     docs.add(&widgets::info_row(
         "CLI",
-        "The loom-settingsctl command covers read, preview and apply; see loom-settingsctl --help.",
+        "The loom-settingsctl command-line tool covers read, preview and apply.",
     ));
     page.add(&docs);
 

@@ -104,7 +104,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             }
         }
         Err(err) => {
-            let row = widgets::info_row("Registry unavailable", &err.to_string());
+            let row = app.error_row("Registry unavailable", &err.to_string());
             row.add_css_class("error");
             registry.add(&row);
         }
@@ -200,7 +200,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             }
         }
         Err(err) => {
-            let row = widgets::info_row("Marks unavailable", &err.to_string());
+            let row = app.error_row("Marks unavailable", &err.to_string());
             row.add_css_class("error");
             marks.add(&row);
         }
@@ -240,7 +240,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             "No runs yet",
             "Rule and automation runs appear here after the daemon executes them.",
         )),
-        Err(err) => history.add(&widgets::info_row("History unavailable", &err.to_string())),
+        Err(err) => history.add(&app.error_row("History unavailable", &err.to_string())),
     }
     history_page.add(&history);
 
@@ -414,7 +414,7 @@ where
             }
         }
         Err(err) => {
-            let row = widgets::info_row("Policy unavailable", &err.to_string());
+            let row = app.error_row("Policy unavailable", &err.to_string());
             row.add_css_class("error");
             group.add(&row);
         }

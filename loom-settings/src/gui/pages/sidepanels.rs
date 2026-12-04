@@ -23,7 +23,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         ),
     );
     let view = integrations::sidepanels_view(app.runner.as_ref(), &path);
-    app.view_group(&status_group, &view);
+    app.view_group(&status_group, "Side panels", &view);
     let state = integrations::read_sidepanels_state(&state_path);
     match &state {
         Ok(state) => {
@@ -34,7 +34,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             status_group.add(&widgets::info_row("Active layout profile", profile));
         }
         Err(err) => {
-            let row = widgets::info_row("State unavailable", &err.to_string());
+            let row = app.error_row("State unavailable", &err.to_string());
             row.add_css_class("error");
             status_group.add(&row);
         }
@@ -107,7 +107,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         let path = path.clone();
         status_group.add(&widgets::button_row(
             "Open config",
-            "Open the JSON file in $VISUAL, $EDITOR or the desktop opener.",
+            "Open the JSON file with your default editor.",
             "Open",
             false,
             move || match integrations::open_sidepanels(&path) {

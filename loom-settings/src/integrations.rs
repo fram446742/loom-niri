@@ -312,9 +312,8 @@ impl IntegrationError {
         Self::new(
             tool,
             format!(
-                "{} is not installed; install it or set {}",
-                tool.program(),
-                tool.override_env()
+                "{} is not installed; install it from your package manager",
+                tool.program()
             ),
         )
     }
@@ -349,7 +348,7 @@ fn ensure_success(result: &CommandResult, tool: Tool) -> Result<(), IntegrationE
             .unwrap_or_default();
         return Err(IntegrationError::new(
             tool,
-            format!("`{}` failed (exit {status}): {detail}", result.describe()),
+            format!("failed with exit status {status}: {detail}"),
         ));
     }
     Ok(())
@@ -372,10 +371,7 @@ fn tool_json(
     let result = run_tool(runner, tool, args);
     ensure_success(&result, tool)?;
     serde_json::from_str(&result.stdout).map_err(|err| {
-        IntegrationError::new(
-            tool,
-            format!("cannot parse `{}` output as JSON: {err}", result.describe()),
-        )
+        IntegrationError::new(tool, format!("cannot parse the output as JSON: {err}"))
     })
 }
 
@@ -862,8 +858,7 @@ pub fn monitor_rules_explain(
         IntegrationError::new(
             Tool::Monitor,
             format!(
-                "cannot parse `{}` output as JSON: {err}: {}",
-                result.describe(),
+                "cannot parse the output as JSON: {err}: {}",
                 detail_of(&result)
             ),
         )
@@ -996,7 +991,7 @@ fn niri_json(runner: &dyn CommandRunner, args: &[&str]) -> Result<Value, Integra
     serde_json::from_str(&result.stdout).map_err(|err| {
         IntegrationError::new(
             Tool::Monitor,
-            format!("cannot parse `{}` output as JSON: {err}", result.describe()),
+            format!("cannot parse the output as JSON: {err}"),
         )
     })
 }
@@ -5369,6 +5364,22 @@ mod tests {
         );
         let error = display_profiles(&runner).unwrap_err();
         assert!(error.message.contains("cannot parse"));
+    }
+
+    #[test]
+    fn failed_commands_report_the_reason_without_the_command_line() {
+        let result = CommandResult::output(
+            "loom-audio",
+            ["sinks", "--json"],
+            1,
+            "",
+            "the audio backend is unavailable",
+        );
+        let error = ensure_success(&result, Tool::Audio).unwrap_err();
+        let text = error.to_string();
+        assert!(text.contains("the audio backend is unavailable"), "{text}");
+        assert!(!text.contains("sinks"), "{text}");
+        assert!(!text.contains('`'), "{text}");
     }
 
     #[test]

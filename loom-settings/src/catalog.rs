@@ -1,7 +1,7 @@
 //! The settings catalog: which niri keys the frontend and CLI know about.
 //!
-//! [`CATALOG`] holds global settings. [`catalog_for`] expands it with one copy
-//! of each output-specific setting per `output "<name>"` block found in the
+//! [CATALOG] holds global settings. [catalog_for] expands it with one copy
+//! of each output-specific setting per output "<name>" block found in the
 //! config, so the GUI can edit outputs that actually exist.
 
 use crate::{PatchError, Segment, scan};
@@ -23,7 +23,7 @@ pub enum Kind {
     Text,
     Choice(&'static [&'static str]),
     /// A raw KDL fragment, written without quoting (for example
-    /// `x=0 y=5` or `proportion 0.5`).
+    /// x=0 y=5 or proportion 0.5).
     Raw,
 }
 
@@ -104,7 +104,7 @@ pub const CATALOG: &[SettingSpec] = &[
     SettingSpec {
         path: "layout.background-color",
         label: "Background color",
-        help: "Workspace background color, for example `#003300`.",
+        help: "Workspace background color, for example #003300.",
         kind: Kind::Text,
         section: "Layout",
     },
@@ -118,14 +118,14 @@ pub const CATALOG: &[SettingSpec] = &[
     SettingSpec {
         path: "layout.default-column-width",
         label: "Default column width",
-        help: "Raw size: `proportion 0.5`, `fixed 640`, or empty to let windows decide.",
+        help: "Raw size: proportion 0.5, fixed 640, or empty to let windows decide.",
         kind: Kind::Raw,
         section: "Layout",
     },
     SettingSpec {
         path: "layout.preset-column-widths",
         label: "Preset column widths",
-        help: "Comma-separated sizes, for example `proportion 0.5, fixed 640`.",
+        help: "Comma-separated sizes, for example proportion 0.5, fixed 640.",
         kind: Kind::Raw,
         section: "Layout",
     },
@@ -179,7 +179,7 @@ pub const CATALOG: &[SettingSpec] = &[
     SettingSpec {
         path: "layout.focus-ring.off",
         label: "Focus ring disabled",
-        help: "Disable the focus ring (prefer setting `on` to false).",
+        help: "Legacy switch that hides the focus ring. Prefer Focus ring enabled.",
         kind: Kind::Flag,
         section: "Layout / Focus ring",
     },
@@ -221,7 +221,7 @@ pub const CATALOG: &[SettingSpec] = &[
     SettingSpec {
         path: "layout.border.off",
         label: "Border disabled",
-        help: "Disable borders (prefer setting `on` to false).",
+        help: "Legacy switch that hides borders. Prefer Border enabled.",
         kind: Kind::Flag,
         section: "Layout / Border",
     },
@@ -263,7 +263,7 @@ pub const CATALOG: &[SettingSpec] = &[
     SettingSpec {
         path: "layout.shadow.off",
         label: "Shadow disabled",
-        help: "Disable window shadows (prefer setting `on` to false).",
+        help: "Legacy switch that hides window shadows. Prefer Shadow enabled.",
         kind: Kind::Flag,
         section: "Layout / Shadow",
     },
@@ -290,14 +290,14 @@ pub const CATALOG: &[SettingSpec] = &[
     SettingSpec {
         path: "layout.shadow.offset",
         label: "Shadow offset",
-        help: "Raw offset, for example `x=0 y=5`.",
+        help: "Raw offset, for example x=0 y=5.",
         kind: Kind::Raw,
         section: "Layout / Shadow",
     },
     SettingSpec {
         path: "layout.shadow.color",
         label: "Shadow color",
-        help: "Shadow color, for example `#00000070`.",
+        help: "Shadow color, for example #00000070.",
         kind: Kind::Text,
         section: "Layout / Shadow",
     },
@@ -318,14 +318,14 @@ pub const CATALOG: &[SettingSpec] = &[
     SettingSpec {
         path: "layout.insert-hint.off",
         label: "Insert hint disabled",
-        help: "Disable the column insert hint.",
+        help: "Legacy switch that hides the column insert hint. Prefer Insert hint enabled.",
         kind: Kind::Flag,
         section: "Layout / Insert hint",
     },
     SettingSpec {
         path: "layout.insert-hint.color",
         label: "Insert hint color",
-        help: "Color of the insert hint, for example `#ffc87f80`.",
+        help: "Color of the insert hint, for example #ffc87f80.",
         kind: Kind::Text,
         section: "Layout / Insert hint",
     },
@@ -361,21 +361,21 @@ pub const CATALOG: &[SettingSpec] = &[
     SettingSpec {
         path: "input.keyboard.xkb.layout",
         label: "Keyboard layout",
-        help: "XKB layout, for example `us` or `us,de`.",
+        help: "XKB layout, for example us or us,de.",
         kind: Kind::Text,
         section: "Input / Keyboard",
     },
     SettingSpec {
         path: "input.keyboard.xkb.variant",
         label: "Keyboard variant",
-        help: "XKB variant, for example `colemak_dh_ortho`.",
+        help: "XKB variant, for example colemak_dh_ortho.",
         kind: Kind::Text,
         section: "Input / Keyboard",
     },
     SettingSpec {
         path: "input.keyboard.xkb.options",
         label: "Keyboard options",
-        help: "XKB options, for example `compose:ralt,ctrl:nocaps`.",
+        help: "XKB options, for example compose:ralt,ctrl:nocaps.",
         kind: Kind::Text,
         section: "Input / Keyboard",
     },
@@ -531,7 +531,7 @@ pub const CATALOG: &[SettingSpec] = &[
     SettingSpec {
         path: "input.touchpad.scroll-factor",
         label: "Touchpad scroll factor",
-        help: "Raw factor, for example `vertical=1.0 horizontal=-2.0`.",
+        help: "Raw factor, for example vertical=1.0 horizontal=-2.0.",
         kind: Kind::Raw,
         section: "Input / Touchpad",
     },
@@ -676,7 +676,7 @@ pub const CATALOG: &[SettingSpec] = &[
     SettingSpec {
         path: "input.touch.map-to-output",
         label: "Touch mapped to output",
-        help: "Map touch input to one output, for example `eDP-1`.",
+        help: "Map touch input to one output, for example eDP-1.",
         kind: Kind::Text,
         section: "Input / Touch",
     },
@@ -753,14 +753,14 @@ pub const CATALOG: &[SettingSpec] = &[
     SettingSpec {
         path: "input.mod-key",
         label: "Mod key",
-        help: "Key used for the `Mod` modifier, for example `Super`.",
+        help: "Key used for the Mod modifier, for example Super.",
         kind: Kind::Text,
         section: "Input / Global",
     },
     SettingSpec {
         path: "input.mod-key-nested",
         label: "Mod key (nested)",
-        help: "Key used for `Mod` when niri runs nested.",
+        help: "Key used for Mod when niri runs nested.",
         kind: Kind::Text,
         section: "Input / Global",
     },
@@ -795,7 +795,7 @@ pub const CATALOG: &[SettingSpec] = &[
     SettingSpec {
         path: "animations.window-open.curve",
         label: "Window open curve",
-        help: "Easing curve, for example `ease-out-expo`.",
+        help: "Easing curve, for example ease-out-expo.",
         kind: Kind::Text,
         section: "Animations",
     },
@@ -988,7 +988,7 @@ pub const CATALOG: &[SettingSpec] = &[
     SettingSpec {
         path: "overview.workspace-shadow.offset",
         label: "Overview shadow offset",
-        help: "Raw offset, for example `x=0 y=10`.",
+        help: "Raw offset, for example x=0 y=10.",
         kind: Kind::Raw,
         section: "Overview",
     },
@@ -1077,7 +1077,7 @@ pub const CATALOG: &[SettingSpec] = &[
     },
 ];
 
-/// Settings that are repeated per `output "<name>"` block.
+/// Settings that are repeated per output "<name>" block.
 #[derive(Debug, Clone, Copy)]
 pub struct OutputTemplate {
     pub suffix: &'static str,
@@ -1105,7 +1105,7 @@ pub const OUTPUT_TEMPLATES: &[OutputTemplate] = &[
     OutputTemplate {
         suffix: "mode",
         label: "Mode",
-        help: "Resolution and refresh rate, for example `1920x1080@120.030`.",
+        help: "Resolution and refresh rate, for example 1920x1080@120.030.",
         kind: Kind::Text,
         section: "Outputs",
     },
@@ -1138,14 +1138,14 @@ pub const OUTPUT_TEMPLATES: &[OutputTemplate] = &[
     OutputTemplate {
         suffix: "position",
         label: "Position",
-        help: "Raw position, for example `x=1280 y=0`.",
+        help: "Raw position, for example x=1280 y=0.",
         kind: Kind::Raw,
         section: "Outputs",
     },
     OutputTemplate {
         suffix: "variable-refresh-rate",
         label: "Variable refresh rate",
-        help: "Enable VRR (add `on-demand=true` in the file if desired).",
+        help: "Enable VRR (add on-demand=true in the file if desired).",
         kind: Kind::Flag,
         section: "Outputs",
     },
@@ -1246,13 +1246,13 @@ pub const OUTPUT_TEMPLATES: &[OutputTemplate] = &[
     OutputTemplate {
         suffix: "layout.default-column-width",
         label: "Default column width override",
-        help: "Raw size: `proportion 0.5`, `fixed 640`, or empty.",
+        help: "Raw size: proportion 0.5, fixed 640, or empty.",
         kind: Kind::Raw,
         section: "Outputs / Layout",
     },
 ];
 
-/// Output names mentioned by `output "<name>"` blocks, in file order.
+/// Output names mentioned by output "<name>" blocks, in file order.
 pub fn output_names(text: &str) -> Result<Vec<String>, PatchError> {
     let scan = scan(text)?;
     let mut names = Vec::new();
@@ -1312,7 +1312,7 @@ pub fn find(text: &str, path: &str) -> Option<OwnedSetting> {
 }
 
 /// The catalog kind for a path even before the path exists in the text (for
-/// example an output setting imported before its `output "NAME"` block).
+/// example an output setting imported before its output "NAME" block).
 pub fn kind_of(path: &str) -> Option<Kind> {
     let parsed = crate::parse_path(path).ok()?;
     let last = parsed.last()?.name.as_str();
@@ -1342,9 +1342,7 @@ pub fn normalize(kind: Kind, raw: &str) -> Result<String, String> {
     let raw = raw.trim();
     match kind {
         Kind::Float { min, max } => {
-            let value: f64 = raw
-                .parse()
-                .map_err(|_| format!("`{raw}` is not a number"))?;
+            let value: f64 = raw.parse().map_err(|_| format!("{raw} is not a number"))?;
             if !(min..=max).contains(&value) {
                 return Err(format!("{value} is outside {min}..={max}"));
             }
@@ -1353,7 +1351,7 @@ pub fn normalize(kind: Kind, raw: &str) -> Result<String, String> {
         Kind::Int { min, max } => {
             let value: i64 = raw
                 .parse()
-                .map_err(|_| format!("`{raw}` is not an integer"))?;
+                .map_err(|_| format!("{raw} is not an integer"))?;
             if !(min..=max).contains(&value) {
                 return Err(format!("{value} is outside {min}..={max}"));
             }
@@ -1362,14 +1360,14 @@ pub fn normalize(kind: Kind, raw: &str) -> Result<String, String> {
         Kind::Flag | Kind::Bool => match raw {
             "true" | "yes" | "on" | "1" => Ok("true".to_owned()),
             "false" | "no" | "off" | "0" => Ok("false".to_owned()),
-            other => Err(format!("`{other}` is not a boolean")),
+            other => Err(format!("{other} is not a boolean")),
         },
         Kind::Text => Ok(raw.to_owned()),
         Kind::Choice(choices) => {
             if choices.contains(&raw) {
                 Ok(raw.to_owned())
             } else {
-                Err(format!("`{raw}` must be one of {}", choices.join(", ")))
+                Err(format!("{raw} must be one of {}", choices.join(", ")))
             }
         }
         Kind::Raw => Ok(raw.to_owned()),

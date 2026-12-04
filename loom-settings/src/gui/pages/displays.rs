@@ -188,7 +188,7 @@ fn profiles_group(app: &Rc<App>) -> libadwaita::PreferencesGroup {
     let profiles = match integrations::display_profiles(app.runner.as_ref()) {
         Ok(profiles) => profiles,
         Err(err) => {
-            let row = widgets::info_row("Profiles unavailable", &err.to_string());
+            let row = app.error_row("Profiles unavailable", &err.to_string());
             row.add_css_class("error");
             group.add(&row);
             save_and_migrate_rows(app, &group);
@@ -362,7 +362,7 @@ fn rules_group(app: &Rc<App>) -> libadwaita::PreferencesGroup {
             &rules.join(", "),
         )),
         Err(err) => {
-            let row = widgets::info_row("Rules unavailable", &err.to_string());
+            let row = app.error_row("Rules unavailable", &err.to_string());
             row.add_css_class("error");
             group.add(&row);
         }
@@ -477,10 +477,7 @@ fn arrangement_group(app: &Rc<App>) -> libadwaita::PreferencesGroup {
             return group;
         }
         Err(err) => {
-            group.add(&widgets::info_row(
-                "Arrangement editor unavailable",
-                &err.to_string(),
-            ));
+            group.add(&app.error_row("Arrangement editor unavailable", &err.to_string()));
             return group;
         }
     };

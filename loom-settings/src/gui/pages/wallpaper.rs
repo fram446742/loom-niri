@@ -69,7 +69,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             }
         }
         Err(err) => {
-            let row = widgets::info_row("Status unavailable", &err.to_string());
+            let row = app.error_row("Status unavailable", &err.to_string());
             row.add_css_class("error");
             status_group.add(&row);
         }
@@ -146,7 +146,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     );
     if scenes.is_empty() {
         if let Some(err) = &scenes_error {
-            let row = widgets::info_row("Scenes unavailable", err);
+            let row = app.error_row("Scenes unavailable", err);
             row.add_css_class("error");
             scenes_group.add(&row);
         } else {
@@ -640,7 +640,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             "No bindings",
             "No wallpaper scenes are configured (default is empty).",
         )),
-        Err(err) => bindings.add(&widgets::info_row("Bindings unavailable", &err.to_string())),
+        Err(err) => bindings.add(&app.error_row("Bindings unavailable", &err.to_string())),
     }
     sessions_page.add(&bindings);
     let scenes_json = app.json_editor_with_default(

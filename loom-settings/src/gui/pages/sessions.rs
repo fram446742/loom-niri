@@ -738,6 +738,7 @@ fn export_dialog(app: &Rc<App>, name: Option<String>) {
     let dialog = gtk::FileDialog::builder()
         .title("Export session")
         .initial_name(initial)
+        .filters(&widgets::file_filters("Session JSON", &["*.json"]))
         .build();
     let app = app.clone();
     let window = app.window.clone();
@@ -762,6 +763,7 @@ fn export_dialog(app: &Rc<App>, name: Option<String>) {
 fn import_dialog(app: &Rc<App>) {
     let dialog = gtk::FileDialog::builder()
         .title("Import session contexts")
+        .filters(&widgets::file_filters("Session JSON", &["*.json"]))
         .build();
     let app = app.clone();
     let window = app.window.clone();

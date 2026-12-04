@@ -45,8 +45,8 @@ conflict.
 
 ## Post-install
 
-1. Log out and pick **Niri** in your display manager, or run `niri-session` from
-   a TTY.
+1. Log out and pick **Loom Niri** in your display manager, or run
+   `loom-niri-session` from a TTY.
 
 2. If `loom-portal` is installed, reload user units:
 
@@ -91,7 +91,7 @@ conflict.
    `spawn-at-startup` lines or as user units, for example:
 
    ```kdl
-   spawn-at-startup "loom-companion"
+   spawn-at-startup "loom-companion-daemon"
    spawn-at-startup "loom-wallpaper" "watch"
    spawn-at-startup "loom-audio" "watch"
    spawn-at-startup "loom-sidepanels"
@@ -100,7 +100,7 @@ conflict.
 6. Check the renderer after login:
 
    ```sh
-   niri --check-vulkan
+   loom-niri --check-vulkan
    ```
 
    The package builds the Vulkan renderer, but it stays opt-in

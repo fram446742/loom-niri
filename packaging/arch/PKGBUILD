@@ -283,6 +283,7 @@ package_loom-portal() {
 
 package_loom-companion() {
   _install_completions loom-companion
+  _install_completions loom-companion-daemon
   pkgdesc="Automation and parking daemon for Loom"
   depends=(gcc-libs glibc)
   optdepends=(

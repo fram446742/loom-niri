@@ -629,6 +629,8 @@ mod tests {
             "{}",
             patches[0].after
         );
+        let validation = crate::validate(&patches[0].after);
+        assert!(validation.ok(), "{:?}", validation.errors);
         assert_eq!(
             std::fs::read_to_string(&palette).unwrap(),
             "layout {\n    focus-ring {\n        active-color \"#e4a067\"\n    }\n}\n"

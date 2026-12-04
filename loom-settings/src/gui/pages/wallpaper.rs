@@ -1257,3 +1257,31 @@ fn human_size(bytes: u64) -> String {
         format!("{bytes} B")
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::file_description;
+
+    #[test]
+    fn picked_files_are_checked_before_use() {
+        let dir = std::env::temp_dir().join(format!("loom-wallpaper-pick-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let image = dir.join("image with spaces.png");
+        std::fs::write(&image, b"not really a png").unwrap();
+
+        let description = file_description(&image).unwrap();
+        assert!(
+            description.contains("image with spaces.png"),
+            "{description}"
+        );
+        assert!(
+            file_description(&dir).is_err(),
+            "a directory must be rejected"
+        );
+        assert!(
+            file_description(&dir.join("absent.png")).is_err(),
+            "a missing file must be rejected"
+        );
+    }
+}

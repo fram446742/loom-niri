@@ -2,7 +2,7 @@
 //!
 //! The canonical namespaces are `stage.*`, `scratchpad.*` and `windows.*`. This
 //! namespace maps the old `nsticky` verbs onto them so existing keybindings and
-//! scripts can be pointed at `loomctl call nsticky ...` without learning a
+//! scripts can be pointed at `loom-companion call nsticky ...` without learning a
 //! second model. It adds no state and performs no compositor work of its own.
 //!
 //! The mapping is intentionally partial where the models differ: nsticky has a

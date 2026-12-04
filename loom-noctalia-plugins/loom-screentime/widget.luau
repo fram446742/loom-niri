@@ -11,16 +11,16 @@ local function format_total(seconds)
 end
 
 local function refresh()
-  if not noctalia.commandExists("loomctl") then
+  if not noctalia.commandExists("loom-companion") then
     barWidget.setText("time?")
     return
   end
-  noctalia.runAsync({ "loomctl", "call", "screentime", "status" }, function(result)
+  noctalia.runAsync({ "loom-companion", "call", "screentime", "status" }, function(result)
     if result.exitCode ~= 0 then
       barWidget.setText("time!")
       return
     end
-    -- loomctl prints the whole tagged response: {kind = "value", value = {...}}.
+    -- loom-companion prints the whole tagged response: {kind = "value", value = {...}}.
     local response = noctalia.json.decode(result.stdout)
     local payload = nil
     if type(response) == "table" and response.kind == "value" then
@@ -38,16 +38,16 @@ function update()
 end
 
 function onClick()
-  if noctalia.commandExists("loomctl") then
-    noctalia.runInTerminal("loomctl call screentime top")
+  if noctalia.commandExists("loom-companion") then
+    noctalia.runInTerminal("loom-companion call screentime top")
   else
-    noctalia.notifyError("Loom Screen Time", "loomctl is not installed")
+    noctalia.notifyError("Loom Screen Time", "loom-companion is not installed")
   end
 end
 
 function onRightClick()
-  if noctalia.commandExists("loomctl") then
-    noctalia.runInTerminal("loomctl describe")
+  if noctalia.commandExists("loom-companion") then
+    noctalia.runInTerminal("loom-companion describe")
   end
 end
 

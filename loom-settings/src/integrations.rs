@@ -35,16 +35,22 @@ pub enum Tool {
     Audio,
     Sidepanels,
     Companion,
+    Shot,
+    Portal,
+    Tui,
 }
 
 impl Tool {
-    pub const ALL: [Tool; 6] = [
+    pub const ALL: [Tool; 9] = [
         Tool::Monitor,
         Tool::Session,
         Tool::Wallpaper,
         Tool::Audio,
         Tool::Sidepanels,
         Tool::Companion,
+        Tool::Shot,
+        Tool::Portal,
+        Tool::Tui,
     ];
 
     /// Executable name in `$PATH`.
@@ -55,7 +61,10 @@ impl Tool {
             Tool::Wallpaper => "loom-wallpaper",
             Tool::Audio => "loom-audio",
             Tool::Sidepanels => "loom-sidepanels",
-            Tool::Companion => "loomctl",
+            Tool::Companion => "loom-companion",
+            Tool::Shot => "loom-shot",
+            Tool::Portal => "loom-portal",
+            Tool::Tui => "loom-tui",
         }
     }
 
@@ -68,7 +77,10 @@ impl Tool {
             Tool::Wallpaper => "LOOM_SETTINGS_LOOM_WALLPAPER",
             Tool::Audio => "LOOM_SETTINGS_LOOM_AUDIO",
             Tool::Sidepanels => "LOOM_SETTINGS_LOOM_SIDEPANELS",
-            Tool::Companion => "LOOM_SETTINGS_COMPANIONCTL",
+            Tool::Companion => "LOOM_SETTINGS_COMPANION",
+            Tool::Shot => "LOOM_SETTINGS_LOOM_SHOT",
+            Tool::Portal => "LOOM_SETTINGS_LOOM_PORTAL",
+            Tool::Tui => "LOOM_SETTINGS_LOOM_TUI",
         }
     }
 
@@ -80,6 +92,9 @@ impl Tool {
             Tool::Audio => "Audio (loom-audio)",
             Tool::Sidepanels => "Side panels (loom-sidepanels)",
             Tool::Companion => "Automation (loom-companion)",
+            Tool::Shot => "Screenshots (loom-shot)",
+            Tool::Portal => "Portal (loom-portal)",
+            Tool::Tui => "Terminal UI (loom-tui)",
         }
     }
 }
@@ -325,7 +340,11 @@ impl IntegrationError {
 
 impl fmt::Display for IntegrationError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "{}: {}", self.tool, self.message)
+        if self.tool.is_empty() {
+            write!(formatter, "{}", self.message)
+        } else {
+            write!(formatter, "{}: {}", self.tool, self.message)
+        }
     }
 }
 
@@ -3297,7 +3316,7 @@ pub fn read_noctalia_source(path: &Path) -> NoctaliaSource {
 }
 
 // ---------------------------------------------------------------------------
-// Automation: loom-companion / loomctl
+// Automation: loom-companion-daemon / loom-companion
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -3420,7 +3439,7 @@ pub fn companion_namespace_list(
     companion_namespaces(&value, "contexts", Tool::Companion)
 }
 
-/// Calls an action. `dry_run` adds loomctl's `--dry-run`; mutating calls
+/// Calls an action. `dry_run` adds loom-companion's `--dry-run`; mutating calls
 /// only happen when the caller explicitly asks for them.
 pub fn companion_run(
     runner: &dyn CommandRunner,
@@ -3450,7 +3469,7 @@ pub fn companion_run(
     Ok(value)
 }
 
-/// One completed rule/automation run from `loomctl history`.
+/// One completed rule/automation run from `loom-companion history`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct CompanionHistoryEntry {
     pub timestamp_ms: u64,
@@ -3509,7 +3528,7 @@ pub fn companion_history(
         .collect()
 }
 
-/// `loomctl explain <target>` for `rules`, `windows` or `adapters`.
+/// `loom-companion explain <target>` for `rules`, `windows` or `adapters`.
 /// Explanation is read-only; it never executes steps.
 pub fn companion_explain(
     runner: &dyn CommandRunner,
@@ -3535,7 +3554,7 @@ pub fn companion_rules_apply(
     tool_json(runner, Tool::Companion, &["call", "rules", "run"])
 }
 
-/// Idle or rotation policy state from `loomctl call <ns> status`.
+/// Idle or rotation policy state from `loom-companion call <ns> status`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct CompanionAdapterStatus {
     pub namespace: String,
@@ -4141,7 +4160,7 @@ pub fn usage() -> &'static str {
      Tools can be redirected with LOOM_SETTINGS_LOOM_MONITOR,\n\
      LOOM_SETTINGS_LOOM_SESSION, LOOM_SETTINGS_LOOM_WALLPAPER,\n\
      LOOM_SETTINGS_LOOM_AUDIO, LOOM_SETTINGS_LOOM_SIDEPANELS and\n\
-     LOOM_SETTINGS_COMPANIONCTL."
+     LOOM_SETTINGS_COMPANION."
 }
 
 fn json<T: Serialize>(value: &T) -> Result<String, IntegrationError> {
@@ -4178,6 +4197,17 @@ fn audio_kind(value: Option<&str>) -> Option<AudioDeviceKind> {
 /// Dispatches one `loom-settingsctl <integration>` invocation.
 ///
 /// `args` starts with the section name (`displays`, `sessions`, ...).
+fn reject_extra(rest: &[String], command: &str) -> Result<(), IntegrationError> {
+    if rest.is_empty() {
+        Ok(())
+    } else {
+        Err(IntegrationError {
+            tool: "",
+            message: format!("{command} takes no arguments (got {})", rest.join(" ")),
+        })
+    }
+}
+
 pub fn dispatch(runner: &dyn CommandRunner, args: &[String]) -> Result<String, IntegrationError> {
     let Some(section) = args.first().map(String::as_str) else {
         return Ok(usage().to_owned());
@@ -4191,8 +4221,12 @@ pub fn dispatch(runner: &dyn CommandRunner, args: &[String]) -> Result<String, I
     let apply = apply_flag(rest);
 
     match section {
-        "integrations" => Ok(json(&tool_statuses(runner))?),
+        "integrations" => {
+            reject_extra(rest, "integrations")?;
+            Ok(json(&tool_statuses(runner))?)
+        }
         "overview" => {
+            reject_extra(rest, "overview")?;
             let conf = portal_config_path(None);
             Ok(json(&overview_status(runner, &conf))?)
         }
@@ -4511,10 +4545,32 @@ pub fn dispatch(runner: &dyn CommandRunner, args: &[String]) -> Result<String, I
             }
         }
         "portal" => {
+            match sub.unwrap_or("status") {
+                "status" => {}
+                other => {
+                    return Err(IntegrationError {
+                        tool: "",
+                        message: format!("unknown portal command `{other}`"),
+                    });
+                }
+            }
+            let extra = if sub.is_some() { &rest[1..] } else { rest };
+            reject_extra(extra, "portal status")?;
             let conf = portal_config_path(None);
             Ok(json(&portal_status(runner, &conf))?)
         }
         "noctalia" => {
+            match sub.unwrap_or("status") {
+                "status" => {}
+                other => {
+                    return Err(IntegrationError {
+                        tool: "",
+                        message: format!("unknown noctalia command `{other}`"),
+                    });
+                }
+            }
+            let extra = if sub.is_some() { &rest[1..] } else { rest };
+            reject_extra(extra, "noctalia status")?;
             let path = noctalia_source(None);
             Ok(json(&read_noctalia_source(&path))?)
         }
@@ -4911,31 +4967,54 @@ mod tests {
                 &["--version"],
                 ready("loom-sidepanels", &["--version"]),
             )
-            .on("loomctl", &["--version"], ready("loomctl", &["--version"]))
             .on(
-                "loomctl",
-                &["status"],
-                result("loomctl", &["status"], &fixture("companion-status.json")),
+                "loom-companion",
+                &["--version"],
+                ready("loom-companion", &["--version"]),
             )
             .on(
-                "loomctl",
+                "loom-shot",
+                &["--version"],
+                ready("loom-shot", &["--version"]),
+            )
+            .on(
+                "loom-portal",
+                &["--version"],
+                ready("loom-portal", &["--version"]),
+            )
+            .on(
+                "loom-tui",
+                &["--version"],
+                ready("loom-tui", &["--version"]),
+            )
+            .on(
+                "loom-companion",
+                &["status"],
+                result(
+                    "loom-companion",
+                    &["status"],
+                    &fixture("companion-status.json"),
+                ),
+            )
+            .on(
+                "loom-companion",
                 &["describe"],
                 result(
-                    "loomctl",
+                    "loom-companion",
                     &["describe"],
                     &fixture("companion-describe.json"),
                 ),
             )
             .on(
-                "loomctl",
+                "loom-companion",
                 &["list"],
-                result("loomctl", &["list"], &fixture("companion-list.json")),
+                result("loom-companion", &["list"], &fixture("companion-list.json")),
             )
             .on(
-                "loomctl",
+                "loom-companion",
                 &["--dry-run", "call", "parking", "park"],
                 result(
-                    "loomctl",
+                    "loom-companion",
                     &["--dry-run", "call", "parking", "park"],
                     &fixture("companion-run-dry-run.json"),
                 ),
@@ -4968,7 +5047,7 @@ mod tests {
             "loom-wallpaper apply --dry-run",
             "loom-audio apply --dry-run",
             "loom-audio default alsa_output.speakers",
-            "loomctl --dry-run call parking park",
+            "loom-companion --dry-run call parking park",
         ] {
             assert!(
                 calls.iter().any(|call| call == expected),
@@ -5325,7 +5404,7 @@ mod tests {
         let statuses = tool_statuses(&runner);
         assert!(statuses.iter().all(|status| !status.installed));
         let view = tools_view(&runner);
-        assert_eq!(view.status, "0/6 companion CLIs installed");
+        assert_eq!(view.status, "0/9 companion CLIs installed");
         assert!(view.error.is_none());
         let displays = displays_view(&runner);
         assert!(displays.status.contains("not installed"));
@@ -5518,10 +5597,27 @@ mod tests {
     }
 
     #[test]
+    fn zero_argument_sections_reject_extra_arguments() {
+        for args in [
+            &["integrations", "--bogus"][..],
+            &["overview", "--bogus"][..],
+            &["portal", "bogus"][..],
+            &["portal", "status", "--bogus"][..],
+            &["noctalia", "bogus"][..],
+        ] {
+            let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
+            assert!(
+                dispatch(&ScriptedRunner::new(), &args).is_err(),
+                "{args:?} unexpectedly succeeded"
+            );
+        }
+    }
+
+    #[test]
     fn status_section_never_fails() {
         let output = dispatch(&ScriptedRunner::new(), &["integrations".to_owned()]).unwrap();
         let parsed: Value = serde_json::from_str(&output).unwrap();
-        assert_eq!(parsed.as_array().unwrap().len(), 6);
+        assert_eq!(parsed.as_array().unwrap().len(), 9);
         assert!(
             parsed
                 .as_array()
@@ -5544,7 +5640,7 @@ mod tests {
             .map(|(title, _)| *title)
             .collect::<Vec<_>>();
         assert_eq!(titles.len(), 7);
-        assert_eq!(overview.tools.status, "6/6 companion CLIs installed");
+        assert_eq!(overview.tools.status, "9/9 companion CLIs installed");
         assert!(overview.displays.lines[0].contains("profiles"));
         assert_eq!(overview.audio.status, "1 rule(s)");
         assert_eq!(overview.companion.status, "daemon running");
@@ -6109,64 +6205,64 @@ mod tests {
     fn companion_automation_runner() -> ScriptedRunner {
         ScriptedRunner::new()
             .on(
-                "loomctl",
+                "loom-companion",
                 &["history", "20"],
                 result(
-                    "loomctl",
+                    "loom-companion",
                     &["history", "20"],
                     &fixture("companion-history.json"),
                 ),
             )
             .on(
-                "loomctl",
+                "loom-companion",
                 &["explain", "rules"],
                 result(
-                    "loomctl",
+                    "loom-companion",
                     &["explain", "rules"],
                     &fixture("companion-explanation.json"),
                 ),
             )
             .on(
-                "loomctl",
+                "loom-companion",
                 &["call", "rules", "run"],
                 result(
-                    "loomctl",
+                    "loom-companion",
                     &["call", "rules", "run"],
                     &fixture("companion-explanation.json"),
                 ),
             )
             .on(
-                "loomctl",
+                "loom-companion",
                 &["call", "idle", "status"],
                 result(
-                    "loomctl",
+                    "loom-companion",
                     &["call", "idle", "status"],
                     &fixture("companion-idle-status.json"),
                 ),
             )
             .on(
-                "loomctl",
+                "loom-companion",
                 &["call", "rotate", "status"],
                 result(
-                    "loomctl",
+                    "loom-companion",
                     &["call", "rotate", "status"],
                     &fixture("companion-rotate-status.json"),
                 ),
             )
             .on(
-                "loomctl",
+                "loom-companion",
                 &["call", "idle", "enable"],
                 result(
-                    "loomctl",
+                    "loom-companion",
                     &["call", "idle", "enable"],
                     &json!({"enabled": true}),
                 ),
             )
             .on(
-                "loomctl",
+                "loom-companion",
                 &["call", "marks", "list"],
                 result(
-                    "loomctl",
+                    "loom-companion",
                     &["call", "marks", "list"],
                     &fixture("companion-marks.json"),
                 ),
@@ -6206,7 +6302,7 @@ mod tests {
         assert!(
             runner
                 .calls()
-                .contains(&"loomctl call rules run".to_owned())
+                .contains(&"loom-companion call rules run".to_owned())
         );
 
         let marks = companion_marks(&runner).unwrap();
@@ -6221,7 +6317,7 @@ mod tests {
         assert!(
             runner
                 .calls()
-                .contains(&"loomctl call idle enable".to_owned())
+                .contains(&"loom-companion call idle enable".to_owned())
         );
         assert!(companion_adapter_set_enabled(&runner, "nope", true, false).is_err());
     }

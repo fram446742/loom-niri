@@ -6,13 +6,25 @@ fn usage() -> &'static str {
 }
 
 fn main() -> anyhow::Result<()> {
-    if std::env::args().any(|arg| arg == "--help" || arg == "-h") {
-        print!("{}", usage());
-        return Ok(());
-    }
-    if std::env::args().any(|arg| arg == "--version" || arg == "-V") {
-        println!("{} {}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
-        return Ok(());
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.as_slice() {
+        [] => {}
+        [arg] if arg == "--help" || arg == "-h" => {
+            print!("{}", usage());
+            return Ok(());
+        }
+        [arg] if arg == "--version" || arg == "-V" => {
+            println!("{} {}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
+            return Ok(());
+        }
+        _ => {
+            eprintln!(
+                "loom-portal: unexpected argument(s): {}\n\n{}",
+                args.join(" "),
+                usage()
+            );
+            std::process::exit(2);
+        }
     }
     async_io::block_on(run())
 }

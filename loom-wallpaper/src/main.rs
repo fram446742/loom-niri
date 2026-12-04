@@ -114,6 +114,9 @@ fn run_cli() -> Result<(), String> {
             other if other.starts_with("--backend=") => {
                 backend = Some(Backend::parse(&other["--backend=".len()..])?);
             }
+            other if other.starts_with('-') => {
+                return Err(format!("unknown option `{other}`\n\n{}", usage()));
+            }
             _ => args.push(arg),
         }
     }

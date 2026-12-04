@@ -14,7 +14,7 @@ members = [
     "companion-idle",
     "companion-rotate",
     "companion-daemon",
-    "loomctl",
+    "loom-companion",
 ]
 
 [workspace.package]

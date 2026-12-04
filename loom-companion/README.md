@@ -4,8 +4,8 @@
 
 One daemon with bounded-context crates, reachable over a Unix socket. This is
 the first slice of the Loom companion plan: the shared protocol, the
-parking/automation/hooks/system/idle/rotate contexts, the daemon and
-`loomctl`.
+parking/automation/hooks/system/idle/rotate contexts, the daemon (`loom-companion-daemon`) and
+the `loom-companion` CLI.
 
 It is its own Cargo workspace with its own lockfile and build.
 
@@ -29,8 +29,8 @@ It is its own Cargo workspace with its own lockfile and build.
 | `companion-niri` | `compositor.*`, `parker.*`, `windows.*`, `marks.*` | niri IPC bridge, event tracker, park/restore, run-or-raise/singleton, placement, focused-window cwd, native sticky and persistent window marks |
 | `companion-niri` | `stage.*`, `scratchpad.*` | Staged windows and named scratchpads on the shared parking store |
 | `companion-niri` | `nsticky.*` | Compatibility aliases for the standalone nsticky CLI verbs |
-| `companion-daemon` | — | `loom-companion` Unix-socket server |
-| `loomctl` | — | CLI client |
+| `companion-daemon` | — | `loom-companion-daemon` Unix-socket server |
+| `loom-companion` | — | CLI client |
 
 ## Protocol
 
@@ -92,34 +92,34 @@ has a bounded queue, and a client that falls behind is disconnected with a
 final `slow_subscriber` error rather than stalling the tracker or other
 clients. A subscribed connection is read-only; there is no in-band
 `unsubscribe` — close the connection, which ends the stream and removes the
-subscriber. `loomctl subscribe park restore` is a small reference client.
+subscriber. `loom-companion subscribe park restore` is a small reference client.
 
 ## Usage
 
 ```sh
-loom-companion                 # serve on the default socket
-loom-companion --socket PATH   # serve on PATH
-loom-companion --once          # serve one connection, for tests
+loom-companion-daemon                 # serve on the default socket
+loom-companion-daemon --socket PATH   # serve on PATH
+loom-companion-daemon --once          # serve one connection, for tests
 
-loomctl list
-loomctl describe
-loomctl status
-loomctl call system ping
-loomctl call parking park '{"id":"win-1","value":{"title":"editor"}}'
-loomctl call automation set '{"name":"focus","steps":[{"namespace":"system","action":"ping"}]}'
-loomctl call automation run '{"name":"focus"}'
-loomctl --dry-run call automation run '{"name":"focus"}'  # show steps, run nothing
-NIRI_SOCKET=... loomctl call compositor version
-loomctl call compositor action '{"action":{"FocusColumnRight":{}}}'
+loom-companion list
+loom-companion describe
+loom-companion status
+loom-companion call system ping
+loom-companion call parking park '{"id":"win-1","value":{"title":"editor"}}'
+loom-companion call automation set '{"name":"focus","steps":[{"namespace":"system","action":"ping"}]}'
+loom-companion call automation run '{"name":"focus"}'
+loom-companion --dry-run call automation run '{"name":"focus"}'  # show steps, run nothing
+NIRI_SOCKET=... loom-companion call compositor version
+loom-companion call compositor action '{"action":{"FocusColumnRight":{}}}'
 
-loomctl explain rules '{"window":10}'      # rules.explain
-loomctl explain windows '{"app_id":"firefox"}'  # windows.find
-loomctl explain adapters '{"event":"workspace-activated"}'
-loomctl history 20
-loomctl config show
-loomctl config validate
-loomctl config reload
-loomctl subscribe park restore
+loom-companion explain rules '{"window":10}'      # rules.explain
+loom-companion explain windows '{"app_id":"firefox"}'  # windows.find
+loom-companion explain adapters '{"event":"workspace-activated"}'
+loom-companion history 20
+loom-companion config show
+loom-companion config validate
+loom-companion config reload
+loom-companion subscribe park restore
 ```
 
 ### systemd user unit
@@ -159,7 +159,7 @@ maintains two ordinary parking lots:
   workspace, focus, floating/sticky/minimized/urgent, layout).
 
 Window closes remove entries; activation/focus/minimize/urgency events update
-them. Use `loomctl call parking list '{"lot":"auto:windows"}'`. Start the
+them. Use `loom-companion call parking list '{"lot":"auto:windows"}'`. Start the
 daemon with `--no-track` to disable the subscription.
 
 ## Parking and restoring on the compositor
@@ -167,12 +167,12 @@ daemon with `--no-track` to disable the subscription.
 `parker.*` consumes the auto lots through the niri bridge:
 
 ```sh
-loomctl call parker park                                  # focused window
-loomctl call parker park '{"window":70}'
-loomctl call parker restore '{"window":70}'
-loomctl call parker park-workspace '{"workspace":7}'
-loomctl call parker restore-workspace '{"workspace":7,"focus":true}'
-loomctl call parker list
+loom-companion call parker park                                  # focused window
+loom-companion call parker park '{"window":70}'
+loom-companion call parker restore '{"window":70}'
+loom-companion call parker park-workspace '{"workspace":7}'
+loom-companion call parker restore-workspace '{"workspace":7,"focus":true}'
+loom-companion call parker list
 ```
 
 Parking minimizes the window(s) and records their snapshots in the `parker`
@@ -195,10 +195,10 @@ in the `stage` lot — so a staged window behaves exactly like a parked one and
 there is no parallel compositor path. Activating it unminimizes it.
 
 ```sh
-loomctl call stage stage '{"window":70}'       # or omit `window` for focus
-loomctl call stage list                        # numeric window-id order
-loomctl call stage activate '{"window":70}'    # aliases: unstage, restore
-loomctl call stage toggle '{"window":70}'      # stage ⇄ activate
+loom-companion call stage stage '{"window":70}'       # or omit `window` for focus
+loom-companion call stage list                        # numeric window-id order
+loom-companion call stage activate '{"window":70}'    # aliases: unstage, restore
+loom-companion call stage toggle '{"window":70}'      # stage ⇄ activate
 ```
 
 `stage.list` returns `{lot, windows: [{window, snapshot}], count}` sorted by
@@ -216,13 +216,13 @@ minimizes its window (the shared parking primitive), showing it moves the window
 to the focused workspace, unminimizes it and focuses it.
 
 ```sh
-loomctl call scratchpad assign '{"name":"term","window":70}'  # alias: add
-loomctl call scratchpad toggle '{"name":"term"}'
-loomctl call scratchpad show   '{"name":"term"}'             # alias: restore
-loomctl call scratchpad hide   '{"name":"term"}'
-loomctl call scratchpad list
-loomctl call scratchpad remove '{"name":"term"}'
-loomctl call scratchpad reconcile
+loom-companion call scratchpad assign '{"name":"term","window":70}'  # alias: add
+loom-companion call scratchpad toggle '{"name":"term"}'
+loom-companion call scratchpad show   '{"name":"term"}'             # alias: restore
+loom-companion call scratchpad hide   '{"name":"term"}'
+loom-companion call scratchpad list
+loom-companion call scratchpad remove '{"name":"term"}'
+loom-companion call scratchpad reconcile
 ```
 
 `name` (alias `slot`) defaults to `default`; an empty or over-64-byte name is
@@ -234,8 +234,8 @@ another slot moves it and reports `"moved_from"`.
 
 ```sh
 # One key per scratchpad; multiple slots coexist.
-loomctl call scratchpad toggle '{"name":"term"}'
-loomctl call scratchpad toggle '{"name":"music"}'
+loom-companion call scratchpad toggle '{"name":"term"}'
+loom-companion call scratchpad toggle '{"name":"music"}'
 ```
 
 `assign` returns `{action, slot, window, hidden, replaced, moved_from}`;
@@ -255,10 +255,10 @@ before the assignment is dropped.
 The compositor primitive is exposed directly instead of being reimplemented:
 
 ```sh
-loomctl call windows toggle-sticky '{"window":70}'   # or omit for focus
-loomctl call windows set-sticky '{"window":70,"sticky":true}'
-loomctl call windows list-sticky
-loomctl call windows find '{"app_id":"firefox"}'     # includes `is_sticky`
+loom-companion call windows toggle-sticky '{"window":70}'   # or omit for focus
+loom-companion call windows set-sticky '{"window":70,"sticky":true}'
+loom-companion call windows list-sticky
+loom-companion call windows find '{"app_id":"firefox"}'     # includes `is_sticky`
 ```
 
 `set-sticky` queries the live window list and sends `ToggleWindowSticky` only
@@ -270,7 +270,7 @@ order. The generic `compositor.action` escape hatch accepts
 ### Compatibility (`nsticky.*`)
 
 The `nsticky` namespace maps the old CLI verbs onto the canonical actions and
-adds no state. It is safe to point existing keybindings at `loomctl call
+adds no state. It is safe to point existing keybindings at `loom-companion call
 nsticky ...` while the standalone nsticky repository remains untouched.
 
 | nsticky command | Companion call |
@@ -300,28 +300,28 @@ push and `scratchpad.restore` does not pop.
 
 ```sh
 # Run-or-raise: focus a matching window, or spawn it.
-loomctl call windows run-or-raise '{"app_id":"firefox","spawn":["firefox"]}'
-loomctl call windows singleton '{"app_id":"Alacritty","spawn_sh":"alacritty"}'
-loomctl call windows find '{"title":"Mozilla"}'
+loom-companion call windows run-or-raise '{"app_id":"firefox","spawn":["firefox"]}'
+loom-companion call windows singleton '{"app_id":"Alacritty","spawn_sh":"alacritty"}'
+loom-companion call windows find '{"title":"Mozilla"}'
 
 # Rules match auto-tracked windows and carry steps.
-loomctl call rules set '{
+loom-companion call rules set '{
   "name":"browser",
   "match":{"app_id":"firefox"},
   "priority":10,
   "steps":[{"namespace":"parker","action":"park","params":{}}]
 }'
-loomctl call rules explain '{"window":10}'
-loomctl call rules apply '{"window":10}'
-loomctl call rules run '{"window":10}'   # registry executes the steps
+loom-companion call rules explain '{"window":10}'
+loom-companion call rules apply '{"window":10}'
+loom-companion call rules run '{"window":10}'   # registry executes the steps
 
 # Phase C adapters: optional commands and event subscriptions, no hard dependency.
-loomctl call adapters status
-loomctl call session enable
-loomctl call session set '{"name":"lock","command":"loginctl lock-session"}'
-loomctl call session dispatch '{"name":"lock"}'   # explicit, requires enable
-loomctl call session set-hook '{"event":"workspace-activated","command":"notify-send switched"}'
-loomctl call audio status
+loom-companion call adapters status
+loom-companion call session enable
+loom-companion call session set '{"name":"lock","command":"loginctl lock-session"}'
+loom-companion call session dispatch '{"name":"lock"}'   # explicit, requires enable
+loom-companion call session set-hook '{"event":"workspace-activated","command":"notify-send switched"}'
+loom-companion call audio status
 ```
 
 Adapters are disabled by default. An adapter never executes a command
@@ -396,16 +396,16 @@ The same values are exported to the command:
 
 ```sh
 # One subscription with a dedup window and a self-disabling failure policy.
-loomctl call audio subscribe '{"event":"window-focused","command":"loom-audio apply","dedup_ms":250}'
-loomctl call audio configure '{"timeout_ms":2000,"max_concurrent":1,"failure_policy":"disable-after-3"}'
+loom-companion call audio subscribe '{"event":"window-focused","command":"loom-audio apply","dedup_ms":250}'
+loom-companion call audio configure '{"timeout_ms":2000,"max_concurrent":1,"failure_policy":"disable-after-3"}'
 
 # Explain what would run (no execution), then try it explicitly while disabled.
-loomctl call adapters explain '{"event":"workspace-activated","payload":{"workspace_name":"dev"}}'
-loomctl call adapters test '{"adapter":"wallpaper","event":"workspace-activated","payload":{"workspace_name":"dev"},"dry_run":true}'
-loomctl call adapters test '{"adapter":"wallpaper","event":"workspace-activated","payload":{"workspace_name":"dev"}}'
+loom-companion call adapters explain '{"event":"workspace-activated","payload":{"workspace_name":"dev"}}'
+loom-companion call adapters test '{"adapter":"wallpaper","event":"workspace-activated","payload":{"workspace_name":"dev"},"dry_run":true}'
+loom-companion call adapters test '{"adapter":"wallpaper","event":"workspace-activated","payload":{"workspace_name":"dev"}}'
 
 # Run one named command on one adapter (requires that adapter's enable).
-loomctl call adapters dispatch '{"adapter":"monitor","name":"apply"}'
+loom-companion call adapters dispatch '{"adapter":"monitor","name":"apply"}'
 ```
 
 ### Events
@@ -451,11 +451,11 @@ legacy `namespace`, `enabled`, `commands` and `hooks` fields and adds
 the adapter unless you pass `"enable": true`.
 
 ```sh
-loomctl call monitor apply-preset '{}'      # apply profile on output hotplug
-loomctl call audio apply-preset '{}'        # route/default sink on focus changes
-loomctl call wallpaper apply-preset '{}'    # apply scene on workspace focus
-loomctl call session preset                 # capture/restore command suggestions
-loomctl call monitor enable                 # still required for automatic events
+loom-companion call monitor apply-preset '{}'      # apply profile on output hotplug
+loom-companion call audio apply-preset '{}'        # route/default sink on focus changes
+loom-companion call wallpaper apply-preset '{}'    # apply scene on workspace focus
+loom-companion call session preset                 # capture/restore command suggestions
+loom-companion call monitor enable                 # still required for automatic events
 ```
 
 Presets use documented commands (`loom-monitor apply`, `loom-audio apply`,
@@ -467,9 +467,9 @@ Session capture/restore is deliberately opt-in because capture can be
 expensive. Subscribe only the phases you want, for example:
 
 ```sh
-loomctl call session subscribe '{"event":"output-added","command":"loom-session capture auto-{{output}}"}'
-loomctl call session subscribe '{"event":"workspace-activated","command":"loom-session restore auto-{{workspace_name}} --wait-ms 800"}'
-loomctl call session enable
+loom-companion call session subscribe '{"event":"output-added","command":"loom-session capture auto-{{output}}"}'
+loom-companion call session subscribe '{"event":"workspace-activated","command":"loom-session restore auto-{{workspace_name}} --wait-ms 800"}'
+loom-companion call session enable
 ```
 
 ### Adapter action summary
@@ -519,7 +519,7 @@ so repeated calls return stable results. `rules.apply` reports the same
 matcher/window state with a `step_count` instead of the steps:
 
 ```sh
-loomctl call rules set '{
+loom-companion call rules set '{
   "name":"dev-tools",
   "match":{
     "app_id_regex":"^(Alacritty|kitty)$",
@@ -529,7 +529,7 @@ loomctl call rules set '{
   },
   "steps":[{"namespace":"parker","action":"park","params":{}}]
 }'
-loomctl call rules explain '{"window":10}'
+loom-companion call rules explain '{"window":10}'
 ```
 
 ### Run-or-raise selection
@@ -561,16 +561,16 @@ id/name/index is rejected instead of guessing.
 
 ```sh
 # Move a window by stable id, by name, or by monitor-local index.
-loomctl call windows move-to-workspace '{"window":70,"workspace":7}'
-loomctl call windows move-to-workspace '{"window":70,"workspace_name":"dev"}'
-loomctl call windows move-to-workspace '{"window":70,"workspace_idx":2,"workspace_output":"HDMI-1"}'
+loom-companion call windows move-to-workspace '{"window":70,"workspace":7}'
+loom-companion call windows move-to-workspace '{"window":70,"workspace_name":"dev"}'
+loom-companion call windows move-to-workspace '{"window":70,"workspace_idx":2,"workspace_output":"HDMI-1"}'
 
 # Move and switch the viewport to the destination ("follow the window").
-loomctl call windows follow-to-workspace '{"window":70,"workspace_name":"web"}'
+loom-companion call windows follow-to-workspace '{"window":70,"workspace_name":"web"}'
 
 # Output targeting by output name (case-insensitive).
-loomctl call windows move-to-output '{"window":70,"output":"HDMI-1"}'
-loomctl call windows focus-output '{"output":"HDMI-1"}'
+loom-companion call windows move-to-output '{"window":70,"output":"HDMI-1"}'
+loom-companion call windows focus-output '{"output":"HDMI-1"}'
 ```
 
 `move-to-workspace` follows focus by default (`"focus":true`); pass
@@ -584,8 +584,8 @@ selectors plus an `output` filter. A window has no output of its own, so the
 filter is resolved through the workspace it lives on:
 
 ```sh
-loomctl call windows find '{"app_id":"firefox","workspace_name":"web"}'
-loomctl call windows find '{"output":"HDMI-1"}'
+loom-companion call windows find '{"app_id":"firefox","workspace_name":"web"}'
+loom-companion call windows find '{"output":"HDMI-1"}'
 ```
 
 `parker.park-workspace`/`parker.restore-workspace` accept
@@ -600,13 +600,13 @@ Marks are short unique names attached to window ids, persisted in
 and are a rule condition.
 
 ```sh
-loomctl call marks set '{"window":70,"mark":"browser"}'   # or omit window for focus
-loomctl call marks get '{"mark":"browser"}'
-loomctl call marks list
-loomctl call marks remove '{"window":70}'
-loomctl call marks reconcile       # drop marks whose window is gone
-loomctl call windows find '{"mark":"browser"}'
-loomctl call windows run-or-raise '{"mark":"browser","spawn":["firefox"]}'
+loom-companion call marks set '{"window":70,"mark":"browser"}'   # or omit window for focus
+loom-companion call marks get '{"mark":"browser"}'
+loom-companion call marks list
+loom-companion call marks remove '{"window":70}'
+loom-companion call marks reconcile       # drop marks whose window is gone
+loom-companion call windows find '{"mark":"browser"}'
+loom-companion call windows run-or-raise '{"mark":"browser","spawn":["firefox"]}'
 ```
 
 Re-using a mark moves it to the new window and reports `moved_from`. Marks are
@@ -622,16 +622,16 @@ Rules can be triggered by workspace events instead of window state. Add
 are rejected for workspace rules.
 
 ```sh
-loomctl call rules set '{
+loom-companion call rules set '{
   "name":"dev-layout",
   "trigger":"workspace-activated",
   "match":{"workspace_name":"dev","workspace_output":"eDP-1"},
   "steps":[{"namespace":"windows","action":"focus-output","params":{"output":"eDP-1"}}]
 }'
-loomctl call rules explain '{"event":"workspace-activated"}'
-loomctl call rules run '{"event":"workspace-activated"}'
+loom-companion call rules explain '{"event":"workspace-activated"}'
+loom-companion call rules run '{"event":"workspace-activated"}'
 # For a removed workspace, pass its last known state explicitly.
-loomctl call rules explain '{
+loom-companion call rules explain '{
   "event":"workspace-removed",
   "workspace_state":{"id":9,"name":"gone","idx":9,"output":"HDMI-1"}
 }'
@@ -647,7 +647,7 @@ window belongs to the workspace. Niri always keeps one empty workspace, so this
 fires when focus moves to it without a separate daemon.
 
 ```sh
-loomctl call rules set '{
+loom-companion call rules set '{
   "name":"empty-hint",
   "trigger":"workspace-activated",
   "match":{"workspace_empty":true},
@@ -663,9 +663,9 @@ persisted log: timestamp, source, sequence/rule label, expanded steps and
 `$XDG_STATE_HOME/loom-companion/history.json` keeps the log across restarts.
 
 ```sh
-loomctl history 20
-loomctl call history list '{"limit":5}'
-loomctl call history clear
+loom-companion history 20
+loom-companion call history list '{"limit":5}'
+loom-companion call history clear
 ```
 
 `history.list` is newest-first and reports `count`, `total` and `capacity`;
@@ -698,10 +698,10 @@ The file is validated at startup (an invalid file stops the daemon with the
 error list) and on demand:
 
 ```sh
-loomctl config show
-loomctl config validate
-loomctl config validate '{"config":{"rules":{}}}'
-loomctl config reload
+loom-companion config show
+loom-companion config validate
+loom-companion config validate '{"config":{"rules":{}}}'
+loom-companion config reload
 ```
 
 `show` reports the path, existence, parsed content and section counts;
@@ -718,13 +718,13 @@ the child restores it. Swallowing also runs for windows that already exist when
 the daemon connects, so a restart does not miss open children.
 
 ```sh
-loomctl call swallow enable
-loomctl call swallow status
-loomctl call swallow add-terminal '{"app_id":"myterm"}'
-loomctl call swallow list
-loomctl call swallow restore '{"child":42}'
-loomctl call swallow reconcile   # drop pairs whose child is gone
-loomctl call swallow reload      # re-read swallow.json and enforce max_pairs
+loom-companion call swallow enable
+loom-companion call swallow status
+loom-companion call swallow add-terminal '{"app_id":"myterm"}'
+loom-companion call swallow list
+loom-companion call swallow restore '{"child":42}'
+loom-companion call swallow reconcile   # drop pairs whose child is gone
+loom-companion call swallow reload      # re-read swallow.json and enforce max_pairs
 ```
 
 The parent chain is read from `/proc/<pid>/status`; the default terminal
@@ -752,25 +752,25 @@ the global allowlist. Rules are persisted with the rest of the swallow config.
 
 ```sh
 # Media apps launched from any allowlisted terminal are swallowed.
-loomctl call swallow add-rule '{
+loom-companion call swallow add-rule '{
   "name":"media",
   "terminal_app_id":["alacritty","kitty"],
   "child_app_id":["mpv","vlc"]
 }'
 
 # Never swallow file dialogs by title.
-loomctl call swallow add-rule '{
+loom-companion call swallow add-rule '{
   "name":"dialogs",
   "child_title_regex":"^(Open|Save|Confirm)",
   "ignore":true
 }'
 
 # Veto children by app id/title before rules are evaluated.
-loomctl call swallow set-ignore '{"ignore":["zenity","yad"]}'
+loom-companion call swallow set-ignore '{"ignore":["zenity","yad"]}'
 
 # Only swallow children whose process started in the last 5 seconds.
-loomctl call swallow configure '{"child_age_ms":5000}'
-loomctl call swallow remove-rule '{"name":"dialogs"}'
+loom-companion call swallow configure '{"child_age_ms":5000}'
+loom-companion call swallow remove-rule '{"name":"dialogs"}'
 ```
 
 `child_age_ms` is a time window measured from the child's process start
@@ -808,7 +808,7 @@ the default policy is disabled with no timeouts.
 
 ```sh
 # Configure once; flat fields or a nested `policy` object both work.
-loomctl call idle configure '{
+loom-companion call idle configure '{
   "policy": {
     "enabled": true,
     "timeouts": [
@@ -821,12 +821,12 @@ loomctl call idle configure '{
   }
 }'
 
-loomctl call idle status
-loomctl call idle explain '{"idle_secs": 700}'   # simulate, never executes
-loomctl call idle tick                           # run due steps once
-loomctl call idle inhibit '{"reason":"meeting","duration_secs":3600}'
-loomctl call idle uninhibit
-loomctl call idle reset                          # activity now
+loom-companion call idle status
+loom-companion call idle explain '{"idle_secs": 700}'   # simulate, never executes
+loom-companion call idle tick                           # run due steps once
+loom-companion call idle inhibit '{"reason":"meeting","duration_secs":3600}'
+loom-companion call idle uninhibit
+loom-companion call idle reset                          # activity now
 ```
 
 `idle.tick` is the only action that executes a timeout. It runs a due step only
@@ -872,19 +872,19 @@ optional position). It is disabled by default and never applies anything until
 `tick` runs on an enabled, unlocked policy.
 
 ```sh
-loomctl call rotate configure '{
+loom-companion call rotate configure '{
   "enabled": true,
   "output": "eDP-1",
   "hysteresis_ms": 1000,
   "position": [0, 0]
 }'
-loomctl call rotate status
-loomctl call rotate explain
-loomctl call rotate tick
-loomctl call rotate lock            # pause auto-rotation
-loomctl call rotate unlock
-loomctl call rotate set '{"orientation":"left-up"}'
-loomctl call rotate set '{"transform":"270","output":"DP-2"}'
+loom-companion call rotate status
+loom-companion call rotate explain
+loom-companion call rotate tick
+loom-companion call rotate lock            # pause auto-rotation
+loom-companion call rotate unlock
+loom-companion call rotate set '{"orientation":"left-up"}'
+loom-companion call rotate set '{"transform":"270","output":"DP-2"}'
 ```
 
 The orientation source is `sensor_command` when configured; otherwise

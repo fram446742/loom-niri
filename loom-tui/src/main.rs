@@ -1,4 +1,4 @@
-//! `loom tui`: a small dashboard over the live niri state.
+//! `loom-tui`: a small dashboard over the live niri state.
 //!
 //! The TUI is read-only except for focusing the selected window. It uses the
 //! shared `loom-state` event cache, so it does not poll the compositor.
@@ -257,19 +257,27 @@ fn send_request(path: &std::path::Path, request: Request) -> Result<(), String> 
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    if std::env::args().any(|arg| arg == "--help" || arg == "-h") {
-        println!(
-            "loom-tui\n\nA terminal dashboard for Loom.\n\n\
-             Usage: loom tui [--help] [--version]\n\n\
-             Keys: q quit, Tab switch, j/k move, Enter focus window,\n\
-                   x close window, f fullscreen, h cycle HDR, b/B brightness,\n\
-                   r reload config, ? help"
-        );
-        return Ok(());
-    }
-    if std::env::args().any(|arg| arg == "--version" || arg == "-V") {
-        println!("loom-tui {}", env!("CARGO_PKG_VERSION"));
-        return Ok(());
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.as_slice() {
+        [] => {}
+        [arg] if arg == "--help" || arg == "-h" => {
+            println!(
+                "loom-tui\n\nA terminal dashboard for Loom.\n\n\
+                 Usage: loom-tui [--help] [--version]\n\n\
+                 Keys: q quit, Tab switch, j/k move, Enter focus window,\n\
+                       x close window, f fullscreen, h cycle HDR, b/B brightness,\n\
+                       r reload config, ? help"
+            );
+            return Ok(());
+        }
+        [arg] if arg == "--version" || arg == "-V" => {
+            println!("loom-tui {}", env!("CARGO_PKG_VERSION"));
+            return Ok(());
+        }
+        _ => {
+            eprintln!("loom-tui: unexpected argument(s): {}", args.join(" "));
+            std::process::exit(2);
+        }
     }
     let mut app = App::new();
     enable_raw_mode()?;

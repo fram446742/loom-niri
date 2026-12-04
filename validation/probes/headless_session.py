@@ -462,10 +462,10 @@ def scenario_sticky(binary: Path, work: Path) -> dict:
 
 
 def scenario_companion(binary: Path, work: Path) -> dict:
-    companion = shutil.which("loom-companion")
-    loomctl = shutil.which("loomctl")
-    check(companion is not None, "loom-companion not on PATH")
-    check(loomctl is not None, "loomctl not on PATH")
+    companion_daemon = shutil.which("loom-companion-daemon")
+    companion_cli = shutil.which("loom-companion")
+    check(companion_daemon is not None, "loom-companion-daemon not on PATH")
+    check(companion_cli is not None, "loom-companion not on PATH")
     config = write_config(work, basic_config())
     socket = work / "companion.sock"
     observations = {}
@@ -473,14 +473,14 @@ def scenario_companion(binary: Path, work: Path) -> dict:
         s.launch("companion-probe")
         log = (work / "companion.log").open("wb")
         proc = subprocess.Popen(
-            [companion, "--socket", str(socket)],
+            [companion_daemon, "--socket", str(socket)],
             env=s.env,
             stdout=log,
             stderr=subprocess.STDOUT,
         )
         try:
             wait_until(lambda: socket.exists(), 15)
-            ctl = [loomctl, "--socket", str(socket)]
+            ctl = [companion_cli, "--socket", str(socket)]
             status = json.loads(subprocess.run(ctl + ["status"], env=s.env, capture_output=True, text=True, timeout=15).stdout)
             check(status["kind"] == "status", f"status: {status}")
             windows = json.loads(subprocess.run(ctl + ["call", "compositor", "windows"], env=s.env, capture_output=True, text=True, timeout=15).stdout)
@@ -496,8 +496,8 @@ def scenario_companion(binary: Path, work: Path) -> dict:
                     "windows": windows["value"],
                     "find": found["value"],
                     "toggle": toggled["value"],
-                    "companion_sha256": hashlib.sha256(Path(companion).read_bytes()).hexdigest(),
-                    "loomctl_sha256": hashlib.sha256(Path(loomctl).read_bytes()).hexdigest(),
+                    "companion_daemon_sha256": hashlib.sha256(Path(companion_daemon).read_bytes()).hexdigest(),
+                    "companion_cli_sha256": hashlib.sha256(Path(companion_cli).read_bytes()).hexdigest(),
                 }
             )
         finally:

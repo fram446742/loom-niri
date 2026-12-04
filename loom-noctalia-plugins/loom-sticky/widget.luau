@@ -19,16 +19,16 @@ function update()
 end
 
 function onClick()
-  if not noctalia.commandExists("loomctl") then
-    noctalia.notifyError("Loom Sticky", "loomctl is not installed")
+  if not noctalia.commandExists("loom-companion") then
+    noctalia.notifyError("Loom Sticky", "loom-companion is not installed")
     return
   end
-  run({ "loomctl", "call", "stage", "toggle", "{}" })
+  run({ "loom-companion", "call", "stage", "toggle", "{}" })
 end
 
 function onRightClick()
-  if not noctalia.commandExists("loomctl") then
-    noctalia.notifyError("Loom Sticky", "loomctl is not installed")
+  if not noctalia.commandExists("loom-companion") then
+    noctalia.notifyError("Loom Sticky", "loom-companion is not installed")
     return
   end
   local slot = noctalia.getConfig("scratchpad") or "term"
@@ -37,11 +37,11 @@ function onRightClick()
     noctalia.notifyError("Loom Sticky", "could not encode the scratchpad slot")
     return
   end
-  run({ "loomctl", "call", "scratchpad", "toggle", params })
+  run({ "loom-companion", "call", "scratchpad", "toggle", params })
 end
 
 function onMiddleClick()
-  noctalia.runInTerminal("loomctl call stage list")
+  noctalia.runInTerminal("loom-companion call stage list")
 end
 
 function onIpc(event)

@@ -1,4 +1,4 @@
-//! The `loom-companion` daemon: one Unix-socket server over the bounded
+//! The `loom-companion-daemon` daemon: one Unix-socket server over the bounded
 //! contexts.
 //!
 //! One JSON request per line and one response per line. Malformed or unknown
@@ -249,7 +249,7 @@ pub fn bind(socket: &Path) -> io::Result<UnixListener> {
             return Err(io::Error::new(
                 io::ErrorKind::AddrInUse,
                 format!(
-                    "another loom-companion is already listening on {}",
+                    "another loom-companion-daemon is already listening on {}",
                     socket.display()
                 ),
             ));

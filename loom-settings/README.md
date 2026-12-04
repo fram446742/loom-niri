@@ -240,7 +240,7 @@ companion settings are copied into niri's config.
 | `loom-wallpaper` | `status` (active scene, scenes, backend) and `scene list` | use a scene, dry-run and real apply |
 | `loom-audio` | `status`, `sinks`, `sources`, `rules` | set the default sink; mixer volume/mute with preview/apply; dry-run and real apply/restore |
 | `loom-sidepanels` | `config.json` (`--config`, `$XDG_CONFIG_HOME`), named layouts | `--validate`, read-only `--check --profile <layout>`, open in `$VISUAL`/`$EDITOR` (never rewritten) |
-| `loom-companion` | `loomctl describe`/`status`/`list`/`history`, `explain rules|windows`, `call idle|rotate status`, `call marks list` | dry-run an action with `--dry-run`; rules run, idle/rotate enable/disable and real calls require confirmation/`--apply` |
+| `loom-companion` | `loom-companion describe`/`status`/`list`/`history`, `explain rules|windows`, `call idle|rotate status`, `call marks list` | dry-run an action with `--dry-run`; rules run, idle/rotate enable/disable and real calls require confirmation/`--apply` |
 | `loom-portal` | `systemctl --user is-active/is-enabled loom-portal`, `portals.conf` selection hint | none (read-only) |
 | Noctalia plugins | plugin source directory and manifests (or `--version`) | none (read-only) |
 | all | tool discovery | lists which CLIs are installed; missing tools render a note instead of failing |
@@ -302,7 +302,7 @@ on).
 Tool paths can be redirected for wrappers or tests:
 `LOOM_SETTINGS_LOOM_MONITOR`, `LOOM_SETTINGS_LOOM_SESSION`,
 `LOOM_SETTINGS_LOOM_WALLPAPER`, `LOOM_SETTINGS_LOOM_AUDIO`,
-`LOOM_SETTINGS_LOOM_SIDEPANELS` and `LOOM_SETTINGS_COMPANIONCTL`. The
+`LOOM_SETTINGS_LOOM_SIDEPANELS` and `LOOM_SETTINGS_COMPANION`. The
 sidepanels path follows `LOOM_SIDEPANELS_CONFIG` and `--config`; `niri` can be
 redirected with `LOOM_SETTINGS_NIRI`, the portal selection file with
 `LOOM_SETTINGS_PORTALS_CONF`, and the Noctalia plugin source with

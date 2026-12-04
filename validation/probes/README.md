@@ -38,7 +38,7 @@ The idle probe prints `IDLED` when the idle timeout expires and `RESUMED` when
 the compositor sees activity. Type/move the pointer while it runs: a `RESUMED`
 line (or no `IDLED`) means activity reset the timer.
 
-Companion/tool probes locate `loom-companion`, `loomctl`, `loom-monitor`,
+Companion/tool probes locate `loom-companion`, `loom-companion-daemon`, `loom-monitor`,
 `loom-session` and `loom-tui` on `PATH`; pass their build directories through
 `PATH` for a manual run. The case report records their SHA-256 hashes.
 

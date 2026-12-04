@@ -4,8 +4,8 @@ _loomctl() {
     COMPREPLY=()
     cur="${COMP_WORDS[COMP_CWORD]}"
     prev="${COMP_WORDS[COMP_CWORD-1]}"
-    local commands="list describe status call explain history config subscribe"
-    local options="--socket --id --dry-run --help --version"
+    local commands="companion companion-daemon portal portal-picker monitor session shot wallpaper settings settingsctl audio sidepanels sidepanels-stack brightness auto-hdr auto-hdr-pick doctor tui search completions"
+    local options="--list --all --version --help"
 
     if [[ $cur == -* ]]; then
         COMPREPLY=($(compgen -W "$options" -- "$cur"))
@@ -16,16 +16,6 @@ _loomctl() {
         return 0
     fi
     cmd="${COMP_WORDS[1]}"
-    case "$cmd" in
-        config)
-            COMPREPLY=($(compgen -W "show validate reload" -- "$cur"))
-            ;;
-        history)
-            COMPREPLY=($(compgen -W "list clear" -- "$cur"))
-            ;;
-        explain)
-            COMPREPLY=($(compgen -W "rules windows" -- "$cur"))
-            ;;
-    esac
+    COMPREPLY=($(compgen -f -- "$cur"))
 }
 complete -F _loomctl loomctl

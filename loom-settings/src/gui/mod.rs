@@ -1842,53 +1842,53 @@ mod tests {
                 CommandResult::output("loom-sidepanels", ["--version"], 0, "1\n", ""),
             )
             .on(
-                "loomctl",
+                "loom-companion",
                 &["--version"],
-                CommandResult::output("loomctl", ["--version"], 0, "1\n", ""),
+                CommandResult::output("loom-companion", ["--version"], 0, "1\n", ""),
             )
             .on(
-                "loomctl",
+                "loom-companion",
                 &["status"],
-                response("loomctl", &["status"], "companion-status.json"),
+                response("loom-companion", &["status"], "companion-status.json"),
             )
             .on(
-                "loomctl",
+                "loom-companion",
                 &["describe"],
-                response("loomctl", &["describe"], "companion-describe.json"),
+                response("loom-companion", &["describe"], "companion-describe.json"),
             )
             .on(
-                "loomctl",
+                "loom-companion",
                 &["list"],
-                response("loomctl", &["list"], "companion-list.json"),
+                response("loom-companion", &["list"], "companion-list.json"),
             )
             .on(
-                "loomctl",
+                "loom-companion",
                 &["history", "20"],
-                response("loomctl", &["history", "20"], "companion-history.json"),
+                response("loom-companion", &["history", "20"], "companion-history.json"),
             )
             .on(
-                "loomctl",
+                "loom-companion",
                 &["call", "idle", "status"],
                 response(
-                    "loomctl",
+                    "loom-companion",
                     &["call", "idle", "status"],
                     "companion-idle-status.json",
                 ),
             )
             .on(
-                "loomctl",
+                "loom-companion",
                 &["call", "rotate", "status"],
                 response(
-                    "loomctl",
+                    "loom-companion",
                     &["call", "rotate", "status"],
                     "companion-rotate-status.json",
                 ),
             )
             .on(
-                "loomctl",
+                "loom-companion",
                 &["call", "marks", "list"],
                 response(
-                    "loomctl",
+                    "loom-companion",
                     &["call", "marks", "list"],
                     "companion-marks.json",
                 ),

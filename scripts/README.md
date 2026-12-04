@@ -30,10 +30,10 @@ runs this script.
 
 ## Loom helper commands
 
-`loom brightness`, `loom auto-hdr`, `loom auto-hdr-pick` and `loom doctor` are
-built into the `loom` binary; they were formerly shell scripts in this
+`loomctl brightness`, `loomctl auto-hdr`, `loomctl auto-hdr-pick` and `loomctl doctor` are
+built into the `loomctl` binary; they were formerly shell scripts in this
 directory. The Auto HDR shader template lives with the code at
-`src/bin/loom/auto-hdr.glsl`.
+`src/bin/loomctl/auto-hdr.glsl`.
 
 ## `pending-checks/`
 

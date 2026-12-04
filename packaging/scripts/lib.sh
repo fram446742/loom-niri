@@ -76,9 +76,9 @@ component_manifest() {
 # Print the binaries a component is expected to produce, one per line.
 component_binaries() {
     case $1 in
-        niri) printf '%s\n' niri loom-niri loom ;;
+        niri) printf '%s\n' niri loom-niri loomctl ;;
         portal) printf '%s\n' loom-portal loom-portal-picker ;;
-        companion) printf '%s\n' loom-companion loomctl ;;
+        companion) printf '%s\n' loom-companion loom-companion-daemon ;;
         monitor) printf '%s\n' loom-monitor ;;
         session) printf '%s\n' loom-session ;;
         shot) printf '%s\n' loom-shot ;;

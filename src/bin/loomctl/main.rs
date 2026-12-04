@@ -48,7 +48,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "companion",
         aliases: &["automation"],
-        binary: "loomctl",
+        binary: "loom-companion",
         manifest: Some("loom-companion/Cargo.toml"),
         summary: "Automation, staging, scratchpads, rules and window marks",
         category: "Windows & automation",
@@ -56,7 +56,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "companion-daemon",
         aliases: &[],
-        binary: "loom-companion",
+        binary: "loom-companion-daemon",
         manifest: Some("loom-companion/Cargo.toml"),
         summary: "Run the companion automation daemon in the foreground",
         category: "Windows & automation",
@@ -236,12 +236,12 @@ fn tool_available(tool: &Tool) -> bool {
 fn usage() -> String {
     let mut text = String::from(
         "Loom tools\n\n\
-         Usage: loom <tool> [args...]\n\
-         \x20      loom help [tool]\n\
-         \x20      loom search <term>\n\
-         \x20      loom completions <bash|zsh|fish>\n\
-         \x20      loom --list [--all]  (alias: --list-all)\n\
-         \x20      loom --version\n\n",
+         Usage: loomctl <tool> [args...]\n\
+         \x20      loomctl help [tool]\n\
+         \x20      loomctl search <term>\n\
+         \x20      loomctl completions <bash|zsh|fish>\n\
+         \x20      loomctl --list [--all]  (alias: --list-all)\n\
+         \x20      loomctl --version\n\n",
     );
     let installed: Vec<&Tool> = TOOLS.iter().filter(|tool| tool_available(tool)).collect();
     let mut categories: Vec<&str> = installed.iter().map(|tool| tool.category).collect();
@@ -266,7 +266,7 @@ fn usage() -> String {
         }
         text.push('\n');
     }
-    text.push_str("Run `loom <tool> --help` for that tool's own options.\n");
+    text.push_str("Run `loomctl <tool> --help` for that tool's own options.\n");
     text
 }
 
@@ -337,14 +337,14 @@ fn run_external(tool: &Tool, args: &[OsString]) -> i32 {
         Ok(status) => return status.code().unwrap_or(1),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
         Err(err) => {
-            eprintln!("loom: cannot run {}: {err}", tool.binary);
+            eprintln!("loomctl: cannot run {}: {err}", tool.binary);
             return 1;
         }
     }
 
     let Some(manifest) = tool.manifest else {
         eprintln!(
-            "loom: {} is not installed and has no source fallback",
+            "loomctl: {} is not installed and has no source fallback",
             tool.binary
         );
         return 127;
@@ -354,7 +354,7 @@ fn run_external(tool: &Tool, args: &[OsString]) -> i32 {
     // back to their manifests. Installed packages always take the branch above.
     let manifest = repo_path(manifest);
     if !manifest.is_file() {
-        eprintln!("loom: {} is not installed", tool.binary);
+        eprintln!("loomctl: {} is not installed", tool.binary);
         return 127;
     }
 
@@ -370,7 +370,7 @@ fn run_external(tool: &Tool, args: &[OsString]) -> i32 {
     {
         Ok(status) => status.code().unwrap_or(1),
         Err(err) => {
-            eprintln!("loom: cannot start cargo for {}: {err}", tool.binary);
+            eprintln!("loomctl: cannot start cargo for {}: {err}", tool.binary);
             1
         }
     }
@@ -412,7 +412,7 @@ fn render_completions(shell: &str) -> Result<String, String> {
         "bash" => {
             let options = options.join(" ");
             Ok(format!(
-                r#"_loom() {{
+                r#"_loomctl() {{
     local cur prev cmd
     COMPREPLY=()
     cur="${{COMP_WORDS[COMP_CWORD]}}"
@@ -431,18 +431,18 @@ fn render_completions(shell: &str) -> Result<String, String> {
     cmd="${{COMP_WORDS[1]}}"
     COMPREPLY=($(compgen -f -- "$cur"))
 }}
-complete -F _loom loom
+complete -F _loomctl loomctl
 "#
             ))
         }
         "fish" => {
-            let mut text = String::from("complete -c loom -f\n");
+            let mut text = String::from("complete -c loomctl -f\n");
             for option in options {
-                text.push_str(&format!("complete -c loom -l {}\n", &option[2..]));
+                text.push_str(&format!("complete -c loomctl -l {}\n", &option[2..]));
             }
             for name in &names {
                 text.push_str(&format!(
-                    "complete -c loom -n '__fish_use_subcommand' -a '{name}'\n"
+                    "complete -c loomctl -n '__fish_use_subcommand' -a '{name}'\n"
                 ));
             }
             Ok(text)
@@ -453,8 +453,8 @@ complete -F _loom loom
                 commands.push_str(&format!("        '{name}'\n"));
             }
             Ok(format!(
-                r#"#compdef loom
-_loom() {{
+                r#"#compdef loomctl
+_loomctl() {{
     local -a commands
     commands=(
 {commands}    )
@@ -464,12 +464,12 @@ _loom() {{
         _files
     fi
 }}
-_loom "$@"
+_loomctl "$@"
 "#
             ))
         }
         other => Err(format!(
-            "loom: unsupported shell `{other}` (use bash, zsh or fish)"
+            "loomctl: unsupported shell `{other}` (use bash, zsh or fish)"
         )),
     }
 }
@@ -487,7 +487,7 @@ fn main() {
         if let Some(tool) = args.next() {
             let name = tool.to_string_lossy();
             let Some(tool) = find_tool(&name) else {
-                eprintln!("loom: unknown tool `{name}`");
+                eprintln!("loomctl: unknown tool `{name}`");
                 exit(2);
             };
             let mut help_args: Vec<OsString> = args.collect();
@@ -498,7 +498,7 @@ fn main() {
         return;
     }
     if command == "--version" || command == "-V" || command == "version" {
-        println!("loom {}", env!("CARGO_PKG_VERSION"));
+        println!("loomctl {}", env!("CARGO_PKG_VERSION"));
         return;
     }
     if command == "--list" || command == "list" || command == "--list-all" {
@@ -508,7 +508,7 @@ fn main() {
             match arg.as_ref() {
                 "--all" | "-a" => all = true,
                 other => {
-                    eprintln!("loom: unknown argument `{other}` for --list");
+                    eprintln!("loomctl: unknown argument `{other}` for --list");
                     exit(2);
                 }
             }
@@ -528,27 +528,27 @@ fn main() {
     }
     if command == "search" {
         let Some(term) = args.next() else {
-            eprintln!("loom: search needs a term");
+            eprintln!("loomctl: search needs a term");
             exit(2);
         };
         exit(search(&term.to_string_lossy()));
     }
     if command == "completions" {
         let Some(shell) = args.next() else {
-            eprintln!("loom: completions needs a shell (bash, zsh or fish)");
+            eprintln!("loomctl: completions needs a shell (bash, zsh or fish)");
             exit(2);
         };
         exit(completions(&shell.to_string_lossy()));
     }
 
     let Some(tool) = find_tool(&command) else {
-        eprintln!("loom: unknown tool `{command}`\n");
+        eprintln!("loomctl: unknown tool `{command}`\n");
         eprint!("{}", usage());
         exit(2);
     };
     if !tool_available(tool) {
         eprintln!(
-            "loom: {} is not installed (no `{}` on PATH)",
+            "loomctl: {} is not installed (no `{}` on PATH)",
             tool.name, tool.binary
         );
         exit(127);
@@ -565,13 +565,17 @@ mod tests {
     #[test]
     fn every_visible_tool_resolves_to_its_binary() {
         assert_eq!(find_tool("shot").unwrap().binary, "loom-shot");
-        assert_eq!(find_tool("companion").unwrap().binary, "loomctl");
+        assert_eq!(find_tool("companion").unwrap().binary, "loom-companion");
+        assert_eq!(
+            find_tool("companion-daemon").unwrap().binary,
+            "loom-companion-daemon"
+        );
         assert_eq!(find_tool("monitor").unwrap().binary, "loom-monitor");
         assert_eq!(
             find_tool("auto-hdr-pick").unwrap().binary,
             "loom-auto-hdr-pick"
         );
-        // The compositor is the desktop itself, not a helper: `loom` never wraps or proxies it.
+        // The compositor is the desktop itself, not a helper: `loomctl` never wraps or proxies it.
         assert!(find_tool("niri").is_none());
         assert!(find_tool("loom-niri").is_none());
     }

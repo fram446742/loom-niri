@@ -15,11 +15,11 @@ local function set_state(ok, text)
 end
 
 local function refresh()
-  if not noctalia.commandExists("loomctl") then
+  if not noctalia.commandExists("loom-companion") then
     set_state(false, "companion?")
     return
   end
-  noctalia.runAsync({ "loomctl", "status" }, function(result)
+  noctalia.runAsync({ "loom-companion", "status" }, function(result)
     if result.exitCode == 0 then
       set_state(true, "companion")
     else
@@ -36,10 +36,10 @@ function update()
 end
 
 function onClick()
-  if noctalia.commandExists("loomctl") then
-    noctalia.runInTerminal("loomctl describe")
+  if noctalia.commandExists("loom-companion") then
+    noctalia.runInTerminal("loom-companion describe")
   else
-    noctalia.notifyError("Loom Companion", "loomctl is not installed")
+    noctalia.notifyError("Loom Companion", "loom-companion is not installed")
   end
 end
 

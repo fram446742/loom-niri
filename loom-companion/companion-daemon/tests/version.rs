@@ -2,7 +2,7 @@ use std::process::Command;
 
 #[test]
 fn version_flag_prints_name_and_version() {
-    let output = Command::new(env!("CARGO_BIN_EXE_loom-companion"))
+    let output = Command::new(env!("CARGO_BIN_EXE_loom-companion-daemon"))
         .arg("--version")
         .output()
         .expect("run --version");

@@ -734,10 +734,10 @@ verified = ["COMPILED", "STATICALLY VALIDATED", "UNIT TESTED", "REGRESSION VERIF
 
 [[features]]
 id = "tools.loom-companion"
-name = "loom-companion daemon and loomctl"
+name = "loom-companion-daemon and loom-companion CLI"
 source = "Loom ecosystem"
 implementation = ["loom-companion"]
-local_tests = ["~230 static tests", "daemon/loomctl integration", "validation/cases/headless/headless-companion.toml"]
+local_tests = ["~230 static tests", "daemon/loom-companion integration", "validation/cases/headless/headless-companion.toml"]
 layers = ["unit", "integration", "e2e"]
 machines = ["A", "B"]
 acceptance = ["A14"]

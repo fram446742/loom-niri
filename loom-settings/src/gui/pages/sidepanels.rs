@@ -343,6 +343,27 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         "Session state",
         "Stores the active layout profile and per-output visibility.",
     );
+    let tray = widgets::group("Tray", Some("StatusNotifier items shown by the bar."));
+    {
+        let app = app.clone();
+        tray.add(&widgets::button_row(
+            "List tray items",
+            "Print the SNI items with their service and object paths.",
+            "List",
+            false,
+            move || {
+                app.run_report("Tray items", |runner| {
+                    let result = runner.run("loom-sidepanels", &["tray-list"]);
+                    if result.success() {
+                        Ok(result.stdout.trim().to_owned())
+                    } else {
+                        Err(format!("tray-list failed: {}", result.stderr.trim()))
+                    }
+                });
+            },
+        ));
+    }
+    advanced_page.add(&tray);
     let paths = widgets::group("Files", Some("Stored by loom-sidepanels."));
     paths.add(&widgets::info_row(
         "Configuration",
@@ -442,7 +463,7 @@ fn stack_page(app: &Rc<App>) -> gtk::Widget {
         "Window stack",
         Some("Move and arrange windows in the side panels."),
     );
-    let rows: [(&str, &str, &str, &[&str]); 9] = [
+    let rows: [(&str, &str, &str, &[&str]); 11] = [
         (
             "Toggle focused window in the left panel",
             "Put the focused window into the left stack, or take it out.",
@@ -496,6 +517,18 @@ fn stack_page(app: &Rc<App>) -> gtk::Widget {
             "Close it and remove it from its panel.",
             "Close",
             &["close"],
+        ),
+        (
+            "Hide or show the left panel",
+            "Toggle the left panel without moving its windows.",
+            "Left panel",
+            &["toggle-visibility", "left"],
+        ),
+        (
+            "Hide or show the right panel",
+            "Toggle the right panel without moving its windows.",
+            "Right panel",
+            &["toggle-visibility", "right"],
         ),
     ];
     for (title, subtitle, label, args) in rows {

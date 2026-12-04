@@ -82,11 +82,11 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     let status_text = if problems == 0 {
         "Valid".to_owned()
     } else {
-        format!("{problems} problems")
+        plural(problems, "1 problem", "problems")
     };
     system.add(&widgets::status_row(
         "Configuration",
-        &format!("{files} config files"),
+        &plural(files, "config file", "config files"),
         &status_text,
         if problems == 0 { Tone::Ok } else { Tone::Warn },
     ));

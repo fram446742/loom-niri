@@ -303,6 +303,8 @@ pub fn serve_stream_with_events(
     registry: &Registry,
     bus: Option<&EventBus>,
 ) -> io::Result<()> {
+    // A client that connects and then stalls must not pin a worker forever.
+    stream.set_read_timeout(Some(std::time::Duration::from_secs(30)))?;
     let mut reader = BufReader::new(stream.try_clone()?);
     let mut writer = stream;
     let mut line = String::new();

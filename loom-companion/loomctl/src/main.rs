@@ -204,9 +204,20 @@ fn main() -> ExitCode {
     }
 }
 
-fn connect(socket: &std::path::Path) -> Result<(UnixStream, BufReader<UnixStream>), String> {
+fn connect(
+    socket: &std::path::Path,
+    read_timeout: Option<std::time::Duration>,
+) -> Result<(UnixStream, BufReader<UnixStream>), String> {
     let stream = UnixStream::connect(socket)
         .map_err(|err| format!("cannot connect to {}: {err}", socket.display()))?;
+    stream
+        .set_write_timeout(Some(std::time::Duration::from_secs(10)))
+        .map_err(|err| format!("cannot set write timeout: {err}"))?;
+    if let Some(timeout) = read_timeout {
+        stream
+            .set_read_timeout(Some(timeout))
+            .map_err(|err| format!("cannot set read timeout: {err}"))?;
+    }
     let reader = BufReader::new(
         stream
             .try_clone()
@@ -225,7 +236,7 @@ fn write_request(writer: &mut UnixStream, request: &Request) -> Result<(), Strin
 }
 
 fn send(socket: &std::path::Path, request: &Request) -> Result<Response, String> {
-    let (mut writer, mut reader) = connect(socket)?;
+    let (mut writer, mut reader) = connect(socket, Some(std::time::Duration::from_secs(10)))?;
     write_request(&mut writer, request)?;
 
     let mut line = String::new();
@@ -240,7 +251,7 @@ fn send(socket: &std::path::Path, request: &Request) -> Result<Response, String>
 
 /// Streams subscription events until the daemon closes the connection.
 fn subscribe(socket: &std::path::Path, events: Vec<String>) -> Result<(), String> {
-    let (mut writer, reader) = connect(socket)?;
+    let (mut writer, reader) = connect(socket, None)?;
     write_request(&mut writer, &Request::Subscribe { events, id: None })?;
     for line in reader.lines() {
         let line = line.map_err(|err| format!("read: {err}"))?;

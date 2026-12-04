@@ -292,6 +292,7 @@ package_loom-portal-git() {
 
 package_loom-companion-git() {
   _install_completions loom-companion
+  _install_completions loom-companion-daemon
   pkgdesc="Automation and parking daemon for Loom"
   depends=(gcc-libs glibc)
   optdepends=(
@@ -449,13 +450,13 @@ package_loom-noctalia-plugins-git() {
   depends=()
   optdepends=(
     'noctalia: shell that loads these Luau plugins'
-    'loom-companion: status and action widgets'
-    'loom-monitor: output profile widget'
-    'loom-session: context switcher widget'
-    'loom-shot: screenshot widget'
-    'loom-audio: default sink widget'
-    'loom-wallpaper: scene widget'
-    'loom-sidepanels: panel reload widget'
+    'loom-companion-git: status and action widgets'
+    'loom-monitor-git: output profile widget'
+    'loom-session-git: context switcher widget'
+    'loom-shot-git: screenshot widget'
+    'loom-audio-git: default sink widget'
+    'loom-wallpaper-git: scene widget'
+    'loom-sidepanels-git: panel reload widget'
   )
 
   cd "${_pkgname}"

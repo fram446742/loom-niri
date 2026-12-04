@@ -173,8 +173,12 @@ for bin in loomctl loom-tui loom-companion loom-companion-daemon loom-portal loo
         esac
         [ -f "$path" ] || fail "missing completion $path"
     done
+    for recipe in packaging/arch/PKGBUILD packaging/aur/loom-niri-git/PKGBUILD; do
+        grep -q "_install_completions $bin\$" "$recipe" ||
+            fail "$recipe does not install completions for $bin"
+    done
 done
-pass "completions present"
+pass "completions present and installed"
 
 if [ "$skip_srcinfo" -eq 0 ]; then
     echo "==> AUR metadata"
@@ -192,6 +196,10 @@ if [ "$skip_srcinfo" -eq 0 ]; then
         done
         pass "$recipe .SRCINFO"
     done
+    if grep -oE "'loom-[a-z-]+:" packaging/aur/loom-niri-git/PKGBUILD |
+        grep -v -- '-git:' | grep -q .; then
+        fail "AUR optdepends/depends reference a non-git Loom package"
+    fi
 fi
 
 if [ "$failures" -ne 0 ]; then

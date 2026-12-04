@@ -408,7 +408,7 @@ mod tests {
         let layout = write(
             &dir,
             "layout.kdl",
-            "// keep this comment\nlayout {\n    gaps 16 // old\n    background-color \"transparent\"\n}\n",
+            "// keep this comment\nunknown-section {\n    keep me\n}\nlayout {\n    gaps 16 // old\n    background-color \"transparent\"\n}\n",
         );
         let root = write(
             &dir,
@@ -430,6 +430,12 @@ mod tests {
         assert!(layout_patch.after.contains("// keep this comment"));
         assert!(layout_patch.after.contains("background-color \"#000000\""));
         assert!(layout_patch.after.contains("gaps 16"));
+        assert!(
+            layout_patch
+                .after
+                .contains("unknown-section {\n    keep me\n}"),
+            "unknown sections must survive"
+        );
     }
 
     #[test]

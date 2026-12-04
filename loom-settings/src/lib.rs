@@ -1175,6 +1175,9 @@ pub fn save(path: &Path, text: &str, dry_run: bool) -> std::io::Result<Option<Pa
     if dry_run {
         return Ok(None);
     }
+    // Writing through a symlink must update its target, not replace the link:
+    // Noctalia's palette is commonly linked between the two config trees.
+    let path = &resolved_write_path(path);
     let backup = if path.exists() {
         let epoch = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -1207,6 +1210,18 @@ pub fn save(path: &Path, text: &str, dry_run: bool) -> std::io::Result<Option<Pa
     std::fs::write(&temp, text)?;
     std::fs::rename(temp, path)?;
     Ok(backup)
+}
+
+/// The file a write should replace: a symlink's target, or `path` itself.
+pub fn resolved_write_path(path: &Path) -> PathBuf {
+    if std::fs::symlink_metadata(path)
+        .map(|meta| meta.file_type().is_symlink())
+        .unwrap_or(false)
+    {
+        std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+    } else {
+        path.to_path_buf()
+    }
 }
 
 #[cfg(test)]
@@ -1465,6 +1480,28 @@ layout {
             std::fs::read_to_string(&path).unwrap(),
             "layout {\n    gaps 24\n}\n"
         );
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn saving_through_a_symlink_keeps_the_link() {
+        let dir = std::env::temp_dir().join(format!("loom-settings-{}-link", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("palette.kdl");
+        let link = dir.join("noctalia.kdl");
+        std::fs::write(&target, "gaps 1\n").unwrap();
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+
+        save(&link, "gaps 2\n", false).unwrap().expect("backup");
+        assert!(
+            std::fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink(),
+            "the symlink was replaced"
+        );
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "gaps 2\n");
     }
 
     #[test]

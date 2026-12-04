@@ -152,3 +152,83 @@ companion collision remains.
 - `nsticky` external tests skipped (checkout absent).
 - User-owned `docs/*.md` changes were preserved and not committed; they still
   describe the pre-audit names.
+
+## Follow-up verification (same day, HEAD `b763cb2f`)
+
+The first pass left three contract defects and two packaging-documentation
+defects that only show up when the renamed binaries are exercised from the
+consumers.
+
+### Implementation fixes
+
+| Commit | Area | Defect | Fix |
+| --- | --- | --- | --- |
+| `37cba6f2` | Settings integration | The diagnostics page called the removed `loom` dispatcher, so “Run loom doctor” always reported a missing program. | Calls `loomctl doctor --all`; the scripted reference runner and a new test pin the program and arguments. |
+| `4b8d713e` | `loomctl` | `doctor` probed `pgrep -x loom-companion`, which can never match the renamed `loom-companion-daemon`, so a healthy daemon was reported as stopped. Trailing arguments to `doctor`, `search` and `completions` were silently ignored. | Probes the daemon name and rejects extra arguments with exit 2. |
+| `b763cb2f` | Packaging | `loom-companion-daemon` completions existed but neither recipe installed them. AUR optdepends named non-existent non-`-git` packages. The meta README started the CLI instead of the daemon and printed commands/paths that did not match the installed names. | Installs both completion sets; uses `-git` optdepends; corrects startup, session/renderer commands, package names and doc paths; `verify.sh` now fails when a declared binary lacks an install call or an AUR dependency lacks `-git`. |
+
+`.SRCINFO` was regenerated with `packaging/scripts/update-srcinfo.sh`; it
+advertises `r4145.gb763cb2` for the `b763cb2f` tree, the same one-commit lag the
+VCS recipe convention expects for the stamping commit.
+
+### Current-state verification
+
+| Layer | Command | Result |
+| --- | --- | --- |
+| Format | `cargo fmt --all -- --check`; `loom-settings/cargo fmt --check` | clean |
+| Root tests | `cargo test --workspace` | 1074 passed |
+| Minimal tests | `cargo test -p niri --no-default-features` | 543 passed |
+| Feature check | `cargo check -p niri --features kde` | 0 errors (pre-existing duplicate-bin manifest warning) |
+| CLI tests | `cargo test --bin loomctl` | 23 passed |
+| Settings | `loom-settings/cargo test` | 141 passed |
+| Companion | `loom-companion/cargo test` | 246 passed |
+| Portal | `loom-portal/cargo test` | 52 passed (includes private-bus suite) |
+| Tools | per-workspace `cargo test` | monitor 96, session 60, shot 141, wallpaper 107, audio 56, sidepanels 81, stack 133, tui 7 |
+| Clippy | root and settings `--all-targets` | no new warnings from the changed files; compositor warnings are pre-existing |
+| Harness | `python3 -m validation.harness.selftest` | 27/27 |
+| Smoke | `run-suite --case-dir validation/cases/smoke --out /tmp/loom-smoke-audit2` | 10 passed, 2 expected skips; `schema-check results.json` = ok (12 results) |
+| Packaging static | `packaging/scripts/verify.sh` | all checks passed |
+| Completions | `generate-completions.py --check` | 45 files up to date |
+| Units | `systemd-analyze verify --user` on substitute portal unit + companion + compositor units | clean |
+| Isolation | unknown-argument sweep for all 15 tools; companion daemon socket mode 0600, real `status`/`ping`, SIGTERM and restart over a stale socket; Settings integrations against the real debug binaries | pass; no production socket or config touched |
+
+### Package build
+
+Built from `git archive HEAD` (`b763cb2f`) with the canonical recipe in
+`/tmp/loom-audit-pkg`, 14 split packages in 194 s. Inspected archives:
+
+- `loom-companion-git`: both binaries, `loom-companion.service` with
+  `ExecStart=/usr/bin/loom-companion-daemon`, bash/fish/zsh completions for
+  both binary names.
+- `loom-desktop-git`: `/usr/bin/loomctl`, its completions, README and LICENSE.
+  README starts `loom-companion-daemon`, runs `loom-niri --check-vulkan` and
+  points at `/usr/share/doc/loom-niri-git/PACKAGING.md`.
+- `loom-portal-git`: both binaries, unit and D-Bus activation file both naming
+  `/usr/bin/loom-portal`, `loom.portal` and the sample `portals.conf`.
+- `loom-niri-git`: `loom-niri`, session launcher, unit, portal descriptor,
+  desktop entry, completions and docs.
+- No `/usr/bin/loom` or companion binary at `/usr/bin/loomctl` exists.
+
+Package SHA-256 of the extracted release binaries:
+
+| Binary | SHA-256 |
+| --- | --- |
+| `loom-companion` | `6187523c4e7efa4637ac285c686aee0f850b84c68959661e1d3e8c382dd4cfae` |
+| `loom-companion-daemon` | `0c935f23131263df855d42b3314ae73e79f59ba923d4bee5bf5b943db1176185` |
+| `loomctl` | `e87731eb4475190aae6dc6db22d764bd2bd162990ff18e87978fce1497c709f2` |
+| `loom-portal` | `421db79b640cae27d9b39b7b979cf2b94b3df5f0cf9d3e1446518684ed38d8e3` |
+| `loom-portal-picker` | `8da102b2a9561e5341898197d55bcd879945d87cc2be051900b8023f0f2ea388` |
+
+The only packaging warning is the known `$srcdir` reference in `loomctl` (and
+the same class of embedded path in `loom-tui`), which does not affect runtime
+behaviour. AUR was not published.
+
+### Limitations after follow-up
+
+- No hardware verification: live compositor, KMS/HDR, PipeWire, portal capture
+  and screenshot workflows remain unverified in this environment.
+- User-owned `docs/*.md` changes remain uncommitted and still describe older
+  binary names; they were deliberately left untouched.
+- `nsticky` external checkout is absent, so its suite remains skipped.
+- Package-source build used a local `git archive` rather than the AUR git
+  source; the build logic and install functions are the canonical ones.

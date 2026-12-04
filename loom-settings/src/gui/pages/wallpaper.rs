@@ -1216,21 +1216,31 @@ fn pick_file(
             let Some(path) = file.path() else {
                 return;
             };
-            entry.set_text(&path.display().to_string());
-            match file_description(&path) {
-                Ok(text) => {
-                    info.set_subtitle(&gtk::glib::markup_escape_text(&text));
-                    info.remove_css_class("error");
-                }
-                Err(err) => {
-                    info.set_subtitle(&gtk::glib::markup_escape_text(&format!(
-                        "not readable: {err}"
-                    )));
-                    info.add_css_class("error");
-                }
-            }
+            apply_picked_path(&entry, &info, &path);
         },
     );
+}
+
+/// Applies a chosen path to the form; kept separate so the propagation from
+/// the native dialog to the form can be tested without opening a dialog.
+pub(crate) fn apply_picked_path(
+    entry: &adw::EntryRow,
+    info: &adw::ActionRow,
+    path: &std::path::Path,
+) {
+    entry.set_text(&path.display().to_string());
+    match file_description(path) {
+        Ok(text) => {
+            info.set_subtitle(&gtk::glib::markup_escape_text(&text));
+            info.remove_css_class("error");
+        }
+        Err(err) => {
+            info.set_subtitle(&gtk::glib::markup_escape_text(&format!(
+                "not readable: {err}"
+            )));
+            info.add_css_class("error");
+        }
+    }
 }
 
 /// The selected file's name and human-readable size, after checking it is a

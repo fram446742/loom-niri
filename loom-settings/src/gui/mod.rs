@@ -96,18 +96,19 @@ impl App {
 
     /// Runs one integration call off the GTK thread and hands the result back
     /// on the main loop. The header spinner stays visible meanwhile.
-    pub fn run_with_runner<T, F, D>(self: &Rc<Self>, work: F, done: D)
+    pub fn run_with_runner<T, F, D>(self: &Rc<Self>, work: F, done: D) -> bool
     where
         T: Send + 'static,
         F: FnOnce(&dyn CommandRunner) -> T + Send + 'static,
         D: FnOnce(&Rc<App>, T) + 'static,
     {
         let runner = self.runner.clone();
-        self.run_async(move || work(runner.as_ref()), done);
+        self.run_async(move || work(runner.as_ref()), done)
     }
 
-    /// Runs arbitrary work off the GTK thread.
-    pub fn run_async<T, F, D>(self: &Rc<Self>, work: F, done: D)
+    /// Runs arbitrary work off the GTK thread. Returns false when another
+    /// action is already running and the work was not started.
+    pub fn run_async<T, F, D>(self: &Rc<Self>, work: F, done: D) -> bool
     where
         T: Send + 'static,
         F: FnOnce() -> T + Send + 'static,
@@ -115,7 +116,7 @@ impl App {
     {
         if self.busy.is_spinning() {
             self.toast("Another action is still running");
-            return;
+            return false;
         }
         self.set_busy(true);
         let (sender, receiver) = std::sync::mpsc::channel();
@@ -144,6 +145,7 @@ impl App {
                 gtk::glib::ControlFlow::Break
             }
         });
+        true
     }
 
     /// Runs a call that produces report text and opens the result dialog.
@@ -1806,7 +1808,7 @@ mod tests {
 
         let fired = Rc::new(Cell::new(false));
         let fired_for_done = fired.clone();
-        app.run_async(
+        let started = app.run_async(
             || {
                 std::thread::sleep(std::time::Duration::from_millis(120));
                 7
@@ -1817,6 +1819,7 @@ mod tests {
                 fired_for_done.set(true);
             },
         );
+        assert!(started, "the first action did not start");
         // The window is never presented, so only the spinner state is
         // observable here; effective visibility needs a mapped window.
         assert!(app.busy.is_spinning(), "busy spinner was not started");
@@ -1824,13 +1827,14 @@ mod tests {
         // A second action must not start while the header spinner is busy.
         let duplicate = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let duplicate_for_work = duplicate.clone();
-        app.run_async(
+        let duplicate_started = app.run_async(
             move || {
                 duplicate_for_work.store(true, std::sync::atomic::Ordering::SeqCst);
                 8
             },
             |_, _| {},
         );
+        assert!(!duplicate_started, "a busy action accepted a duplicate");
 
         let context = gtk::glib::MainContext::default();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);

@@ -270,3 +270,11 @@ fn deleting_a_scene_removes_session_bindings_and_rejects_empty_images() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn unknown_options_are_rejected_instead_of_ignored() {
+    let dir = temp_dir("unknown-option");
+    let state = dir.join("scenes.json");
+    let stderr = fail(&state, &["status", "--bogus"]);
+    assert!(stderr.contains("unknown option `--bogus`"), "{stderr:?}");
+}

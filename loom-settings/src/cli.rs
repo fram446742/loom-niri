@@ -91,7 +91,7 @@ fn usage() -> &'static str {
        sidepanels status|validate|layouts|check|path|open [--config PATH]\n\
                                     Read, validate, preview or open the JSON config\n\
        companion describe|status|list|marks|history|explain\n\
-                                    loomctl registry, status, marks and matches\n\
+                                    loom-companion registry, status, marks and matches\n\
        companion rules|idle|rotate [--apply]\n\
                                     Run rules or change an automation policy\n\
        companion run <ns> <action> [--apply]\n\
@@ -403,13 +403,27 @@ fn set_command(
     mutation(&globals.config, text, &patched, globals.dry_run, path)
 }
 
+fn require_no_extra(args: &[String], command: &str) -> Result<(), String> {
+    if args.len() > 1 {
+        return Err(format!(
+            "{command} takes no arguments (got {})\n\n{}",
+            args[1..].join(" "),
+            usage()
+        ));
+    }
+    Ok(())
+}
+
 fn command(globals: &Globals, text: &str, args: &[String]) -> Result<(String, u8), String> {
     let Some(command) = args.first().map(String::as_str) else {
         return Err(usage().to_owned());
     };
     match command {
         "--help" | "-h" => Ok((format!("{}\n", usage()), 0)),
-        "list" => Ok((format!("{}\n", list_command(text)?), 0)),
+        "list" => {
+            require_no_extra(args, "list")?;
+            Ok((format!("{}\n", list_command(text)?), 0))
+        }
         "get" => {
             let path = require(args, 1, "get needs a setting path")?;
             match current(text, path).map_err(|err| err.to_string())? {
@@ -437,6 +451,7 @@ fn command(globals: &Globals, text: &str, args: &[String]) -> Result<(String, u8
             ))
         }
         "diff" => {
+            require_no_extra(args, "diff")?;
             let mut patched = text.to_owned();
             for spec in catalog_for(text) {
                 let Ok(Some(value)) = current(text, &spec.path) else {
@@ -559,6 +574,7 @@ fn command(globals: &Globals, text: &str, args: &[String]) -> Result<(String, u8
             ))
         }
         "validate" => {
+            require_no_extra(args, "validate")?;
             let report = validate(text);
             let output = serde_json::to_string_pretty(&json!({
                 "ok": report.ok(),
@@ -571,6 +587,7 @@ fn command(globals: &Globals, text: &str, args: &[String]) -> Result<(String, u8
             Ok((format!("{output}\n"), code))
         }
         "export" => {
+            require_no_extra(args, "export")?;
             let model = export_model(text);
             Ok((
                 format!(
@@ -649,14 +666,30 @@ fn command(globals: &Globals, text: &str, args: &[String]) -> Result<(String, u8
 }
 
 /// Runs one CLI invocation without touching process globals.
+/// Finds an integration section after the global flags that are documented
+/// before `<command>`. Any later `--config` belongs to the integration and is
+/// not treated as a global option.
+fn integration_start(args: &[String]) -> Option<usize> {
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--dry-run" | "--raw" => index += 1,
+            "--config" => index += 2,
+            _ => return (crate::integrations::is_section(&args[index])).then_some(index),
+        }
+    }
+    None
+}
+
 pub fn run(args: Vec<String>) -> CliOutput {
     // Companion integrations do not read niri's config, so dispatch them
     // before config resolution. Their own flags (for example sidepanels
     // `--config`) must not be consumed by the niri config parser.
-    if let Some(section) = args.first()
-        && crate::integrations::is_section(section)
-    {
-        return match crate::integrations::dispatch(&crate::integrations::SystemRunner, &args) {
+    if let Some(start) = integration_start(&args) {
+        return match crate::integrations::dispatch(
+            &crate::integrations::SystemRunner,
+            &args[start..],
+        ) {
             Ok(stdout) => CliOutput::ok(format!("{stdout}\n")),
             Err(err) => CliOutput::error(err),
         };
@@ -699,6 +732,26 @@ mod tests {
         let mut all = vec!["--config".to_owned(), path.display().to_string()];
         all.extend(args.iter().map(|arg| arg.to_string()));
         run(all)
+    }
+
+    #[test]
+    fn integration_sections_are_found_after_global_flags() {
+        let args = |items: &[&str]| {
+            items
+                .iter()
+                .map(|item| (*item).to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(integration_start(&args(&["displays", "list"])), Some(0));
+        assert_eq!(
+            integration_start(&args(&["--dry-run", "displays", "list"])),
+            Some(1)
+        );
+        assert_eq!(
+            integration_start(&args(&["--config", "x", "--raw", "displays"])),
+            Some(3)
+        );
+        assert_eq!(integration_start(&args(&["set", "gaps", "8"])), None);
     }
 
     #[test]

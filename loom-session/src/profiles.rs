@@ -9,8 +9,8 @@
 //!   requested).
 //! - `audio`: a named `loom-audio` rules file, applied with `loom-audio --config <file> apply`.
 //! - `wallpaper`: a `loom-wallpaper` scene, selected and applied.
-//! - `companion`: `loomctl` calls (for example `rules.run`), plus optional rule names and marks
-//!   recorded on the context.
+//! - `companion`: `loom-companion` calls (for example `rules.run`), plus optional rule names and
+//!   marks recorded on the context.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -116,7 +116,7 @@ pub struct WallpaperProfile {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct CompanionProfile {
-    /// Rule names recorded as intent. `loomctl` can only run all matching
+    /// Rule names recorded as intent. `loom-companion` can only run all matching
     /// rules, so this list is metadata unless `calls`/`command` is set.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rules: Vec<String>,
@@ -124,7 +124,7 @@ pub struct CompanionProfile {
     /// `LOOM_SESSION_COMPANION_MARKS`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub marks: BTreeMap<String, String>,
-    /// `loomctl` calls, written as `namespace.action`.
+    /// `loom-companion` calls, written as `namespace.action`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub calls: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -162,7 +162,7 @@ pub struct ProfileEnv {
     pub monitor_state: PathBuf,
     /// `loom-audio` configuration directory.
     pub audio_config_dir: PathBuf,
-    /// Optional `loomctl --socket` argument.
+    /// Optional `loom-companion --socket` argument.
     pub companion_socket: Option<PathBuf>,
 }
 
@@ -863,12 +863,12 @@ fn apply_companion(
             &marks,
         )
     } else if !profile.calls.is_empty() {
-        if !env.available("loomctl") {
+        if !env.available("loom-companion") {
             status(
                 "companion",
                 &name,
                 STATUS_MISSING,
-                Some("`loomctl` is not installed".to_owned()),
+                Some("`loom-companion` is not installed".to_owned()),
             )
         } else if options.dry_run {
             status(
@@ -884,7 +884,7 @@ fn apply_companion(
                     failure = Some(format!("companion call `{call}` is not namespace.action"));
                     break;
                 };
-                let mut command = env.child("loomctl");
+                let mut command = env.child("loom-companion");
                 if let Some(socket) = &env.companion_socket {
                     command.arg("--socket").arg(socket);
                 }
@@ -910,12 +910,12 @@ fn apply_companion(
             }
         }
     } else if !profile.rules.is_empty() {
-        if !env.available("loomctl") {
+        if !env.available("loom-companion") {
             status(
                 "companion",
                 &name,
                 STATUS_MISSING,
-                Some("`loomctl` is not installed".to_owned()),
+                Some("`loom-companion` is not installed".to_owned()),
             )
         } else if options.dry_run {
             status(
@@ -930,7 +930,7 @@ fn apply_companion(
                 .as_ref()
                 .map(|socket| format!(" --socket {}", shell_quote(&socket.display().to_string())))
                 .unwrap_or_default();
-            let command = format!("loomctl{socket_arg} call rules run");
+            let command = format!("loom-companion{socket_arg} call rules run");
             run_command_status_with_env(
                 "companion",
                 &name,
@@ -1007,7 +1007,7 @@ fn run_command_status_with_env(
         );
     }
     let program = command.split_whitespace().next().unwrap_or_default();
-    if (program.starts_with("loom-") || program == "loomctl") && !env.available(program) {
+    if (program.starts_with("loom-") || program == "loom-companion") && !env.available(program) {
         return status(
             profile,
             name,

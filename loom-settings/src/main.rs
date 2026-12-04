@@ -19,9 +19,21 @@ fn discover_socket() {
 }
 
 fn main() -> gtk::glib::ExitCode {
-    if std::env::args().any(|arg| arg == "--version" || arg == "-V") {
-        println!("loom-settings {}", env!("CARGO_PKG_VERSION"));
-        return gtk::glib::ExitCode::SUCCESS;
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.as_slice() {
+        [] => {}
+        [arg] if arg == "--version" || arg == "-V" => {
+            println!("loom-settings {}", env!("CARGO_PKG_VERSION"));
+            return gtk::glib::ExitCode::SUCCESS;
+        }
+        [arg] if arg == "--help" || arg == "-h" => {
+            println!("loom-settings [--help] [--version]");
+            return gtk::glib::ExitCode::SUCCESS;
+        }
+        _ => {
+            eprintln!("loom-settings: unexpected argument(s): {}", args.join(" "));
+            std::process::exit(2);
+        }
     }
     discover_socket();
     gui::run()

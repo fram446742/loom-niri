@@ -6,7 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [[bin]]
-name = "loom-companion"
+name = "loom-companion-daemon"
 path = "src/main.rs"
 
 [dependencies]

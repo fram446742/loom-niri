@@ -37,5 +37,5 @@ python3 -m validation.harness.cli run-suite \
 `identity/` contains the `niri` argv[0] variant; run it separately with a
 symlink named `niri` because the identity is selected from the invoked name.
 The probe requires `foot` for client tests and finds `loom-companion`,
-`loomctl`, `loom-monitor`, `loom-session` and `loom-tui` on `PATH` for the
+`loom-companion-daemon`, `loom-monitor`, `loom-session` and `loom-tui` on `PATH` for the
 integration cases; their hashes are recorded in the result.

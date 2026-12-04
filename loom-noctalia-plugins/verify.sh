@@ -6,7 +6,7 @@
 # - parses every .luau entry with lua5.4 (syntax only);
 # - executes every widget against a stub Noctalia runtime (callbacks must not
 #   error, runInTerminal must receive a string, screentime must read the tagged
-#   loomctl response);
+#   loom-companion response);
 # - checks that plugin ids are unique and match their directory name;
 # - checks translation JSON files.
 set -euo pipefail
@@ -164,7 +164,7 @@ for _, app in ipairs(apps) do
   exercise(app, stub())
 end
 
--- The screentime widget must unwrap loomctl's tagged response.
+-- The screentime widget must unwrap loom-companion's tagged response.
 do
   local text
   local env = stub({

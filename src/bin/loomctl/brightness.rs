@@ -1,4 +1,4 @@
-//! `loom brightness`: software reference luminance while HDR is active, DDC in SDR.
+//! `loomctl brightness`: software reference luminance while HDR is active, DDC in SDR.
 //!
 //! A monitor that locks DDC brightness in HDR mode (the AOC U27G4XM does) leaves
 //! the compositor's reference luminance as the only control, and it lives behind
@@ -83,7 +83,7 @@ pub fn run(args: &[String]) -> i32 {
         return if ok { 0 } else { 1 };
     }
     eprintln!(
-        "loom brightness: no HDR output and neither noctalia nor ddcutil handled the request"
+        "loomctl brightness: no HDR output and neither noctalia nor ddcutil handled the request"
     );
     1
 }
@@ -124,7 +124,7 @@ fn ddcutil_args(direction: &str, percent: u64) -> [String; 7] {
 }
 
 fn print_usage(to_stderr: bool) {
-    let text = "usage: loom brightness [up|down] [percent]\n  \
+    let text = "usage: loomctl brightness [up|down] [percent]\n  \
                 up|down   direction (default up)\n  \
                 percent   step in percent (default 5)\n";
     if to_stderr {

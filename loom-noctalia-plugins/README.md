@@ -13,7 +13,7 @@ does not add a runtime dependency to the compositor or the companions.
 
 | Plugin | Bar widget | Left click | Right click | Scroll |
 | --- | --- | --- | --- | --- |
-| `loom-companion` | daemon reachable via `loomctl status` | open the action registry in a terminal | open loom-settings | — |
+| `loom-companion` | daemon reachable via `loom-companion status` | open the action registry in a terminal | open loom-settings | — |
 | `loom-sticky` | staging/scratchpad | `stage toggle` on the focused window | toggle the configured scratchpad slot | — |
 | `loom-monitor` | number of saved profiles | apply the next profile | apply `default` | cycle profiles |
 | `loom-session` | selected context | restore the selected context | list contexts in a terminal | change selection |
@@ -58,7 +58,7 @@ left click, and `right-click` the secondary action. Use `all` instead of
 ## Requirements
 
 - Noctalia with plugin API 24+.
-- The matching companion binary on `PATH` (`loomctl`, `loom-monitor`,
+- The matching companion binary on `PATH` (`loom-companion`, `loom-monitor`,
   `loom-session`, `loom-shot`, `loom-audio`, `loom-wallpaper`,
   `loom-sidepanels`).
 - A running niri/loom-niri session for the widgets that use niri IPC.
@@ -78,7 +78,7 @@ Run `./verify.sh` to check the manifests and parse every Luau entry with the
 local `lua5.4`. The script also asserts that each entry referenced by a manifest
 exists and that each plugin id is unique, then runs every widget against a stub
 Noctalia runtime: callbacks must not hit undefined handlers, `runInTerminal`
-must receive a string, and `loom-screentime` must read the tagged `loomctl`
+must receive a string, and `loom-screentime` must read the tagged `loom-companion`
 response.
 
 No live Noctalia instance is available in this repository's test environment,

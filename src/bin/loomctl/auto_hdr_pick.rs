@@ -1,4 +1,4 @@
-//! `loom auto-hdr-pick`: enable Auto HDR for an application (matched by app-id).
+//! `loomctl auto-hdr-pick`: enable Auto HDR for an application (matched by app-id).
 //!
 //! The generated window rule points at a per-application copy of the embedded
 //! `auto-hdr.glsl` template with the chosen reference luminance baked in. Running
@@ -16,11 +16,11 @@ const TEMPLATE: &str = include_str!("auto-hdr.glsl");
 pub fn run(args: &[String]) -> i32 {
     let (app_id, reference) = match parse_args(args) {
         Invocation::Help => {
-            eprintln!("usage: loom auto-hdr-pick [--app-id ID] [--reference NITS]");
+            eprintln!("usage: loomctl auto-hdr-pick [--app-id ID] [--reference NITS]");
             return 0;
         }
         Invocation::Error(message) => {
-            eprintln!("loom auto-hdr-pick: {message}");
+            eprintln!("loomctl auto-hdr-pick: {message}");
             return 2;
         }
         Invocation::Run { app_id, reference } => (app_id, reference),
@@ -38,7 +38,7 @@ pub fn run(args: &[String]) -> i32 {
             }
             Err(()) => {
                 eprintln!(
-                    "loom auto-hdr-pick: cannot pick a window (`{client} msg --json pick-window` failed)"
+                    "loomctl auto-hdr-pick: cannot pick a window (`{client} msg --json pick-window` failed)"
                 );
                 return 1;
             }
@@ -54,7 +54,7 @@ pub fn run(args: &[String]) -> i32 {
             Some(peak) => peak,
             None => {
                 eprintln!(
-                    "loom auto-hdr-pick: invalid LOOM_AUTO_HDR_PEAK `{value}` (expected a positive number)"
+                    "loomctl auto-hdr-pick: invalid LOOM_AUTO_HDR_PEAK `{value}` (expected a positive number)"
                 );
                 return 2;
             }
@@ -73,13 +73,13 @@ pub fn run(args: &[String]) -> i32 {
     let applied = match apply(&app_id, reference, sdr_ref, peak, &template, &paths) {
         Ok(applied) => applied,
         Err(message) => {
-            eprintln!("loom auto-hdr-pick: {message}");
+            eprintln!("loomctl auto-hdr-pick: {message}");
             return 1;
         }
     };
 
     if let Err(message) = reload_config(&client) {
-        eprintln!("loom auto-hdr-pick: {message}");
+        eprintln!("loomctl auto-hdr-pick: {message}");
         return 1;
     }
 

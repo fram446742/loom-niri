@@ -1,4 +1,4 @@
-//! `loom doctor`: basic and full health checks for a running Loom desktop.
+//! `loomctl doctor`: basic and full health checks for a running Loom desktop.
 //!
 //! Exit 0 when nothing failed, 1 when a check failed, and 2 when the command
 //! itself is misused. Warnings do not fail the run.
@@ -31,11 +31,11 @@ fn order(argument: Option<&str>) -> Order {
 pub fn run(args: &[String]) -> i32 {
     let all = match order(args.first().map(String::as_str)) {
         Order::Help => {
-            println!("usage: loom doctor [--basic|--all]");
+            println!("usage: loomctl doctor [--basic|--all]");
             return 0;
         }
         Order::Invalid => {
-            eprintln!("usage: loom doctor [--basic|--all]");
+            eprintln!("usage: loomctl doctor [--basic|--all]");
             return 2;
         }
         Order::Basic => false,
@@ -49,7 +49,7 @@ pub fn run(args: &[String]) -> i32 {
     let loom_bin = std::env::var("LOOM_BIN")
         .ok()
         .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| "loom".to_owned());
+        .unwrap_or_else(|| "loomctl".to_owned());
     checks(all, &loom_bin)
 }
 
@@ -134,7 +134,7 @@ fn checks(all: bool, loom_bin: &str) -> i32 {
         if status("loom-settingsctl", &["validate"]) {
             report.ok("config validates with loom-settingsctl");
         } else {
-            report.fail("config validation failed (run: loom settingsctl validate)");
+            report.fail("config validation failed (run: loomctl settingsctl validate)");
         }
     } else {
         report.warn("loom-settingsctl is not installed; skipping config validation");
@@ -154,7 +154,7 @@ fn checks(all: bool, loom_bin: &str) -> i32 {
             report.warn(&format!("not installed: {}", missing.join(" ")));
         }
     } else {
-        report.fail("loom entrypoint is not on PATH");
+        report.fail("loomctl entrypoint is not on PATH");
     }
 
     section("desktop services");
@@ -241,13 +241,15 @@ fn checks(all: bool, loom_bin: &str) -> i32 {
         let names: Vec<&str> = listing.lines().map(str::trim).collect();
         for helper in ["brightness", "auto-hdr-pick", "auto-hdr"] {
             if names.contains(&helper) {
-                report.ok(&format!("loom {helper} is available"));
+                report.ok(&format!("loomctl {helper} is available"));
             } else {
-                report.warn(&format!("loom {helper} is not listed by `loom --list`"));
+                report.warn(&format!(
+                    "loomctl {helper} is not listed by `loomctl --list`"
+                ));
             }
         }
     } else {
-        report.warn("loom entrypoint is not on PATH; built-in helpers cannot be checked");
+        report.warn("loomctl entrypoint is not on PATH; built-in helpers cannot be checked");
     }
     if auto_hdr_rules_configured(project) {
         report.ok("per-application Auto HDR rules are configured");

@@ -164,7 +164,7 @@ for manifest in loom-portal loom-companion loom-monitor loom-session loom-shot l
 done
 
 echo "==> completions"
-for bin in loom loom-tui loom-companion loomctl loom-portal loom-portal-picker loom-monitor loom-session loom-shot loom-wallpaper loom-settings loom-settingsctl loom-audio loom-sidepanels loom-sidepanels-stack; do
+for bin in loomctl loom-tui loom-companion loom-companion-daemon loom-portal loom-portal-picker loom-monitor loom-session loom-shot loom-wallpaper loom-settings loom-settingsctl loom-audio loom-sidepanels loom-sidepanels-stack; do
     for dir in bash fish zsh; do
         case "$dir" in
             bash) path="packaging/completions/bash/$bin" ;;

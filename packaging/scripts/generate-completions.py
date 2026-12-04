@@ -19,7 +19,7 @@ OUT = ROOT / "packaging" / "completions"
 
 # bin: (commands, options (name, takes_value), nested {group: [subcommands]})
 CLIS: dict[str, tuple[list[str], list[tuple[str, bool]], dict[str, list[str]]]] = {
-    "loom": (
+    "loomctl": (
         [
             "companion",
             "companion-daemon",
@@ -50,7 +50,7 @@ CLIS: dict[str, tuple[list[str], list[tuple[str, bool]], dict[str, list[str]]]] 
         [("help", False), ("version", False)],
         {},
     ),
-    "loom-companion": (
+    "loom-companion-daemon": (
         [],
         [
             ("socket", True),
@@ -62,7 +62,7 @@ CLIS: dict[str, tuple[list[str], list[tuple[str, bool]], dict[str, list[str]]]] 
         ],
         {},
     ),
-    "loomctl": (
+    "loom-companion": (
         ["list", "describe", "status", "call", "explain", "history", "config", "subscribe"],
         [("socket", True), ("id", True), ("dry-run", False), ("help", False), ("version", False)],
         {

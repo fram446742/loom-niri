@@ -14,7 +14,7 @@ installed nor a compositor.
 | `wallpaper-apply*.json` | the native/command dry-run and command apply JSON |
 | `audio-*.json` | the JSON printed by `loom-audio status/sinks/rules/default/apply` |
 | `sidepanels-config.json` | a v2 `loom-sidepanels/config.json`, accepted by `--validate` |
-| `companion-*.json` | the tagged `Response` JSON from `loomctl describe/status/list`, `history`, `explain rules`, and `call idle/rotate/marks` |
+| `companion-*.json` | the tagged `Response` JSON from `loom-companion describe/status/list`, `history`, `explain rules`, and `call idle/rotate/marks` |
 | `niri-version.json`, `niri-capabilities.json`, `niri-outputs.json` | `niri msg --json version/capabilities/outputs` |
 | `session-history.json` | `loom-session history list` |
 

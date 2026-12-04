@@ -1,4 +1,4 @@
-//! `loom auto-hdr`: launch an SDR application under gamescope's inverse tone mapping.
+//! `loomctl auto-hdr`: launch an SDR application under gamescope's inverse tone mapping.
 //!
 //! Loom itself does not synthesize HDR from SDR content. gamescope implements the
 //! SDR->HDR inverse tone mapping; run the client inside it so the host sees an
@@ -10,11 +10,11 @@ use std::process::Command;
 
 pub fn run(args: &[OsString]) -> i32 {
     if args.len() == 1 && matches!(args[0].to_str(), Some("-h" | "--help")) {
-        println!("usage: loom auto-hdr COMMAND [ARGS...]");
+        println!("usage: loomctl auto-hdr COMMAND [ARGS...]");
         return 0;
     }
     if args.is_empty() {
-        eprintln!("usage: loom auto-hdr COMMAND [ARGS...]");
+        eprintln!("usage: loomctl auto-hdr COMMAND [ARGS...]");
         return 2;
     }
 
@@ -33,7 +33,7 @@ pub fn run(args: &[OsString]) -> i32 {
         ])
         .args(args)
         .exec();
-    eprintln!("loom auto-hdr: cannot run gamescope: {error}");
+    eprintln!("loomctl auto-hdr: cannot run gamescope: {error}");
     1
 }
 

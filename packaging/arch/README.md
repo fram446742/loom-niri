@@ -8,7 +8,7 @@ component. A single source checkout and a single `build()` serve all of them:
 | `loom-niri` | coexisting compositor, `loom-niri-session`, own XDG paths, `loom-niri.portal`, completions, docs |
 | `loom-niri-replace` | compositor installed as `niri`; conflicts with `niri`/`niri-git` |
 | `loom-portal` | `loom-portal`, picker, `loom.portal`, systemd/D-Bus units, example portals.conf |
-| `loom-companion` | `loom-companion`, `loomctl`, optional systemd user unit |
+| `loom-companion` | `loom-companion`, `loom-companion-daemon`, optional systemd user unit |
 | `loom-monitor` | output profiles and mirroring |
 | `loom-session` | named work contexts |
 | `loom-shot` | screenshots, annotations, pins |
@@ -17,7 +17,7 @@ component. A single source checkout and a single `build()` serve all of them:
 | `loom-audio` | PipeWire routing |
 | `loom-sidepanels` | panels, side stacks and minimap |
 | `loom-tui` | terminal dashboard |
-| `loom-desktop` | meta package depending on the coexisting set; installs `loom` |
+| `loom-desktop` | meta package depending on the coexisting set; installs `loomctl` |
 
 Build the whole set:
 

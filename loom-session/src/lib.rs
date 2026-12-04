@@ -3069,7 +3069,7 @@ mod tests {
         );
         write_script(
             &bin,
-            "loomctl",
+            "loom-companion",
             &format!(
                 "#!/bin/sh\nprintf 'companion %s marks=%s\\n' \"$*\" \"$LOOM_SESSION_COMPANION_MARKS\" >> {}\n",
                 recorder.display()
@@ -3375,7 +3375,7 @@ mod tests {
         let recorder = dir.join("recorder");
         write_script(
             &bin,
-            "loomctl",
+            "loom-companion",
             &format!(
                 "#!/bin/sh\nprintf '%s\\n' \"$*\" >> {}\n",
                 recorder.display()

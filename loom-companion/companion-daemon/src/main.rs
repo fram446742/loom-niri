@@ -6,7 +6,7 @@ use std::time::Duration;
 use companion_core::{Registry, Request, Response};
 use companion_daemon::{bind, build_runtime, serve_stream_with_events, socket_default};
 
-const USAGE: &str = "loom-companion [--socket PATH] [--config PATH] [--once] [--no-track] [--help]\n\n\
+const USAGE: &str = "loom-companion-daemon [--socket PATH] [--config PATH] [--once] [--no-track] [--help]\n\n\
      One daemon serving parking, automation, hooks, system, windows, idle, rotate and optional adapters over a Unix socket.\n\
      --socket PATH  Override the socket path (default: $XDG_RUNTIME_DIR/loom-companion.sock)\n\
      --config PATH  Config file (default: $XDG_CONFIG_HOME/loom-companion/config.json)\n\
@@ -43,7 +43,7 @@ fn main() -> ExitCode {
             "--once" => once = true,
             "--no-track" => track = false,
             "--version" | "-V" => {
-                println!("{} {}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
+                println!("{} {}", env!("CARGO_BIN_NAME"), env!("CARGO_PKG_VERSION"));
                 return ExitCode::SUCCESS;
             }
             "--help" | "-h" => {
@@ -62,7 +62,7 @@ fn main() -> ExitCode {
     match run(&socket, &config, once, track) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
-            eprintln!("loom-companion: {err}");
+            eprintln!("loom-companion-daemon: {err}");
             ExitCode::FAILURE
         }
     }
@@ -108,7 +108,7 @@ fn run(
     let registry = std::sync::Arc::new(registry);
     let listener = bind(socket)?;
     eprintln!(
-        "loom-companion {} listening on {}",
+        "loom-companion-daemon {} listening on {}",
         companion_core::VERSION,
         socket.display()
     );
@@ -137,11 +137,11 @@ fn run(
                 let bus = bus.clone();
                 std::thread::spawn(move || {
                     if let Err(err) = serve_stream_with_events(stream, &registry, Some(&bus)) {
-                        eprintln!("loom-companion: connection error: {err}");
+                        eprintln!("loom-companion-daemon: connection error: {err}");
                     }
                 });
             }
-            Err(err) => eprintln!("loom-companion: accept error: {err}"),
+            Err(err) => eprintln!("loom-companion-daemon: accept error: {err}"),
         }
     }
     Ok(())
@@ -164,7 +164,7 @@ fn spawn_ticker(
                 id: None,
             });
             if let Response::Error { message, .. } = response {
-                eprintln!("loom-companion: {namespace}.{action}: {message}");
+                eprintln!("loom-companion-daemon: {namespace}.{action}: {message}");
             }
         }
     });

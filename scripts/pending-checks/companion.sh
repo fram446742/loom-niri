@@ -14,14 +14,14 @@ BASE=${LOOM_COMPANION:-./loom-companion/target/debug}
 SOCK=/tmp/loom-companion-test.sock
 export LOOM_COMPANION_SOCKET=$SOCK
 say() { printf '\n== %s ==\n' "$*"; }
-[ -x "$BASE/loom-companion" ] || { echo "build loom-companion first"; exit 1; }
+[ -x "$BASE/loom-companion-daemon" ] || { echo "build loom-companion first"; exit 1; }
 rm -f "$SOCK"
-"$BASE/loom-companion" --socket "$SOCK" >/tmp/loom-companion.log 2>&1 &
+"$BASE/loom-companion-daemon" --socket "$SOCK" >/tmp/loom-companion.log 2>&1 &
 PID=$!
 trap 'kill $PID 2>/dev/null; rm -f "$SOCK"' EXIT
 sleep 1
 
-ctl() { "$BASE/loomctl" --socket "$SOCK" "$@"; }
+ctl() { "$BASE/loom-companion" --socket "$SOCK" "$@"; }
 say "status"; ctl status || true
 say "namespaces"; ctl list || true
 say "compositor queries"

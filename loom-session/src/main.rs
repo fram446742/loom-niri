@@ -39,7 +39,7 @@ Capture options:
   --audio-profile NAME [--audio-config PATH] [--audio-command CMD]
   --wallpaper-scene NAME [--wallpaper-command CMD]
   --companion-rule NAME ...     Record rule names
-  --companion-call NS.ACTION    Run via loomctl on restore
+  --companion-call NS.ACTION    Run via loom-companion on restore
   --companion-mark K=V ...      Record marks and export to commands
   --companion-command CMD       Override the companion command
   --profile-activate KIND=CMD   Per-profile activate hook (monitor/audio/wallpaper/companion)
@@ -75,7 +75,7 @@ Templates:
 Options:
   --socket PATH                 Niri IPC socket (default $NIRI_SOCKET)
   --state PATH                  Context store (default $LOOM_SESSION_STATE or XDG state)
-  --companion-socket PATH       loomctl socket for companion profile calls
+  --companion-socket PATH       loom-companion socket for companion profile calls
   --json                        Accepted for scripts; output is always JSON
 
 Socket defaults to $NIRI_SOCKET; state to $LOOM_SESSION_STATE or

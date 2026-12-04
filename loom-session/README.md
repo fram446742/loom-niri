@@ -183,8 +183,8 @@ standalone.
 | `profiles.monitor.profile` | `loom-monitor` profile name. `apply` is `auto` (IPC when the profile is readable, else command), `ipc` or `command`. `command` is an optional shell override. |
 | `profiles.audio.profile` | Named rules file. `config` overrides the path; the default is `$XDG_CONFIG_HOME/loom-audio/profiles/<profile>.json` (profile `default` falls back to `rules.json`). `command` overrides. |
 | `profiles.wallpaper.scene` | `loom-wallpaper` scene. `command` overrides the default `scene use` + `apply` pair. |
-| `profiles.companion.rules` | Rule names recorded as intent. Without `calls`/`command`, restore runs `loomctl call rules run` (all rules; companion has no subset selector). |
-| `profiles.companion.calls` | `namespace.action` strings passed to `loomctl call`, in sorted order. |
+| `profiles.companion.rules` | Rule names recorded as intent. Without `calls`/`command`, restore runs `loom-companion call rules run` (all rules; companion has no subset selector). |
+| `profiles.companion.calls` | `namespace.action` strings passed to `loom-companion call`, in sorted order. |
 | `profiles.companion.marks` | Marks exported to commands as `LOOM_SESSION_COMPANION_MARKS` (JSON). Marks alone do not call anything; the status is `skipped` with that explanation. |
 | `hooks.activate` / `hooks.deactivate` | Per-profile hooks run when that profile is applied/deactivated. |
 
@@ -475,7 +475,7 @@ that saves state. The legacy file is not deleted automatically.
   profile name maps to `profiles/<name>.json` by convention, or use `config`.
 - A `loom-wallpaper` scene must already exist; `loom-session` does not
   create scenes. The default path runs `scene use` and then `apply`.
-- Companion cannot select a subset of rules through `loomctl`; `rules`
+- Companion cannot select a subset of rules through `loom-companion`; `rules`
   without `calls`/`command` means "run all matching rules". `marks` are
   metadata exported to commands, not a companion primitive.
 - Unnamed workspaces are referenced by index, which is ambiguous across

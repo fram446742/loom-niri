@@ -9,14 +9,14 @@
 # Deliberately no sandboxing (PrivateNetwork, PrivateTmp, ProtectHome): the
 # daemon needs the niri IPC socket and launches user commands from rules.
 [Unit]
-Description=loom-companion (Loom Niri automation daemon)
+Description=Loom companion automation daemon (loom-companion-daemon)
 Documentation=https://github.com/fram446742/loom-niri/tree/main/loom-companion
 PartOf=graphical-session.target
 After=graphical-session.target
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/loom-companion
+ExecStart=/usr/bin/loom-companion-daemon
 Restart=on-failure
 RestartSec=2
 # The daemon unlinks a stale socket on the next start; remove it on clean stop

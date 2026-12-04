@@ -66,22 +66,35 @@ fn usage() -> &'static str {
 }
 
 fn main() {
-    if std::env::args().any(|arg| arg == "--help" || arg == "-h") {
-        print!("{}", usage());
-        return;
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.as_slice() {
+        [] => {}
+        [arg] if arg == "--help" || arg == "-h" => {
+            print!("{}", usage());
+            return;
+        }
+        [arg] if arg == "--version" || arg == "-V" => {
+            println!("loom-portal-picker {}", env!("CARGO_PKG_VERSION"));
+            return;
+        }
+        [arg] if arg == "--screencast" || arg == "--screencast-window" => {}
+        _ => {
+            eprintln!(
+                "loom-portal-picker: unexpected argument(s): {}\n\n{}",
+                args.join(" "),
+                usage()
+            );
+            std::process::exit(2);
+        }
     }
-    if std::env::args().any(|arg| arg == "--version" || arg == "-V") {
-        println!("loom-portal-picker {}", env!("CARGO_PKG_VERSION"));
-        return;
-    }
-    if let Err(err) = run() {
+    if let Err(err) = run(&args) {
         eprintln!("loom-portal-picker: {err}");
         std::process::exit(1);
     }
 }
 
-fn run() -> anyhow::Result<()> {
-    let mode = Mode::from_args(std::env::args().skip(1));
+fn run(args: &[String]) -> anyhow::Result<()> {
+    let mode = Mode::from_args(args.iter());
     if mode == Mode::Window {
         let path = std::env::var_os("NIRI_SOCKET")
             .map(std::path::PathBuf::from)

@@ -140,23 +140,23 @@ The talk is in Russian, but I prepared full English subtitles that you can find 
 The companion applications live as independent Cargo workspaces inside this
 repository (`loom-companion/`, `loom-portal/`, ...).
 Their sources still build and package on their own, but for development you can
-run every tool through the `loom` command, which selects the right binary and
+run every tool through the `loomctl` command, which selects the right binary and
 falls back to the tool's own workspace:
 
 ```sh
-cargo run --bin loom -- --list             # installed tools only
-cargo run --bin loom -- --list --all       # mark missing tools
-cargo run --bin loom -- search hdr
-cargo run --bin loom -- help doctor
-cargo run --bin loom -- doctor --all
-cargo run --bin loom -- shot screen --copy
-cargo run --bin loom -- monitor list
-cargo run --bin loom -- companion status
+cargo run --bin loomctl -- --list             # installed tools only
+cargo run --bin loomctl -- --list --all       # mark missing tools
+cargo run --bin loomctl -- search hdr
+cargo run --bin loomctl -- help doctor
+cargo run --bin loomctl -- doctor --all
+cargo run --bin loomctl -- shot screen --copy
+cargo run --bin loomctl -- monitor list
+cargo run --bin loomctl -- companion status
 ```
 
-`loom` is the global entrypoint; it discovers installed `loom-*` tools instead
+`loomctl` is the global entrypoint; it discovers installed `loom-*` tools instead
 of advertising commands whose binary is missing. Shell completions are
-available with `loom completions bash|zsh|fish`. A complete HDR and per-app
+available with `loomctl completions bash|zsh|fish`. A complete HDR and per-app
 Auto HDR example lives in [`docs/EXAMPLE-CONFIG.md`](docs/EXAMPLE-CONFIG.md).
 
 The TUI auto-discovers the live compositor socket and can focus, close and
@@ -164,7 +164,7 @@ fullscreen windows, cycle HDR modes, adjust software HDR brightness and reload
 the config:
 
 ```sh
-loom tui
+loomctl tui
 # q quit, Tab switch, j/k move, Enter focus, x close, f fullscreen,
 # h HDR, b/B brightness, r reload, ? help
 ```
@@ -176,33 +176,33 @@ controls. External JSON state is editable in place with syntax checks,
 timestamped backups and atomic writes: sidepanels config and layouts, monitor
 profiles/rules, audio rules, session contexts, wallpaper scenes and companion
 config. The sidepanels Apply button switches the running daemon (SIGHUP) and
-falls back to the next start. Use `loom settings` (GUI) or `loom config`
+falls back to the next start. Use `loomctl settings` (GUI) or `loomctl config`
 (settingsctl) for the same model from the terminal. Installed packages put the
-same command in `/usr/bin/loom`; each tool remains usable on its own. The
-`loom` dispatcher is also the development entry point. It runs an installed
+same command in `/usr/bin/loomctl`; each tool remains usable on its own. The
+`loomctl` dispatcher is also the development entry point. It runs an installed
 tool when present and otherwise falls back to that tool's own Cargo manifest,
 so the separate lockfiles stay intact:
 
 ```sh
-cargo run --bin loom -- monitor --help
-cargo run --bin loom -- settings --version
-cargo run --bin loom -- companion status
-cargo run --bin loom -- shot screen --copy
-cargo run --bin loom -- audio sinks
-cargo run --bin loom -- wallpaper status
-cargo run --bin loom -- session list
-cargo run --bin loom -- sidepanels --check
-cargo run --bin loom -- portal --version
+cargo run --bin loomctl -- monitor --help
+cargo run --bin loomctl -- settings --version
+cargo run --bin loomctl -- companion status
+cargo run --bin loomctl -- shot screen --copy
+cargo run --bin loomctl -- audio sinks
+cargo run --bin loomctl -- wallpaper status
+cargo run --bin loomctl -- session list
+cargo run --bin loomctl -- sidepanels --check
+cargo run --bin loomctl -- portal --version
 ```
 
-Installed packages still provide the individual binaries: `loom`, `loom-niri`,
-`loom-companion`, `loomctl`, `loom-portal`, `loom-portal-picker`,
+Installed packages still provide the individual binaries: `loomctl`, `loom-niri`,
+`loom-companion`, `loom-companion-daemon`, `loom-portal`, `loom-portal-picker`,
 `loom-monitor`, `loom-session`, `loom-shot`, `loom-wallpaper`, `loom-settings`,
 `loom-settingsctl`, `loom-audio`, `loom-sidepanels`,
 `loom-sidepanels-stack` and `loom-tui`. The repository root no longer builds
 forwarding shims with those names: they collided with the real workspace
 binaries in the shared target directory and could be packaged by mistake. Use
-`cargo run --bin loom -- …` from the root, or build one app in its own
+`cargo run --bin loomctl -- …` from the root, or build one app in its own
 workspace when you want a fully isolated build.
 
 ## Contributing

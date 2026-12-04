@@ -103,7 +103,7 @@ be running.
 
 ## companion.sh — rules, parking, swallow, run-or-raise
 
-Needs: `loom-companion` built
+Needs: `loom-companion` and `loom-companion-daemon` built
 (`cargo build --manifest-path loom-companion/Cargo.toml`) and a running niri
 session for compositor/park/swallow.
 

@@ -1,4 +1,4 @@
-//! `loomctl`: a small client for the `loom-companion` socket.
+//! `loom-companion`: a small client for the `loom-companion` socket.
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -8,7 +8,7 @@ use std::process::ExitCode;
 use companion_core::{Request, Response};
 
 fn usage() -> &'static str {
-    "loomctl [--socket PATH] [--id N] [--dry-run] <command>\n\n\
+    "loom-companion [--socket PATH] [--id N] [--dry-run] <command>\n\n\
      Commands:\n\
        list                                   List namespaces and actions\n\
        describe                               Protocol version and full action schema\n\
@@ -174,7 +174,7 @@ fn main() -> ExitCode {
     let command = match build_command(&rest, &options) {
         Ok(command) => command,
         Err(err) => {
-            eprintln!("loomctl: {err}\n\n{}", usage());
+            eprintln!("loom-companion: {err}\n\n{}", usage());
             return ExitCode::FAILURE;
         }
     };
@@ -190,14 +190,14 @@ fn main() -> ExitCode {
                 }
             }
             Err(err) => {
-                eprintln!("loomctl: {err}");
+                eprintln!("loom-companion: {err}");
                 ExitCode::FAILURE
             }
         },
         Command::Subscribe { events } => match subscribe(&socket, events) {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => {
-                eprintln!("loomctl: {err}");
+                eprintln!("loom-companion: {err}");
                 ExitCode::FAILURE
             }
         },

@@ -4,7 +4,7 @@
 
 Rule-based audio routing for PipeWire. It is its own Cargo workspace; the
 [Loom](https://github.com/fram446742/loom) repository
-documents the whole set and the `loom` selector.
+documents the whole set and the `loomctl` selector.
 
 ## How it works
 

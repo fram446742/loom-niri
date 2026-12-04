@@ -179,27 +179,31 @@ config. The sidepanels Apply button switches the running daemon (SIGHUP) and
 falls back to the next start. Use `loom settings` (GUI) or `loom config`
 (settingsctl) for the same model from the terminal. Installed packages put the
 same command in `/usr/bin/loom`; each tool remains usable on its own. The
-direct shims are still available:
+`loom` dispatcher is also the development entry point. It runs an installed
+tool when present and otherwise falls back to that tool's own Cargo manifest,
+so the separate lockfiles stay intact:
 
 ```sh
-cargo run --bin loom-monitor -- --help
-cargo run --bin loom-settings -- --version
-cargo run --bin loomctl -- status
-cargo run --bin loom-shot -- screen --copy
-cargo run --bin loom-audio -- sinks
-cargo run --bin loom-wallpaper -- status
-cargo run --bin loom-session -- list
-cargo run --bin loom-sidepanels -- --check
-cargo run --bin loom-portal -- --version
+cargo run --bin loom -- monitor --help
+cargo run --bin loom -- settings --version
+cargo run --bin loom -- companion status
+cargo run --bin loom -- shot screen --copy
+cargo run --bin loom -- audio sinks
+cargo run --bin loom -- wallpaper status
+cargo run --bin loom -- session list
+cargo run --bin loom -- sidepanels --check
+cargo run --bin loom -- portal --version
 ```
 
-Available bins: `loom`, `loom-companion`, `loomctl`, `loom-portal`,
-`loom-portal-picker`, `loom-monitor`, `loom-session`, `loom-shot`,
-`loom-wallpaper`, `loom-settings`, `loom-settingsctl`, `loom-audio`,
-`loom-sidepanels`. Each shim forwards its arguments and exit status to the
-tool's own `cargo run`, so the separate lockfiles and packaging stay intact.
-Use the workspace directly (`cd loom-monitor && cargo run -- …`) when you want
-a fully isolated build.
+Installed packages still provide the individual binaries: `loom`, `loom-niri`,
+`loom-companion`, `loomctl`, `loom-portal`, `loom-portal-picker`,
+`loom-monitor`, `loom-session`, `loom-shot`, `loom-wallpaper`, `loom-settings`,
+`loom-settingsctl`, `loom-audio`, `loom-sidepanels`,
+`loom-sidepanels-stack` and `loom-tui`. The repository root no longer builds
+forwarding shims with those names: they collided with the real workspace
+binaries in the shared target directory and could be packaged by mistake. Use
+`cargo run --bin loom -- …` from the root, or build one app in its own
+workspace when you want a fully isolated build.
 
 ## Contributing
 

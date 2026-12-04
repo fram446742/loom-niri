@@ -1,8 +1,10 @@
 //! Services: companion tools, portal backend, Noctalia source and diagnostics.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use gtk4 as gtk;
+use libadwaita as adw;
 use libadwaita::prelude::*;
 use loom_settings::integrations;
 
@@ -50,16 +52,27 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     }
     page.add(&tools);
 
+    let services = widgets::group(
+        "Background services",
+        Some("Start or stop the user units; enable them at login from systemd."),
+    );
+    services.add(&service_switch(
+        app,
+        "loom-companion",
+        "Automation daemon",
+        "Idle, rotation, marks and rules.",
+    ));
+    services.add(&service_switch(
+        app,
+        "loom-portal",
+        "Portal backend",
+        "Screenshots and screen sharing.",
+    ));
+    page.add(&services);
+
     let portals_conf = integrations::portal_config_path(None);
     let portal = widgets::group("Portal", Some("Screenshots and screen sharing."));
     let status = integrations::portal_status(app.runner.as_ref(), &portals_conf);
-    let active = status.active.as_deref() == Some("active");
-    portal.add(&widgets::status_row(
-        "Service",
-        &status.unit,
-        if active { "Active" } else { "Inactive" },
-        if active { Tone::Ok } else { Tone::Neutral },
-    ));
     portal.add(&widgets::status_row(
         "Backend",
         &format!("Selection in {}", status.config),
@@ -229,4 +242,59 @@ fn diagnostics_text(
     ));
 
     lines.join("\n")
+}
+
+/// A row with a switch that starts or stops one systemd user unit.
+fn service_switch(
+    app: &Rc<App>,
+    unit: &'static str,
+    title: &str,
+    subtitle: &str,
+) -> adw::ActionRow {
+    let row = adw::ActionRow::new();
+    row.set_title(title);
+    row.set_subtitle(subtitle);
+    row.set_activatable(false);
+
+    let Some(active) = integrations::service_active(app.runner.as_ref(), unit) else {
+        row.add_suffix(&widgets::pill("Unavailable", Tone::Neutral));
+        return row;
+    };
+    let switch = gtk::Switch::new();
+    switch.set_active(active);
+    switch.set_valign(gtk::Align::Center);
+    row.add_suffix(&switch);
+
+    let guard = Rc::new(Cell::new(false));
+    let app = app.clone();
+    switch.connect_active_notify(move |switch| {
+        if guard.get() {
+            return;
+        }
+        let want = switch.is_active();
+        if want == active {
+            return;
+        }
+        let switch = switch.clone();
+        let guard = guard.clone();
+        let app = app.clone();
+        guard.set(true);
+        app.run_with_runner(
+            move |runner| integrations::service_set_active(runner, unit, want),
+            move |app, result| {
+                guard.set(false);
+                match result {
+                    Ok(text) => {
+                        app.toast(text);
+                        app.rebuild_deferred();
+                    }
+                    Err(err) => {
+                        switch.set_active(!want);
+                        app.report("Service change failed", &err.to_string());
+                    }
+                }
+            },
+        );
+    });
+    row
 }

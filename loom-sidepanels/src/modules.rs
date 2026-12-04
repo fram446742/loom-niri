@@ -144,7 +144,15 @@ impl ModuleSpec {
     }
 
     pub fn interval(&self) -> Duration {
-        Duration::from_secs(self.interval_secs)
+        let configured = Duration::from_secs(self.interval_secs);
+        if self.kind == ModuleKind::Volume {
+            // Volume keys are handled outside the bar, so the only feedback is
+            // this module: poll fast enough that the number tracks the keys.
+            // wpctl costs a few milliseconds, so half a second is cheap.
+            configured.min(Duration::from_millis(500))
+        } else {
+            configured
+        }
     }
 
     pub fn max_chars(&self) -> usize {
@@ -1195,6 +1203,14 @@ mod tests {
             .format(),
             "35% muted"
         );
+    }
+
+    #[test]
+    fn volume_module_polls_within_half_a_second() {
+        let spec = ModuleSpec::of(ModuleKind::Volume, 5);
+        assert_eq!(spec.interval(), Duration::from_millis(500));
+        let custom = ModuleSpec::custom("date", 5);
+        assert_eq!(custom.interval(), Duration::from_secs(5));
     }
 
     #[test]

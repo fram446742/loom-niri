@@ -49,7 +49,6 @@ fn group_description(title: &str) -> Option<&'static str> {
 
 pub fn build(app: &Rc<App>) -> gtk::Widget {
     let text = app.config_text();
-    let page = widgets::preferences_page();
     let search = gtk::SearchEntry::new();
     search.set_placeholder_text(Some("Filter settings by name, path or section"));
 
@@ -67,9 +66,17 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
 
     let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
     root.append(&search_clamp);
-    root.append(&page);
 
-    let index = Rc::new(settings::SearchIndex::new());
+    let appearance_page = widgets::preferences_page();
+    let appearance_index = Rc::new(settings::SearchIndex::new());
+    let input_page = widgets::preferences_page();
+    let input_index = Rc::new(settings::SearchIndex::new());
+    let outputs_page = widgets::preferences_page();
+    let outputs_index = Rc::new(settings::SearchIndex::new());
+    let rules_page = widgets::preferences_page();
+    let rules_index = Rc::new(settings::SearchIndex::new());
+    let advanced_page = widgets::preferences_page();
+    let advanced_index = Rc::new(settings::SearchIndex::new());
 
     let mut grouped: BTreeMap<&'static str, Vec<loom_settings::OwnedSetting>> = BTreeMap::new();
     for spec in loom_settings::catalog_for(&text) {
@@ -86,59 +93,15 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
 
     add_catalog_groups(
         app,
-        &page,
-        &index,
+        &appearance_page,
+        &appearance_index,
         &text,
         &mut grouped,
-        &["Layout", "Input", "Outputs"],
-    );
-
-    add_binds(app, &page, &index, &text);
-    add_rule_group(
-        app,
-        &page,
-        &index,
-        &text,
-        RuleKind::Window,
-        "Window rules",
-        "Window matching rules. Add a rule below; later rules win.",
-    );
-    add_rule_group(
-        app,
-        &page,
-        &index,
-        &text,
-        RuleKind::Layer,
-        "Layer rules",
-        "Layer-shell matching rules. Add a rule below; later rules win.",
-    );
-    add_startup_group(app, &page, &index, &text);
-
-    add_catalog_groups(
-        app,
-        &page,
-        &index,
-        &text,
-        &mut grouped,
-        &["Animations", "Cursor", "Misc"],
-    );
-
-    add_read_only(
-        &page,
-        &index,
-        &format!("Environment ({})", environment(&text).len()),
-        "Environment variables passed to niri and spawned apps.",
-        environment(&text)
-            .into_iter()
-            .map(|(name, value)| match value {
-                Some(value) => format!("{name} = {value}"),
-                None => format!("{name} (unset)"),
-            })
-            .collect(),
+        &["Layout", "Animations", "Cursor"],
     );
     add_read_only(
-        &page,
-        &index,
+        &appearance_page,
+        &appearance_index,
         "Column widths",
         "Default and preset column widths.",
         vec![
@@ -157,10 +120,131 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         ],
     );
 
+    add_catalog_groups(
+        app,
+        &input_page,
+        &input_index,
+        &text,
+        &mut grouped,
+        &["Input"],
+    );
+    add_catalog_groups(
+        app,
+        &outputs_page,
+        &outputs_index,
+        &text,
+        &mut grouped,
+        &["Outputs"],
+    );
+
+    add_binds(app, &rules_page, &rules_index, &text);
+    add_rule_group(
+        app,
+        &rules_page,
+        &rules_index,
+        &text,
+        RuleKind::Window,
+        "Window rules",
+        "Window matching rules. Add a rule below; later rules win.",
+    );
+    add_rule_group(
+        app,
+        &rules_page,
+        &rules_index,
+        &text,
+        RuleKind::Layer,
+        "Layer rules",
+        "Layer-shell matching rules. Add a rule below; later rules win.",
+    );
+
+    add_startup_group(app, &advanced_page, &advanced_index, &text);
+    add_read_only(
+        &advanced_page,
+        &advanced_index,
+        &format!("Environment ({})", environment(&text).len()),
+        "Environment variables passed to niri and spawned apps.",
+        environment(&text)
+            .into_iter()
+            .map(|(name, value)| match value {
+                Some(value) => format!("{name} = {value}"),
+                None => format!("{name} (unset)"),
+            })
+            .collect(),
+    );
+    advanced_page.add(&app.config_viewer());
+    add_catalog_groups(
+        app,
+        &advanced_page,
+        &advanced_index,
+        &text,
+        &mut grouped,
+        &["Misc"],
+    );
+
+    let file_group = widgets::group(
+        "Editing file",
+        Some("Settings are split across the main config and its includes; pick one."),
+    );
+    file_group.add(&app.config_file_selector("File"));
+    file_group.add(&widgets::info_row(
+        "Path",
+        &app.active_path().display().to_string(),
+    ));
+    let file_clamp = libadwaita::Clamp::new();
+    file_clamp.set_maximum_size(600);
+    file_clamp.set_child(Some(&file_group));
+    root.append(&file_clamp);
+
+    let (tabs, stack) = widgets::tabs_with_stack(vec![
+        (
+            "appearance",
+            "Appearance",
+            "applications-graphics-symbolic",
+            appearance_page.upcast(),
+        ),
+        (
+            "input",
+            "Input",
+            "input-keyboard-symbolic",
+            input_page.upcast(),
+        ),
+        (
+            "outputs",
+            "Outputs",
+            "video-display-symbolic",
+            outputs_page.upcast(),
+        ),
+        ("rules", "Rules", "view-list-symbolic", rules_page.upcast()),
+        (
+            "advanced",
+            "Advanced",
+            "applications-engineering-symbolic",
+            advanced_page.upcast(),
+        ),
+    ]);
+    root.append(&tabs);
+
     {
-        let index = index.clone();
+        let indices: Vec<(&'static str, Rc<settings::SearchIndex>)> = vec![
+            ("appearance", appearance_index.clone()),
+            ("input", input_index.clone()),
+            ("outputs", outputs_index.clone()),
+            ("rules", rules_index.clone()),
+            ("advanced", advanced_index.clone()),
+        ];
+        let stack = stack.clone();
         search.connect_search_changed(move |search| {
-            index.apply(&search.text());
+            let query = search.text();
+            let mut target = None;
+            for (name, index) in &indices {
+                let matches = index.apply(&query);
+                if target.is_none() && !query.trim().is_empty() && matches > 0 {
+                    target = Some(*name);
+                }
+            }
+            if let Some(name) = target {
+                stack.set_visible_child_name(name);
+            }
         });
     }
 

@@ -1,8 +1,16 @@
 //! Small libadwaita building blocks used by every page.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use gtk4 as gtk;
 use libadwaita as adw;
 use libadwaita::prelude::*;
+
+thread_local! {
+    /// Last selected tab per tab set, so a page rebuild keeps the user's tab.
+    static TAB_STATE: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
+}
 
 /// A preferences page whose groups scroll with the window.
 pub fn preferences_page() -> adw::PreferencesPage {
@@ -124,12 +132,40 @@ pub fn selected(combo: &adw::ComboRow, items: &[String]) -> Option<String> {
 /// Each entry is `(name, title, icon, page)`; the page is normally an
 /// `AdwPreferencesPage` but any widget works.
 pub fn tabs(items: Vec<(&'static str, &'static str, &'static str, gtk::Widget)>) -> gtk::Widget {
+    tabs_with_stack(items).0
+}
+
+/// Like [`tabs`], but also returns the stack for programmatic selection.
+pub fn tabs_with_stack(
+    items: Vec<(&'static str, &'static str, &'static str, gtk::Widget)>,
+) -> (gtk::Widget, adw::ViewStack) {
     let stack = adw::ViewStack::new();
     stack.set_vexpand(true);
     stack.set_hexpand(true);
 
+    let signature = items
+        .iter()
+        .map(|(name, ..)| *name)
+        .collect::<Vec<_>>()
+        .join(",");
     for (name, title, icon, child) in items {
         stack.add_titled_with_icon(&child, Some(name), title, icon);
+    }
+    let saved = TAB_STATE.with(|state| state.borrow().get(&signature).cloned());
+    if let Some(name) = saved {
+        stack.set_visible_child_name(&name);
+    }
+    {
+        let signature = signature.clone();
+        stack.connect_visible_child_name_notify(move |stack| {
+            if let Some(name) = stack.visible_child_name() {
+                TAB_STATE.with(|state| {
+                    state
+                        .borrow_mut()
+                        .insert(signature.clone(), name.to_string());
+                });
+            }
+        });
     }
 
     let switcher = adw::ViewSwitcher::new();
@@ -142,5 +178,5 @@ pub fn tabs(items: Vec<(&'static str, &'static str, &'static str, gtk::Widget)>)
     let body = gtk::Box::new(gtk::Orientation::Vertical, 0);
     body.append(&switcher);
     body.append(&stack);
-    body.upcast()
+    (body.upcast(), stack)
 }

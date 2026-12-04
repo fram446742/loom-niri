@@ -3210,6 +3210,55 @@ pub fn portal_status(runner: &dyn CommandRunner, config: &Path) -> PortalStatus 
     }
 }
 
+/// Runs one `loom-sidepanels-stack` command and returns its output.
+pub fn sidepanels_stack(
+    runner: &dyn CommandRunner,
+    args: &[&str],
+) -> Result<String, IntegrationError> {
+    let result = runner.run("loom-sidepanels-stack", args);
+    if result.success() {
+        Ok(result.stdout.trim().to_owned())
+    } else {
+        let detail = first_line(&result.stderr)
+            .or_else(|| first_line(&result.stdout))
+            .unwrap_or_else(|| format!("exit {:?}", result.status));
+        Err(IntegrationError {
+            tool: "loom-sidepanels-stack",
+            message: format!("{}: {detail}", args.join(" ")),
+        })
+    }
+}
+
+/// Whether a systemd user unit is active. `None` means systemctl is missing.
+pub fn service_active(runner: &dyn CommandRunner, unit: &str) -> Option<bool> {
+    let result = runner.run("systemctl", &["--user", "is-active", unit]);
+    if !result.installed() {
+        return None;
+    }
+    Some(first_line(&result.stdout).as_deref() == Some("active"))
+}
+
+/// Starts or stops a systemd user unit.
+pub fn service_set_active(
+    runner: &dyn CommandRunner,
+    unit: &str,
+    active: bool,
+) -> Result<String, IntegrationError> {
+    let verb = if active { "start" } else { "stop" };
+    let result = runner.run("systemctl", &["--user", verb, unit]);
+    if result.success() {
+        Ok(format!("{unit}: {verb} requested"))
+    } else {
+        let detail = first_line(&result.stderr)
+            .or_else(|| first_line(&result.stdout))
+            .unwrap_or_else(|| format!("exit {:?}", result.status));
+        Err(IntegrationError {
+            tool: "systemd",
+            message: format!("{unit}: {verb} failed: {detail}"),
+        })
+    }
+}
+
 /// Resolves a Noctalia plugin source directory.
 pub fn noctalia_source(explicit: Option<&Path>) -> PathBuf {
     if let Some(path) = explicit {

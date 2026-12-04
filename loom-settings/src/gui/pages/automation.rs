@@ -55,8 +55,8 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
 
     advanced_page.add(&app.json_editor(
         &integrations::companion_config_path(),
-        "Companion configuration",
-        "Read at daemon startup; restart loom-companion after saving.",
+        "Companion configuration (JSON)",
+        "loom-companion's own file, not the niri config. Restart the daemon after saving.",
     ));
 
     let registry = widgets::group(
@@ -353,20 +353,62 @@ where
         ) -> Result<integrations::CompanionAdapterStatus, integrations::IntegrationError>
         + 'static,
 {
-    let group = widgets::group(
-        title,
-        Some("State is read from the daemon. Enable/disable is explicit and asks first."),
-    );
+    let group = widgets::group(title, None);
     match status(app.runner.as_ref()) {
         Ok(status) => {
-            group.add(&widgets::info_row(
-                "Policy",
-                if status.enabled {
-                    "enabled"
-                } else {
-                    "disabled"
-                },
-            ));
+            let row = adw::ActionRow::new();
+            row.set_title("Enabled");
+            row.set_subtitle(if status.enabled {
+                "Running with the companion daemon."
+            } else {
+                "Paused; the daemon keeps its state."
+            });
+            let switch = gtk::Switch::new();
+            switch.set_active(status.enabled);
+            switch.set_valign(gtk::Align::Center);
+            row.add_suffix(&switch);
+            row.set_activatable(false);
+            group.add(&row);
+
+            let initial = status.enabled;
+            let guard = Rc::new(std::cell::Cell::new(false));
+            let app = app.clone();
+            switch.connect_active_notify(move |switch| {
+                if guard.get() {
+                    return;
+                }
+                let want = switch.is_active();
+                if want == initial {
+                    return;
+                }
+                let switch = switch.clone();
+                let guard = guard.clone();
+                let app = app.clone();
+                guard.set(true);
+                app.run_with_runner(
+                    move |runner| {
+                        integrations::companion_adapter_set_enabled(runner, namespace, want, false)
+                    },
+                    move |app, result| {
+                        guard.set(false);
+                        match result {
+                            Ok(value) => {
+                                app.toast(format!(
+                                    "{namespace} {}: {}",
+                                    if want { "enabled" } else { "disabled" },
+                                    format::pretty(&value)
+                                ));
+                                app.rebuild_deferred();
+                            }
+                            Err(err) => {
+                                switch.set_active(!want);
+                                app.report("Policy change failed", &err.to_string());
+                            }
+                        }
+                    },
+                );
+            });
+
             for line in &status.lines {
                 group.add(&widgets::info_row(line, ""));
             }
@@ -376,37 +418,6 @@ where
             row.add_css_class("error");
             group.add(&row);
         }
-    }
-    for enable in [true, false] {
-        let label = if enable { "Enable" } else { "Disable" };
-        let app = app.clone();
-        group.add(&widgets::button_row(
-            &format!("{label} {title}"),
-            &format!("Turn the {namespace} policy on or off."),
-            label,
-            false,
-            move || {
-                let app = app.clone();
-                app.clone().confirm(
-                    &format!("{label} {title}?"),
-                    &format!("The companion daemon updates the {namespace} policy."),
-                    label,
-                    move || match integrations::companion_adapter_set_enabled(
-                        app.runner.as_ref(),
-                        namespace,
-                        enable,
-                        false,
-                    ) {
-                        Ok(value) => app.toast(format!(
-                            "{namespace} {}: {}",
-                            if enable { "enabled" } else { "disabled" },
-                            format::pretty(&value)
-                        )),
-                        Err(err) => app.report("Policy change failed", &err.to_string()),
-                    },
-                );
-            },
-        ));
     }
     group
 }

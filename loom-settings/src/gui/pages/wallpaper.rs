@@ -645,8 +645,8 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     sessions_page.add(&bindings);
     let scenes_json = app.json_editor_with_default(
         &state_path,
-        "Saved scenes",
-        "Written by loom-wallpaper; the daemon reads it on the next apply.",
+        "Saved scenes (JSON)",
+        "loom-wallpaper's own store, not the niri config. Read on the next apply.",
         "{\"scenes\":{}}",
     );
     advanced_page.add(&scenes_json);

@@ -399,6 +399,12 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             panels_page.upcast(),
         ),
         (
+            "stack",
+            "Window stack",
+            "view-list-symbolic",
+            stack_page(app),
+        ),
+        (
             "layouts",
             "Layouts",
             "view-grid-symbolic",
@@ -427,4 +433,85 @@ where
     });
     row.add_suffix(&switch);
     row
+}
+
+/// Actions for the `loom-sidepanels-stack` window manager.
+fn stack_page(app: &Rc<App>) -> gtk::Widget {
+    let page = widgets::preferences_page();
+    let group = widgets::group(
+        "Window stack",
+        Some("Move and arrange windows in the side panels."),
+    );
+    let rows: [(&str, &str, &str, &[&str]); 9] = [
+        (
+            "Toggle focused window in the left panel",
+            "Put the focused window into the left stack, or take it out.",
+            "Left panel",
+            &["toggle-window", "left"],
+        ),
+        (
+            "Toggle focused window in the right panel",
+            "Put the focused window into the right stack, or take it out.",
+            "Right panel",
+            &["toggle-window", "right"],
+        ),
+        (
+            "Send focused window to the center",
+            "Remove it from the stack and return it to the tiling tape.",
+            "Center",
+            &["send", "center"],
+        ),
+        (
+            "Flip the left stack",
+            "Reverse the order of the windows in the left panel.",
+            "Flip left",
+            &["flip", "left"],
+        ),
+        (
+            "Flip the right stack",
+            "Reverse the order of the windows in the right panel.",
+            "Flip right",
+            &["flip", "right"],
+        ),
+        (
+            "Focus the next left window",
+            "Cycle focus through the left stack.",
+            "Focus left",
+            &["focus", "left"],
+        ),
+        (
+            "Focus the next right window",
+            "Cycle focus through the right stack.",
+            "Focus right",
+            &["focus", "right"],
+        ),
+        (
+            "Re-stack both panels",
+            "Recompute the layout for every tracked window.",
+            "Reorder",
+            &["reorder"],
+        ),
+        (
+            "Close the focused window",
+            "Close it and remove it from its panel.",
+            "Close",
+            &["close"],
+        ),
+    ];
+    for (title, subtitle, label, args) in rows {
+        let app = app.clone();
+        group.add(&widgets::button_row(
+            title,
+            subtitle,
+            label,
+            false,
+            move || {
+                app.run_report("Window stack", move |runner| {
+                    integrations::sidepanels_stack(runner, args).map_err(|err| err.to_string())
+                });
+            },
+        ));
+    }
+    page.add(&group);
+    page.upcast()
 }

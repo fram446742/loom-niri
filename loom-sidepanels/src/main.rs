@@ -533,6 +533,12 @@ impl Sidepanels {
             for ((_, panel), surface) in layout.into_iter().zip(&mut self.surfaces) {
                 surface.panel.set_rules(rules.clone());
                 surface.panel.set_config(panel);
+                // Row/padding edits can change a horizontal bar's height and
+                // its exclusive zone; re-apply the layer geometry or it keeps
+                // the old size until restart.
+                let hidden = surface.peek.hidden();
+                configure_layer(&surface.layer, &surface.panel.config, hidden);
+                surface.layer.commit();
                 surface.panel.refresh_all();
             }
             self.config = config;

@@ -994,8 +994,7 @@ impl Volume {
 }
 
 /// Command used by the volume module: volume and mute in one shell invocation.
-pub const PACTL_COMMAND: &str =
-    "pactl get-sink-volume @DEFAULT_SINK@; pactl get-sink-mute @DEFAULT_SINK@";
+pub const PACTL_COMMAND: &str = "printf '%s ' \"$(pactl get-sink-volume @DEFAULT_SINK@ | grep -o '[0-9]\\+%' | head -1)\"; pactl get-sink-mute @DEFAULT_SINK@ | sed 's/.*: //'";
 pub const WPCTL_COMMAND: &str = "wpctl get-volume @DEFAULT_AUDIO_SINK@";
 
 /// Parses `pactl get-sink-volume` (and an optional `get-sink-mute` line).
@@ -1003,11 +1002,7 @@ pub fn parse_pactl_volume(text: &str) -> Option<Volume> {
     let percent = text
         .split_whitespace()
         .find_map(|word| word.strip_suffix('%')?.parse::<u8>().ok())?;
-    let muted = text
-        .lines()
-        .find(|line| line.contains("Mute:"))
-        .map(|line| line.to_ascii_lowercase().contains("yes"))
-        .unwrap_or(false);
+    let muted = text.to_ascii_lowercase().contains("yes");
     Some(Volume { percent, muted })
 }
 
@@ -1024,13 +1019,15 @@ pub fn parse_wpctl_volume(text: &str) -> Option<Volume> {
 }
 
 fn read_volume(env: &mut dyn Env) -> Option<Volume> {
-    if let Some(output) = env.command_line(PACTL_COMMAND)
-        && let Some(volume) = parse_pactl_volume(&output)
+    // wpctl is one process and carries the mute flag; pactl is the fallback
+    // for systems without WirePlumber.
+    if let Some(output) = env.command_line(WPCTL_COMMAND)
+        && let Some(volume) = parse_wpctl_volume(&output)
     {
         return Some(volume);
     }
-    let output = env.command_line(WPCTL_COMMAND)?;
-    parse_wpctl_volume(&output)
+    let output = env.command_line(PACTL_COMMAND)?;
+    parse_pactl_volume(&output)
 }
 
 #[cfg(test)]
@@ -1214,12 +1211,12 @@ mod tests {
     }
 
     #[test]
-    fn volume_module_falls_back_to_wpctl() {
+    fn volume_module_falls_back_to_pactl() {
         let mut env = mock();
         {
             let mut queue = env.command_queue.borrow_mut();
             queue.push_back(None);
-            queue.push_back(Some("Volume: 0.35 [MUTED]".into()));
+            queue.push_back(Some("35% yes".into()));
         }
         let spec = ModuleSpec::of(ModuleKind::Volume, 5);
         let output = evaluate(&spec, &mut env, &mut ModuleState::Idle, None);

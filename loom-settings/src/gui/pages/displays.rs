@@ -20,6 +20,9 @@ struct ArrangementState {
     /// arrangement changes the mapping under the pointer and makes the output
     /// run away.
     viewport: Option<Viewport>,
+    /// Press position in widget coordinates; motion within a few pixels is a
+    /// click, not a drag, so selecting an output never nudges it.
+    press: Option<(f64, f64)>,
 }
 
 pub fn build(app: &Rc<App>) -> gtk::Widget {
@@ -461,7 +464,7 @@ fn arrangement_group(app: &Rc<App>) -> libadwaita::PreferencesGroup {
     let group = widgets::group(
         "Arrange outputs",
         Some(
-            "Drag an output or type exact coordinates. Preview is a dry run; Apply sends positions to niri.",
+            "Drag or type logical pixels (mode size divided by scale). Preview is a dry run; Apply sends positions to niri.",
         ),
     );
     let arrangement = match integrations::display_positions(app.runner.as_ref()) {
@@ -556,6 +559,7 @@ fn arrangement_group(app: &Rc<App>) -> libadwaita::PreferencesGroup {
         width: 640.0,
         height: 260.0,
         viewport: None,
+        press: None,
     }));
 
     if let Some(name) = state.borrow().selected.clone()
@@ -644,6 +648,7 @@ fn arrangement_group(app: &Rc<App>) -> libadwaita::PreferencesGroup {
             let selected_position = {
                 let mut state = state.borrow_mut();
                 state.viewport = Some(viewport);
+                state.press = Some((px, py));
                 state.drag = state.arrangement.begin_drag(logical_x, logical_y);
                 if let Some(drag) = &state.drag {
                     state.selected = Some(drag.output.clone());
@@ -676,6 +681,14 @@ fn arrangement_group(app: &Rc<App>) -> libadwaita::PreferencesGroup {
                 let mut state = state.borrow_mut();
                 if state.drag.is_none() {
                     return;
+                }
+                if let Some((press_x, press_y)) = state.press {
+                    let dx = px - press_x;
+                    let dy = py - press_y;
+                    if dx * dx + dy * dy < 9.0 {
+                        return;
+                    }
+                    state.press = None;
                 }
                 let viewport = state.viewport.unwrap_or_else(|| {
                     Viewport::fit(&state.arrangement, state.width, state.height, 14.0)
@@ -716,6 +729,7 @@ fn arrangement_group(app: &Rc<App>) -> libadwaita::PreferencesGroup {
             let mut state = state.borrow_mut();
             state.drag = None;
             state.viewport = None;
+            state.press = None;
             update_info(&info, &state);
             drawing_for_event.queue_draw();
         });

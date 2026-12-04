@@ -91,6 +91,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             .push(spec);
     }
 
+    file_hint(app, &appearance_page, &text, "appearance");
     add_catalog_groups(
         app,
         &appearance_page,
@@ -120,6 +121,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         ],
     );
 
+    file_hint(app, &input_page, &text, "input");
     add_catalog_groups(
         app,
         &input_page,
@@ -128,6 +130,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         &mut grouped,
         &["Input"],
     );
+    file_hint(app, &outputs_page, &text, "outputs");
     add_catalog_groups(
         app,
         &outputs_page,
@@ -137,6 +140,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         &["Outputs"],
     );
 
+    file_hint(app, &rules_page, &text, "rules");
     add_binds(app, &rules_page, &rules_index, &text);
     add_rule_group(
         app,
@@ -249,6 +253,57 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     }
 
     root.upcast()
+}
+
+/// Adds a one-click hint when this tab's settings live in another include.
+fn file_hint(app: &Rc<App>, page: &libadwaita::PreferencesPage, text: &str, tab: &str) {
+    let Some(marker) = section_marker(tab) else {
+        return;
+    };
+    if text.contains(marker) {
+        return;
+    }
+    let target = app.config_files.iter().find(|file| {
+        std::fs::read_to_string(file)
+            .map(|body| body.contains(marker))
+            .unwrap_or(false)
+    });
+    let Some(target) = target else {
+        return;
+    };
+    let root = app
+        .config_files
+        .first()
+        .and_then(|path| path.parent())
+        .unwrap_or_else(|| std::path::Path::new("/"))
+        .to_path_buf();
+    let label = target
+        .strip_prefix(&root)
+        .unwrap_or(target)
+        .display()
+        .to_string();
+    let target = target.clone();
+    let app = app.clone();
+    let group = widgets::group("Settings are in another file", None);
+    group.add(&widgets::action_row(
+        &format!("Open {label}"),
+        "Switch to the include that owns these settings.",
+        "document-open-symbolic",
+        move || app.set_active_path(target.clone()),
+    ));
+    page.add(&group);
+}
+
+/// Which config construct belongs to a compositor tab./// Which config construct belongs to a
+/// compositor tab.
+fn section_marker(tab: &str) -> Option<&'static str> {
+    match tab {
+        "appearance" => Some("layout {"),
+        "input" => Some("input {"),
+        "outputs" => Some("output \""),
+        "rules" => Some("binds {"),
+        _ => None,
+    }
 }
 
 fn add_catalog_groups(

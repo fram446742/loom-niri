@@ -422,15 +422,18 @@ pub(crate) fn migrate_legacy_struts_at<C: NiriClient>(
         .collect();
     let mut wrote = false;
     if !updates.is_empty() && path.exists() {
-        let current = fs::read_to_string(path)
-            .with_context(|| format!("failed to read niri config at {path:?}"))?;
-        // Only touch an existing multi-line `struts { ... }` block: never
-        // scaffold a node, reflow the document, or reload niri for a no-op.
-        if let Some(new_content) = update_existing_struts_block(&current, &updates)
-            && new_content != current
-        {
-            atomic_write(path, &new_content)?;
-            wrote = true;
+        for file in config_files(path) {
+            let Ok(current) = fs::read_to_string(&file) else {
+                continue;
+            };
+            // Only touch an existing multi-line `struts { ... }` block: never
+            // scaffold a node, reflow the document, or reload niri for a no-op.
+            if let Some(new_content) = update_existing_struts_block(&current, &updates)
+                && new_content != current
+            {
+                atomic_write(&file, &new_content)?;
+                wrote = true;
+            }
         }
     }
 
@@ -441,6 +444,44 @@ pub(crate) fn migrate_legacy_struts_at<C: NiriClient>(
     // Written last so an interrupted migration simply runs again next time.
     fs::write(&marker, b"").with_context(|| format!("failed to write {marker:?}"))?;
     Ok(wrote)
+}
+
+/// The main config plus every `include` it reaches, resolved relative to the
+/// including file. Mirrors niri's include syntax closely enough for migration.
+fn config_files(path: &Path) -> Vec<PathBuf> {
+    let mut files = vec![path.to_path_buf()];
+    let mut seen = std::collections::BTreeSet::new();
+    seen.insert(path.to_path_buf());
+    let mut index = 0;
+    while index < files.len() {
+        let current = files[index].clone();
+        index += 1;
+        let Ok(body) = fs::read_to_string(&current) else {
+            continue;
+        };
+        let base = current.parent().unwrap_or_else(|| Path::new("."));
+        for line in body.lines() {
+            let line = line.trim();
+            let Some(rest) = line.strip_prefix("include") else {
+                continue;
+            };
+            let rest = rest.trim();
+            let rest = rest
+                .strip_prefix("optional=true")
+                .map(str::trim)
+                .unwrap_or(rest);
+            let token = rest.split_whitespace().next().unwrap_or("");
+            let token = token.trim_matches('"');
+            if token.is_empty() {
+                continue;
+            }
+            let candidate = base.join(token);
+            if candidate.is_file() && seen.insert(candidate.clone()) {
+                files.push(candidate);
+            }
+        }
+    }
+    files
 }
 
 #[cfg(test)]
@@ -872,6 +913,40 @@ binds {
         fs::write(&cfg, text.replace("right 0", "right 7")).unwrap();
         assert!(!migrate_legacy_struts_at(&config, &cache, &cfg, &mut socket).unwrap());
         assert!(fs::read_to_string(&cfg).unwrap().contains("right 7"));
+    }
+
+    #[test]
+    fn migration_follows_includes_for_legacy_struts() {
+        let dir = tempdir().unwrap();
+        let cfg = dir.path().join("config.kdl");
+        let include_dir = dir.path().join("cfg");
+        fs::create_dir_all(&include_dir).unwrap();
+        let layout = include_dir.join("layout.kdl");
+        fs::write(&cfg, "include \"cfg/layout.kdl\"\n").unwrap();
+        fs::write(
+            &layout,
+            "layout {\n    struts {\n        right 10\n    }\n}\n",
+        )
+        .unwrap();
+        let cache = dir.path().join("cache");
+        fs::create_dir_all(&cache).unwrap();
+        let config = Config {
+            right: Panel {
+                enabled: true,
+                strut: Some(10),
+                ..Panel::default()
+            },
+            ..Config::default()
+        };
+        let mut socket = crate::test_utils::MockNiri::default();
+
+        assert!(migrate_legacy_struts_at(&config, &cache, &cfg, &mut socket).unwrap());
+        assert!(fs::read_to_string(&layout).unwrap().contains("right 0"));
+        assert_eq!(
+            fs::read_to_string(&cfg).unwrap(),
+            "include \"cfg/layout.kdl\"\n"
+        );
+        assert_eq!(socket.sent_actions.len(), 1);
     }
 
     #[test]

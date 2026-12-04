@@ -225,8 +225,7 @@ mod tests {
 
     #[test]
     fn dpms_without_a_compositor_is_an_error_not_a_panic() {
-        let executor =
-            HostExecutor::with_compositor(Compositor::at("/nonexistent/loom-niri.sock"));
+        let executor = HostExecutor::with_compositor(Compositor::at("/nonexistent/loom-niri.sock"));
         assert!(executor.dpms(false).is_err());
     }
 }

@@ -2,7 +2,7 @@
 # of the installed loom-portal binary for the ExecStart placeholder.
 [Unit]
 Description=loom-portal (standalone xdg-desktop-portal backend)
-Documentation=file:///usr/share/doc/loom-portal/README.md
+Documentation=https://github.com/fram446742/loom-niri/tree/main/loom-portal
 PartOf=graphical-session.target
 After=graphical-session.target
 
@@ -10,6 +10,7 @@ After=graphical-session.target
 Type=simple
 ExecStart=@LOOM_PORTAL@
 Restart=on-failure
+RestartSec=2
 
 [Install]
 WantedBy=graphical-session.target

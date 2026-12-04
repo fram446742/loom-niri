@@ -29,6 +29,10 @@ fn order(argument: Option<&str>) -> Order {
 }
 
 pub fn run(args: &[String]) -> i32 {
+    if args.len() > 1 {
+        eprintln!("usage: loomctl doctor [--basic|--all]");
+        return 2;
+    }
     let all = match order(args.first().map(String::as_str)) {
         Order::Help => {
             println!("usage: loomctl doctor [--basic|--all]");
@@ -172,10 +176,10 @@ fn checks(all: bool, loom_bin: &str) -> i32 {
         report.warn("systemctl is unavailable");
     }
     if have("pgrep") {
-        if status("pgrep", &["-x", "loom-companion"]) {
-            report.ok("loom-companion process is running");
+        if status("pgrep", &["-x", "loom-companion-daemon"]) {
+            report.ok("loom-companion-daemon process is running");
         } else {
-            report.warn("loom-companion process is not running");
+            report.warn("loom-companion-daemon process is not running");
         }
     }
 
@@ -410,6 +414,11 @@ mod tests {
         assert_eq!(order(Some("-h")), Order::Help);
         assert_eq!(order(Some("--help")), Order::Help);
         assert_eq!(order(Some("--wat")), Order::Invalid);
+    }
+
+    #[test]
+    fn extra_arguments_are_rejected() {
+        assert_eq!(run(&["--all".to_owned(), "junk".to_owned()]), 2);
     }
 
     #[test]

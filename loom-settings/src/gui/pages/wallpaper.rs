@@ -447,7 +447,14 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         let button = gtk::Button::with_label("Choose image…");
         button.set_valign(gtk::Align::Center);
         button.connect_clicked(move |_| {
-            pick_file(&app, "Choose a wallpaper image", &picked, &image_info);
+            pick_file(
+                &app,
+                "Choose a wallpaper image",
+                "Images",
+                &["*.png", "*.jpg", "*.jpeg", "*.webp", "*.gif", "*.avif"],
+                &picked,
+                &image_info,
+            );
         });
         image.add_suffix(&button);
     }
@@ -556,7 +563,14 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         let button = gtk::Button::with_label("Choose file…");
         button.set_valign(gtk::Align::Center);
         button.connect_clicked(move |_| {
-            pick_file(&app, "Choose a scene JSON file", &picked, &import_info);
+            pick_file(
+                &app,
+                "Choose a scene JSON file",
+                "Scene JSON",
+                &["*.json"],
+                &picked,
+                &import_info,
+            );
         });
         import_path.add_suffix(&button);
     }
@@ -1178,8 +1192,18 @@ fn remove_wallpaper(app: &Rc<App>, scene: &str, workspace: &str) {
 
 /// Opens a file picker and writes the chosen path plus its name and size into
 /// the entry/info rows. The path entry stays editable as a fallback.
-fn pick_file(app: &Rc<App>, title: &str, entry: &adw::EntryRow, info: &adw::ActionRow) {
-    let dialog = gtk::FileDialog::builder().title(title).build();
+fn pick_file(
+    app: &Rc<App>,
+    title: &str,
+    filter_name: &str,
+    patterns: &[&str],
+    entry: &adw::EntryRow,
+    info: &adw::ActionRow,
+) {
+    let dialog = gtk::FileDialog::builder()
+        .title(title)
+        .filters(&widgets::file_filters(filter_name, patterns))
+        .build();
     let entry = entry.clone();
     let info = info.clone();
     dialog.open(

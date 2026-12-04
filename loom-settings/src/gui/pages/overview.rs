@@ -73,7 +73,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
 
     let mut files = 0;
     let mut problems = 0;
-    for file in &app.config_files {
+    for file in app.config_files() {
         if let Ok(file_text) = std::fs::read_to_string(file) {
             files += 1;
             problems += loom_settings::validate(&file_text).errors.len();

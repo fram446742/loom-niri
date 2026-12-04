@@ -7,9 +7,8 @@ use gtk4 as gtk;
 use libadwaita as adw;
 use libadwaita::prelude::*;
 use loom_settings::{
-    Bind, RuleKind, RuleSpec, add_rule, add_startup, binds, default_column_width, environment,
-    preset_column_widths, remove_bind, remove_rule, remove_startup, rules, set_bind,
-    spawn_at_startup,
+    Bind, RuleKind, RuleSpec, add_rule, add_startup, binds, environment, remove_bind, remove_rule,
+    remove_startup, rules, set_bind, spawn_at_startup,
 };
 
 use crate::gui::{App, settings, widgets};
@@ -75,6 +74,8 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     let outputs_index = Rc::new(settings::SearchIndex::new());
     let rules_page = widgets::preferences_page();
     let rules_index = Rc::new(settings::SearchIndex::new());
+    let theme_page = widgets::preferences_page();
+    let theme_index = Rc::new(settings::SearchIndex::new());
     let advanced_page = widgets::preferences_page();
     let advanced_index = Rc::new(settings::SearchIndex::new());
 
@@ -98,15 +99,14 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             .push(spec);
     }
 
-    file_hint(app, &appearance_page, &text, "appearance");
     add_catalog_groups(
         app,
         &appearance_page,
         &appearance_index,
-        &text,
         &mut grouped,
         &["Layout", "Animations", "Cursor"],
     );
+    theme_page.add(&crate::gui::theme::group(app, &theme_index));
     add_read_only(
         &appearance_page,
         &appearance_index,
@@ -115,45 +115,31 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         vec![
             format!(
                 "default: {}",
-                default_column_width(&text).unwrap_or_else(|| "(not set)".to_owned())
+                app.value("layout.default-column-width")
+                    .unwrap_or_else(|| "(not set)".to_owned())
             ),
             format!(
                 "presets: {}",
-                if preset_column_widths(&text).is_empty() {
-                    "(not set)".to_owned()
-                } else {
-                    preset_column_widths(&text).join(", ")
-                }
+                app.value("layout.preset-column-widths")
+                    .unwrap_or_else(|| "(not set)".to_owned())
             ),
         ],
     );
 
-    file_hint(app, &input_page, &text, "input");
-    add_catalog_groups(
-        app,
-        &input_page,
-        &input_index,
-        &text,
-        &mut grouped,
-        &["Input"],
-    );
-    file_hint(app, &outputs_page, &text, "outputs");
+    add_catalog_groups(app, &input_page, &input_index, &mut grouped, &["Input"]);
     add_catalog_groups(
         app,
         &outputs_page,
         &outputs_index,
-        &text,
         &mut grouped,
         &["Outputs"],
     );
 
-    file_hint(app, &rules_page, &text, "rules");
-    add_binds(app, &rules_page, &rules_index, &text);
+    add_binds(app, &rules_page, &rules_index);
     add_rule_group(
         app,
         &rules_page,
         &rules_index,
-        &text,
         RuleKind::Window,
         "Window rules",
         "Window matching rules. Add a rule below; later rules win.",
@@ -162,32 +148,44 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         app,
         &rules_page,
         &rules_index,
-        &text,
         RuleKind::Layer,
         "Layer rules",
         "Layer-shell matching rules. Add a rule below; later rules win.",
     );
 
-    add_startup_group(app, &advanced_page, &advanced_index, &text);
+    add_startup_group(app, &advanced_page, &advanced_index);
+    let env = app
+        .config
+        .borrow()
+        .files
+        .iter()
+        .fold(BTreeMap::new(), |mut merged, file| {
+            merged.extend(environment(&file.text));
+            merged
+        });
     add_read_only(
         &advanced_page,
         &advanced_index,
-        &format!("Environment ({})", environment(&text).len()),
+        &format!("Environment ({})", env.len()),
         "Environment variables passed to niri and spawned apps.",
-        environment(&text)
-            .into_iter()
+        env.into_iter()
             .map(|(name, value)| match value {
                 Some(value) => format!("{name} = {value}"),
                 None => format!("{name} (unset)"),
             })
             .collect(),
     );
+    let file_group = widgets::group(
+        "Files",
+        Some("Pick a file to inspect. Settings save to the file that defines them."),
+    );
+    file_group.add(&app.view_file_selector("View file"));
+    advanced_page.add(&file_group);
     advanced_page.add(&app.config_viewer());
     add_catalog_groups(
         app,
         &advanced_page,
         &advanced_index,
-        &text,
         &mut grouped,
         &["Misc"],
     );
@@ -195,25 +193,10 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         app,
         &advanced_page,
         &advanced_index,
-        &text,
         "Legacy switches",
         Some("Older alternatives to the enabled switches. Set only one of each pair."),
         legacy,
     );
-
-    let file_group = widgets::group(
-        "Editing file",
-        Some("Settings are split across the main config and its includes; pick one."),
-    );
-    file_group.add(&app.config_file_selector("File"));
-    file_group.add(&widgets::info_row(
-        "Path",
-        &app.active_path().display().to_string(),
-    ));
-    let file_clamp = libadwaita::Clamp::new();
-    file_clamp.set_maximum_size(600);
-    file_clamp.set_child(Some(&file_group));
-    root.append(&file_clamp);
 
     let (tabs, stack) = widgets::tabs_with_stack(vec![
         (
@@ -236,6 +219,12 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         ),
         ("rules", "Rules", "view-list-symbolic", rules_page.upcast()),
         (
+            "theme",
+            "Theme",
+            "applications-graphics-symbolic",
+            theme_page.upcast(),
+        ),
+        (
             "advanced",
             "Advanced",
             "applications-engineering-symbolic",
@@ -250,6 +239,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             ("input", input_index.clone()),
             ("outputs", outputs_index.clone()),
             ("rules", rules_index.clone()),
+            ("theme", theme_index.clone()),
             ("advanced", advanced_index.clone()),
         ];
         let stack = stack.clone();
@@ -271,56 +261,6 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     root.upcast()
 }
 
-/// Adds a one-click hint when this tab's settings live in another include.
-fn file_hint(app: &Rc<App>, page: &libadwaita::PreferencesPage, text: &str, tab: &str) {
-    let Some(marker) = section_marker(tab) else {
-        return;
-    };
-    if text.contains(marker) {
-        return;
-    }
-    let target = app.config_files.iter().find(|file| {
-        std::fs::read_to_string(file)
-            .map(|body| body.contains(marker))
-            .unwrap_or(false)
-    });
-    let Some(target) = target else {
-        return;
-    };
-    let root = app
-        .config_files
-        .first()
-        .and_then(|path| path.parent())
-        .unwrap_or_else(|| std::path::Path::new("/"))
-        .to_path_buf();
-    let label = target
-        .strip_prefix(&root)
-        .unwrap_or(target)
-        .display()
-        .to_string();
-    let target = target.clone();
-    let app = app.clone();
-    let group = widgets::group("Settings are in another file", None);
-    group.add(&widgets::action_row(
-        &format!("Open {label}"),
-        "Switch to the include that owns these settings.",
-        "document-open-symbolic",
-        move || app.set_active_path(target.clone()),
-    ));
-    page.add(&group);
-}
-
-/// Which config construct belongs to a compositor tab.
-fn section_marker(tab: &str) -> Option<&'static str> {
-    match tab {
-        "appearance" => Some("layout {"),
-        "input" => Some("input {"),
-        "outputs" => Some("output \""),
-        "rules" => Some("binds {"),
-        _ => None,
-    }
-}
-
 fn is_legacy_switch(path: &str) -> bool {
     matches!(
         path,
@@ -335,7 +275,6 @@ fn add_catalog_groups(
     app: &Rc<App>,
     page: &libadwaita::PreferencesPage,
     index: &Rc<settings::SearchIndex>,
-    text: &str,
     grouped: &mut BTreeMap<&'static str, Vec<loom_settings::OwnedSetting>>,
     order: &[&'static str],
 ) {
@@ -343,15 +282,7 @@ fn add_catalog_groups(
         let Some(specs) = grouped.remove(title) else {
             continue;
         };
-        add_spec_group(
-            app,
-            page,
-            index,
-            text,
-            title,
-            group_description(title),
-            specs,
-        );
+        add_spec_group(app, page, index, title, group_description(title), specs);
     }
 }
 
@@ -359,7 +290,6 @@ fn add_spec_group(
     app: &Rc<App>,
     page: &libadwaita::PreferencesPage,
     index: &Rc<settings::SearchIndex>,
-    text: &str,
     title: &str,
     description: Option<&str>,
     specs: Vec<loom_settings::OwnedSetting>,
@@ -374,7 +304,8 @@ fn add_spec_group(
             "{} {} {} {}",
             spec.label, spec.path, spec.help, spec.section
         );
-        let row = settings::build_row(spec, text);
+        let value = app.value(&spec.path);
+        let row = settings::build_row(spec, value.as_deref());
         group.add(&row.widget);
         index.row(group_index, &row.widget, haystack);
         app.rows.borrow_mut().push(row);
@@ -402,32 +333,65 @@ fn add_read_only(
     page.add(&group);
 }
 
+fn config_snapshot(app: &Rc<App>) -> Vec<(std::path::PathBuf, String)> {
+    app.config
+        .borrow()
+        .files
+        .iter()
+        .map(|file| (file.path.clone(), file.text.clone()))
+        .collect()
+}
+
+fn file_label(app: &Rc<App>, path: &std::path::Path) -> String {
+    let root = app
+        .root
+        .parent()
+        .unwrap_or_else(|| std::path::Path::new("/"));
+    path.strip_prefix(root)
+        .unwrap_or(path)
+        .display()
+        .to_string()
+}
+
 fn add_rule_group(
     app: &Rc<App>,
     page: &libadwaita::PreferencesPage,
     index: &Rc<settings::SearchIndex>,
-    text: &str,
     kind: RuleKind,
     title: &str,
     description: &str,
 ) {
-    let entries = rules(text, kind);
+    let files = config_snapshot(app);
+    let multi = files.len() > 1;
+    let mut entries = Vec::new();
+    for (path, text) in &files {
+        for (position, rule) in rules(text, kind).into_iter().enumerate() {
+            entries.push((path.clone(), position, rule));
+        }
+    }
     let group = widgets::group(&format!("{title} ({})", entries.len()), Some(description));
     let group_index = index.group(&group);
-    for (position, rule) in entries.iter().enumerate() {
-        let row = settings::summary_row(&format!("#{position}: {}", rule.summary()), title);
-        let app = app.clone();
+    for (path, position, rule) in &entries {
+        let row = settings::summary_row(
+            &rule.summary(),
+            &if multi {
+                format!("in {}", file_label(app, path))
+            } else {
+                title.to_owned()
+            },
+        );
+        let app_for_remove = app.clone();
+        let path = path.clone();
+        let position = *position;
         let remove = gtk::Button::with_label("Remove");
         remove.set_valign(gtk::Align::Center);
         remove.connect_clicked(move |_| {
-            let patched = remove_rule(&app.config_text(), kind, position);
-            match patched {
-                Ok(patched) => app.commit_text(patched, "Rule removed"),
-                Err(err) => app.report("Cannot remove rule", &err.to_string()),
-            }
+            app_for_remove.edit_file(path.clone(), "Rule removed", |text| {
+                remove_rule(text, kind, position)
+            });
         });
         row.add_suffix(&remove);
-        index.row(group_index, &row, format!("{title} {position}"));
+        index.row(group_index, &row, format!("{title} {}", rule.summary()));
         group.add(&row);
     }
 
@@ -443,6 +407,11 @@ fn add_rule_group(
         let app = app.clone();
         let matches = matches.clone();
         let property = property.clone();
+        let marker = if kind == RuleKind::Window {
+            "window-rule"
+        } else {
+            "layer-rule"
+        };
         let add = gtk::Button::with_label("Add rule");
         add.add_css_class("suggested-action");
         add.connect_clicked(move |_| {
@@ -452,58 +421,56 @@ fn add_rule_group(
                 return;
             }
             let prop = property.text().to_string();
-            let spec = if kind == RuleKind::Window {
-                RuleSpec::window(
-                    vec![line],
-                    if prop.trim().is_empty() {
-                        vec![]
-                    } else {
-                        vec![prop]
-                    },
-                )
+            let properties = if prop.trim().is_empty() {
+                vec![]
             } else {
-                RuleSpec::layer(
-                    vec![line],
-                    if prop.trim().is_empty() {
-                        vec![]
-                    } else {
-                        vec![prop]
-                    },
-                )
+                vec![prop]
             };
-            match add_rule(&app.config_text(), &spec) {
-                Ok(patched) => app.commit_text(patched, "Rule added"),
-                Err(err) => app.report("Cannot add rule", &err.to_string()),
-            }
+            let spec = if kind == RuleKind::Window {
+                RuleSpec::window(vec![line], properties)
+            } else {
+                RuleSpec::layer(vec![line], properties)
+            };
+            let target = app.section_file(marker);
+            app.edit_file(target, "Rule added", |text| add_rule(text, &spec));
         });
         group.add(&add);
     }
     page.add(&group);
 }
 
-fn add_binds(
-    app: &Rc<App>,
-    page: &libadwaita::PreferencesPage,
-    index: &Rc<settings::SearchIndex>,
-    text: &str,
-) {
-    let entries = binds(text);
+fn add_binds(app: &Rc<App>, page: &libadwaita::PreferencesPage, index: &Rc<settings::SearchIndex>) {
+    let files = config_snapshot(app);
+    let multi = files.len() > 1;
+    let mut entries = Vec::new();
+    for (path, text) in &files {
+        for bind in binds(text) {
+            entries.push((path.clone(), bind));
+        }
+    }
     let group = widgets::group(
         &format!("Binds ({})", entries.len()),
         Some(
-            "Key bindings. Add or remove actions directly; they are saved through the text-preserving patcher.",
+            "Key bindings from every file. Add or remove actions directly; they are saved through the text-preserving patcher.",
         ),
     );
     let group_index = index.group(&group);
-    for bind in &entries {
-        let row = settings::summary_row(&bind.summary(), "Binds");
-        let app = app.clone();
+    for (path, bind) in &entries {
+        let row = settings::summary_row(
+            &bind.summary(),
+            &if multi {
+                format!("in {}", file_label(app, path))
+            } else {
+                "Binds".to_owned()
+            },
+        );
+        let app_for_remove = app.clone();
+        let path = path.clone();
         let key = bind.key.clone();
         let remove = gtk::Button::with_label("Remove");
         remove.set_valign(gtk::Align::Center);
-        remove.connect_clicked(move |_| match remove_bind(&app.config_text(), &key) {
-            Ok(patched) => app.commit_text(patched, "Bind removed"),
-            Err(err) => app.report("Cannot remove bind", &err.to_string()),
+        remove.connect_clicked(move |_| {
+            app_for_remove.edit_file(path.clone(), "Bind removed", |text| remove_bind(text, &key));
         });
         row.add_suffix(&remove);
         index.row(group_index, &row, bind.summary());
@@ -529,10 +496,8 @@ fn add_binds(
                 return;
             }
             let bind = Bind::new(key_text, vec![action_text]);
-            match set_bind(&app.config_text(), &bind) {
-                Ok(patched) => app.commit_text(patched, "Bind added"),
-                Err(err) => app.report("Cannot add bind", &err.to_string()),
-            }
+            let target = app.section_file("binds {");
+            app.edit_file(target, "Bind added", |text| set_bind(text, &bind));
         });
         group.add(&add);
     }
@@ -543,34 +508,44 @@ fn add_startup_group(
     app: &Rc<App>,
     page: &libadwaita::PreferencesPage,
     index: &Rc<settings::SearchIndex>,
-    text: &str,
 ) {
-    let entries = spawn_at_startup(text);
+    let files = config_snapshot(app);
+    let multi = files.len() > 1;
+    let mut entries = Vec::new();
+    for (path, text) in &files {
+        for (position, command) in spawn_at_startup(text).into_iter().enumerate() {
+            entries.push((path.clone(), position, command));
+        }
+    }
     let group = widgets::group(
         &format!("Startup ({})", entries.len()),
-        Some("spawn-at-startup commands. Add or remove them without opening the KDL file."),
+        Some(
+            "spawn-at-startup commands from every file. Add or remove them without opening the KDL file.",
+        ),
     );
     let group_index = index.group(&group);
-    for (position, command) in entries.iter().enumerate() {
+    for (path, position, command) in &entries {
+        let summary = format!("spawn-at-startup {}", command.join(" "));
         let row = settings::summary_row(
-            &format!("spawn-at-startup {}", command.join(" ")),
-            "Startup",
-        );
-        let app = app.clone();
-        let remove = gtk::Button::with_label("Remove");
-        remove.set_valign(gtk::Align::Center);
-        remove.connect_clicked(
-            move |_| match remove_startup(&app.config_text(), position) {
-                Ok(patched) => app.commit_text(patched, "Startup command removed"),
-                Err(err) => app.report("Cannot remove startup command", &err.to_string()),
+            &summary,
+            &if multi {
+                format!("in {}", file_label(app, path))
+            } else {
+                "Startup".to_owned()
             },
         );
+        let app_for_remove = app.clone();
+        let path = path.clone();
+        let position = *position;
+        let remove = gtk::Button::with_label("Remove");
+        remove.set_valign(gtk::Align::Center);
+        remove.connect_clicked(move |_| {
+            app_for_remove.edit_file(path.clone(), "Startup command removed", |text| {
+                remove_startup(text, position)
+            });
+        });
         row.add_suffix(&remove);
-        index.row(
-            group_index,
-            &row,
-            format!("spawn-at-startup {}", command.join(" ")),
-        );
+        index.row(group_index, &row, summary);
         group.add(&row);
     }
     let command = adw::EntryRow::new();
@@ -591,10 +566,10 @@ fn add_startup_group(
                 .split_whitespace()
                 .map(str::to_owned)
                 .collect::<Vec<_>>();
-            match add_startup(&app.config_text(), &args) {
-                Ok(patched) => app.commit_text(patched, "Startup command added"),
-                Err(err) => app.report("Cannot add startup command", &err.to_string()),
-            }
+            let target = app.section_file("spawn-at-startup");
+            app.edit_file(target, "Startup command added", |text| {
+                add_startup(text, &args)
+            });
         });
         group.add(&add);
     }

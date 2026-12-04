@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 pub mod arrange;
 pub mod catalog;
 pub mod cli;
+pub mod configset;
 pub mod diff;
 pub mod integrations;
 pub mod model;
@@ -29,6 +30,7 @@ pub use catalog::{
     CATALOG, Kind, OUTPUT_TEMPLATES, OutputTemplate, OwnedSetting, SettingSpec, catalog_for, find,
     normalize, output_names,
 };
+pub use configset::{ConfigFile, ConfigSet, FilePatch, paired_switch, switch_edits};
 pub use diff::unified_diff;
 pub use model::{Model, SettingValue, export_model, import_model};
 pub use nodes::{
@@ -210,12 +212,35 @@ impl Scan {
             .find(|block| path_matches(path, &block.path))
     }
 
+    pub fn last_block(&self, path: &[Segment]) -> Option<&BlockInfo> {
+        self.blocks
+            .iter()
+            .rev()
+            .find(|block| path_matches(path, &block.path))
+    }
+
     pub fn key(&self, path: &[Segment]) -> Option<&KeyLine> {
         self.keys.iter().find(|key| path_matches(path, &key.path))
     }
 
+    /// The last definition wins, matching niri's repeated-key semantics.
+    pub fn last_key(&self, path: &[Segment]) -> Option<&KeyLine> {
+        self.keys
+            .iter()
+            .rev()
+            .find(|key| path_matches(path, &key.path))
+    }
+
     pub fn value(&self, path: &[Segment]) -> Option<&str> {
         self.key(path).map(|key| key.value.as_str())
+    }
+
+    /// How many key lines define `path` in this text.
+    pub fn count(&self, path: &[Segment]) -> usize {
+        self.keys
+            .iter()
+            .filter(|key| path_matches(path, &key.path))
+            .count()
     }
 }
 
@@ -586,9 +611,29 @@ pub fn current(text: &str, path: &str) -> Result<Option<String>, PatchError> {
     Ok(scan(text)?.value(&path).map(str::to_owned))
 }
 
+/// Like [`current`], but a repeated key resolves to the last definition.
+///
+/// This is the effective value of a config with includes: niri substitutes
+/// the included text at the include point, so the last occurrence wins.
+pub fn current_last(text: &str, path: &str) -> Result<Option<String>, PatchError> {
+    let path = parse_path(path)?;
+    if let Some((parent, kind)) = special_block(&path) {
+        return match kind {
+            "default-column-width" => nodes::default_column_width_at(text, parent),
+            "preset-column-widths" => nodes::preset_column_widths_at(text, parent)
+                .map(|sizes| (!sizes.is_empty()).then(|| sizes.join(", "))),
+            _ => Ok(None),
+        };
+    }
+    if let Some(parent) = hdr_mode_parent(&path) {
+        return hdr_mode_at(text, parent);
+    }
+    Ok(scan(text)?.last_key(&path).map(|key| key.value.clone()))
+}
+
 /// Detects the two layout settings that are KDL blocks rather than key/value
 /// lines (`default-column-width` and `preset-column-widths`).
-fn special_block(path: &[Segment]) -> Option<(&[Segment], &str)> {
+pub(crate) fn special_block(path: &[Segment]) -> Option<(&[Segment], &str)> {
     let last = path.last()?;
     if last.name != "default-column-width" && last.name != "preset-column-widths" {
         return None;
@@ -602,7 +647,7 @@ fn special_block(path: &[Segment]) -> Option<(&[Segment], &str)> {
 
 /// True for the HDR mode, which niri models as the `mode` property on the
 /// `hdr` node header (`hdr mode="on" { … }`) rather than a child key.
-fn hdr_mode_parent(path: &[Segment]) -> Option<&[Segment]> {
+pub(crate) fn hdr_mode_parent(path: &[Segment]) -> Option<&[Segment]> {
     let last = path.last()?;
     if last.name != "mode" {
         return None;

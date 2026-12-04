@@ -7,7 +7,7 @@
 use gtk4 as gtk;
 use libadwaita as adw;
 use libadwaita::prelude::*;
-use loom_settings::{Edit, Kind, OwnedSetting, normalize};
+use loom_settings::{ConfigSet, Edit, Kind, OwnedSetting, normalize};
 
 /// The editable control behind one catalog row.
 pub enum Control {
@@ -26,6 +26,157 @@ pub struct CatalogRow {
     pub widget: gtk::Widget,
 }
 
+/// Whether this catalog path is a CSS color.
+fn is_color_path(path: &str) -> bool {
+    let last = path.rsplit('.').next().unwrap_or_default();
+    last == "color" || last.ends_with("-color")
+}
+
+/// Parses the same CSS colors niri accepts (the workspace pins
+/// `csscolorparser` for the compositor as well).
+fn parse_color(text: &str) -> Option<gtk::gdk::RGBA> {
+    let color = csscolorparser::parse(text).ok()?;
+    let [r, g, b, a] = color.to_array();
+    Some(gtk::gdk::RGBA::new(r, g, b, a))
+}
+
+fn color_hex(color: &gtk::gdk::RGBA) -> String {
+    let byte = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let (r, g, b, a) = (
+        byte(color.red()),
+        byte(color.green()),
+        byte(color.blue()),
+        byte(color.alpha()),
+    );
+    if a == 255 {
+        format!("#{r:02x}{g:02x}{b:02x}")
+    } else {
+        format!("#{r:02x}{g:02x}{b:02x}{a:02x}")
+    }
+}
+
+/// A palette chip: clicking it writes that theme colour into the entry.
+fn swatch_button(
+    name: &str,
+    value: &str,
+    row: &adw::EntryRow,
+    popover: &gtk::Popover,
+) -> gtk::Button {
+    let button = gtk::Button::new();
+    button.add_css_class("flat");
+    button.set_halign(gtk::Align::Fill);
+    button.set_tooltip_text(Some(&format!("{name} — {value}")));
+    let body = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let swatch = gtk::DrawingArea::new();
+    swatch.set_content_width(18);
+    swatch.set_content_height(18);
+    let color = parse_color(value).unwrap_or(gtk::gdk::RGBA::new(0.0, 0.0, 0.0, 0.0));
+    swatch.set_draw_func(move |_, context, width, height| {
+        context.set_source_rgba(
+            color.red() as f64,
+            color.green() as f64,
+            color.blue() as f64,
+            color.alpha() as f64,
+        );
+        context.rectangle(0.0, 0.0, f64::from(width), f64::from(height));
+        let _ = context.fill();
+    });
+    let label = gtk::Label::new(Some(name));
+    label.set_xalign(0.0);
+    body.append(&swatch);
+    body.append(&label);
+    button.set_child(Some(&body));
+    let entry = row.clone();
+    let popover = popover.clone();
+    let value = value.to_owned();
+    button.connect_clicked(move |_| {
+        if let Some(color) = parse_color(&value) {
+            entry.set_text(&color_hex(&color));
+        }
+        popover.popdown();
+    });
+    button
+}
+
+/// Adds a GTK color picker beside the hex/CSS entry.
+fn add_color_picker(row: &adw::EntryRow, value: Option<&str>) {
+    let dialog = gtk::ColorDialog::builder()
+        .title("Choose a color")
+        .with_alpha(true)
+        .build();
+    let button = gtk::ColorDialogButton::new(Some(dialog));
+    button.set_valign(gtk::Align::Center);
+    button.set_tooltip_text(Some("Pick a color, or type a CSS color such as #rrggbbaa."));
+    if let Some(text) = value
+        && let Some(color) = parse_color(text)
+    {
+        button.set_rgba(&color);
+    }
+    row.add_suffix(&button);
+
+    let swatches = crate::gui::theme::swatches();
+    if !swatches.is_empty() {
+        let popover = gtk::Popover::new();
+        let list = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        list.set_margin_top(8);
+        list.set_margin_bottom(8);
+        list.set_margin_start(8);
+        list.set_margin_end(8);
+        let heading = gtk::Label::new(Some("Theme colours"));
+        heading.add_css_class("heading");
+        heading.set_halign(gtk::Align::Start);
+        list.append(&heading);
+        for (name, value) in swatches {
+            let swatch = swatch_button(&name, &value, row, &popover);
+            list.append(&swatch);
+        }
+        popover.set_child(Some(&list));
+        let menu = gtk::MenuButton::new();
+        menu.set_popover(Some(&popover));
+        menu.set_icon_name("applications-graphics-symbolic");
+        menu.add_css_class("flat");
+        menu.set_valign(gtk::Align::Center);
+        menu.set_tooltip_text(Some("Apply a colour from the Noctalia theme"));
+        row.add_suffix(&menu);
+    }
+
+    let guard = std::rc::Rc::new(std::cell::Cell::new(false));
+    {
+        let entry = row.clone();
+        let guard = guard.clone();
+        button.connect_rgba_notify(move |button| {
+            if guard.get() {
+                return;
+            }
+            guard.set(true);
+            let hex = color_hex(&button.rgba());
+            if entry.text() != hex {
+                entry.set_text(&hex);
+            }
+            guard.set(false);
+        });
+    }
+    {
+        let button = button.clone();
+        let guard = guard.clone();
+        row.connect_changed(move |entry| {
+            if guard.get() {
+                return;
+            }
+            if let Some(color) = parse_color(entry.text().as_str()) {
+                guard.set(true);
+                button.set_rgba(&color);
+                guard.set(false);
+            }
+        });
+    }
+}
+
+/// The effective value for a row: paired switches fold their `off` key in.
+pub fn effective_value(config: &ConfigSet, path: &str) -> Option<String> {
+    config.switch_value(path).ok().flatten()
+}
+
 /// The result of collecting dirty rows, mirroring the header Save button.
 pub struct PendingEdits {
     pub edits: Vec<Edit>,
@@ -34,8 +185,10 @@ pub struct PendingEdits {
 }
 
 /// Builds a preference row for one catalog entry.
-pub fn build_row(spec: OwnedSetting, text: &str) -> CatalogRow {
-    let value = loom_settings::current(text, &spec.path).ok().flatten();
+///
+/// `value` is the effective value from the whole config tree, not just the
+/// file currently open in the viewer.
+pub fn build_row(spec: OwnedSetting, value: Option<&str>) -> CatalogRow {
     let (control, widget): (Control, gtk::Widget) = match spec.kind {
         Kind::Bool | Kind::Flag => {
             let row = adw::SwitchRow::new();
@@ -43,7 +196,7 @@ pub fn build_row(spec: OwnedSetting, text: &str) -> CatalogRow {
             row.set_subtitle(spec.help);
             // A flag with properties (`variable-refresh-rate on-demand=true`)
             // still counts as enabled.
-            row.set_active(matches!(value.as_deref(), Some(value) if value != "false"));
+            row.set_active(matches!(value, Some(value) if value != "false"));
             (Control::Switch(row.clone()), row.upcast())
         }
         Kind::Choice(choices) => {
@@ -53,7 +206,6 @@ pub fn build_row(spec: OwnedSetting, text: &str) -> CatalogRow {
             let model = gtk::StringList::new(choices);
             row.set_model(Some(&model));
             let index = value
-                .as_deref()
                 .and_then(|value| choices.iter().position(|choice| *choice == value))
                 .unwrap_or(0);
             row.set_selected(index as u32);
@@ -67,7 +219,6 @@ pub fn build_row(spec: OwnedSetting, text: &str) -> CatalogRow {
             row.set_numeric(true);
             row.set_value(
                 value
-                    .as_deref()
                     .and_then(|value| value.trim().parse::<f64>().ok())
                     .unwrap_or(min as f64),
             );
@@ -81,7 +232,6 @@ pub fn build_row(spec: OwnedSetting, text: &str) -> CatalogRow {
             row.set_numeric(true);
             row.set_value(
                 value
-                    .as_deref()
                     .and_then(|value| value.trim().parse::<f64>().ok())
                     .unwrap_or(min.max(0.0)),
             );
@@ -90,9 +240,12 @@ pub fn build_row(spec: OwnedSetting, text: &str) -> CatalogRow {
         Kind::Text | Kind::Raw => {
             let row = adw::EntryRow::new();
             row.set_title(&spec.label);
-            row.set_text(value.as_deref().unwrap_or_default());
+            row.set_text(value.unwrap_or_default());
             row.set_show_apply_button(false);
             row.set_tooltip_text(Some(spec.help));
+            if spec.kind == Kind::Text && is_color_path(&spec.path) {
+                add_color_picker(&row, value);
+            }
             (Control::Entry(row.clone()), row.upcast())
         }
     };
@@ -140,6 +293,11 @@ pub fn pending_edits(rows: &[CatalogRow]) -> PendingEdits {
         if raw == row.initial {
             continue;
         }
+        if let Some(edits) = loom_settings::switch_edits(&row.spec.path, raw == "true") {
+            pending.edits.extend(edits);
+            pending.changed += 1;
+            continue;
+        }
         let edit = match row.spec.kind {
             Kind::Flag => match normalize(Kind::Flag, &raw) {
                 Ok(value) => Some(Edit::flag(row.spec.path.clone(), value == "true")),
@@ -149,13 +307,25 @@ pub fn pending_edits(rows: &[CatalogRow]) -> PendingEdits {
                 }
             },
             Kind::Raw => Some(Edit::raw(row.spec.path.clone(), raw.trim())),
-            Kind::Text | Kind::Choice(_) => match normalize(row.spec.kind, &raw) {
-                Ok(value) => Some(Edit::string(row.spec.path.clone(), value)),
-                Err(err) => {
-                    pending.errors.push(format!("{}: {err}", row.spec.label));
-                    None
+            Kind::Text | Kind::Choice(_) => {
+                if row.spec.kind == Kind::Text
+                    && is_color_path(&row.spec.path)
+                    && parse_color(raw.trim()).is_none()
+                {
+                    pending.errors.push(format!(
+                        "{}: enter a CSS color such as #rrggbb or transparent",
+                        row.spec.label
+                    ));
+                    continue;
                 }
-            },
+                match normalize(row.spec.kind, &raw) {
+                    Ok(value) => Some(Edit::string(row.spec.path.clone(), value)),
+                    Err(err) => {
+                        pending.errors.push(format!("{}: {err}", row.spec.label));
+                        None
+                    }
+                }
+            }
             kind => match normalize(kind, &raw) {
                 Ok(value) => Some(Edit::new(row.spec.path.clone(), value)),
                 Err(err) => {

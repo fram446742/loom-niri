@@ -1079,9 +1079,8 @@ fn hdr_groups(app: &Rc<App>) -> (libadwaita::PreferencesGroup, libadwaita::Prefe
 
     let permanent = widgets::group(
         "HDR (saved configuration)",
-        Some("Saved to the selected KDL file; press Save to apply it."),
+        Some("Saved to the file that defines the output; press Save to apply it."),
     );
-    permanent.add(&app.config_file_selector("Write to file"));
     let text = app.config_text();
     let mut count = 0;
     for spec in loom_settings::catalog_for(&text) {
@@ -1094,46 +1093,17 @@ fn hdr_groups(app: &Rc<App>) -> (libadwaita::PreferencesGroup, libadwaita::Prefe
         if !matches!(spec.kind, Kind::Choice(_) | Kind::Int { .. }) {
             continue;
         }
-        let row = settings::build_row(spec, &text);
+        let value = app.value(&spec.path);
+        let row = settings::build_row(spec, value.as_deref());
         permanent.add(&row.widget);
         app.rows.borrow_mut().push(row);
         count += 1;
     }
     if count == 0 {
-        let display_file = app.config_files.iter().find(|file| {
-            std::fs::read_to_string(file)
-                .map(|text| text.contains("output "))
-                .unwrap_or(false)
-        });
-        match display_file {
-            Some(file) => {
-                let file = file.clone();
-                let root = app
-                    .config_files
-                    .first()
-                    .and_then(|path| path.parent())
-                    .unwrap_or_else(|| std::path::Path::new("/"))
-                    .to_path_buf();
-                let label = file
-                    .strip_prefix(&root)
-                    .unwrap_or(&file)
-                    .display()
-                    .to_string();
-                let target = file.clone();
-                let app = app.clone();
-                permanent.add(&widgets::button_row(
-                    &format!("Outputs are in {label}"),
-                    "Switch to this include to edit HDR and per-output settings.",
-                    "Edit file",
-                    true,
-                    move || app.set_active_path(target.clone()),
-                ));
-            }
-            None => permanent.add(&widgets::info_row(
-                "No output blocks in this file",
-                "Choose the file that owns this output above, or add an output block first.",
-            )),
-        }
+        permanent.add(&widgets::info_row(
+            "No output blocks in the configuration",
+            "Add an output block in Advanced before editing HDR settings.",
+        ));
     }
     (runtime, permanent)
 }

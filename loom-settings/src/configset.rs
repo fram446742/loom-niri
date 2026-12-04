@@ -10,7 +10,11 @@ use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::{Edit, PatchError, Segment, current, parse_path, patch, remove_key, scan, tokens};
+use crate::catalog::{Kind, normalize};
+use crate::{
+    Edit, PatchError, Segment, current, parse_path, patch, quote_if_needed, remove_key, scan,
+    tokens,
+};
 
 /// One KDL file participating in the effective configuration.
 #[derive(Debug, Clone, PartialEq)]
@@ -26,6 +30,50 @@ pub struct FilePatch {
     pub path: PathBuf,
     pub before: String,
     pub after: String,
+}
+
+/// Appends a setting as a fresh top-level block at the end of the root, so it
+/// is effective after every include and leaves the generated palette intact.
+fn append_override(text: &str, edit: &Edit) -> Result<String, PatchError> {
+    let segments = parse_path(&edit.path)?;
+    let value = if edit.flag {
+        normalize(Kind::Flag, &edit.value).map_err(PatchError::Syntax)?
+    } else if edit.raw {
+        edit.value.trim().to_owned()
+    } else {
+        quote_if_needed(&edit.value)
+    };
+    let mut lines = Vec::new();
+    for segment in &segments[..segments.len() - 1] {
+        lines.push(format!("{} {{", segment));
+    }
+    let last = segments.last().unwrap();
+    if !edit.flag || value == "true" {
+        lines.push(if edit.flag {
+            last.name.clone()
+        } else {
+            format!("{} {}", last.name, value)
+        });
+    }
+    for _ in 0..segments.len() - 1 {
+        lines.push("}".to_owned());
+    }
+    if lines.is_empty() {
+        return Ok(text.to_owned());
+    }
+    let mut out = text.trim_end().to_owned();
+    if !out.is_empty() {
+        out.push_str("\n\n");
+    }
+    out.push_str(&lines.join("\n"));
+    out.push('\n');
+    Ok(out)
+}
+
+fn is_generated_palette(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name == "noctalia.kdl")
 }
 
 /// The root file and its includes, in effective order.
@@ -143,6 +191,9 @@ impl ConfigSet {
 
     /// Where a new value for `path` would be written: the owner, else the
     /// file that already contains the enclosing block, else the root.
+    ///
+    /// Generated palette files are avoided for new keys: Noctalia rewrites
+    /// them, so a new unrelated setting must live in a user-owned file.
     pub fn target(&self, path: &str) -> Result<usize, PatchError> {
         if let Some(owner) = self.owner(path)? {
             return Ok(owner);
@@ -150,15 +201,31 @@ impl ConfigSet {
         let segments = parse_path(path)?;
         for length in (1..segments.len()).rev() {
             let block = &segments[..length];
-            if let Some(index) = self.files.iter().rposition(|file| {
-                scan(&file.text)
-                    .map(|scan| scan.block(block).is_some())
-                    .unwrap_or(false)
-            }) {
+            if let Some(index) = self.block_owner(&self.files, block, true) {
+                return Ok(index);
+            }
+            if let Some(index) = self.block_owner(&self.files, block, false) {
                 return Ok(index);
             }
         }
         Ok(0)
+    }
+
+    fn block_owner(
+        &self,
+        files: &[ConfigFile],
+        block: &[Segment],
+        user_owned_only: bool,
+    ) -> Option<usize> {
+        files.iter().enumerate().rev().find_map(|(index, file)| {
+            if user_owned_only && is_generated_palette(&file.path) {
+                return None;
+            }
+            scan(&file.text)
+                .ok()
+                .filter(|scan| scan.block(block).is_some())
+                .map(|_| index)
+        })
     }
 
     /// Applies `edits` to the owning files.
@@ -180,7 +247,17 @@ impl ConfigSet {
                 }
                 continue;
             }
-            let target = match self.owner(&edit.path)? {
+            let owner = self.owner(&edit.path)?;
+            if self.files.len() > 1
+                && owner.is_some_and(|index| is_generated_palette(&self.files[index].path))
+            {
+                // The value comes from Noctalia's generated palette: add an
+                // override at the end of the root instead of rewriting the
+                // generated file.
+                texts[0] = append_override(&texts[0], edit)?;
+                continue;
+            }
+            let target = match owner {
                 Some(owner) if !owners.is_empty() => owner,
                 _ => self.target_with(&before, &parsed)?,
             };
@@ -222,10 +299,20 @@ impl ConfigSet {
     fn target_with(&self, texts: &[String], path: &[Segment]) -> Result<usize, PatchError> {
         for length in (1..path.len()).rev() {
             let block = &path[..length];
-            for (index, text) in texts.iter().enumerate().rev() {
-                if scan(text)?.block(block).is_some() {
-                    return Ok(index);
-                }
+            let files = self
+                .files
+                .iter()
+                .zip(texts)
+                .map(|(file, text)| ConfigFile {
+                    path: file.path.clone(),
+                    text: text.clone(),
+                })
+                .collect::<Vec<_>>();
+            if let Some(index) = self.block_owner(&files, block, true) {
+                return Ok(index);
+            }
+            if let Some(index) = self.block_owner(&files, block, false) {
+                return Ok(index);
             }
         }
         Ok(0)
@@ -520,6 +607,72 @@ mod tests {
         assert!(after.contains("window-movement {"), "{after}");
         assert!(after.contains("damping-ratio=0.8"), "{after}");
         assert!(!after.contains("damping-ratio=1.0"), "{after}");
+    }
+
+    #[test]
+    fn palette_settings_are_overridden_in_the_root_not_rewritten() {
+        let dir = temp_dir("palette-override");
+        let palette = write(
+            &dir,
+            "noctalia.kdl",
+            "layout {\n    focus-ring {\n        active-color \"#e4a067\"\n    }\n}\n",
+        );
+        let root = write(&dir, "config.kdl", "include \"noctalia.kdl\"\n");
+        let set = ConfigSet::load(&root).unwrap();
+        let patches = set
+            .apply(&[Edit::string("layout.focus-ring.active-color", "#112233")])
+            .unwrap();
+        assert_eq!(patches.len(), 1);
+        assert_eq!(patches[0].path, root);
+        assert!(
+            patches[0].after.contains("active-color \"#112233\""),
+            "{}",
+            patches[0].after
+        );
+        assert_eq!(
+            std::fs::read_to_string(&palette).unwrap(),
+            "layout {\n    focus-ring {\n        active-color \"#e4a067\"\n    }\n}\n"
+        );
+        std::fs::write(&root, &patches[0].after).unwrap();
+        let reloaded = ConfigSet::load(&root).unwrap();
+        assert_eq!(
+            reloaded
+                .value("layout.focus-ring.active-color")
+                .unwrap()
+                .as_deref(),
+            Some("#112233")
+        );
+    }
+
+    #[test]
+    fn new_keys_avoid_the_generated_palette_file() {
+        let dir = temp_dir("palette-target");
+        let layout = write(&dir, "layout.kdl", "layout {\n    gaps 16\n}\n");
+        let palette = write(
+            &dir,
+            "noctalia.kdl",
+            "layout {\n    focus-ring {\n        active-color \"#ffffff\"\n    }\n}\n",
+        );
+        let root = write(
+            &dir,
+            "config.kdl",
+            "include \"layout.kdl\"\ninclude \"noctalia.kdl\"\n",
+        );
+        let set = ConfigSet::load(&root).unwrap();
+        assert_eq!(
+            set.target("layout.empty-workspace-above-first").unwrap(),
+            set.files
+                .iter()
+                .position(|file| file.path == layout)
+                .unwrap()
+        );
+        assert_ne!(
+            set.target("layout.empty-workspace-above-first").unwrap(),
+            set.files
+                .iter()
+                .position(|file| file.path == palette)
+                .unwrap()
+        );
     }
 
     #[test]

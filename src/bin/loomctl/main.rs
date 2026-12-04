@@ -531,6 +531,10 @@ fn main() {
             eprintln!("loomctl: search needs a term");
             exit(2);
         };
+        if args.next().is_some() {
+            eprintln!("loomctl: search takes one term");
+            exit(2);
+        }
         exit(search(&term.to_string_lossy()));
     }
     if command == "completions" {
@@ -538,6 +542,10 @@ fn main() {
             eprintln!("loomctl: completions needs a shell (bash, zsh or fish)");
             exit(2);
         };
+        if args.next().is_some() {
+            eprintln!("loomctl: completions takes one shell");
+            exit(2);
+        }
         exit(completions(&shell.to_string_lossy()));
     }
 

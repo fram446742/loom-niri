@@ -113,6 +113,10 @@ impl App {
         F: FnOnce() -> T + Send + 'static,
         D: FnOnce(&Rc<App>, T) + 'static,
     {
+        if self.busy.is_spinning() {
+            self.toast("Another action is still running");
+            return;
+        }
         self.set_busy(true);
         let (sender, receiver) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
@@ -1817,6 +1821,17 @@ mod tests {
         // observable here; effective visibility needs a mapped window.
         assert!(app.busy.is_spinning(), "busy spinner was not started");
 
+        // A second action must not start while the header spinner is busy.
+        let duplicate = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let duplicate_for_work = duplicate.clone();
+        app.run_async(
+            move || {
+                duplicate_for_work.store(true, std::sync::atomic::Ordering::SeqCst);
+                8
+            },
+            |_, _| {},
+        );
+
         let context = gtk::glib::MainContext::default();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while !fired.get() && std::time::Instant::now() < deadline {
@@ -1826,6 +1841,10 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         assert!(fired.get(), "completion callback never ran");
+        assert!(
+            !duplicate.load(std::sync::atomic::Ordering::SeqCst),
+            "a second action ran while the first was busy"
+        );
     }
 
     #[test]

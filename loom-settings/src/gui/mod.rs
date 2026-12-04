@@ -1514,6 +1514,105 @@ mod tests {
         false
     }
 
+    fn find_group(widget: &gtk::Widget, title: &str) -> Option<adw::PreferencesGroup> {
+        if let Some(group) = widget.downcast_ref::<adw::PreferencesGroup>()
+            && group.title() == title
+        {
+            return Some(group.clone());
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            if let Some(group) = find_group(&current, title) {
+                return Some(group);
+            }
+            child = current.next_sibling();
+        }
+        None
+    }
+
+    fn find_row_with_title(widget: &gtk::Widget, part: &str) -> Option<adw::PreferencesRow> {
+        if let Some(row) = widget.downcast_ref::<adw::PreferencesRow>()
+            && row.title().contains(part)
+        {
+            return Some(row.clone());
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            if let Some(row) = find_row_with_title(&current, part) {
+                return Some(row);
+            }
+            child = current.next_sibling();
+        }
+        None
+    }
+
+    fn find_entry_row(widget: &gtk::Widget, title: &str) -> Option<adw::EntryRow> {
+        if let Some(row) = widget.downcast_ref::<adw::EntryRow>()
+            && row.title() == title
+        {
+            return Some(row.clone());
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            if let Some(row) = find_entry_row(&current, title) {
+                return Some(row);
+            }
+            child = current.next_sibling();
+        }
+        None
+    }
+
+    fn button_text(button: &gtk::Button) -> Option<String> {
+        if let Some(label) = button.label() {
+            return Some(label.to_string());
+        }
+        fn label_in(widget: &gtk::Widget) -> Option<String> {
+            if let Some(label) = widget.downcast_ref::<gtk::Label>() {
+                return Some(label.text().to_string());
+            }
+            let mut child = widget.first_child();
+            while let Some(current) = child {
+                if let Some(text) = label_in(&current) {
+                    return Some(text);
+                }
+                child = current.next_sibling();
+            }
+            None
+        }
+        label_in(button.upcast_ref())
+    }
+
+    fn find_button(widget: &gtk::Widget, text: &str) -> Option<gtk::Button> {
+        if let Some(button) = widget.downcast_ref::<gtk::Button>()
+            && button_text(button).as_deref() == Some(text)
+        {
+            return Some(button.clone());
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            if let Some(button) = find_button(&current, text) {
+                return Some(button);
+            }
+            child = current.next_sibling();
+        }
+        None
+    }
+
+    fn click(button: &gtk::Button) {
+        button.emit_by_name::<()>("clicked", &[]);
+    }
+
+    fn pump(milliseconds: u64) {
+        let context = gtk::glib::MainContext::default();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(milliseconds);
+        while std::time::Instant::now() < deadline {
+            while context.pending() {
+                context.iteration(false);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
     fn has_group_title(widget: &gtk::Widget, title: &str) -> bool {
         if let Some(group) = widget.downcast_ref::<adw::PreferencesGroup>()
             && group.title() == title
@@ -1598,6 +1697,7 @@ mod tests {
         headless_control_center_builds_every_page();
         async_work_shows_the_busy_state_and_returns_on_the_main_loop();
         saving_edits_writes_the_owning_include_and_not_the_root();
+        buttons_and_file_propagation();
     }
 
     fn headless_control_center_builds_every_page() {
@@ -2164,6 +2264,162 @@ mod tests {
                 .as_deref(),
             Some("true")
         );
+    }
+
+    fn buttons_and_file_propagation() {
+        let dir =
+            std::env::temp_dir().join(format!("loom-settings-buttons-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let layout = dir.join("layout.kdl");
+        std::fs::write(
+            &layout,
+            "layout {\n    gaps 16\n    background-color \"#003300\"\n}\nbinds {\n    Mod+A { spawn \"a\"; }\n}\nspawn-at-startup \"waybar\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("noctalia.kdl"),
+            "layout {\n    focus-ring {\n        active-color \"#e4a067\"\n    }\n}\n",
+        )
+        .unwrap();
+        let root = dir.join("config.kdl");
+        std::fs::write(
+            &root,
+            "include \"noctalia.kdl\"\ninclude \"layout.kdl\"\nbinds {\n    Mod+B { spawn \"b\"; }\n}\n",
+        )
+        .unwrap();
+
+        let application = adw::Application::builder()
+            .application_id("org.loom.Settings.ButtonTest")
+            .build();
+        let _ = application.register(None::<&gtk::gio::Cancellable>);
+        application.connect_activate(|_| {});
+        application.activate();
+        let app = build_application_with_config(
+            &application,
+            ConfigSet::load(&root).unwrap(),
+            Arc::new(ScriptedRunner::new()) as Arc<dyn CommandRunner>,
+        );
+
+        // Add bind through the real button.
+        {
+            let compositor = app.stack.child_by_name(Page::Compositor.name()).unwrap();
+            let key = find_entry_row(&compositor, "Key (e.g. Mod+Return)").unwrap();
+            let action = find_entry_row(&compositor, "Action (e.g. spawn \"foot\")").unwrap();
+            key.set_text("Mod+X");
+            action.set_text("spawn \"x\"");
+            click(&find_button(&compositor, "Add bind").unwrap());
+        }
+        pump(120);
+        assert!(
+            std::fs::read_to_string(&layout).unwrap().contains("Mod+X"),
+            "the Add bind button did not reach the owning file"
+        );
+        {
+            let compositor = app.stack.child_by_name(Page::Compositor.name()).unwrap();
+            let row = find_row_with_title(&compositor, "Mod+X").unwrap();
+            click(&find_button(row.upcast_ref(), "Remove").unwrap());
+        }
+        pump(120);
+        assert!(
+            !std::fs::read_to_string(&layout).unwrap().contains("Mod+X"),
+            "the Remove bind button did not remove the bind"
+        );
+
+        // Add a window rule; there is no rule block yet, so it goes to the root.
+        {
+            let compositor = app.stack.child_by_name(Page::Compositor.name()).unwrap();
+            let matches = find_entry_row(&compositor, "match (e.g. app-id=\"foot\")").unwrap();
+            matches.set_text("app-id=\"foot\"");
+            click(&find_button(&compositor, "Add rule").unwrap());
+        }
+        pump(120);
+        assert!(
+            std::fs::read_to_string(&root)
+                .unwrap()
+                .contains("window-rule"),
+            "the Add rule button did not write a rule"
+        );
+
+        // Add a startup command to the file that already owns them.
+        {
+            let compositor = app.stack.child_by_name(Page::Compositor.name()).unwrap();
+            let command = find_entry_row(&compositor, "Command (e.g. waybar)").unwrap();
+            command.set_text("foot");
+            click(&find_button(&compositor, "Add startup").unwrap());
+        }
+        pump(120);
+        assert!(
+            std::fs::read_to_string(&layout)
+                .unwrap()
+                .contains("spawn-at-startup \"foot\""),
+            "the Add startup button did not reach the owning file"
+        );
+        {
+            let compositor = app.stack.child_by_name(Page::Compositor.name()).unwrap();
+            let row = find_row_with_title(&compositor, "spawn-at-startup foot").unwrap();
+            click(&find_button(row.upcast_ref(), "Remove").unwrap());
+        }
+        pump(120);
+        assert!(
+            !std::fs::read_to_string(&layout)
+                .unwrap()
+                .contains("spawn-at-startup \"foot\""),
+            "the Remove startup button did not remove the command"
+        );
+
+        // The palette chip writes the theme colour into the setting entry.
+        {
+            let compositor = app.stack.child_by_name(Page::Compositor.name()).unwrap();
+            let row = find_entry_row(&compositor, "Background color").unwrap();
+            click(&find_button(row.upcast_ref(), "Primary").expect("palette chip is missing"));
+            assert_eq!(
+                row.text(),
+                "#e4a067",
+                "the palette chip did not fill the colour entry"
+            );
+        }
+
+        // Saving the theme writes the palette file only.
+        {
+            let compositor = app.stack.child_by_name(Page::Compositor.name()).unwrap();
+            let theme = find_group(&compositor, "Noctalia theme colours").unwrap();
+            let primary = find_entry_row(&theme.upcast_ref(), "Primary").unwrap();
+            primary.set_text("#abcdef");
+            click(&find_button(theme.upcast_ref(), "Save").unwrap());
+            pump(120);
+            assert!(
+                std::fs::read_to_string(dir.join("noctalia.kdl"))
+                    .unwrap()
+                    .contains("#abcdef"),
+                "Save theme colours did not rewrite the palette"
+            );
+        }
+
+        // The selected wallpaper path reaches the form and is described.
+        {
+            let image = dir.join("picked image.png");
+            std::fs::write(&image, b"png").unwrap();
+            let entry = adw::EntryRow::new();
+            let info = adw::ActionRow::new();
+            crate::gui::pages::wallpaper::apply_picked_path(&entry, &info, &image);
+            assert_eq!(entry.text(), image.display().to_string());
+            assert!(
+                info.subtitle()
+                    .is_some_and(|text| text.contains("picked image.png")),
+                "the picked file was not described"
+            );
+        }
+
+        // Contextual filters carry the expected name.
+        {
+            let filters = widgets::file_filters("Images", &["*.png", "*.jpg"]);
+            let filter = filters
+                .item(0)
+                .and_downcast::<gtk::FileFilter>()
+                .expect("filter");
+            assert_eq!(filter.name().as_deref(), Some("Images"));
+        }
     }
 
     #[test]

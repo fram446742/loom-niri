@@ -232,3 +232,17 @@ behaviour. AUR was not published.
 - `nsticky` external checkout is absent, so its suite remains skipped.
 - Package-source build used a local `git archive` rather than the AUR git
   source; the build logic and install functions are the canonical ones.
+
+### Idle footprint (isolated, short sample)
+
+Measured after startup on temporary XDG/runtime paths, with no compositor
+session and no production socket:
+
+| Process | RSS | Threads | FDs | Idle CPU | Sample |
+| --- | --- | --- | --- | --- | --- |
+| `loom-companion-daemon --no-track` | 6.1 MB | 5 | 4 | 0% | 1 s after readiness, socket 0600 |
+| `loom-portal` on a private session bus | 6.2 MB | 4 | 7 | 0% | 1 s after D-Bus registration |
+
+These are short idle samples, not a soak test. The companion tickers are
+config-gated (5 s idle, 1 s rotation/screentime); the portal waits on its D-Bus
+connection. No optimization was made because no measured defect was found.

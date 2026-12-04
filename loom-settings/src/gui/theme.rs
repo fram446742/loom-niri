@@ -320,8 +320,7 @@ fn link_palette(app: &Rc<App>) {
     }
     // The main config includes "noctalia.kdl" relative to itself, so the
     // Loom copy is the one that must exist there.
-    if !loom.exists()
-        && let Some(parent) = loom.parent()
+    if let Some(parent) = loom.parent()
         && let Err(err) = std::fs::create_dir_all(parent)
     {
         app.report(
@@ -329,6 +328,33 @@ fn link_palette(app: &Rc<App>) {
             &format!("{}: {err}", parent.display()),
         );
         return;
+    }
+    if loom.exists()
+        && !std::fs::symlink_metadata(&loom)
+            .map(|meta| meta.file_type().is_symlink())
+            .unwrap_or(false)
+        && niri.exists()
+    {
+        // A copied palette would keep showing stale colours after Noctalia
+        // regenerates the source. Back it up before replacing it with a link.
+        let epoch = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |duration| duration.as_secs());
+        let backup = loom.with_file_name(format!("noctalia.kdl.bak-{epoch}"));
+        if let Err(err) = std::fs::copy(&loom, &backup) {
+            app.report(
+                "Cannot back up the palette",
+                &format!("{}: {err}", backup.display()),
+            );
+            return;
+        }
+        if let Err(err) = std::fs::remove_file(&loom) {
+            app.report(
+                "Cannot replace the palette",
+                &format!("{}: {err}", loom.display()),
+            );
+            return;
+        }
     }
     if !loom.exists()
         && let Err(err) = std::os::unix::fs::symlink(&niri, &loom)

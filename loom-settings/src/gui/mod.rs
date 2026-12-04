@@ -993,6 +993,7 @@ fn save_json_text(path: &Path, text: &str) -> Result<Option<PathBuf>, String> {
     // reads valid JSON.
     let text = if text.trim().is_empty() { "{}" } else { text };
     parse_json_text(text).map_err(|err| format!("invalid JSON: {err}"))?;
+    let path = &loom_settings::resolved_write_path(path);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
             .map_err(|err| format!("cannot create {}: {err}", parent.display()))?;
@@ -2129,6 +2130,12 @@ mod tests {
                 }
             }
         }
+        // Switching the viewed file must not discard unsaved row edits.
+        app.set_active_path(app.config_files()[0].clone());
+        assert!(
+            settings::pending_edits(&app.rows.borrow()).changed >= 2,
+            "switching the viewer discarded setting edits"
+        );
         app.save();
 
         let written = std::fs::read_to_string(&layout).unwrap();

@@ -16,6 +16,10 @@ struct ArrangementState {
     selected: Option<String>,
     width: f64,
     height: f64,
+    /// Frozen for the duration of a drag: recomputing it from the moving
+    /// arrangement changes the mapping under the pointer and makes the output
+    /// run away.
+    viewport: Option<Viewport>,
 }
 
 pub fn build(app: &Rc<App>) -> gtk::Widget {
@@ -34,15 +38,16 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     hdr.add(&permanent);
 
     let advanced = widgets::preferences_page();
+    advanced.add(&app.config_viewer());
     advanced.add(&app.json_editor(
         &integrations::monitor_profiles_path(),
-        "Profiles file",
-        "Raw JSON store used by loom-monitor.",
+        "Monitor profiles store (JSON)",
+        "loom-monitor's own store, not the niri config.",
     ));
     advanced.add(&app.json_editor(
         &integrations::monitor_rules_path(),
-        "Rules file",
-        "Raw JSON store used by loom-monitor.",
+        "Monitor rules store (JSON)",
+        "loom-monitor's own store, not the niri config.",
     ));
     advanced.add(&recovery_group(app));
 
@@ -550,6 +555,7 @@ fn arrangement_group(app: &Rc<App>) -> libadwaita::PreferencesGroup {
         selected,
         width: 640.0,
         height: 260.0,
+        viewport: None,
     }));
 
     if let Some(name) = state.borrow().selected.clone()
@@ -580,7 +586,9 @@ fn arrangement_group(app: &Rc<App>) -> libadwaita::PreferencesGroup {
             let mut state = state.borrow_mut();
             state.width = f64::from(width);
             state.height = f64::from(height);
-            let viewport = Viewport::fit(&state.arrangement, state.width, state.height, 14.0);
+            let viewport = state.viewport.unwrap_or_else(|| {
+                Viewport::fit(&state.arrangement, state.width, state.height, 14.0)
+            });
             cr.set_source_rgb(0.09, 0.09, 0.11);
             let _ = cr.paint();
             for display in &state.arrangement.displays {
@@ -623,13 +631,19 @@ fn arrangement_group(app: &Rc<App>) -> libadwaita::PreferencesGroup {
         let gesture = gtk::GestureClick::new();
         gesture.set_button(1);
         gesture.connect_pressed(move |_, _, px, py| {
-            let (logical_x, logical_y) = {
+            let viewport = {
                 let state = state.borrow();
-                let viewport = Viewport::fit(&state.arrangement, state.width, state.height, 14.0);
-                viewport.to_logical(px, py)
+                Viewport::fit(
+                    &state.arrangement,
+                    f64::from(drawing_for_event.width()),
+                    f64::from(drawing_for_event.height()),
+                    14.0,
+                )
             };
+            let (logical_x, logical_y) = viewport.to_logical(px, py);
             let selected_position = {
                 let mut state = state.borrow_mut();
+                state.viewport = Some(viewport);
                 state.drag = state.arrangement.begin_drag(logical_x, logical_y);
                 if let Some(drag) = &state.drag {
                     state.selected = Some(drag.output.clone());
@@ -663,7 +677,9 @@ fn arrangement_group(app: &Rc<App>) -> libadwaita::PreferencesGroup {
                 if state.drag.is_none() {
                     return;
                 }
-                let viewport = Viewport::fit(&state.arrangement, state.width, state.height, 14.0);
+                let viewport = state.viewport.unwrap_or_else(|| {
+                    Viewport::fit(&state.arrangement, state.width, state.height, 14.0)
+                });
                 let (logical_x, logical_y) = viewport.to_logical(px, py);
                 let drag = state.drag.clone();
                 if let Some(drag) = drag {
@@ -699,6 +715,7 @@ fn arrangement_group(app: &Rc<App>) -> libadwaita::PreferencesGroup {
         gesture.connect_released(move |_, _, _, _| {
             let mut state = state.borrow_mut();
             state.drag = None;
+            state.viewport = None;
             update_info(&info, &state);
             drawing_for_event.queue_draw();
         });
@@ -1051,8 +1068,9 @@ fn hdr_groups(app: &Rc<App>) -> (libadwaita::PreferencesGroup, libadwaita::Prefe
 
     let permanent = widgets::group(
         "HDR (saved configuration)",
-        Some("Saved to the selected config file; press Save to apply it."),
+        Some("Saved to the selected KDL file; press Save to apply it."),
     );
+    permanent.add(&app.config_file_selector("Write to file"));
     let text = app.config_text();
     let mut count = 0;
     for spec in loom_settings::catalog_for(&text) {
@@ -1071,10 +1089,40 @@ fn hdr_groups(app: &Rc<App>) -> (libadwaita::PreferencesGroup, libadwaita::Prefe
         count += 1;
     }
     if count == 0 {
-        permanent.add(&widgets::info_row(
-            "No output blocks in this file",
-            "Select the include that owns this output (for example cfg/display.kdl) in the header, or add an output block first.",
-        ));
+        let display_file = app.config_files.iter().find(|file| {
+            std::fs::read_to_string(file)
+                .map(|text| text.contains("output "))
+                .unwrap_or(false)
+        });
+        match display_file {
+            Some(file) => {
+                let file = file.clone();
+                let root = app
+                    .config_files
+                    .first()
+                    .and_then(|path| path.parent())
+                    .unwrap_or_else(|| std::path::Path::new("/"))
+                    .to_path_buf();
+                let label = file
+                    .strip_prefix(&root)
+                    .unwrap_or(&file)
+                    .display()
+                    .to_string();
+                let target = file.clone();
+                let app = app.clone();
+                permanent.add(&widgets::button_row(
+                    &format!("Outputs are in {label}"),
+                    "Switch to this include to edit HDR and per-output settings.",
+                    "Edit file",
+                    true,
+                    move || app.set_active_path(target.clone()),
+                ));
+            }
+            None => permanent.add(&widgets::info_row(
+                "No output blocks in this file",
+                "Choose the file that owns this output above, or add an output block first.",
+            )),
+        }
     }
     (runtime, permanent)
 }

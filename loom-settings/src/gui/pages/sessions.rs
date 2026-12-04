@@ -164,8 +164,8 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                 let advanced_page = widgets::preferences_page();
                 advanced_page.add(&app.json_editor(
                     &integrations::session_state_path(),
-                    "Saved contexts",
-                    "Written by loom-session; edits are read on the next restore.",
+                    "Saved contexts (JSON)",
+                    "loom-session's own store, not the niri config. Read on the next restore.",
                 ));
                 advanced_page.upcast()
             },

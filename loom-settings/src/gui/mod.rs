@@ -236,6 +236,89 @@ impl App {
         self.stack.set_visible_child_name(&current);
     }
 
+    /// A combo that switches which config file (main or include) pages edit.
+    pub fn config_file_selector(self: &Rc<Self>, title: &str) -> adw::ComboRow {
+        let row = adw::ComboRow::new();
+        row.set_title(title);
+        row.set_subtitle("Main config or an included KDL file.");
+        let root = self
+            .config_files
+            .first()
+            .and_then(|path| path.parent())
+            .unwrap_or_else(|| Path::new("/"))
+            .to_path_buf();
+        let labels: Vec<String> = self
+            .config_files
+            .iter()
+            .map(|file| {
+                file.strip_prefix(&root)
+                    .unwrap_or(file)
+                    .display()
+                    .to_string()
+            })
+            .collect();
+        let model = gtk::StringList::new(&labels.iter().map(String::as_str).collect::<Vec<_>>());
+        row.set_model(Some(&model));
+        let active = self.active_path();
+        let index = self
+            .config_files
+            .iter()
+            .position(|file| file == &active)
+            .unwrap_or(0);
+        row.set_selected(index as u32);
+
+        let app = self.clone();
+        let files = self.config_files.clone();
+        row.connect_selected_notify(move |row| {
+            let Some(file) = files.get(row.selected() as usize) else {
+                return;
+            };
+            if *app.active.borrow() != *file {
+                app.set_active_path(file.clone());
+            }
+        });
+        row
+    }
+
+    /// A read-only view of the active KDL config, for Advanced tabs.
+    pub fn config_viewer(self: &Rc<Self>) -> adw::PreferencesGroup {
+        let group = widgets::group(
+            "Configuration file (KDL)",
+            Some("The file the compositor reads. JSON stores below belong to companion tools."),
+        );
+        group.add(&widgets::info_row(
+            "File",
+            &self.active_path().display().to_string(),
+        ));
+        {
+            let app = self.clone();
+            group.add(&widgets::action_row(
+                "Open in editor",
+                "Edit the KDL file with $VISUAL, $EDITOR or the desktop opener.",
+                "document-open-symbolic",
+                move || app.open_config(),
+            ));
+        }
+        let view = gtk::TextView::new();
+        view.set_editable(false);
+        view.set_cursor_visible(false);
+        view.set_monospace(true);
+        view.set_wrap_mode(gtk::WrapMode::None);
+        view.set_left_margin(12);
+        view.set_right_margin(12);
+        view.set_top_margin(12);
+        view.set_bottom_margin(12);
+        view.buffer().set_text(&self.config_text());
+        let scrolled = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Automatic)
+            .vscrollbar_policy(gtk::PolicyType::Automatic)
+            .min_content_height(260)
+            .child(&view)
+            .build();
+        group.add(&scrolled);
+        group
+    }
+
     /// Collects changed rows and shows the unified diff without writing.
     pub fn preview(self: &Rc<Self>) {
         let pending = settings::pending_edits(&self.rows.borrow());
@@ -444,7 +527,12 @@ impl App {
         actions.set_margin_bottom(8);
         actions.set_margin_start(6);
         actions.set_margin_end(6);
-        group.add(&actions);
+        actions.set_halign(gtk::Align::End);
+        let secondary = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        secondary.set_margin_top(6);
+        secondary.set_margin_bottom(6);
+        secondary.set_margin_start(6);
+        secondary.set_margin_end(6);
 
         let buffer_text = {
             let buffer = buffer.clone();
@@ -470,7 +558,7 @@ impl App {
                 Ok(_) => app.toast("JSON is valid"),
                 Err(err) => app.report("Invalid JSON", &err.to_string()),
             });
-            actions.append(&button);
+            secondary.append(&button);
         }
         {
             let button = gtk::Button::with_label("Format");
@@ -484,7 +572,7 @@ impl App {
                 },
                 Err(err) => app.report("Invalid JSON", &err.to_string()),
             });
-            actions.append(&button);
+            secondary.append(&button);
         }
         {
             let button = gtk::Button::with_label("Reload");
@@ -507,7 +595,7 @@ impl App {
                 }
                 Err(err) => app.report("Cannot reload", &err),
             });
-            actions.append(&button);
+            secondary.append(&button);
         }
         {
             let button = gtk::Button::with_label("Copy path");
@@ -520,7 +608,7 @@ impl App {
                 }
                 None => app.report("Cannot copy path", "no display is available"),
             });
-            actions.append(&button);
+            secondary.append(&button);
         }
         {
             let button = gtk::Button::with_label("Open folder");
@@ -530,7 +618,7 @@ impl App {
                 Ok(()) => app.toast(format!("Opened {}", path.display())),
                 Err(err) => app.report("Cannot open folder", &err),
             });
-            actions.append(&button);
+            secondary.append(&button);
         }
         {
             let button = gtk::Button::with_label("Reset");
@@ -584,7 +672,7 @@ impl App {
                     );
                 }
             });
-            actions.append(&button);
+            secondary.append(&button);
         }
         {
             let button = save_button.clone();
@@ -605,7 +693,18 @@ impl App {
                 }
                 Err(err) => app.report("Cannot save JSON", &format!("{}: {err}", path.display())),
             });
+            button.add_css_class("pill");
             actions.append(&button);
+
+            let popover = gtk::Popover::new();
+            popover.set_child(Some(&secondary));
+            let menu = gtk::MenuButton::new();
+            menu.set_icon_name("view-more-symbolic");
+            menu.add_css_class("flat");
+            menu.set_tooltip_text(Some("More file actions"));
+            menu.set_popover(Some(&popover));
+            actions.append(&menu);
+            group.add(&actions);
         }
         group
     }
@@ -835,20 +934,6 @@ fn build_application(
 
     let content_header = adw::HeaderBar::new();
     content_header.set_title_widget(Some(&content_title));
-    let file_names: Vec<String> = config_files
-        .iter()
-        .map(|file| {
-            file.strip_prefix(path.parent().unwrap_or_else(|| Path::new(".")))
-                .unwrap_or(file)
-                .display()
-                .to_string()
-        })
-        .collect();
-    let file_names_ref = file_names.iter().map(String::as_str).collect::<Vec<_>>();
-    let file_dropdown = gtk::DropDown::from_strings(&file_names_ref);
-    file_dropdown.set_tooltip_text(Some("Config file (main and includes)"));
-    content_header.pack_start(&file_dropdown);
-
     let menu_button = gtk::MenuButton::new();
     menu_button.set_icon_name("view-more-symbolic");
     menu_button.set_tooltip_text(Some("More actions"));
@@ -963,10 +1048,11 @@ fn build_application(
              .status-pill.ok { color: @success_color; background-color: alpha(@success_color, 0.15); }\n\
              .status-pill.warn { color: @warning_color; background-color: alpha(@warning_color, 0.15); }\n\
              .status-pill.error { color: @error_color; background-color: alpha(@error_color, 0.15); }\n\
-             preferencesgroup row { padding-top: 4px; padding-bottom: 4px; }\n\
+             preferencesgroup row { padding-top: 8px; padding-bottom: 8px; }\n\
              preferencesgroup row:not(:last-child) {\n\
                  border-bottom: 1px solid alpha(@window_fg_color, 0.08);\n\
              }\n\
+             preferencesgroup row button { border-radius: 999px; min-height: 30px; }\n\
              row .subtitle { margin-top: 3px; }\n",
         );
         gtk::style_context_add_provider_for_display(
@@ -1118,19 +1204,6 @@ fn build_application(
         application.set_accels_for_action("win.about", &["F1"]);
     }
 
-    {
-        let weak = Rc::downgrade(&app);
-        let files = app.config_files.clone();
-        file_dropdown.connect_selected_notify(move |dropdown| {
-            let Some(app) = weak.upgrade() else { return };
-            let Some(file) = files.get(dropdown.selected() as usize) else {
-                return;
-            };
-            if *app.active.borrow() != *file {
-                app.set_active_path(file.clone());
-            }
-        });
-    }
     app.rebuild();
     let initial = std::env::var("LOOM_SETTINGS_PAGE")
         .ok()
@@ -1253,6 +1326,23 @@ mod tests {
                 "missing button `{label}` (have {labels:?})"
             );
         }
+    }
+
+    /// Whether a page contains an ActionRow with this title.
+    fn has_row_title(widget: &gtk::Widget, title: &str) -> bool {
+        if let Some(row) = widget.downcast_ref::<adw::ActionRow>()
+            && row.title().contains(title)
+        {
+            return true;
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            if has_row_title(&current, title) {
+                return true;
+            }
+            child = current.next_sibling();
+        }
+        false
     }
 
     #[test]
@@ -1582,6 +1672,14 @@ mod tests {
             );
         }
         if let Some(displays) = app.stack.child_by_name(Page::Displays.name()) {
+            assert!(
+                has_row_title(&displays, "HDR peak luminance (nits)"),
+                "HDR peak luminance row is missing"
+            );
+            assert!(
+                has_row_title(&displays, "HDR reference luminance (nits)"),
+                "HDR reference luminance row is missing"
+            );
             assert_labels(
                 &displays,
                 &[

@@ -111,8 +111,8 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     devices_page.add(&status_group);
     let audio_json = app.json_editor(
         &integrations::audio_config_path(),
-        "Routing configuration",
-        "Read by loom-audio. Save, then preview or apply from this page.",
+        "Routing store (JSON)",
+        "loom-audio's own file, not the niri config. Save, then preview or apply.",
     );
     audio_json.set_visible(false);
     let advanced_group = widgets::group("Advanced", None);

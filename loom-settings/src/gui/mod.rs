@@ -2384,7 +2384,7 @@ mod tests {
         {
             let compositor = app.stack.child_by_name(Page::Compositor.name()).unwrap();
             let theme = find_group(&compositor, "Noctalia theme colours").unwrap();
-            let primary = find_entry_row(&theme.upcast_ref(), "Primary").unwrap();
+            let primary = find_entry_row(theme.upcast_ref(), "Primary").unwrap();
             primary.set_text("#abcdef");
             click(&find_button(theme.upcast_ref(), "Save").unwrap());
             pump(120);

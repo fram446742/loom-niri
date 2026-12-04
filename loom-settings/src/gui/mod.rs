@@ -56,7 +56,27 @@ impl App {
     }
 
     /// Switches the editor to another include file and reloads its contents.
+    ///
+    /// Unsaved catalog edits are never discarded silently.
     pub fn set_active_path(self: &Rc<Self>, path: PathBuf) {
+        let pending = settings::pending_edits(&self.rows.borrow());
+        if pending.changed > 0 {
+            let app = self.clone();
+            let target = path.clone();
+            self.confirm(
+                "Discard unsaved changes?",
+                &format!(
+                    "{} changed setting(s) are not saved. Switching file discards them.",
+                    pending.changed
+                ),
+                "Discard and switch",
+                move || {
+                    *app.active.borrow_mut() = target.clone();
+                    app.reload();
+                },
+            );
+            return;
+        }
         *self.active.borrow_mut() = path;
         self.reload();
     }

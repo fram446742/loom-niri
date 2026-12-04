@@ -11,7 +11,6 @@ use crate::gui::pages::Page;
 use crate::gui::widgets::{self, Tone};
 
 pub fn build(app: &Rc<App>) -> gtk::Widget {
-    let text = app.config_text();
     let page = widgets::preferences_page();
     let portals_conf = integrations::portal_config_path(None);
     let status = integrations::overview_status(app.runner.as_ref(), &portals_conf);
@@ -72,17 +71,24 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         },
     ));
 
-    let report = loom_settings::validate(&text);
+    let mut files = 0;
+    let mut problems = 0;
+    for file in &app.config_files {
+        if let Ok(file_text) = std::fs::read_to_string(file) {
+            files += 1;
+            problems += loom_settings::validate(&file_text).errors.len();
+        }
+    }
+    let status_text = if problems == 0 {
+        "Valid".to_owned()
+    } else {
+        format!("{problems} problems")
+    };
     system.add(&widgets::status_row(
         "Configuration",
-        &app.active_path().display().to_string(),
-        if report.ok() {
-            "Valid".to_owned()
-        } else {
-            format!("{} problems", report.errors.len())
-        }
-        .as_str(),
-        if report.ok() { Tone::Ok } else { Tone::Warn },
+        &format!("{files} config files"),
+        &status_text,
+        if problems == 0 { Tone::Ok } else { Tone::Warn },
     ));
     page.add(&system);
 

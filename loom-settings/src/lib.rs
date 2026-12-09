@@ -872,13 +872,44 @@ fn quotes_balanced(text: &str) -> bool {
     !quoted
 }
 
-/// Checks that `raw` can be written after the node `name` without changing the
-/// node's structure: one line, balanced quotes, no braces, semicolons or
-/// comments outside strings, and scanning back to the same value.
-fn validate_header(name: &str, raw: &str) -> Result<(), PatchError> {
-    if raw.is_empty() {
-        return Ok(());
+/// A minimal config containing the node at `path` with `raw`, so the
+/// compositor's parser can judge whether the header is valid in context.
+fn header_probe_config(path: &[Segment], raw: &str) -> String {
+    let Some((node, parents)) = path.split_last() else {
+        return String::new();
+    };
+    let mut out = String::new();
+    for parent in parents {
+        out.push_str(&parent.to_string());
+        out.push_str(" {\n");
     }
+    if parents.last().is_some_and(|parent| parent.name == "shader")
+        && !matches!(node.name.as_str(), "source" | "path")
+    {
+        // A shader block needs a source or path when it is enabled.
+        out.push_str("path \"/tmp/loom-settings-probe.frag\"\n");
+    }
+    out.push_str(&node.name);
+    if !raw.is_empty() {
+        out.push(' ');
+        out.push_str(raw);
+    }
+    out.push('\n');
+    for _ in parents {
+        out.push_str("}\n");
+    }
+    out
+}
+
+/// Checks that `raw` can be written after the name of the node at `path`:
+/// one line, balanced quotes, no braces, semicolons or comments outside
+/// strings, scanning back to the same value, and accepted by the compositor's
+/// own parser in a minimal parent config.
+fn validate_header(path: &[Segment], raw: &str) -> Result<(), PatchError> {
+    let name = &path
+        .last()
+        .ok_or_else(|| PatchError::Syntax("empty header path".to_owned()))?
+        .name;
     if raw.contains('\n') || raw.contains('\r') {
         return Err(PatchError::Syntax(
             "a node header must stay on one line".to_owned(),
@@ -897,19 +928,36 @@ fn validate_header(name: &str, raw: &str) -> Result<(), PatchError> {
             "`{raw}` must be a property list without braces or semicolons"
         )));
     }
-    let synthetic = format!("{name} {raw}");
-    let scan = scan(&synthetic)?;
-    let expected = unquote_single(raw).unwrap_or_else(|| raw.to_owned());
-    let round_trips = scan.blocks.is_empty()
-        && scan.keys.len() == 1
-        && scan.keys[0].path.len() == 1
-        && scan.keys[0].path[0].name == name
-        && scan.keys[0].value == expected;
-    if !round_trips {
+    if raw.split_whitespace().next() == Some(name.as_str()) {
         return Err(PatchError::Syntax(format!(
-            "`{raw}` is not a KDL property list"
+            "`{raw}` repeats the node name `{name}`"
         )));
     }
+    if !raw.is_empty() {
+        let synthetic = format!("{name} {raw}");
+        let scan = scan(&synthetic)?;
+        let expected = unquote_single(raw).unwrap_or_else(|| raw.to_owned());
+        let round_trips = scan.blocks.is_empty()
+            && scan.keys.len() == 1
+            && scan.keys[0].path.len() == 1
+            && scan.keys[0].path[0].name == *name
+            && scan.keys[0].value == expected;
+        if !round_trips {
+            return Err(PatchError::Syntax(format!(
+                "`{raw}` is not a KDL property list"
+            )));
+        }
+    }
+    let probe = header_probe_config(path, raw);
+    niri_config::Config::parse_mem(&probe).map_err(|err| {
+        PatchError::Syntax(format!(
+            "`{raw}` is not valid for `{}`: {err}",
+            path.iter()
+                .map(Segment::to_string)
+                .collect::<Vec<_>>()
+                .join(".")
+        ))
+    })?;
     Ok(())
 }
 
@@ -996,11 +1044,6 @@ fn set_hdr_mode(text: &str, parent: &[Segment], value: &str) -> Result<String, P
 pub fn set_block_header(text: &str, path: &str, raw_header: &str) -> Result<String, PatchError> {
     let path = parse_path(path)?;
     let raw_header = raw_header.trim();
-    let name = &path
-        .last()
-        .ok_or_else(|| PatchError::Syntax("empty header path".to_owned()))?
-        .name;
-    validate_header(name, raw_header)?;
     let scan = scan(text)?;
     let line = scan
         .block(&path)
@@ -1016,7 +1059,14 @@ pub fn set_block_header(text: &str, path: &str, raw_header: &str) -> Result<Stri
         )));
     };
     let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
-    lines[line] = replace_header_properties(&lines[line], raw_header.trim());
+    let replaced = replace_header_properties(&lines[line], raw_header);
+    // Re-applying the value already in the file writes nothing, so there is
+    // nothing to validate (the same rule `patch` uses for unchanged keys).
+    if replaced == lines[line] {
+        return Ok(text.to_owned());
+    }
+    validate_header(&path, raw_header)?;
+    lines[line] = replaced;
     Ok(join_lines_with(
         lines,
         text.ends_with('\n'),
@@ -1689,10 +1739,36 @@ layout {
                 "{raw} was accepted"
             );
         }
-        // A cleared header is allowed: the node keeps only its name.
+    }
+
+    #[test]
+    fn set_block_header_rejects_headers_the_compositor_would_reject() {
+        let geometry = "region-shader {\n    geometry x=0 y=0 width=100 height=100\n}\n";
+        // GeometryPart requires x, y, width and height.
+        assert!(set_block_header(geometry, "region-shader.geometry", "x=0").is_err());
+        // Clearing it would leave a bare `geometry` node.
+        assert!(set_block_header(geometry, "region-shader.geometry", " ").is_err());
+        // Repeating the node name would produce `geometry geometry x=0`.
+        assert!(set_block_header(geometry, "region-shader.geometry", "geometry x=0").is_err());
+
+        let light = "layout {\n    focus-ring {\n        shader {\n            path \"/tmp/ring.frag\"\n            light spread=80\n        }\n    }\n}\n";
+        // DecorationLight has no `bogus` property.
+        assert!(set_block_header(light, "layout.focus-ring.shader.light", "bogus=1").is_err());
+
+        // A valid header still succeeds, and clearing a node whose properties
+        // all have defaults is allowed.
         assert_eq!(
-            set_block_header(text, "region-shader.geometry", " ").unwrap(),
-            "region-shader {\n    geometry\n}\n"
+            set_block_header(
+                light,
+                "layout.focus-ring.shader.light",
+                "enable=false intensity=2"
+            )
+            .unwrap(),
+            "layout {\n    focus-ring {\n        shader {\n            path \"/tmp/ring.frag\"\n            light enable=false intensity=2\n        }\n    }\n}\n"
+        );
+        assert_eq!(
+            set_block_header(light, "layout.focus-ring.shader.light", " ").unwrap(),
+            "layout {\n    focus-ring {\n        shader {\n            path \"/tmp/ring.frag\"\n            light\n        }\n    }\n}\n"
         );
     }
 

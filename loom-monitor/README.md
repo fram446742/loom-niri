@@ -39,6 +39,8 @@ and reported as **config-only**; HDR, max BPC and VRR are applied with
 - Rules (match + profile + priority) with deterministic explain output.
 - Runtime `position` / `arrange` commands validate and apply logical output
   positions through niri IPC, with `--dry-run`, `__previous` and rollback.
+- `mirror set` / `mirror clear` edit one profile's mirror relation without
+  hand-editing its JSON, then resync the `wl-mirror` children.
 - Watch mode with debounce, an advisory process lock, a post-apply cooldown and
   a post-apply fingerprint so its own changes cannot loop. `--once` evaluates
   one cycle for tests/adapters.
@@ -63,6 +65,8 @@ loom-monitor position           # current logical positions and sizes
 loom-monitor position DP-1 0 0 # move one output (stores __previous)
 loom-monitor arrange --plan '{"eDP-1":[0,0],"DP-1":[1920,0]}'
 loom-monitor arrange --plan @plan.json --dry-run
+loom-monitor mirror set --profile desk --output eDP-1 --mirror-of DP-1
+loom-monitor mirror clear --profile desk --output eDP-1
 loom-monitor list
 loom-monitor show desk
 loom-monitor delete desk
@@ -199,8 +203,9 @@ apply report contains a warning; add `name` or `serial` to disambiguate.
 | `mirror` | **no** (niri IPC) | applied through `wl-mirror`, see [Mirroring](#mirroring) |
 
 IPC output changes are temporary: niri does not write them into the config.
-`save` captures every IPC-visible field, including HDR, but startup focus,
-isolation and mirror relations have to be added to a profile by hand. Apply
+`save` captures every IPC-visible field, including HDR, but startup focus and
+isolation have to be added to a profile by hand (a mirror relation has
+`mirror set`). Apply
 sends the IPC-visible subset; every config-only field produces a
 `config_only` note in the report (and a `config-only:` line on stderr in the
 default output). To make those fields persistent, add or edit the niri config:
@@ -224,6 +229,13 @@ profile entry on `eDP-1` with `"mirror": "DP-1"`, apply runs:
 ```sh
 wl-mirror DP-1 --fullscreen-output eDP-1
 ```
+
+The stored relation is edited with `loom-monitor mirror set --profile desk
+--output eDP-1 --mirror-of DP-1` (or removed with `mirror clear --profile desk
+--output eDP-1`), also available as `loomctl monitor mirror …`. `set` validates
+the pair (no self-mirror, source exists and is enabled, target not isolated),
+saves the profile and syncs the children; `--dry-run` reports the change
+without saving or spawning anything.
 
 The `wl-mirror` binary must be on `PATH` (or set `LOOM_MONITOR_WL_MIRROR` to
 its path). Children are tracked in `mirrors.json` next to the profile store

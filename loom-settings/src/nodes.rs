@@ -864,7 +864,7 @@ pub(crate) fn expand_workspace_block(
         return Ok(None);
     };
     if node.block && !node.inline {
-        return Ok(None);
+        return expand_header_children(text, node);
     }
     let lines: Vec<&str> = text.lines().collect();
     let line = lines.get(node.start_line).copied().unwrap_or("");
@@ -923,6 +923,40 @@ pub(crate) fn expand_workspace_block(
     };
 
     replace_span(text, node.start_line, node.end_line, &replacement).map(Some)
+}
+
+/// Splits children that share a block's header line (`workspace "chat" {
+/// hidden true`) onto their own lines, so `patch` edits the child instead of
+/// inserting a duplicate key. The header and any trailing comment stay put;
+/// a header with nested blocks is left alone.
+fn expand_header_children(text: &str, node: &Node) -> Result<Option<String>, PatchError> {
+    let lines: Vec<&str> = text.lines().collect();
+    let line = lines.get(node.start_line).copied().unwrap_or("");
+    let mut in_block_comment = false;
+    let (code, _, _) = blank_code(line, &mut in_block_comment);
+    let Some(open) = code.find('{') else {
+        return Ok(None);
+    };
+    let rest_code = &code[open + 1..];
+    let content_end = open + 1 + rest_code.trim_end().len();
+    if content_end <= open + 1 || rest_code.contains('{') {
+        return Ok(None);
+    }
+    let children = line[open + 1..content_end].trim();
+    let comment = line[content_end..].trim();
+    let pad = " ".repeat(line_indent(line));
+    let mut replacement = vec![line[..=open].trim_end().to_owned()];
+    if !comment.is_empty() {
+        replacement[0].push(' ');
+        replacement[0].push_str(comment);
+    }
+    for child in children.split(';') {
+        let child = child.trim();
+        if !child.is_empty() {
+            replacement.push(format!("{pad}    {child}"));
+        }
+    }
+    replace_span(text, node.start_line, node.start_line, &replacement).map(Some)
 }
 
 fn workspace_index(found: &[Node], name: &str) -> Option<usize> {
@@ -1382,6 +1416,10 @@ pub fn validate(text: &str) -> Validation {
                 continue;
             };
             if spec.kind == Kind::Flag && value != "true" {
+                continue;
+            }
+            if spec.kind == Kind::Multiline {
+                // `set_pass_chain` validates its own round trip.
                 continue;
             }
             let edit = if spec.kind == Kind::Flag {

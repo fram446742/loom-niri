@@ -15,6 +15,7 @@ pub enum Control {
     Combo(adw::ComboRow, &'static [&'static str]),
     Spin(adw::SpinRow),
     Entry(adw::EntryRow),
+    Multiline(gtk::TextView),
 }
 
 /// One catalog setting plus its live widget state.
@@ -248,6 +249,27 @@ pub fn build_row(spec: OwnedSetting, value: Option<&str>) -> CatalogRow {
             }
             (Control::Entry(row.clone()), row.upcast())
         }
+        Kind::Multiline => {
+            let row = adw::ExpanderRow::new();
+            row.set_title(&spec.label);
+            row.set_subtitle(spec.help);
+            let view = gtk::TextView::new();
+            view.set_monospace(true);
+            view.set_wrap_mode(gtk::WrapMode::None);
+            view.set_left_margin(12);
+            view.set_right_margin(12);
+            view.set_top_margin(6);
+            view.set_bottom_margin(6);
+            view.buffer().set_text(value.unwrap_or_default());
+            let scrolled = gtk::ScrolledWindow::builder()
+                .hscrollbar_policy(gtk::PolicyType::Automatic)
+                .vscrollbar_policy(gtk::PolicyType::Automatic)
+                .min_content_height(140)
+                .child(&view)
+                .build();
+            row.add_row(&scrolled);
+            (Control::Multiline(view), row.upcast())
+        }
     };
 
     let mut row = CatalogRow {
@@ -278,6 +300,12 @@ pub fn value_of(row: &CatalogRow) -> String {
             _ => format!("{}", spin.value()),
         },
         Control::Entry(entry) => entry.text().to_string(),
+        Control::Multiline(view) => {
+            let buffer = view.buffer();
+            buffer
+                .text(&buffer.start_iter(), &buffer.end_iter(), false)
+                .to_string()
+        }
     }
 }
 
@@ -307,6 +335,7 @@ pub fn pending_edits(rows: &[CatalogRow]) -> PendingEdits {
                 }
             },
             Kind::Raw => Some(Edit::raw(row.spec.path.clone(), raw.trim())),
+            Kind::Multiline => Some(Edit::raw(row.spec.path.clone(), raw)),
             Kind::Text | Kind::Choice(_) => {
                 if row.spec.kind == Kind::Text
                     && is_color_path(&row.spec.path)

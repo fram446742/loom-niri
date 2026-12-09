@@ -417,15 +417,15 @@ pub fn scan(text: &str) -> Result<Scan, PatchError> {
         if let Some(open) = trimmed.find('{') {
             let header = trimmed[..open].trim();
             let rest = trimmed[open + 1..].trim();
+            let parsed = tokens(header);
+            let Some((name, args)) = parsed.split_first() else {
+                continue;
+            };
+            let segment = Segment {
+                name: name.clone(),
+                args: args.to_vec(),
+            };
             if rest.is_empty() {
-                let parsed = tokens(header);
-                let Some((name, args)) = parsed.split_first() else {
-                    continue;
-                };
-                let segment = Segment {
-                    name: name.clone(),
-                    args: args.to_vec(),
-                };
                 let mut path = stack.clone();
                 path.push(segment.clone());
                 scan.blocks.push(BlockInfo {
@@ -439,7 +439,28 @@ pub fn scan(text: &str) -> Result<Scan, PatchError> {
                 key_indents.push(None);
                 continue;
             }
-            // Inline children (`presets { … }` on one line) stay opaque.
+            // Children can sit on the header line (`workspace "chat" { hidden
+            // true`). Track the block so a later `}` closes it and `patch`
+            // edits it instead of appending a duplicate stanza; the children
+            // themselves stay opaque. A nested block after the brace
+            // (`binds { Mod+Left { … } }`) is left entirely opaque, as before,
+            // so the brace stack cannot drift.
+            if unquoted_contains(rest, '{') {
+                continue;
+            }
+            let mut path = stack.clone();
+            path.push(segment.clone());
+            scan.blocks.push(BlockInfo {
+                path,
+                header_line: index,
+                close_line: unquoted_contains(rest, '}').then_some(index),
+                header_indent: indent_of(original),
+                key_indent: None,
+            });
+            if !unquoted_contains(rest, '}') {
+                stack.push(segment);
+                key_indents.push(None);
+            }
             continue;
         }
 
@@ -597,6 +618,9 @@ fn split_flag(analysis: &str, original: &str) -> Option<(String, String)> {
 /// The current value at `path`, if the config sets it.
 pub fn current(text: &str, path: &str) -> Result<Option<String>, PatchError> {
     let path = parse_path(path)?;
+    if let Some(parent) = pass_chain_parent(&path) {
+        return chain_text(text, parent);
+    }
     if let Some((parent, kind)) = special_block(&path) {
         return match kind {
             "default-column-width" => nodes::default_column_width_at(text, parent),
@@ -617,6 +641,9 @@ pub fn current(text: &str, path: &str) -> Result<Option<String>, PatchError> {
 /// the included text at the include point, so the last occurrence wins.
 pub fn current_last(text: &str, path: &str) -> Result<Option<String>, PatchError> {
     let path = parse_path(path)?;
+    if let Some(parent) = pass_chain_parent(&path) {
+        return chain_text(text, parent);
+    }
     if let Some((parent, kind)) = special_block(&path) {
         return match kind {
             "default-column-width" => nodes::default_column_width_at(text, parent),
@@ -664,6 +691,12 @@ fn hdr_child_parent(path: &[Segment]) -> Option<&[Segment]> {
     }
     let parent = &path[..path.len() - 1];
     (parent.last()?.name == "hdr").then_some(parent)
+}
+
+/// The parent block of a `….pass-chain` catalog row.
+pub(crate) fn pass_chain_parent(path: &[Segment]) -> Option<&[Segment]> {
+    let last = path.last()?;
+    (last.name == "pass-chain").then(|| &path[..path.len() - 1])
 }
 
 fn is_ident_byte(byte: u8) -> bool {
@@ -1074,6 +1107,229 @@ pub fn set_block_header(text: &str, path: &str, raw_header: &str) -> Result<Stri
     ))
 }
 
+/// Top-level blocks that may repeat; the flat catalog rows only reach the
+/// first one, so their `pass-chain` row edits every block as one fragment.
+const REPEATED_CHAIN_PARENTS: &[&str] = &["region-shader"];
+
+/// The repeated blocks edited by a `….pass-chain` row, in file order.
+///
+/// A parent's direct `pass` children are the chain. A repeatable top-level
+/// parent (`region-shader`) is the chain itself instead: its flat rows only
+/// reach the first block, so the whole repeated set is exposed as one
+/// fragment, even after the user collapses it to a single block.
+fn chain_blocks<'a>(scan: &'a Scan, parent: &[Segment]) -> Vec<&'a BlockInfo> {
+    let parents: Vec<&BlockInfo> = scan
+        .blocks
+        .iter()
+        .filter(|block| path_matches(parent, &block.path))
+        .collect();
+    if parent.len() == 1 && REPEATED_CHAIN_PARENTS.contains(&parent[0].name.as_str()) {
+        return parents;
+    }
+    let mut pass = parent.to_vec();
+    pass.push(Segment::new("pass"));
+    scan.blocks
+        .iter()
+        .filter(|block| path_matches(&pass, &block.path))
+        .collect()
+}
+
+/// Strips the common leading indentation from `lines`.
+fn dedent_lines(lines: &[String]) -> Vec<String> {
+    let common = lines
+        .iter()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| line.len() - line.trim_start().len())
+        .min()
+        .unwrap_or(0);
+    lines
+        .iter()
+        .map(|line| {
+            if line.trim().is_empty() {
+                String::new()
+            } else {
+                line.get(common..).unwrap_or("").to_owned()
+            }
+        })
+        .collect()
+}
+
+/// A raw fragment as trimmed, dedented lines.
+fn fragment_lines(raw: &str) -> Vec<String> {
+    let mut lines: Vec<String> = raw.lines().map(|line| line.trim_end().to_owned()).collect();
+    while lines.first().is_some_and(|line| line.trim().is_empty()) {
+        lines.remove(0);
+    }
+    while lines.last().is_some_and(|line| line.trim().is_empty()) {
+        lines.pop();
+    }
+    dedent_lines(&lines)
+}
+
+fn indent_lines(lines: &[String], base: usize) -> Vec<String> {
+    lines
+        .iter()
+        .map(|line| {
+            if line.trim().is_empty() {
+                String::new()
+            } else {
+                format!("{}{line}", " ".repeat(base))
+            }
+        })
+        .collect()
+}
+
+/// The current raw text of a `….pass-chain` row.
+fn chain_text(text: &str, parent: &[Segment]) -> Result<Option<String>, PatchError> {
+    let scan = scan(text)?;
+    let blocks = chain_blocks(&scan, parent);
+    let (Some(first), Some(last)) = (blocks.first(), blocks.last()) else {
+        return Ok(None);
+    };
+    let end = last.close_line.unwrap_or(last.header_line);
+    if end < first.header_line {
+        return Ok(None);
+    }
+    let lines: Vec<String> = text
+        .lines()
+        .skip(first.header_line)
+        .take(end + 1 - first.header_line)
+        .map(str::to_owned)
+        .collect();
+    Ok(Some(dedent_lines(&lines).join("\n")))
+}
+
+/// A minimal config containing `raw` inside `parent`, for the compositor's
+/// parser. In the repeated-parent case `raw` is already a set of whole blocks.
+fn chain_probe(parent: &[Segment], raw: &str, repeated_parent: bool) -> String {
+    if repeated_parent {
+        return format!("{raw}\n");
+    }
+    let mut probe = String::new();
+    for segment in parent {
+        probe.push_str(&segment.to_string());
+        probe.push_str(" {\n");
+    }
+    probe.push_str(raw);
+    probe.push('\n');
+    for _ in parent {
+        probe.push_str("}\n");
+    }
+    probe
+}
+
+/// Checks that the chain reads back as written and that niri's own parser
+/// accepts it in context.
+fn check_chain(
+    out: String,
+    parent: &[Segment],
+    expected: &[String],
+    repeated_parent: bool,
+) -> Result<String, PatchError> {
+    let expected = expected.join("\n");
+    let read = chain_text(&out, parent)?.unwrap_or_default();
+    if read.trim_end() != expected.trim_end() {
+        return Err(PatchError::Syntax(format!(
+            "the pass chain did not round-trip: wrote `{}`, read `{}`",
+            expected.trim_end(),
+            read.trim_end()
+        )));
+    }
+    if !expected.trim().is_empty() {
+        let probe = chain_probe(parent, &expected, repeated_parent);
+        niri_config::Config::parse_mem(&probe).map_err(|err| {
+            PatchError::Syntax(format!(
+                "the pass chain is not valid for `{}`: {err}",
+                parent
+                    .iter()
+                    .map(Segment::to_string)
+                    .collect::<Vec<_>>()
+                    .join(".")
+            ))
+        })?;
+    }
+    Ok(out)
+}
+
+/// Replaces the repeated `pass` blocks of `parent_path` with `raw`, a
+/// multi-line KDL fragment. When the parent block is itself repeated
+/// (`region-shader`), the repeated parent blocks are replaced instead, so the
+/// flat rows' first-block limitation does not hide the rest.
+///
+/// The fragment is re-indented to the parent's own indentation. The result is
+/// validated by reading the chain back and by parsing it with niri's parser.
+pub fn set_pass_chain(text: &str, parent_path: &str, raw: &str) -> Result<String, PatchError> {
+    let parent = parse_path(parent_path)?;
+    set_pass_chain_at(text, &parent, raw)
+}
+
+fn set_pass_chain_at(text: &str, parent: &[Segment], raw: &str) -> Result<String, PatchError> {
+    let fragment = fragment_lines(raw);
+    let scan = scan(text)?;
+    let parents: Vec<&BlockInfo> = scan
+        .blocks
+        .iter()
+        .filter(|block| path_matches(parent, &block.path))
+        .collect();
+    let repeated_parent =
+        parent.len() == 1 && REPEATED_CHAIN_PARENTS.contains(&parent[0].name.as_str());
+    let targets = chain_blocks(&scan, parent);
+    let base = if repeated_parent {
+        parents
+            .first()
+            .map(|block| block.header_indent)
+            .unwrap_or(0)
+    } else {
+        parents
+            .first()
+            .map(|block| block.key_indent.unwrap_or(block.header_indent + 4))
+            .unwrap_or(4)
+    };
+
+    if targets.is_empty() {
+        if let Some(block) = parents.first() {
+            // No chain yet: add it at the end of the existing parent block.
+            let close = block.close_line.ok_or_else(|| {
+                PatchError::MissingClosingBrace(
+                    parent
+                        .iter()
+                        .map(Segment::to_string)
+                        .collect::<Vec<_>>()
+                        .join("."),
+                )
+            })?;
+            let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+            lines.splice(close..close, indent_lines(&fragment, base));
+            let out = join_lines_with(lines, text.ends_with('\n'), line_ending(text));
+            return check_chain(out, parent, &fragment, false);
+        }
+        // No parent block either: let `patch` create it with a placeholder,
+        // fill in the chain, then drop the placeholder.
+        let placeholder = format!(
+            "{}.__loom_settings_pass_chain__",
+            parent
+                .iter()
+                .map(Segment::to_string)
+                .collect::<Vec<_>>()
+                .join(".")
+        );
+        let expanded = patch(text, &Edit::raw(placeholder.clone(), "0"))?;
+        let filled = set_pass_chain_at(&expanded, parent, &fragment.join("\n"))?;
+        return remove_key(&filled, &placeholder);
+    }
+
+    let start = targets[0].header_line;
+    let end = targets
+        .last()
+        .unwrap()
+        .close_line
+        .unwrap_or(targets.last().unwrap().header_line);
+    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    lines.splice(start..=end, indent_lines(&fragment, base));
+    let out = join_lines_with(lines, text.ends_with('\n'), line_ending(text));
+    check_chain(out, parent, &fragment, repeated_parent)
+}
+
 /// Expands a childless `hdr mode="on"` node into a block so a child key such
 /// as `reference-luminance` can be added without creating a second `hdr` node.
 fn expand_hdr_node(
@@ -1157,6 +1413,15 @@ impl Edit {
 /// rewritten; everything else, including comments, is preserved byte for byte.
 pub fn patch(text: &str, edit: &Edit) -> Result<String, PatchError> {
     let path = parse_path(&edit.path)?;
+    if let Some(parent) = pass_chain_parent(&path) {
+        if edit.flag {
+            return Err(PatchError::Syntax(format!(
+                "`{}` is a multi-line block, not a flag",
+                edit.path
+            )));
+        }
+        return set_pass_chain_at(text, parent, &edit.value);
+    }
     if let Some((parent, kind)) = special_block(&path) {
         if edit.flag {
             return Err(PatchError::Syntax(format!(
@@ -1795,6 +2060,99 @@ layout {
             patched,
             "output \"eDP-1\" {\n    hdr mode=\"off\" { // keep\n        reference-luminance 300\n    }\n}\n"
         );
+    }
+
+    #[test]
+    fn replaces_a_whole_pass_chain() {
+        let text = "global-shader {\n    enable\n    pass {\n        path \"/a.frag\"\n    }\n    pass {\n        path \"/b.frag\"\n    }\n    redraw \"auto\"\n}\n";
+        let out = set_pass_chain(
+            text,
+            "global-shader",
+            "    pass {\n        path \"/c.frag\"\n    }",
+        )
+        .unwrap();
+        assert!(!out.contains("/a.frag"));
+        assert!(!out.contains("/b.frag"));
+        assert!(out.contains("/c.frag"));
+        assert!(out.contains("redraw \"auto\""));
+    }
+
+    #[test]
+    fn pass_chain_is_added_to_an_existing_shader_block() {
+        let text = "global-shader {\n    enable\n}\n";
+        let out = set_pass_chain(text, "global-shader", "pass {\n    path \"/c.frag\"\n}").unwrap();
+        assert_eq!(
+            out,
+            "global-shader {\n    enable\n    pass {\n        path \"/c.frag\"\n    }\n}\n"
+        );
+        niri_config::Config::parse_mem(&out).expect("added pass chain parses");
+    }
+
+    #[test]
+    fn pass_chain_creates_a_missing_parent_block() {
+        let out = set_pass_chain("", "global-shader", "pass {\n    path \"/a.frag\"\n}").unwrap();
+        assert_eq!(
+            out,
+            "global-shader {\n    pass {\n        path \"/a.frag\"\n    }\n}"
+        );
+        niri_config::Config::parse_mem(&out).expect("created parent parses");
+    }
+
+    #[test]
+    fn pass_chain_round_trips_through_current_and_patch() {
+        let text = "output \"eDP-1\" {\n    shader {\n        pass {\n            path \"/a.frag\"\n        }\n    }\n}\n";
+        let value = current(text, "output \"eDP-1\".shader.pass-chain")
+            .unwrap()
+            .expect("chain value");
+        assert_eq!(value, "pass {\n    path \"/a.frag\"\n}");
+        let out = patch(
+            text,
+            &Edit::raw("output \"eDP-1\".shader.pass-chain", &value),
+        )
+        .unwrap();
+        assert_eq!(out, text);
+    }
+
+    #[test]
+    fn repeated_region_shaders_are_edited_as_one_fragment() {
+        let text = "region-shader {\n    geometry x=0 y=0 width=10 height=10\n    pass {\n        path \"/a.frag\"\n    }\n}\n\nregion-shader {\n    geometry x=0 y=0 width=10 height=10\n    pass {\n        path \"/b.frag\"\n    }\n}\n";
+        // The flat rows only reach the first block, so the chain is the whole set.
+        let value = current(text, "region-shader.pass-chain")
+            .unwrap()
+            .expect("chain value");
+        assert!(
+            value.contains("/a.frag") && value.contains("/b.frag"),
+            "{value}"
+        );
+        assert_eq!(set_pass_chain(text, "region-shader", &value).unwrap(), text);
+
+        let replacement = "region-shader {\n    geometry x=0 y=0 width=20 height=20\n    pass {\n        path \"/c.frag\"\n    }\n}";
+        let out = set_pass_chain(text, "region-shader", replacement).unwrap();
+        assert!(!out.contains("/a.frag"));
+        assert!(!out.contains("/b.frag"));
+        assert!(out.contains("/c.frag"));
+        niri_config::Config::parse_mem(&out).expect("replaced region shaders parse");
+    }
+
+    #[test]
+    fn children_on_a_block_header_line_are_seen() {
+        let text = "workspace \"chat\" { hidden true\n}\nlayout {\n    gaps 16\n}\n";
+        let scan = scan(text).unwrap();
+        let block = scan
+            .block(&parse_path("workspace \"chat\"").unwrap())
+            .expect("header-line block");
+        assert_eq!(block.close_line, Some(1));
+        // The block is now visible, so the patch goes inside it instead of
+        // appending a second workspace stanza.
+        let patched = patch(text, &Edit::new("workspace \"chat\".hidden", "false")).unwrap();
+        assert_eq!(patched.matches("workspace ").count(), 1);
+        assert_eq!(
+            current(&patched, "workspace \"chat\".hidden")
+                .unwrap()
+                .as_deref(),
+            Some("false")
+        );
+        niri_config::Config::parse_mem(&patched).expect("patched workspace parses");
     }
 
     #[test]

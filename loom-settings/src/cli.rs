@@ -162,6 +162,7 @@ fn kind_name(kind: Kind) -> &'static str {
         Kind::Text => "text",
         Kind::Choice(_) => "choice",
         Kind::Raw => "raw",
+        Kind::Multiline => "multiline",
     }
 }
 
@@ -392,6 +393,14 @@ fn set_command(
             Edit::flag(path.to_owned(), value == "true")
         }
         Some(spec) if spec.kind == Kind::Raw => Edit::raw(path.to_owned(), raw_value.trim()),
+        Some(spec) if spec.kind == Kind::Multiline => {
+            if !globals.raw {
+                return Err(format!(
+                    "`{path}` is a multi-line fragment; pass --raw to set it"
+                ));
+            }
+            Edit::raw(path.to_owned(), raw_value)
+        }
         Some(spec) if matches!(spec.kind, Kind::Text | Kind::Choice(_)) => {
             Edit::string(path.to_owned(), normalize(spec.kind, raw_value)?)
         }
@@ -457,7 +466,7 @@ fn command(globals: &Globals, text: &str, args: &[String]) -> Result<(String, u8
                 let Ok(Some(value)) = current(text, &spec.path) else {
                     continue;
                 };
-                if spec.kind == Kind::Flag || spec.kind == Kind::Raw {
+                if matches!(spec.kind, Kind::Flag | Kind::Raw | Kind::Multiline) {
                     continue;
                 }
                 let edit = if matches!(spec.kind, Kind::Text | Kind::Choice(_)) {
@@ -933,6 +942,35 @@ mod tests {
                 .unwrap()
                 .contains("Mod+Return")
         );
+    }
+
+    #[test]
+    fn multiline_settings_need_raw() {
+        let path = temp_config("multiline", "global-shader {\n    enable\n}\n");
+        let refused = run_on(
+            &path,
+            &[
+                "set",
+                "global-shader.pass-chain",
+                "pass {\n    path \"/a.frag\"\n}",
+            ],
+        );
+        assert_eq!(refused.code, 1);
+        assert!(refused.stderr.contains("--raw"), "{}", refused.stderr);
+
+        let written = run_on(
+            &path,
+            &[
+                "--raw",
+                "set",
+                "global-shader.pass-chain",
+                "pass {\n    path \"/a.frag\"\n}",
+            ],
+        );
+        assert_eq!(written.code, 0, "{}", written.stderr);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("/a.frag"), "{text}");
+        assert!(text.contains("global-shader {"), "{text}");
     }
 
     #[test]

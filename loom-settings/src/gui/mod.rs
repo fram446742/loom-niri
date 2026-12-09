@@ -1247,6 +1247,7 @@ fn build_application_with_config(
             &[
                 Page::Overview,
                 Page::Compositor,
+                Page::Shaders,
                 Page::Displays,
                 Page::Sessions,
             ][..],
@@ -1286,9 +1287,10 @@ fn build_application_with_config(
             app.content_title.set_text(page.title());
             app.split.set_show_content(true);
 
-            // Only the compositor catalog and the permanent HDR rows are
-            // edited in place; other pages have their own explicit actions.
-            let edits_config = matches!(page, Page::Compositor | Page::Displays);
+            // Only the catalog pages (Compositor, Shaders) and the permanent
+            // HDR rows are edited in place; other pages have their own
+            // explicit actions.
+            let edits_config = matches!(page, Page::Compositor | Page::Shaders | Page::Displays);
             preview_item.set_sensitive(edits_config);
             save_button.set_visible(edits_config);
         });
@@ -1682,8 +1684,9 @@ mod tests {
             assert!(!page.title().is_empty());
             assert!(!page.icon().is_empty());
         }
-        assert_eq!(names.len(), 10);
+        assert_eq!(names.len(), 11);
         assert_eq!(Page::from_name("compositor"), Some(Page::Compositor));
+        assert_eq!(Page::from_name("shaders"), Some(Page::Shaders));
         assert_eq!(Page::from_name("nope"), None);
     }
 
@@ -1698,6 +1701,110 @@ mod tests {
         async_work_shows_the_busy_state_and_returns_on_the_main_loop();
         saving_edits_writes_the_owning_include_and_not_the_root();
         buttons_and_file_propagation();
+        shaders_page_builds();
+    }
+
+    /// The Shaders page groups every shader catalog section and the preset
+    /// management rows, using the same catalog machinery as Compositor.
+    fn shaders_page_builds() {
+        if !ensure_gtk() {
+            return;
+        }
+        let application = adw::Application::builder()
+            .application_id("org.loom.Settings.ShadersTest")
+            .build();
+        let _ = application.register(None::<&gtk::gio::Cancellable>);
+        application.connect_activate(|_| {});
+        application.activate();
+        let path = std::env::temp_dir().join("loom-settings-shaders-config.kdl");
+        let text = "\
+global-shader {
+    enable
+    redraw \"auto\"
+}
+region-shader {
+    geometry x=0 y=0 width=320 height=180
+}
+layout {
+    focus-ring {
+        shader {
+            speed 1.5
+        }
+    }
+}
+output \"eDP-1\" {
+    shader {
+        path \"/tmp/output.frag\"
+    }
+}
+window-shaders {
+    preset \"video\" {
+        path \"/tmp/video.frag\"
+    }
+}
+output-shaders {
+    preset \"warm\" {
+        path \"/tmp/warm.frag\"
+    }
+}
+";
+        let app = build_application(
+            &application,
+            path.clone(),
+            text.to_owned(),
+            Arc::new(ScriptedRunner::new()) as Arc<dyn CommandRunner>,
+        );
+
+        let page = app
+            .stack
+            .child_by_name(Page::Shaders.name())
+            .expect("the Shaders page is not in the stack");
+        assert!(
+            page.is::<gtk::Box>(),
+            "the Shaders page is not a catalog page"
+        );
+        for title in [
+            "Global shader",
+            "Region shader",
+            "Decoration shader",
+            "Output shaders",
+            "Window shader presets",
+            "Output shader presets",
+            "Preset blocks",
+        ] {
+            assert!(
+                has_group_title(&page, title),
+                "missing shader group `{title}`"
+            );
+        }
+        assert_labels(&page, &["Add preset"]);
+
+        // Creating and removing a preset goes through the patcher, not a
+        // second config model.
+        {
+            let entry = find_entry_row(&page, "New preset name").unwrap();
+            entry.set_text("test-preset");
+            click(&find_button(&page, "Add preset").unwrap());
+        }
+        pump(120);
+        assert!(
+            std::fs::read_to_string(&path)
+                .unwrap()
+                .contains("preset \"test-preset\""),
+            "Add preset did not write the preset block"
+        );
+        {
+            let page = app.stack.child_by_name(Page::Shaders.name()).unwrap();
+            let row = find_row_with_title(&page, "window-shaders preset \"test-preset\"").unwrap();
+            click(&find_button(row.upcast_ref(), "Remove").unwrap());
+        }
+        pump(120);
+        assert!(
+            !std::fs::read_to_string(&path)
+                .unwrap()
+                .contains("test-preset"),
+            "Remove preset did not remove the preset block"
+        );
     }
 
     fn headless_control_center_builds_every_page() {
@@ -2055,7 +2162,7 @@ mod tests {
         assert!(switched.get(), "page switch did not notify");
         assert_eq!(app.content_title.text(), Page::Compositor.title());
 
-        // Rebuilding (as Save/Reload do) keeps ten pages and no duplicate rows.
+        // Rebuilding (as Save/Reload do) keeps every page and no duplicate rows.
         let rows_before = app.rows.borrow().len();
         app.rebuild();
         assert_eq!(page_count(&app), Page::ALL.len());

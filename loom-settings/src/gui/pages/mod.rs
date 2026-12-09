@@ -14,6 +14,7 @@ pub mod displays;
 pub mod overview;
 pub mod services;
 pub mod sessions;
+pub mod shaders;
 pub mod sidepanels;
 pub mod wallpaper;
 
@@ -22,6 +23,7 @@ pub mod wallpaper;
 pub enum Page {
     Overview,
     Compositor,
+    Shaders,
     Displays,
     Sessions,
     Wallpaper,
@@ -33,9 +35,10 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Page; 10] = [
+    pub const ALL: [Page; 11] = [
         Page::Overview,
         Page::Compositor,
+        Page::Shaders,
         Page::Displays,
         Page::Sessions,
         Page::Wallpaper,
@@ -51,6 +54,7 @@ impl Page {
         match self {
             Page::Overview => "overview",
             Page::Compositor => "compositor",
+            Page::Shaders => "shaders",
             Page::Displays => "displays",
             Page::Sessions => "sessions",
             Page::Wallpaper => "wallpaper",
@@ -70,6 +74,7 @@ impl Page {
         match self {
             Page::Overview => "Overview",
             Page::Compositor => "Compositor",
+            Page::Shaders => "Shaders",
             Page::Displays => "Displays",
             Page::Sessions => "Sessions",
             Page::Wallpaper => "Wallpaper",
@@ -85,6 +90,7 @@ impl Page {
         match self {
             Page::Overview => "go-home-symbolic",
             Page::Compositor => "preferences-system-symbolic",
+            Page::Shaders => "applications-graphics-symbolic",
             Page::Displays => "video-display-symbolic",
             Page::Sessions => "view-restore-symbolic",
             Page::Wallpaper => "preferences-desktop-wallpaper-symbolic",
@@ -102,6 +108,7 @@ impl Page {
             Page::Compositor => {
                 "compositor layout input outputs binds rules startup animations cursor"
             }
+            Page::Shaders => "shaders global region decoration output presets glsl effects",
             Page::Displays => "displays monitors profiles arrangement hdr outputs",
             Page::Sessions => "sessions contexts restore capture history",
             Page::Wallpaper => "wallpaper scenes apply workspace",
@@ -119,6 +126,7 @@ pub fn build(app: &Rc<App>, page: Page) -> gtk::Widget {
     match page {
         Page::Overview => overview::build(app),
         Page::Compositor => compositor::build(app),
+        Page::Shaders => shaders::build(app),
         Page::Displays => displays::build(app),
         Page::Sessions => sessions::build(app),
         Page::Wallpaper => wallpaper::build(app),

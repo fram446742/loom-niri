@@ -111,7 +111,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         );
     }
 
-    add_preset_group(app, &page, &index, &text);
+    add_preset_group(app, &page, &index);
     root.append(&page);
 
     {
@@ -152,13 +152,30 @@ fn add_spec_group(
     page.add(&group);
 }
 
+/// The config files and their text, root first.
+fn config_snapshot(app: &Rc<App>) -> Vec<(std::path::PathBuf, String)> {
+    app.config
+        .borrow()
+        .files
+        .iter()
+        .map(|file| (file.path.clone(), file.text.clone()))
+        .collect()
+}
+
+/// A path relative to the include tree root, for row subtitles.
+fn file_label(app: &Rc<App>, path: &std::path::Path) -> String {
+    let root = app
+        .root
+        .parent()
+        .unwrap_or_else(|| std::path::Path::new("/"));
+    path.strip_prefix(root)
+        .unwrap_or(path)
+        .display()
+        .to_string()
+}
+
 /// Lists existing preset blocks with Remove buttons and offers to create one.
-fn add_preset_group(
-    app: &Rc<App>,
-    page: &adw::PreferencesPage,
-    index: &Rc<settings::SearchIndex>,
-    text: &str,
-) {
+fn add_preset_group(app: &Rc<App>, page: &adw::PreferencesPage, index: &Rc<settings::SearchIndex>) {
     let group = widgets::group(
         "Preset blocks",
         Some(
@@ -168,27 +185,50 @@ fn add_preset_group(
     );
     let group_index = index.group(&group);
 
-    for parent in PRESET_PARENTS {
-        for name in preset_names(text, parent).unwrap_or_default() {
-            let row = settings::summary_row(
-                &format!("{parent} preset \"{name}\""),
-                "Remove this preset block",
-            );
-            let app_for_remove = app.clone();
-            let parent_for_remove = (*parent).to_owned();
-            let name_for_remove = name.clone();
-            let remove = gtk::Button::with_label("Remove");
-            remove.set_valign(gtk::Align::Center);
-            remove.connect_clicked(move |_| {
-                let target = app_for_remove.section_file(&parent_for_remove);
-                app_for_remove.edit_file(target, "Preset removed", |text| {
-                    remove_shader_preset(text, &parent_for_remove, &name_for_remove)
-                });
-            });
-            row.add_suffix(&remove);
-            index.row(group_index, &row, format!("{parent} preset {name} remove"));
-            group.add(&row);
+    // The catalog lists presets from the merged config, but a removal must
+    // target the exact file that owns the preset: the same parent block can
+    // exist in several files, and `section_file` would pick the last one.
+    let files = config_snapshot(app);
+    let multi = files.len() > 1;
+    let mut entries = Vec::new();
+    for (path, text) in &files {
+        for parent in PRESET_PARENTS {
+            for name in preset_names(text, parent).unwrap_or_default() {
+                entries.push((path.clone(), *parent, name));
+            }
         }
+    }
+    for (path, parent, name) in entries {
+        let subtitle = if multi {
+            format!("In {}", file_label(app, &path))
+        } else {
+            "Remove this preset block".to_owned()
+        };
+        let row = settings::summary_row(&format!("{parent} preset \"{name}\""), &subtitle);
+        let app_for_remove = app.clone();
+        let path_for_remove = path.clone();
+        let parent_for_remove = parent.to_owned();
+        let name_for_remove = name.clone();
+        let remove = gtk::Button::with_label("Remove");
+        remove.set_valign(gtk::Align::Center);
+        remove.connect_clicked(move |_| {
+            let path = path_for_remove.clone();
+            let parent = parent_for_remove.clone();
+            let name = name_for_remove.clone();
+            app_for_remove.edit_file(path.clone(), "Preset removed", move |text| {
+                let patched = remove_shader_preset(text, &parent, &name)?;
+                if patched == text {
+                    return Err(loom_settings::PatchError::Syntax(format!(
+                        "preset \"{name}\" is no longer in {}",
+                        path.display()
+                    )));
+                }
+                Ok(patched)
+            });
+        });
+        row.add_suffix(&remove);
+        index.row(group_index, &row, format!("{parent} preset {name} remove"));
+        group.add(&row);
     }
 
     let name_row = adw::EntryRow::new();

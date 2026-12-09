@@ -26,6 +26,9 @@ pub enum Kind {
     /// A raw KDL fragment, written without quoting (for example
     /// x=0 y=5 or proportion 0.5).
     Raw,
+    /// A multi-line raw KDL fragment edited as one block, such as a shader
+    /// pass chain. The GUI shows a text view; the CLI needs `--raw`.
+    Multiline,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -1055,6 +1058,13 @@ pub const CATALOG: &[SettingSpec] = &[
         section: "Global shader",
     },
     SettingSpec {
+        path: "global-shader.pass-chain",
+        label: "Pass chain",
+        help: "Ordered pass blocks as one KDL fragment; any pass replaces source and path.",
+        kind: Kind::Multiline,
+        section: "Global shader",
+    },
+    SettingSpec {
         path: "region-shader.geometry",
         label: "Region geometry",
         help: "Rectangle properties, for example x=0 y=0 width=100 height=100.",
@@ -1087,6 +1097,13 @@ pub const CATALOG: &[SettingSpec] = &[
         label: "Shader dialect",
         help: "GLSL dialect the source is written in.",
         kind: Kind::Choice(&["niri", "hyprland"]),
+        section: "Region shader",
+    },
+    SettingSpec {
+        path: "region-shader.pass-chain",
+        label: "Region shaders (raw)",
+        help: "Every region-shader block as one KDL fragment; the fields above only edit the first.",
+        kind: Kind::Multiline,
         section: "Region shader",
     },
     SettingSpec {
@@ -1460,6 +1477,13 @@ pub const OUTPUT_TEMPLATES: &[OutputTemplate] = &[
         kind: Kind::Raw,
         section: "Outputs / Shader",
     },
+    OutputTemplate {
+        suffix: "shader.pass-chain",
+        label: "Shader pass chain",
+        help: "Ordered pass blocks as one KDL fragment; any pass replaces source and path.",
+        kind: Kind::Multiline,
+        section: "Outputs / Shader",
+    },
 ];
 
 /// Output names mentioned by output "<name>" blocks, in file order.
@@ -1734,6 +1758,7 @@ pub fn normalize(kind: Kind, raw: &str) -> Result<String, String> {
             }
         }
         Kind::Raw => Ok(raw.to_owned()),
+        Kind::Multiline => Ok(raw.to_owned()),
     }
 }
 
@@ -1945,17 +1970,26 @@ global-shader {
     reads-cursor
     cursor-radius 200
     redraw "auto"
+    pass {
+        path "/tmp/global-pass.frag"
+    }
 }
 region-shader {
     geometry x=0 y=0 width=100 height=100
     output "eDP-1"
     mode "niri"
     path "/tmp/region.frag"
+    pass {
+        path "/tmp/region-pass.frag"
+    }
 }
 output "eDP-1" {
     shader {
         path "/tmp/output.frag"
         mode "niri"
+        pass {
+            path "/tmp/output-pass.frag"
+        }
     }
 }
 layout {
@@ -2105,6 +2139,19 @@ layout {
         for text in shader_references() {
             let report = crate::validate(text);
             assert!(report.errors.is_empty(), "{text}: {:?}", report.errors);
+        }
+    }
+
+    #[test]
+    fn pass_chain_rows_are_multiline() {
+        let text = "output \"eDP-1\" {\n}\n";
+        for path in [
+            "global-shader.pass-chain",
+            "region-shader.pass-chain",
+            "output \"eDP-1\".shader.pass-chain",
+        ] {
+            let spec = find(text, path).unwrap_or_else(|| panic!("missing {path}"));
+            assert_eq!(spec.kind, Kind::Multiline, "{path}");
         }
     }
 

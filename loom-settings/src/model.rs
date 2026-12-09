@@ -71,7 +71,7 @@ pub fn export_model(text: &str) -> Model {
             // A flag with properties (`variable-refresh-rate on-demand=true`)
             // keeps them as a raw value instead of collapsing to `true`.
             Kind::Flag => (true, value != "true"),
-            Kind::Raw => (false, true),
+            Kind::Raw | Kind::Multiline => (false, true),
             _ => (false, false),
         };
         model.settings.push(SettingValue {
@@ -256,6 +256,21 @@ environment {
         assert_eq!(setting.value, "on-demand=true");
         let rebuilt = import_model("", &model).unwrap();
         assert!(rebuilt.contains("variable-refresh-rate on-demand=true"));
+        assert_eq!(export_model(&rebuilt).settings, model.settings);
+    }
+
+    #[test]
+    fn pass_chain_settings_export_and_import() {
+        let text = "global-shader {\n    pass {\n        path \"/a.frag\"\n    }\n}\n";
+        let model = export_model(text);
+        let setting = model
+            .settings
+            .iter()
+            .find(|setting| setting.path == "global-shader.pass-chain")
+            .expect("pass chain exported");
+        assert!(setting.raw);
+        let rebuilt = import_model("", &model).unwrap();
+        assert!(rebuilt.contains("/a.frag"), "{rebuilt}");
         assert_eq!(export_model(&rebuilt).settings, model.settings);
     }
 

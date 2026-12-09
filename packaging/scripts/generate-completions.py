@@ -94,6 +94,7 @@ CLIS: dict[str, tuple[list[str], list[tuple[str, bool]], dict[str, list[str]]]] 
             "migrate",
             "position",
             "arrange",
+            "mirror",
             "rules",
             "watch",
         ],
@@ -114,13 +115,14 @@ CLIS: dict[str, tuple[list[str], list[tuple[str, bool]], dict[str, list[str]]]] 
             ("model", True),
             ("serial", True),
             ("output", True),
+            ("mirror-of", True),
             ("debounce-ms", True),
             ("poll-ms", True),
             ("cooldown-ms", True),
             ("help", False),
             ("version", False),
         ],
-        {"rules": ["list", "add", "remove", "explain", "apply"]},
+        {"rules": ["list", "add", "remove", "explain", "apply"], "mirror": ["set", "clear"]},
     ),
     "loom-session": (
         [

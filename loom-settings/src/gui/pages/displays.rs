@@ -31,6 +31,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
 
     let layout = widgets::preferences_page();
     layout.add(&arrangement_group(app));
+    layout.add(&mirror_group(app));
 
     let rules = widgets::preferences_page();
     rules.add(&rules_group(app));
@@ -887,6 +888,187 @@ fn arrangement_group(app: &Rc<App>) -> libadwaita::PreferencesGroup {
     }
     reset.connect_clicked(move |_| reload());
 
+    group
+}
+
+/// One "Mirror of" selector per output of the selected loom-monitor profile.
+///
+/// The selector only edits through `loom-monitor mirror set|clear`: the tool
+/// owns the profile store, so validation and the wl-mirror sync stay there.
+fn mirror_group(app: &Rc<App>) -> libadwaita::PreferencesGroup {
+    let group = widgets::group(
+        "Mirroring",
+        Some(
+            "Show one output's content on another through wl-mirror. Stored in the selected loom-monitor profile; settings never edits the profile JSON.",
+        ),
+    );
+    let profiles = match integrations::display_profiles(app.runner.as_ref()) {
+        Ok(profiles) if profiles.is_empty() => {
+            group.add(&widgets::info_row(
+                "No saved profiles",
+                "Save a profile under Profiles before mirroring outputs.",
+            ));
+            return group;
+        }
+        Ok(profiles) => profiles,
+        Err(err) => {
+            group.add(&app.error_row("Mirroring unavailable", &err.to_string()));
+            return group;
+        }
+    };
+
+    let profile_combo = libadwaita::ComboRow::new();
+    profile_combo.set_title("Profile");
+    profile_combo.set_subtitle("The saved output layout whose mirror entries are edited.");
+    profile_combo.add_prefix(&gtk::Image::from_icon_name("video-display-symbolic"));
+    let model = gtk::StringList::new(&profiles.iter().map(String::as_str).collect::<Vec<_>>());
+    profile_combo.set_model(Some(&model));
+    group.add(&profile_combo);
+    let profiles = Rc::new(profiles);
+
+    let rows_box = gtk::ListBox::new();
+    rows_box.add_css_class("boxed-list");
+    rows_box.set_selection_mode(gtk::SelectionMode::None);
+    group.add(&rows_box);
+
+    struct MirrorRow {
+        output: String,
+        current: Option<String>,
+        choices: Vec<Option<String>>,
+        dropdown: gtk::DropDown,
+    }
+    let rows: Rc<RefCell<Vec<MirrorRow>>> = Rc::new(RefCell::new(Vec::new()));
+
+    let populate: Rc<dyn Fn(&str)> = {
+        let app = app.clone();
+        let rows_box = rows_box.clone();
+        let rows = rows.clone();
+        Rc::new(move |profile: &str| {
+            while let Some(child) = rows_box.first_child() {
+                rows_box.remove(&child);
+            }
+            rows.borrow_mut().clear();
+            let stored = match integrations::display_profile(app.runner.as_ref(), profile) {
+                Ok(stored) => stored,
+                Err(err) => {
+                    rows_box.append(&app.error_row("Profile unavailable", &err.to_string()));
+                    return;
+                }
+            };
+            for output in &stored.outputs {
+                let current = stored.mirrors.get(output).cloned().flatten();
+                let row = libadwaita::ActionRow::new();
+                row.set_title(output);
+                row.set_subtitle(&match &current {
+                    Some(source) => format!("Mirrors {source}"),
+                    None => "No mirror".to_owned(),
+                });
+                let mut choices = vec![None];
+                choices.extend(
+                    stored
+                        .outputs
+                        .iter()
+                        .filter(|candidate| *candidate != output)
+                        .map(|candidate| Some(candidate.clone())),
+                );
+                let labels: Vec<&str> = choices
+                    .iter()
+                    .map(|choice| choice.as_deref().unwrap_or("None"))
+                    .collect();
+                let dropdown = gtk::DropDown::from_strings(&labels);
+                dropdown.set_valign(gtk::Align::Center);
+                if let Some(index) = choices.iter().position(|choice| *choice == current) {
+                    dropdown.set_selected(index as u32);
+                }
+                row.add_suffix(&dropdown);
+                rows_box.append(&row);
+                rows.borrow_mut().push(MirrorRow {
+                    output: output.clone(),
+                    current,
+                    choices,
+                    dropdown,
+                });
+            }
+            if stored.outputs.is_empty() {
+                rows_box.append(&widgets::info_row(
+                    "No outputs",
+                    "This profile stores no outputs.",
+                ));
+            }
+        })
+    };
+    if let Some(first) = profiles.first() {
+        populate(first);
+    }
+    {
+        let populate = populate.clone();
+        let profiles = profiles.clone();
+        profile_combo.connect_selected_notify(move |combo| {
+            if let Some(name) = widgets::selected(combo, &profiles) {
+                populate(&name);
+            }
+        });
+    }
+
+    {
+        let app = app.clone();
+        let profiles = profiles.clone();
+        let rows = rows.clone();
+        let profile_combo = profile_combo.clone();
+        group.add(&widgets::button_row(
+            "Apply mirrors",
+            "Writes changed Mirror of choices and resyncs the running wl-mirror processes.",
+            "Apply mirrors",
+            true,
+            move || {
+                let Some(profile) = widgets::selected(&profile_combo, &profiles) else {
+                    return;
+                };
+                let changes: Vec<(String, Option<String>)> = rows
+                    .borrow()
+                    .iter()
+                    .filter_map(|row| {
+                        let chosen = row
+                            .choices
+                            .get(row.dropdown.selected() as usize)
+                            .cloned()
+                            .flatten();
+                        (chosen != row.current).then(|| (row.output.clone(), chosen))
+                    })
+                    .collect();
+                if changes.is_empty() {
+                    app.toast("No mirror changes");
+                    return;
+                }
+                app.run_with_runner(
+                    move |runner| {
+                        let mut lines = Vec::new();
+                        for (output, chosen) in &changes {
+                            let result = match chosen {
+                                Some(source) => integrations::monitor_mirror_set(
+                                    runner, &profile, output, source,
+                                ),
+                                None => {
+                                    integrations::monitor_mirror_clear(runner, &profile, output)
+                                }
+                            };
+                            match result {
+                                Ok(value) => {
+                                    lines.push(format!("{output}: {}", format::pretty(&value)));
+                                }
+                                Err(err) => lines.push(format!("{output}: error: {err}")),
+                            }
+                        }
+                        lines.join("\n")
+                    },
+                    |app, body| {
+                        app.report("Mirror changes", &body);
+                        app.rebuild_deferred();
+                    },
+                );
+            },
+        ));
+    }
     group
 }
 

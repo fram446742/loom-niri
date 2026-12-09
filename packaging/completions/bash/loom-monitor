@@ -4,8 +4,8 @@ _loom_monitor() {
     COMPREPLY=()
     cur="${COMP_WORDS[COMP_CWORD]}"
     prev="${COMP_WORDS[COMP_CWORD-1]}"
-    local commands="list show save apply confirm cancel restore delete migrate position arrange rules watch"
-    local options="--socket --state --rules-file --plan --json --dry-run --once --confirm-timeout --pending --profile --priority --match-name --make --model --serial --output --debounce-ms --poll-ms --cooldown-ms --help --version"
+    local commands="list show save apply confirm cancel restore delete migrate position arrange mirror rules watch"
+    local options="--socket --state --rules-file --plan --json --dry-run --once --confirm-timeout --pending --profile --priority --match-name --make --model --serial --output --mirror-of --debounce-ms --poll-ms --cooldown-ms --help --version"
 
     if [[ $cur == -* ]]; then
         COMPREPLY=($(compgen -W "$options" -- "$cur"))
@@ -19,6 +19,9 @@ _loom_monitor() {
     case "$cmd" in
         rules)
             COMPREPLY=($(compgen -W "list add remove explain apply" -- "$cur"))
+            ;;
+        mirror)
+            COMPREPLY=($(compgen -W "set clear" -- "$cur"))
             ;;
     esac
 }

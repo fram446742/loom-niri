@@ -1604,6 +1604,20 @@ mod tests {
         None
     }
 
+    fn find_dropdown(widget: &gtk::Widget) -> Option<gtk::DropDown> {
+        if let Some(dropdown) = widget.downcast_ref::<gtk::DropDown>() {
+            return Some(dropdown.clone());
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            if let Some(dropdown) = find_dropdown(&current) {
+                return Some(dropdown);
+            }
+            child = current.next_sibling();
+        }
+        None
+    }
+
     fn click(button: &gtk::Button) {
         button.emit_by_name::<()>("clicked", &[]);
     }
@@ -1709,6 +1723,7 @@ mod tests {
         shaders_page_builds();
         shader_preset_remove_targets_the_owning_file();
         workspaces_page_builds();
+        displays_mirror_apply_reaches_the_monitor_cli();
     }
 
     /// The Shaders page groups every shader catalog section and the preset
@@ -1995,6 +2010,109 @@ output-shaders {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Choosing a Mirror of entry and pressing Apply reaches loom-monitor's
+    /// mirror command through the CommandRunner.
+    fn displays_mirror_apply_reaches_the_monitor_cli() {
+        if !ensure_gtk() {
+            return;
+        }
+        let application = adw::Application::builder()
+            .application_id("org.loom.Settings.MirrorTest")
+            .build();
+        let _ = application.register(None::<&gtk::gio::Cancellable>);
+        application.connect_activate(|_| {});
+        application.activate();
+
+        let set_args = [
+            "--json",
+            "mirror",
+            "set",
+            "--profile",
+            "desk",
+            "--output",
+            "DP-1",
+            "--mirror-of",
+            "eDP-1",
+        ];
+        let runner = Arc::new(
+            ScriptedRunner::new()
+                .on(
+                    "loom-monitor",
+                    &["--json", "list"],
+                    response("loom-monitor", &["--json", "list"], "monitor-list.json"),
+                )
+                .on(
+                    "loom-monitor",
+                    &["--json", "position"],
+                    response(
+                        "loom-monitor",
+                        &["--json", "position"],
+                        "monitor-position.json",
+                    ),
+                )
+                .on(
+                    "loom-monitor",
+                    &["--json", "show", "desk"],
+                    response(
+                        "loom-monitor",
+                        &["--json", "show", "desk"],
+                        "monitor-show.json",
+                    ),
+                )
+                .on(
+                    "loom-monitor",
+                    &set_args,
+                    CommandResult::output(
+                        "loom-monitor",
+                        set_args,
+                        0,
+                        serde_json::json!({
+                            "command": "mirror set",
+                            "ok": true,
+                            "data": {
+                                "profile": "desk",
+                                "output": "DP-1",
+                                "mirror": "eDP-1",
+                                "dry_run": false,
+                                "saved": true,
+                                "steps": [],
+                            },
+                        })
+                        .to_string(),
+                        "",
+                    ),
+                ),
+        );
+        let app = build_application(
+            &application,
+            std::env::temp_dir().join("loom-settings-mirror-config.kdl"),
+            String::new(),
+            runner.clone() as Arc<dyn CommandRunner>,
+        );
+
+        let displays = app
+            .stack
+            .child_by_name(Page::Displays.name())
+            .expect("the Displays page is not in the stack");
+        let row = find_row_with_title(&displays, "DP-1").expect("DP-1 has no mirror row");
+        let dropdown = find_dropdown(row.upcast_ref()).expect("the mirror row has no selector");
+        dropdown.set_selected(1);
+        click(&find_button(&displays, "Apply mirrors").expect("Apply mirrors is missing"));
+
+        let expected = format!("loom-monitor {}", set_args.join(" "));
+        for _ in 0..100 {
+            if runner.calls().iter().any(|call| call == &expected) {
+                break;
+            }
+            pump(50);
+        }
+        assert!(
+            runner.calls().iter().any(|call| call == &expected),
+            "Apply mirrors did not run `{expected}` (calls: {:?})",
+            runner.calls()
+        );
+    }
+
     fn headless_control_center_builds_every_page() {
         // GTK is not initialized twice per process; this is the only widget test.
         if !ensure_gtk() {
@@ -2057,6 +2175,11 @@ output-shaders {
                 "loom-monitor",
                 &["--json", "list"],
                 response("loom-monitor", &["--json", "list"], "monitor-list.json"),
+            )
+            .on(
+                "loom-monitor",
+                &["--json", "show", "desk"],
+                response("loom-monitor", &["--json", "show", "desk"], "monitor-show.json"),
             )
             .on(
                 "loom-monitor",
@@ -2316,6 +2439,10 @@ output-shaders {
                 has_row_title(&displays, "HDR reference luminance (nits)"),
                 "HDR reference luminance row is missing"
             );
+            assert!(
+                has_group_title(&displays, "Mirroring"),
+                "the Mirroring section is missing"
+            );
             assert_labels(
                 &displays,
                 &[
@@ -2329,6 +2456,7 @@ output-shaders {
                     "Migrate",
                     "Refresh",
                     "Disable HDR",
+                    "Apply mirrors",
                 ],
             );
         }

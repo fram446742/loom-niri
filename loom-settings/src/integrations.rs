@@ -664,6 +664,9 @@ pub fn reload_config(runner: &dyn CommandRunner) -> Result<(), IntegrationError>
 pub struct DisplayProfile {
     pub name: String,
     pub outputs: Vec<String>,
+    /// Stored mirror source per output (`None` means the output is not
+    /// mirrored).
+    pub mirrors: std::collections::BTreeMap<String, Option<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -697,11 +700,20 @@ pub fn display_profile(
     let profile = data
         .get("profile")
         .ok_or_else(|| IntegrationError::new(Tool::Monitor, "show JSON has no `profile`"))?;
-    let outputs = profile
-        .get("outputs")
-        .and_then(Value::as_object)
-        .map(|outputs| outputs.keys().cloned().collect())
-        .unwrap_or_default();
+    let mut outputs = Vec::new();
+    let mut mirrors = std::collections::BTreeMap::new();
+    if let Some(entries) = profile.get("outputs").and_then(Value::as_object) {
+        for (output, entry) in entries {
+            outputs.push(output.clone());
+            mirrors.insert(
+                output.clone(),
+                entry
+                    .get("mirror")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+            );
+        }
+    }
     Ok(DisplayProfile {
         name: data
             .get("name")
@@ -709,6 +721,7 @@ pub fn display_profile(
             .unwrap_or(name)
             .to_owned(),
         outputs,
+        mirrors,
     })
 }
 
@@ -841,6 +854,80 @@ pub fn display_delete(runner: &dyn CommandRunner, name: &str) -> Result<Value, I
 /// Rewrites the profile and rules stores in the current schema.
 pub fn display_migrate(runner: &dyn CommandRunner) -> Result<Value, IntegrationError> {
     tool_json(runner, Tool::Monitor, &["--json", "migrate"])
+}
+
+/// Runs a loom-monitor JSON command and returns its `data`.
+///
+/// `mirror` exits non-zero for validation errors but still prints the JSON
+/// envelope, so the envelope's `error` text is surfaced instead of the exit
+/// status.
+fn monitor_data_value(
+    runner: &dyn CommandRunner,
+    args: &[&str],
+    command: &str,
+) -> Result<Value, IntegrationError> {
+    let result = run_tool(runner, Tool::Monitor, args);
+    if !result.installed() {
+        return Err(IntegrationError::missing(Tool::Monitor));
+    }
+    let value: Value = serde_json::from_str(result.stdout.trim()).map_err(|err| {
+        let detail = detail_of(&result);
+        IntegrationError::new(
+            Tool::Monitor,
+            if detail.is_empty() {
+                format!("cannot parse the output as JSON: {err}")
+            } else {
+                format!("cannot parse the output as JSON: {err}: {detail}")
+            },
+        )
+    })?;
+    monitor_data(&value, Tool::Monitor, command).cloned()
+}
+
+/// Stores that `output` mirrors `source` in a saved profile
+/// (`loom-monitor mirror set`), then resyncs `wl-mirror`.
+pub fn monitor_mirror_set(
+    runner: &dyn CommandRunner,
+    profile: &str,
+    output: &str,
+    source: &str,
+) -> Result<Value, IntegrationError> {
+    monitor_data_value(
+        runner,
+        &[
+            "--json",
+            "mirror",
+            "set",
+            "--profile",
+            profile,
+            "--output",
+            output,
+            "--mirror-of",
+            source,
+        ],
+        "mirror set",
+    )
+}
+
+/// Removes the stored mirror for `output` (`loom-monitor mirror clear`).
+pub fn monitor_mirror_clear(
+    runner: &dyn CommandRunner,
+    profile: &str,
+    output: &str,
+) -> Result<Value, IntegrationError> {
+    monitor_data_value(
+        runner,
+        &[
+            "--json",
+            "mirror",
+            "clear",
+            "--profile",
+            profile,
+            "--output",
+            output,
+        ],
+        "mirror clear",
+    )
 }
 
 /// Names of the output matching rules, in store order.
@@ -5098,6 +5185,8 @@ mod tests {
         let profile = display_profile(&runner, "desk").unwrap();
         assert_eq!(profile.name, "desk");
         assert_eq!(profile.outputs, vec!["DP-1", "eDP-1"]);
+        assert_eq!(profile.mirrors["eDP-1"].as_deref(), Some("DP-1"));
+        assert_eq!(profile.mirrors["DP-1"], None);
         let preview = display_preview(&runner, "desk").unwrap();
         assert!(preview.dry_run);
         assert_eq!(preview.status, "planned");
@@ -6095,6 +6184,120 @@ mod tests {
                 "loom-session template apply development dev --set code_app=Code --force",
             ]
         );
+    }
+
+    #[test]
+    fn monitor_mirror_commands_reach_the_cli() {
+        let set_args = [
+            "--json",
+            "mirror",
+            "set",
+            "--profile",
+            "desk",
+            "--output",
+            "HDMI-1",
+            "--mirror-of",
+            "eDP-1",
+        ];
+        let clear_args = [
+            "--json",
+            "mirror",
+            "clear",
+            "--profile",
+            "desk",
+            "--output",
+            "HDMI-1",
+        ];
+        let runner = ScriptedRunner::new()
+            .on(
+                "loom-monitor",
+                &set_args,
+                result(
+                    "loom-monitor",
+                    &set_args,
+                    &serde_json::json!({
+                        "command": "mirror set",
+                        "ok": true,
+                        "data": {
+                            "profile": "desk",
+                            "output": "HDMI-1",
+                            "mirror": "eDP-1",
+                            "dry_run": false,
+                            "saved": true,
+                            "steps": [],
+                        },
+                    }),
+                ),
+            )
+            .on(
+                "loom-monitor",
+                &clear_args,
+                result(
+                    "loom-monitor",
+                    &clear_args,
+                    &serde_json::json!({
+                        "command": "mirror clear",
+                        "ok": true,
+                        "data": {
+                            "profile": "desk",
+                            "output": "HDMI-1",
+                            "mirror": null,
+                            "dry_run": false,
+                            "saved": true,
+                            "steps": [],
+                        },
+                    }),
+                ),
+            );
+
+        let set = monitor_mirror_set(&runner, "desk", "HDMI-1", "eDP-1").unwrap();
+        assert_eq!(set["mirror"], "eDP-1");
+        let clear = monitor_mirror_clear(&runner, "desk", "HDMI-1").unwrap();
+        assert!(clear["mirror"].is_null());
+        assert_eq!(
+            runner.calls(),
+            vec![
+                format!("loom-monitor {}", set_args.join(" ")),
+                format!("loom-monitor {}", clear_args.join(" ")),
+            ]
+        );
+    }
+
+    #[test]
+    fn monitor_mirror_errors_surface_the_cli_message() {
+        let args = [
+            "--json",
+            "mirror",
+            "set",
+            "--profile",
+            "desk",
+            "--output",
+            "HDMI-1",
+            "--mirror-of",
+            "HDMI-1",
+        ];
+        let runner = ScriptedRunner::new().on(
+            "loom-monitor",
+            &args,
+            CommandResult::output(
+                "loom-monitor",
+                args,
+                1,
+                serde_json::json!({
+                    "command": "mirror set",
+                    "ok": false,
+                    "error": "output `HDMI-1` cannot mirror itself",
+                })
+                .to_string(),
+                "",
+            ),
+        );
+        let error = monitor_mirror_set(&runner, "desk", "HDMI-1", "HDMI-1").unwrap_err();
+        assert!(error.message.contains("cannot mirror itself"), "{error}");
+
+        let missing =
+            monitor_mirror_set(&ScriptedRunner::new(), "desk", "HDMI-1", "eDP-1").unwrap_err();
+        assert!(missing.is_missing());
     }
 
     #[test]

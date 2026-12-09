@@ -16,8 +16,9 @@ identical, so the config remains reviewable and versionable.
 ## Coverage
 
 The catalog covers the settings a full niri config most often edits. Paths are
-shown relative to the config root; output settings are generated once per
-`output "<name>"` block found in the file.
+shown relative to the config root; output, workspace and shader-preset settings
+are generated once per `output "<name>"`, `workspace "<name>"` or
+`preset "<name>"` block found in the file.
 
 | Section | Keys |
 | --- | --- |
@@ -35,6 +36,12 @@ shown relative to the config root; output settings are generated once per
 | Input / Tablet | `off`, `map-to-output`, `map-to-focused-output`, `left-handed`, `calibration-matrix` |
 | Input / Global | `disable-power-key-handling`, `warp-mouse-to-focus`, `focus-follows-mouse`, `confine-mouse-to-fullscreen`, `workspace-auto-back-and-forth`, `mod-key`, `mod-key-nested` |
 | Outputs | `off`, `create-virtual`, `mode`, `scale`, `transform`, `position`, `variable-refresh-rate`, `focus-at-startup`, `isolated`, `drm-lease`, `backdrop-color`, `background-color`, `max-bpc`, `hdr.mode`, `hdr.reference-luminance`, `hdr.peak-luminance`, `hot-corners.off`, `layout.gaps`, `layout.center-focused-column`, `layout.always-center-single-column`, `layout.default-column-width` |
+| Shaders / Global | `global-shader.enable`, `source`, `path`, `mode`, `reads-cursor`, `cursor-radius`, `redraw`, pass chain |
+| Shaders / Region | `region-shader.geometry`, `output`, `source`, `path`, `mode`, pass chain |
+| Shaders / Decoration | `layout.focus-ring.shader.source/path/enable/animated/speed/padding/draw-inside/light` and the same keys for `layout.border.shader` |
+| Shaders / Output | per-output `shader.source`, `path`, `mode`, `preset`, pass chain |
+| Shaders / Presets | `window-shaders.preset "<name>".source/path/mode` and `output-shaders.preset "<name>".source/path/mode/preset` |
+| Workspaces | named `workspace "<name>"` blocks: `hidden`, plus add/remove of the block |
 | Binds | list, add/replace, remove; multi-action binds and `repeat`, `cooldown-ms`, `allow-when-locked`, `allow-inhibiting`, `hotkey-overlay-title` |
 | Window rules | list, add, remove (matches, excludes and raw property/nested-block lines) |
 | Layer rules | list, add, remove |
@@ -66,9 +73,10 @@ Light and dark follow the system through `AdwStyleManager`; the minimum window
 is 760×540. `F1` opens About from any page, and the sidebar has a search field.
 The version is shown at the bottom of the sidebar.
 
-Preview and Save only appear on Compositor and Displays, the two pages that
-edit the KDL file in place. Every other page has explicit actions on the page
-itself, so the header never offers a save that would do nothing.
+Preview and Save only appear on Compositor, Shaders, Workspaces and Displays,
+the pages that edit the KDL file in place. Every other page has explicit
+actions on the page itself, so the header never offers a save that would do
+nothing.
 
 No screenshots are checked in (the widget tree is built at run time from the
 catalog, so a bitmap would go stale). The layout is:
@@ -80,13 +88,15 @@ catalog, so a bitmap would go stale). The layout is:
 │ Search pages     │ Compositor                                       │
 │ ◉ Overview       │ Layout                                           │
 │   Compositor     │  Gaps                    12                      │
-│   Displays       │  Center focused column   never                   │
-│   Sessions       │ Input                                            │
-│   Wallpaper      │  Tap                     (switch)                │
-│   Audio          │ Outputs                                          │
-│   Side panels    │  eDP-1: Scale            1.50                    │
-│   Automation     │ Binds (42)                                       │
-│   Services       │  Mod+Return · spawn "foot"                       │
+│   Shaders        │  Center focused column   never                   │
+│   Displays       │ Input                                            │
+│   Sessions       │  Tap                     (switch)                │
+│   Workspaces     │ Outputs                                          │
+│   Wallpaper      │  eDP-1: Scale            1.50                    │
+│   Audio          │ Binds (42)                                       │
+│   Side panels    │  Mod+Return · spawn "foot"                       │
+│   Automation     │                                                  │
+│   Services       │                                                  │
 │   About          │                                                  │
 └──────────────────┴──────────────────────────────────────────────────┘
 ```
@@ -97,8 +107,10 @@ catalog, so a bitmap would go stale). The layout is:
 | --- | --- |
 | Overview | compositor version and renderer capability, output/HDR counts, validation result, saved profile/context/scene counts, portal and companion status, config path; quick actions to validate, open and reload the config |
 | Compositor | the complete catalog in Layout, Input, Outputs, Animations, Cursor and Misc groups, plus searchable read-only Binds, window/layer rules, Startup, Environment and column-width groups; Preview shows the unified diff, Save patches only changed lines |
-| Displays | loom-monitor profile selection with preview/apply/restore/confirm/cancel, the drag-and-snap arrangement editor, runtime HDR through `niri msg`, and permanent HDR mode/reference luminance in the catalog |
+| Shaders | catalog shader groups for Global, Region, Decoration, per-output and Presets, with search; Preview shows the unified diff, Save patches only changed lines |
+| Displays | loom-monitor profile selection with preview/apply/restore/confirm/cancel, the drag-and-snap arrangement editor, per-output mirroring through `loom-monitor mirror set|clear`, Auto HDR per-app rules with pick/remove (`loomctl auto-hdr-pick --remove APP_ID`), runtime HDR through `niri msg`, and permanent HDR mode/reference luminance in the catalog |
 | Sessions | context list with Explain/Activate (preview first), capture-current-as-context with confirmation, and loom-session history |
+| Workspaces | named `workspace` blocks with their `hidden` setting plus add/remove, and a read-only runtime workspace list from `niri msg --json workspaces` |
 | Wallpaper | active scene and backend, scene selection/use, preview/apply, and workspace/session bindings from the scene map |
 | Audio | backend status, per-sink/source volume and mute with preview/apply, default sink, routing rules and stream apply/restore |
 | Side panels | config summary, validation, config path and open action, named layouts with a read-only `--check` preview, and panel details |
@@ -235,7 +247,7 @@ companion settings are copied into niri's config.
 | App | Read | Safe actions |
 | --- | --- | --- |
 | `niri` | `msg --json version`, `capabilities`, `outputs` | runtime HDR mode; reload config |
-| `loom-monitor` | `list`/`show` profiles, `position` geometry | dry-run preview, apply, restore, confirm/cancel a pending apply; drag/reposition the arrangement editor and apply it |
+| `loom-monitor` | `list`/`show` profiles, `position` geometry | dry-run preview, apply, restore, confirm/cancel a pending apply; mirror set/clear; drag/reposition the arrangement editor and apply it |
 | `loom-session` | `list`/`show` contexts (workspaces, windows, outputs), `history list` | `explain` preview, restore/activate, explicit capture |
 | `loom-wallpaper` | `status` (active scene, scenes, backend) and `scene list` | use a scene, dry-run and real apply |
 | `loom-audio` | `status`, `sinks`, `sources`, `rules` | set the default sink; mixer volume/mute with preview/apply; dry-run and real apply/restore |
@@ -298,6 +310,10 @@ changed rows. Sidebar pages are the CLI sections; the CLI covers the read,
 preview and apply actions documented above, while the window also exposes each
 tool's store-management controls (rename/delete/export, profile editing, and so
 on).
+
+Mirroring and Auto HDR removal are also scriptable outside the window:
+`loomctl monitor mirror set --profile P --output O --mirror-of S` (or
+`mirror clear`) and `loomctl auto-hdr-pick --remove APP_ID`.
 
 Tool paths can be redirected for wrappers or tests:
 `LOOM_SETTINGS_LOOM_MONITOR`, `LOOM_SETTINGS_LOOM_SESSION`,
@@ -370,6 +386,6 @@ xvfb-run -a cargo test         # runs the headless GTK construction test
 Integration tests use JSON fixtures captured from the real CLIs
 (`tests/fixtures/`) and an in-memory `ScriptedRunner`, so they need neither the
 apps installed nor a compositor. The widget test builds the whole libadwaita
-window (all ten pages, sidebar and catalog rows) when a display is available;
+window (all twelve pages, sidebar and catalog rows) when a display is available;
 without `DISPLAY`/`WAYLAND_DISPLAY` it skips itself and the model/integration
 tests still cover the data path.

@@ -412,7 +412,9 @@ niri's Cargo workspace):
   group, minimizing/unminimizing through niri and recording snapshots in the
   `parker` lot.
 - `companion-daemon` (`loom-companion`): Unix socket server, mode 0600.
-- `loomctl`: list/status/call client.
+- `loomctl`: list/status/call client. Window workflows are
+  `loomctl companion call windows list-sticky|toggle-sticky|set-sticky`,
+  `stage list|toggle|restore` and `scratchpad list|toggle|assign`.
 
 Phase B is in: `rules.*`, `windows.run-or-raise`/`singleton` and terminal
 `swallow.*`. Workspace/output placement is in: the `layout` module resolves

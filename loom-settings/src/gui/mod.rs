@@ -1255,6 +1255,7 @@ fn build_application_with_config(
         (
             "Desktop",
             &[
+                Page::Workspaces,
                 Page::Wallpaper,
                 Page::Audio,
                 Page::Sidepanels,
@@ -1287,10 +1288,13 @@ fn build_application_with_config(
             app.content_title.set_text(page.title());
             app.split.set_show_content(true);
 
-            // Only the catalog pages (Compositor, Shaders) and the permanent
-            // HDR rows are edited in place; other pages have their own
-            // explicit actions.
-            let edits_config = matches!(page, Page::Compositor | Page::Shaders | Page::Displays);
+            // Only the catalog pages (Compositor, Shaders, Workspaces) and the
+            // permanent HDR rows are edited in place; other pages have their
+            // own explicit actions.
+            let edits_config = matches!(
+                page,
+                Page::Compositor | Page::Shaders | Page::Workspaces | Page::Displays
+            );
             preview_item.set_sensitive(edits_config);
             save_button.set_visible(edits_config);
         });
@@ -1684,9 +1688,10 @@ mod tests {
             assert!(!page.title().is_empty());
             assert!(!page.icon().is_empty());
         }
-        assert_eq!(names.len(), 11);
+        assert_eq!(names.len(), 12);
         assert_eq!(Page::from_name("compositor"), Some(Page::Compositor));
         assert_eq!(Page::from_name("shaders"), Some(Page::Shaders));
+        assert_eq!(Page::from_name("workspaces"), Some(Page::Workspaces));
         assert_eq!(Page::from_name("nope"), None);
     }
 
@@ -1703,6 +1708,7 @@ mod tests {
         buttons_and_file_propagation();
         shaders_page_builds();
         shader_preset_remove_targets_the_owning_file();
+        workspaces_page_builds();
     }
 
     /// The Shaders page groups every shader catalog section and the preset
@@ -1864,6 +1870,127 @@ output-shaders {
                 .unwrap()
                 .contains("extra-preset"),
             "the other file's preset was removed instead"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The Workspaces page lists the named-workspace catalog rows, adds and
+    /// removes workspace blocks through the patcher, and shows the runtime
+    /// workspaces read from the compositor.
+    fn workspaces_page_builds() {
+        if !ensure_gtk() {
+            return;
+        }
+        let application = adw::Application::builder()
+            .application_id("org.loom.Settings.WorkspacesTest")
+            .build();
+        let _ = application.register(None::<&gtk::gio::Cancellable>);
+        application.connect_activate(|_| {});
+        application.activate();
+
+        let dir =
+            std::env::temp_dir().join(format!("loom-settings-workspaces-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.kdl");
+        std::fs::write(
+            &path,
+            "workspace \"chat\" {\n    hidden true\n}\nworkspace \"media\"\n",
+        )
+        .unwrap();
+
+        let workspace_json = r#"[{"id":1,"idx":1,"name":"chat","output":"eDP-1","is_active":true,"is_focused":true,"active_window_id":null},{"id":2,"idx":2,"name":null,"output":null,"is_active":false,"is_focused":false,"active_window_id":null}]"#;
+        let args = ["msg", "--json", "workspaces"];
+        // The page does not know whether the upstream or the Loom client is
+        // installed, so answer for both (like the headless page test).
+        let runner = Arc::new(
+            ScriptedRunner::new()
+                .on(
+                    "niri",
+                    &args,
+                    CommandResult::output("niri", args, 0, workspace_json, ""),
+                )
+                .on(
+                    "loom-niri",
+                    &args,
+                    CommandResult::output("loom-niri", args, 0, workspace_json, ""),
+                ),
+        );
+        let app = build_application(
+            &application,
+            path.clone(),
+            std::fs::read_to_string(&path).unwrap(),
+            runner.clone() as Arc<dyn CommandRunner>,
+        );
+
+        let page = app
+            .stack
+            .child_by_name(Page::Workspaces.name())
+            .expect("the Workspaces page is not in the stack");
+        assert!(
+            page.is::<gtk::Box>(),
+            "the Workspaces page is not a catalog page"
+        );
+        for title in [
+            "Workspaces",
+            "Workspace blocks",
+            "Workspaces (this session)",
+        ] {
+            assert!(
+                has_group_title(&page, title),
+                "missing workspace group `{title}`"
+            );
+        }
+        assert!(has_row_title(&page, "chat: Hidden"));
+        assert!(has_row_title(&page, "Workspace 1 · chat"));
+        assert!(
+            has_row_title(&page, "Workspace 2 · unnamed"),
+            "an unnamed runtime workspace was not listed"
+        );
+        assert_labels(&page, &["Add workspace", "Refresh"]);
+
+        // Adding and removing a block goes through the patcher.
+        {
+            let entry = find_entry_row(&page, "New workspace name").unwrap();
+            entry.set_text("scratch");
+            click(&find_button(&page, "Add workspace").unwrap());
+        }
+        pump(120);
+        assert!(
+            std::fs::read_to_string(&path)
+                .unwrap()
+                .contains("workspace \"scratch\""),
+            "Add workspace did not write the workspace block"
+        );
+        {
+            let page = app.stack.child_by_name(Page::Workspaces.name()).unwrap();
+            let row = find_row_with_title(&page, "workspace \"scratch\"").unwrap();
+            click(&find_button(row.upcast_ref(), "Remove").unwrap());
+        }
+        pump(120);
+        assert!(
+            !std::fs::read_to_string(&path).unwrap().contains("scratch"),
+            "Remove workspace did not remove the workspace block"
+        );
+
+        // Refresh re-reads the runtime list from the compositor.
+        let workspace_calls = || {
+            runner
+                .calls()
+                .iter()
+                .filter(|call| call.ends_with("msg --json workspaces"))
+                .count()
+        };
+        let before = workspace_calls();
+        {
+            let page = app.stack.child_by_name(Page::Workspaces.name()).unwrap();
+            click(&find_button(&page, "Refresh").unwrap());
+        }
+        pump(120);
+        assert_eq!(
+            workspace_calls(),
+            before + 1,
+            "Refresh did not re-read the runtime workspaces"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

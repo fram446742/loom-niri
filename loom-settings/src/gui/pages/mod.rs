@@ -17,6 +17,7 @@ pub mod sessions;
 pub mod shaders;
 pub mod sidepanels;
 pub mod wallpaper;
+pub mod workspaces;
 
 /// Every page in sidebar order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,6 +27,7 @@ pub enum Page {
     Shaders,
     Displays,
     Sessions,
+    Workspaces,
     Wallpaper,
     Audio,
     Sidepanels,
@@ -35,12 +37,13 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Page; 11] = [
+    pub const ALL: [Page; 12] = [
         Page::Overview,
         Page::Compositor,
         Page::Shaders,
         Page::Displays,
         Page::Sessions,
+        Page::Workspaces,
         Page::Wallpaper,
         Page::Audio,
         Page::Sidepanels,
@@ -57,6 +60,7 @@ impl Page {
             Page::Shaders => "shaders",
             Page::Displays => "displays",
             Page::Sessions => "sessions",
+            Page::Workspaces => "workspaces",
             Page::Wallpaper => "wallpaper",
             Page::Audio => "audio",
             Page::Sidepanels => "sidepanels",
@@ -77,6 +81,7 @@ impl Page {
             Page::Shaders => "Shaders",
             Page::Displays => "Displays",
             Page::Sessions => "Sessions",
+            Page::Workspaces => "Workspaces",
             Page::Wallpaper => "Wallpaper",
             Page::Audio => "Audio",
             Page::Sidepanels => "Side panels",
@@ -93,6 +98,7 @@ impl Page {
             Page::Shaders => "applications-graphics-symbolic",
             Page::Displays => "video-display-symbolic",
             Page::Sessions => "view-restore-symbolic",
+            Page::Workspaces => "view-grid-symbolic",
             Page::Wallpaper => "preferences-desktop-wallpaper-symbolic",
             Page::Audio => "audio-volume-high-symbolic",
             Page::Sidepanels => "sidebar-show-symbolic",
@@ -111,6 +117,7 @@ impl Page {
             Page::Shaders => "shaders global region decoration output presets glsl effects",
             Page::Displays => "displays monitors profiles arrangement hdr outputs",
             Page::Sessions => "sessions contexts restore capture history",
+            Page::Workspaces => "workspaces named hidden runtime list outputs",
             Page::Wallpaper => "wallpaper scenes apply workspace",
             Page::Audio => "audio sinks sources mixer volume default rules",
             Page::Sidepanels => "side panels layers layouts config validate",
@@ -129,6 +136,7 @@ pub fn build(app: &Rc<App>, page: Page) -> gtk::Widget {
         Page::Shaders => shaders::build(app),
         Page::Displays => displays::build(app),
         Page::Sessions => sessions::build(app),
+        Page::Workspaces => workspaces::build(app),
         Page::Wallpaper => wallpaper::build(app),
         Page::Audio => audio::build(app),
         Page::Sidepanels => sidepanels::build(app),

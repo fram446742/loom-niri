@@ -1015,6 +1015,31 @@ fn niri_json(runner: &dyn CommandRunner, args: &[&str]) -> Result<Value, Integra
     })
 }
 
+/// One workspace reported by `niri msg --json workspaces`.
+///
+/// Only the fields the Workspaces page shows are kept; the rest of niri's
+/// workspace object (for example `active_window_id`) is ignored.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct WorkspaceSummary {
+    pub id: u64,
+    pub idx: u8,
+    pub name: Option<String>,
+    pub output: Option<String>,
+    pub is_active: bool,
+    pub is_focused: bool,
+}
+
+/// Reads the runtime workspace list for the Workspaces page.
+pub fn workspaces(runner: &dyn CommandRunner) -> Result<Vec<WorkspaceSummary>, IntegrationError> {
+    let value = niri_json(runner, &["msg", "--json", "workspaces"])?;
+    serde_json::from_value(value).map_err(|err| {
+        IntegrationError::new(
+            Tool::Monitor,
+            format!("cannot parse niri workspaces JSON: {err}"),
+        )
+    })
+}
+
 /// Reads every output's HDR capability and current mode for the Displays section.
 pub fn display_hdr_outputs(runner: &dyn CommandRunner) -> Result<Vec<HdrOutput>, IntegrationError> {
     let value = niri_json(runner, &["msg", "--json", "outputs"])?;
@@ -5507,6 +5532,43 @@ mod tests {
         );
         display_hdr_set(&runner, "DP-1", "on").unwrap();
         assert!(display_hdr_set(&runner, "DP-1", "sometimes").is_err());
+    }
+
+    #[test]
+    fn parses_niri_workspaces_json() {
+        let niri = niri_program();
+        let runner = ScriptedRunner::new().on(
+            &niri,
+            &["msg", "--json", "workspaces"],
+            CommandResult::output(
+                niri.as_str(),
+                vec!["msg", "--json", "workspaces"],
+                0,
+                r#"[{"id":1,"idx":1,"name":"chat","output":"eDP-1","is_active":true,"is_focused":true,"active_window_id":null}]"#,
+                "",
+            ),
+        );
+        let list = workspaces(&runner).unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].name.as_deref(), Some("chat"));
+        assert!(list[0].is_focused);
+        assert_eq!((list[0].id, list[0].idx), (1, 1));
+        assert_eq!(list[0].output.as_deref(), Some("eDP-1"));
+        assert!(list[0].is_active);
+
+        // A JSON document of the wrong shape is an error, not a panic.
+        let runner = ScriptedRunner::new().on(
+            &niri,
+            &["msg", "--json", "workspaces"],
+            CommandResult::output(
+                niri.as_str(),
+                vec!["msg", "--json", "workspaces"],
+                0,
+                r#"{"id":1}"#,
+                "",
+            ),
+        );
+        assert!(workspaces(&runner).is_err());
     }
 
     #[test]

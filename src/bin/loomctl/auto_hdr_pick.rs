@@ -1,9 +1,11 @@
-//! `loomctl auto-hdr-pick`: enable Auto HDR for an application (matched by app-id).
+//! `loomctl auto-hdr-pick`: enable or remove Auto HDR for an application
+//! (matched by app-id).
 //!
 //! The generated window rule points at a per-application copy of the embedded
 //! `auto-hdr.glsl` template with the chosen reference luminance baked in. Running
 //! it again on the same app changes the reference; the generated rule replaces the
 //! previous one because the KDL include is regenerated from the JSON state.
+//! `--remove APP_ID` drops one app from that state and regenerates the include.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -14,18 +16,22 @@ use serde_json::{Map, Value, json};
 const TEMPLATE: &str = include_str!("auto-hdr.glsl");
 
 pub fn run(args: &[String]) -> i32 {
-    let (app_id, reference) = match parse_args(args) {
+    match parse_args(args) {
         Invocation::Help => {
             eprintln!("usage: loomctl auto-hdr-pick [--app-id ID] [--reference NITS]");
-            return 0;
+            eprintln!("       loomctl auto-hdr-pick --remove APP_ID");
+            0
         }
         Invocation::Error(message) => {
             eprintln!("loomctl auto-hdr-pick: {message}");
-            return 2;
+            2
         }
-        Invocation::Run { app_id, reference } => (app_id, reference),
-    };
+        Invocation::Remove { app_id } => remove(&app_id),
+        Invocation::Run { app_id, reference } => pick(app_id, reference),
+    }
+}
 
+fn pick(app_id: Option<String>, reference: Option<f64>) -> i32 {
     let (client, _) = crate::client::resolve_client();
 
     let app_id = match app_id {
@@ -95,6 +101,45 @@ pub fn run(args: &[String]) -> i32 {
     0
 }
 
+fn remove(app_id: &str) -> i32 {
+    let paths = Paths::from_env();
+    if let Err(message) = remove_from(&paths, app_id) {
+        eprintln!("loomctl auto-hdr-pick: {message}");
+        return 1;
+    }
+
+    let (client, _) = crate::client::resolve_client();
+    if let Err(message) = reload_config(&client) {
+        eprintln!("loomctl auto-hdr-pick: {message}");
+        return 1;
+    }
+
+    println!("Auto HDR: removed {app_id}");
+    println!("rule: {}", paths.rule_file.display());
+    0
+}
+
+/// Drops one app from the JSON state and regenerates the KDL include, using the
+/// same atomic writes as [`apply`].
+fn remove_from(paths: &Paths, app_id: &str) -> Result<(), String> {
+    let json_text = match fs::read_to_string(&paths.state_file) {
+        Ok(text) => text,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::from("{}"),
+        Err(err) => {
+            return Err(format!("cannot read {}: {err}", paths.state_file.display()));
+        }
+    };
+    let (state, kdl) = remove_app(&json_text, app_id)?;
+    for dir in [paths.rule_file.parent(), paths.state_file.parent()]
+        .into_iter()
+        .flatten()
+    {
+        fs::create_dir_all(dir).map_err(|err| format!("cannot create {}: {err}", dir.display()))?;
+    }
+    write_atomic(&paths.state_file, &state)?;
+    write_atomic(&paths.rule_file, &kdl)
+}
+
 fn reload_config(client: &str) -> Result<(), String> {
     match Command::new(client)
         .args(["msg", "action", "load-config-file"])
@@ -117,6 +162,9 @@ enum Invocation {
         app_id: Option<String>,
         reference: Option<f64>,
     },
+    Remove {
+        app_id: String,
+    },
     Help,
     Error(String),
 }
@@ -124,6 +172,7 @@ enum Invocation {
 fn parse_args(args: &[String]) -> Invocation {
     let mut app_id = None;
     let mut reference = None;
+    let mut remove = None;
     let mut index = 0;
     while index < args.len() {
         match args[index].as_str() {
@@ -146,10 +195,25 @@ fn parse_args(args: &[String]) -> Invocation {
                 };
                 reference = Some(parsed);
             }
+            "--remove" => {
+                index += 1;
+                let Some(value) = args.get(index).filter(|value| !value.is_empty()) else {
+                    return Invocation::Error("--remove needs an app-id".to_owned());
+                };
+                remove = Some(value.clone());
+            }
             "-h" | "--help" => return Invocation::Help,
             other => return Invocation::Error(format!("unknown argument: {other}")),
         }
         index += 1;
+    }
+    if let Some(remove) = remove {
+        if app_id.is_some() || reference.is_some() {
+            return Invocation::Error(
+                "--remove cannot be combined with --app-id or --reference".to_owned(),
+            );
+        }
+        return Invocation::Remove { app_id: remove };
     }
     Invocation::Run { app_id, reference }
 }
@@ -291,8 +355,20 @@ fn apply(
         .map_err(|err| format!("cannot serialise the Auto HDR state: {err}"))?;
     write_atomic(&paths.state_file, &(state + "\n"))?;
 
+    let kdl = render_kdl(&rules);
+    write_atomic(&paths.rule_file, &kdl)?;
+
+    Ok(Applied {
+        rule_file: paths.rule_file.clone(),
+        shader_path,
+        reference,
+    })
+}
+
+/// Regenerates the KDL include from the JSON state: one window rule per app.
+pub(crate) fn render_kdl(state: &Value) -> String {
     let mut kdl = String::from("// Generated by loom-auto-hdr-pick. Edit through the helper.\n");
-    for (app, value) in rules.as_object().into_iter().flatten() {
+    for (app, value) in state.as_object().into_iter().flatten() {
         let path = value
             .get("path")
             .and_then(Value::as_str)
@@ -303,13 +379,24 @@ fn apply(
         kdl.push_str(&escape_kdl(path));
         kdl.push_str("\"\n    }\n}\n");
     }
-    write_atomic(&paths.rule_file, &kdl)?;
+    kdl
+}
 
-    Ok(Applied {
-        rule_file: paths.rule_file.clone(),
-        shader_path,
-        reference,
-    })
+/// Deletes one app from the JSON state and re-renders the KDL include from the
+/// remaining entries. Returns the new state file text and the new rule file.
+fn remove_app(json_text: &str, app_id: &str) -> Result<(String, String), String> {
+    let mut state: Value = serde_json::from_str(json_text)
+        .map_err(|err| format!("cannot parse the Auto HDR state: {err}"))?;
+    let rules = state
+        .as_object_mut()
+        .ok_or_else(|| "the Auto HDR state is not a JSON object".to_owned())?;
+    if rules.remove(app_id).is_none() {
+        return Err(format!("no Auto HDR rule for `{app_id}`"));
+    }
+    let kdl = render_kdl(&state);
+    let json = serde_json::to_string_pretty(&state)
+        .map_err(|err| format!("cannot serialise the Auto HDR state: {err}"))?;
+    Ok((json + "\n", kdl))
 }
 
 /// Writes via a temporary file in the same directory so a crash cannot leave a
@@ -421,6 +508,22 @@ mod tests {
             parse_args(&["--app-id".into(), "".into()]),
             Invocation::Error(_)
         ));
+        let invocation = parse_args(&["--remove".into(), "steam_app_1".into()]);
+        assert!(matches!(
+            &invocation,
+            Invocation::Remove { app_id } if app_id == "steam_app_1"
+        ));
+        for invalid in [
+            &["--remove"][..],
+            &["--remove", "steam_app_1", "--reference", "300"][..],
+            &["--remove", "steam_app_1", "--app-id", "firefox"][..],
+        ] {
+            let args: Vec<String> = invalid.iter().map(|arg| (*arg).to_owned()).collect();
+            assert!(
+                matches!(parse_args(&args), Invocation::Error(_)),
+                "{invalid:?} was accepted"
+            );
+        }
     }
 
     #[test]
@@ -451,6 +554,48 @@ mod tests {
         let rule = fs::read_to_string(&paths.rule_file).unwrap();
         assert_eq!(rule.matches("window-rule {").count(), 1, "{rule}");
         assert!(!rule.contains("400.0"));
+
+        fs::remove_dir_all(paths.rule_file.parent().unwrap().parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn removing_an_app_drops_its_rule_and_keeps_the_rest() {
+        let json = r#"{"steam_app_1":{"reference":300.0},"firefox":{"reference":203.0}}"#;
+        let (json, kdl) = remove_app(json, "steam_app_1").unwrap();
+        assert!(!json.contains("steam_app_1"));
+        assert!(json.contains("firefox"));
+        assert!(!kdl.contains("steam_app_1"));
+        assert!(kdl.contains("firefox"));
+    }
+
+    #[test]
+    fn remove_rejects_unknown_apps_and_invalid_state() {
+        let json = r#"{"firefox":{"reference":203.0}}"#;
+        let error = remove_app(json, "steam_app_1").unwrap_err();
+        assert!(error.contains("no Auto HDR rule"), "{error}");
+        assert!(remove_app("not json", "firefox").is_err());
+        assert!(remove_app("[]", "firefox").is_err());
+    }
+
+    #[test]
+    fn remove_from_rewrites_state_and_rule() {
+        let paths = temp_paths();
+        fs::create_dir_all(paths.state_file.parent().unwrap()).unwrap();
+        fs::write(
+            &paths.state_file,
+            r#"{"steam_app_1":{"path":"/tmp/a.glsl","reference":300.0},"firefox":{"path":"/tmp/b.glsl","reference":203.0}}"#,
+        )
+        .unwrap();
+
+        remove_from(&paths, "steam_app_1").unwrap();
+        let state: Value =
+            serde_json::from_str(&fs::read_to_string(&paths.state_file).unwrap()).unwrap();
+        assert!(state.get("steam_app_1").is_none());
+        assert!(state.get("firefox").is_some());
+        let rule = fs::read_to_string(&paths.rule_file).unwrap();
+        assert!(!rule.contains("steam_app_1"), "{rule}");
+        assert!(rule.contains("firefox"), "{rule}");
+        assert!(remove_from(&paths, "steam_app_1").is_err());
 
         fs::remove_dir_all(paths.rule_file.parent().unwrap().parent().unwrap()).ok();
     }

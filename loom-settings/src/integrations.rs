@@ -1067,6 +1067,89 @@ pub fn doctor_report(runner: &dyn CommandRunner) -> Result<String, IntegrationEr
     Ok(format!("{}\n{}", result.stdout, result.stderr))
 }
 
+// ---------------------------------------------------------------------------
+// Auto HDR: loomctl auto-hdr-pick
+// ---------------------------------------------------------------------------
+
+/// One per-application Auto HDR rule from `loomctl auto-hdr-pick`'s state.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AutoHdrRule {
+    pub app_id: String,
+    /// Per-app shader copy the generated window rule points at.
+    pub shader: Option<String>,
+    /// Reference luminance baked into that shader, in cd/m².
+    pub reference: Option<f64>,
+}
+
+/// `loomctl auto-hdr-pick`'s JSON state file (`$XDG_STATE_HOME/loom/auto-hdr.json`).
+pub fn auto_hdr_state_path() -> PathBuf {
+    std::env::var_os("LOOM_AUTO_HDR_STATE")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| xdg_state_home().join("loom/auto-hdr.json"))
+}
+
+/// Reads the Auto HDR state. A missing file means no app has a rule yet.
+pub fn auto_hdr_rules() -> Result<Vec<AutoHdrRule>, IntegrationError> {
+    read_auto_hdr_rules(&auto_hdr_state_path())
+}
+
+fn read_auto_hdr_rules(path: &Path) -> Result<Vec<AutoHdrRule>, IntegrationError> {
+    let error = |message: String| IntegrationError {
+        tool: "loomctl",
+        message,
+    };
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(err) => return Err(error(format!("cannot read {}: {err}", path.display()))),
+    };
+    let value: Value = serde_json::from_slice(&bytes)
+        .map_err(|err| error(format!("cannot parse {}: {err}", path.display())))?;
+    let object = value.as_object().ok_or_else(|| {
+        error(format!(
+            "{} must contain a JSON object keyed by app id",
+            path.display()
+        ))
+    })?;
+    let mut rules: Vec<AutoHdrRule> = object
+        .iter()
+        .map(|(app_id, entry)| AutoHdrRule {
+            app_id: app_id.clone(),
+            shader: entry.get("path").and_then(Value::as_str).map(str::to_owned),
+            reference: entry.get("reference").and_then(Value::as_f64),
+        })
+        .collect();
+    rules.sort_by(|a, b| a.app_id.cmp(&b.app_id));
+    Ok(rules)
+}
+
+/// Removes one app through the owning CLI, which rewrites the JSON state and
+/// the generated KDL include (`loomctl auto-hdr-pick --remove APP_ID`).
+pub fn auto_hdr_remove(runner: &dyn CommandRunner, app_id: &str) -> Result<(), IntegrationError> {
+    let result = runner.run("loomctl", &["auto-hdr-pick", "--remove", app_id]);
+    if !result.installed() {
+        return Err(IntegrationError {
+            tool: "loomctl",
+            message: "loomctl is not installed; install it from your package manager".to_owned(),
+        });
+    }
+    if !result.success() {
+        let status = result
+            .status
+            .map(|code| code.to_string())
+            .unwrap_or_default();
+        return Err(IntegrationError {
+            tool: "loomctl",
+            message: format!(
+                "auto-hdr-pick --remove {app_id} failed with exit status {status}: {}",
+                detail_of(&result)
+            ),
+        });
+    }
+    Ok(())
+}
+
 fn niri_program() -> String {
     let explicit = std::env::var("LOOM_SETTINGS_NIRI")
         .ok()
@@ -5824,6 +5907,67 @@ mod tests {
         );
         assert_eq!(doctor_report(&runner).unwrap().trim(), "ok");
         assert_eq!(runner.calls(), vec!["loomctl doctor --all"]);
+    }
+
+    #[test]
+    fn auto_hdr_rules_read_the_state_file() {
+        let dir = temp_dir("auto-hdr-rules");
+        let path = dir.join("auto-hdr.json");
+        assert!(read_auto_hdr_rules(&path).unwrap().is_empty());
+
+        std::fs::write(
+            &path,
+            r#"{"steam_app_1":{"path":"/tmp/a.glsl","reference":300.0},"firefox":{"path":"/tmp/b.glsl","reference":203.0}}"#,
+        )
+        .unwrap();
+        let rules = read_auto_hdr_rules(&path).unwrap();
+        assert_eq!(
+            rules
+                .iter()
+                .map(|rule| rule.app_id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["firefox", "steam_app_1"]
+        );
+        assert_eq!(rules[0].reference, Some(203.0));
+        assert_eq!(rules[1].shader.as_deref(), Some("/tmp/a.glsl"));
+
+        std::fs::write(&path, "not json").unwrap();
+        assert!(read_auto_hdr_rules(&path).is_err());
+        std::fs::write(&path, "[]").unwrap();
+        assert!(read_auto_hdr_rules(&path).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn auto_hdr_remove_reaches_loomctl_and_surfaces_errors() {
+        let args = ["auto-hdr-pick", "--remove", "steam_app_1"];
+        let runner = ScriptedRunner::new().on(
+            "loomctl",
+            &args,
+            CommandResult::output("loomctl", args, 0, "Auto HDR: removed steam_app_1\n", ""),
+        );
+        auto_hdr_remove(&runner, "steam_app_1").unwrap();
+        assert_eq!(
+            runner.calls(),
+            vec!["loomctl auto-hdr-pick --remove steam_app_1"]
+        );
+
+        let missing = auto_hdr_remove(&ScriptedRunner::new(), "steam_app_1").unwrap_err();
+        assert!(missing.is_missing());
+
+        let failing = ScriptedRunner::new().on(
+            "loomctl",
+            &args,
+            CommandResult::output(
+                "loomctl",
+                args,
+                1,
+                "",
+                "no Auto HDR rule for `steam_app_1`\n",
+            ),
+        );
+        let error = auto_hdr_remove(&failing, "steam_app_1").unwrap_err();
+        assert!(error.message.contains("no Auto HDR rule"), "{error}");
     }
 
     #[test]

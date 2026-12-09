@@ -43,7 +43,7 @@ CLIS: dict[str, tuple[list[str], list[tuple[str, bool]], dict[str, list[str]]]] 
             "completions",
         ],
         [("list", False), ("all", False), ("version", False), ("help", False)],
-        {},
+        {"auto-hdr-pick": ["--remove"]},
     ),
     "loom-tui": (
         [],

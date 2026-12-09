@@ -2443,6 +2443,10 @@ output-shaders {
                 has_group_title(&displays, "Mirroring"),
                 "the Mirroring section is missing"
             );
+            assert!(
+                has_group_title(&displays, "Auto HDR (per application)"),
+                "the Auto HDR section is missing"
+            );
             assert_labels(
                 &displays,
                 &[

@@ -16,6 +16,10 @@ _loomctl() {
         return 0
     fi
     cmd="${COMP_WORDS[1]}"
-    COMPREPLY=($(compgen -f -- "$cur"))
+    case "$cmd" in
+        auto-hdr-pick)
+            COMPREPLY=($(compgen -W "--remove" -- "$cur"))
+            ;;
+    esac
 }
 complete -F _loomctl loomctl

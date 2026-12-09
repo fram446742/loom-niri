@@ -2,7 +2,8 @@
 //!
 //! [CATALOG] holds global settings. [catalog_for] expands it with one copy
 //! of each output-specific setting per output "<name>" block found in the
-//! config, so the GUI can edit outputs that actually exist.
+//! config, plus workspace and shader-preset settings for every named
+//! `workspace`/`preset` block, so the GUI can edit the blocks that exist.
 
 use crate::{PatchError, Segment, scan};
 
@@ -1477,6 +1478,108 @@ pub fn output_names(text: &str) -> Result<Vec<String>, PatchError> {
     Ok(names)
 }
 
+/// Settings that are repeated per `workspace "<name>"` block.
+#[derive(Debug, Clone, Copy)]
+pub struct WorkspaceTemplate {
+    pub suffix: &'static str,
+    pub label: &'static str,
+    pub help: &'static str,
+    pub kind: Kind,
+    pub section: &'static str,
+}
+
+pub const WORKSPACE_TEMPLATES: &[WorkspaceTemplate] = &[WorkspaceTemplate {
+    suffix: "hidden",
+    label: "Hidden",
+    help: "Hide this workspace from the workspace list.",
+    kind: Kind::Bool,
+    section: "Workspaces",
+}];
+
+/// Settings that are repeated per `preset "<name>"` block.
+#[derive(Debug, Clone, Copy)]
+pub struct PresetTemplate {
+    pub suffix: &'static str,
+    pub label: &'static str,
+    pub help: &'static str,
+    pub kind: Kind,
+}
+
+const PRESET_FIELDS: &[PresetTemplate] = &[
+    PresetTemplate {
+        suffix: "source",
+        label: "Shader source",
+        help: "Inline GLSL for this preset; prefer a path.",
+        kind: Kind::Text,
+    },
+    PresetTemplate {
+        suffix: "path",
+        label: "Shader path",
+        help: "Path to a .frag file for this preset.",
+        kind: Kind::Text,
+    },
+    PresetTemplate {
+        suffix: "mode",
+        label: "Shader dialect",
+        help: "GLSL dialect the source is written in.",
+        kind: Kind::Choice(&["niri", "hyprland"]),
+    },
+    PresetTemplate {
+        suffix: "preset",
+        label: "Preset reference",
+        help: "Built-in preset reference and properties, for example saturation amount=1.5.",
+        kind: Kind::Raw,
+    },
+];
+
+/// One template list per `preset` parent block.
+pub const PRESET_TEMPLATES: &[(&str, &[PresetTemplate])] = &[
+    ("window-shaders", PRESET_FIELDS),
+    ("output-shaders", PRESET_FIELDS),
+];
+
+/// Workspace names declared by `workspace "<name>"` nodes, blocks or not.
+pub fn workspace_names(text: &str) -> Result<Vec<String>, PatchError> {
+    let mut names = Vec::new();
+    for node in crate::nodes::nodes(text) {
+        if node.depth == 0
+            && node.name == "workspace"
+            && node.args.len() == 1
+            && !names.contains(&node.args[0])
+        {
+            names.push(node.args[0].clone());
+        }
+    }
+    Ok(names)
+}
+
+/// Preset names declared under `parent`, including inline preset blocks.
+pub fn preset_names(text: &str, parent: &str) -> Result<Vec<String>, PatchError> {
+    let parent = crate::parse_path(parent)?;
+    let found = crate::nodes::nodes(text);
+    let mut names = Vec::new();
+    for index in 0..found.len() {
+        let path = crate::nodes::node_path(&found, index);
+        if path.len() != parent.len() + 1 || path[..parent.len()] != parent[..] {
+            continue;
+        }
+        let segment = &path[parent.len()];
+        if segment.name == "preset" && segment.args.len() == 1 && !names.contains(&segment.args[0])
+        {
+            names.push(segment.args[0].clone());
+        }
+    }
+    Ok(names)
+}
+
+fn preset_section(parent: &str) -> &'static str {
+    match parent {
+        "window-shaders" => "Window shader presets",
+        "output-shaders" => "Output shader presets",
+        _ => "Shader presets",
+    }
+}
+
 /// The static catalog plus one set of output settings per configured output.
 pub fn catalog_for(text: &str) -> Vec<OwnedSetting> {
     let mut settings: Vec<OwnedSetting> = CATALOG
@@ -1490,24 +1593,68 @@ pub fn catalog_for(text: &str) -> Vec<OwnedSetting> {
         })
         .collect();
 
-    let Ok(names) = output_names(text) else {
-        return settings;
-    };
-    for name in names {
-        let output = Segment::with_arg("output", name.as_str());
-        let prefix = output.to_string();
-        for template in OUTPUT_TEMPLATES {
+    if let Ok(names) = output_names(text) {
+        for name in names {
+            let output = Segment::with_arg("output", name.as_str());
+            let prefix = output.to_string();
+            for template in OUTPUT_TEMPLATES {
+                let path = format!("{prefix}.{}", template.suffix);
+                if settings.iter().any(|setting| setting.path == path) {
+                    continue;
+                }
+                settings.push(OwnedSetting {
+                    path: path.clone(),
+                    label: format!("{}: {}", name, template.label),
+                    help: template.help,
+                    kind: template.kind,
+                    section: template.section,
+                });
+            }
+        }
+    }
+
+    for name in workspace_names(text).unwrap_or_default() {
+        let prefix = Segment::with_arg("workspace", name.as_str()).to_string();
+        for template in WORKSPACE_TEMPLATES {
             let path = format!("{prefix}.{}", template.suffix);
             if settings.iter().any(|setting| setting.path == path) {
                 continue;
             }
             settings.push(OwnedSetting {
-                path: path.clone(),
-                label: format!("{}: {}", name, template.label),
+                path,
+                label: format!("{name}: {}", template.label),
                 help: template.help,
                 kind: template.kind,
                 section: template.section,
             });
+        }
+    }
+
+    for &(parent, templates) in PRESET_TEMPLATES {
+        let Ok(parent_path) = crate::parse_path(parent) else {
+            continue;
+        };
+        for name in preset_names(text, parent).unwrap_or_default() {
+            let mut segments = parent_path.clone();
+            segments.push(Segment::with_arg("preset", name.as_str()));
+            let prefix = segments
+                .iter()
+                .map(Segment::to_string)
+                .collect::<Vec<_>>()
+                .join(".");
+            for template in templates {
+                let path = format!("{prefix}.{}", template.suffix);
+                if settings.iter().any(|setting| setting.path == path) {
+                    continue;
+                }
+                settings.push(OwnedSetting {
+                    path,
+                    label: format!("{name}: {}", template.label),
+                    help: template.help,
+                    kind: template.kind,
+                    section: preset_section(parent),
+                });
+            }
         }
     }
     settings
@@ -1642,6 +1789,60 @@ mod tests {
                 .any(|setting| setting.path == "output \"eDP-1\".layout.gaps")
         );
         assert_eq!(output_names(text).unwrap(), vec!["eDP-1", "HDMI-A-1"]);
+    }
+
+    #[test]
+    fn named_templates_expand_per_block() {
+        let text = r#"
+workspace "chat" { hidden true }
+workspace "media"
+window-shaders {
+    preset "video" { path "/tmp/v.frag" }
+}
+"#;
+        let paths: Vec<String> = catalog_for(text).into_iter().map(|s| s.path).collect();
+        assert!(paths.contains(&r#"workspace "chat".hidden"#.to_owned()));
+        assert!(paths.contains(&r#"workspace "media".hidden"#.to_owned()));
+        assert!(paths.contains(&r#"window-shaders.preset "video".path"#.to_owned()));
+    }
+
+    #[test]
+    fn named_blocks_are_listed_once_in_file_order() {
+        let text = r#"
+workspace "b"
+workspace "a" {
+    hidden true
+}
+workspace "b" {
+}
+window-shaders {
+    preset "two" { }
+    preset "one" {
+        path "/tmp/one.frag"
+    }
+}
+output-shaders {
+    preset "two" { }
+}
+"#;
+        assert_eq!(workspace_names(text).unwrap(), vec!["b", "a"]);
+        assert_eq!(
+            preset_names(text, "window-shaders").unwrap(),
+            vec!["two", "one"]
+        );
+        assert_eq!(preset_names(text, "output-shaders").unwrap(), vec!["two"]);
+        assert_eq!(preset_names(text, "missing").unwrap(), Vec::<String>::new());
+        let paths: Vec<String> = catalog_for(text).into_iter().map(|s| s.path).collect();
+        assert!(paths.contains(&r#"output-shaders.preset "two".mode"#.to_owned()));
+        assert!(paths.contains(&r#"workspace "a".hidden"#.to_owned()));
+        // "b" appears twice in the file; the template is still emitted once.
+        assert_eq!(
+            paths
+                .iter()
+                .filter(|path| *path == &r#"workspace "b".hidden"#)
+                .count(),
+            1
+        );
     }
 
     const SHADER_REFERENCE: &str = r#"

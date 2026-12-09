@@ -327,7 +327,7 @@ pub fn nodes(text: &str) -> Vec<Node> {
     found
 }
 
-fn node_path(found: &[Node], mut index: usize) -> Vec<Segment> {
+pub(crate) fn node_path(found: &[Node], mut index: usize) -> Vec<Segment> {
     let mut path = Vec::new();
     loop {
         let node = &found[index];
@@ -844,6 +844,107 @@ pub fn environment(text: &str) -> BTreeMap<String, Option<String>> {
         }
     }
     out
+}
+
+// ------------------------------------------------------------ named blocks
+
+fn workspace_index(found: &[Node], name: &str) -> Option<usize> {
+    found.iter().position(|node| {
+        node.depth == 0 && node.name == "workspace" && node.args.len() == 1 && node.args[0] == name
+    })
+}
+
+/// Appends an empty `workspace "<name>" { }`, unless the workspace exists.
+pub fn add_workspace(text: &str, name: &str) -> Result<String, PatchError> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(PatchError::Syntax("workspace needs a name".to_owned()));
+    }
+    if workspace_index(&nodes(text), name).is_some() {
+        return Ok(text.to_owned());
+    }
+    // niri only accepts workspace names as strings, so always quote.
+    let inserted = vec![
+        format!("workspace {} {{", quote_always(name)),
+        "}".to_owned(),
+    ];
+    Ok(append_lines(text, &inserted))
+}
+
+/// Removes the top-level workspace named `name`. A missing name is a no-op.
+pub fn remove_workspace(text: &str, name: &str) -> Result<String, PatchError> {
+    let found = nodes(text);
+    let Some(index) = workspace_index(&found, name.trim()) else {
+        return Ok(text.to_owned());
+    };
+    let node = &found[index];
+    remove_span_with_blank(text, node.start_line, node.end_line)
+}
+
+fn preset_index(found: &[Node], parent: &[Segment], name: &str) -> Option<usize> {
+    found.iter().enumerate().position(|(index, _)| {
+        let path = node_path(found, index);
+        path.len() == parent.len() + 1
+            && path[..parent.len()] == parent[..]
+            && path[parent.len()].name == "preset"
+            && path[parent.len()].args.len() == 1
+            && path[parent.len()].args[0] == name
+    })
+}
+
+/// True when deleting `index` by lines would also delete an ancestor's header
+/// or closing brace, as with `parent { preset "x" { } }` written inline.
+fn shares_a_line_with_an_ancestor(found: &[Node], index: usize) -> bool {
+    let node = &found[index];
+    let mut parent = node.parent;
+    while let Some(ancestor) = parent {
+        let ancestor = &found[ancestor];
+        if ancestor.start_line == node.start_line || ancestor.end_line == node.end_line {
+            return true;
+        }
+        parent = ancestor.parent;
+    }
+    false
+}
+
+/// Adds an empty `preset "<name>" { }` under `parent`, creating the parent
+/// block when it is missing. An existing preset is left alone.
+pub fn add_shader_preset(text: &str, parent: &str, name: &str) -> Result<String, PatchError> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(PatchError::Syntax("shader preset needs a name".to_owned()));
+    }
+    let mut path = crate::parse_path(parent)?;
+    if preset_index(&nodes(text), &path, name).is_some() {
+        return Ok(text.to_owned());
+    }
+    // Write a placeholder through the patcher so the parent and preset blocks
+    // are created with the file's own indentation, then drop the placeholder.
+    path.push(Segment::with_arg("preset", name));
+    path.push(Segment::new("__loom_settings_preset__"));
+    let path_text = path
+        .iter()
+        .map(Segment::to_string)
+        .collect::<Vec<_>>()
+        .join(".");
+    let expanded = patch(text, &Edit::new(path_text.clone(), "1"))?;
+    crate::remove_key(&expanded, &path_text)
+}
+
+/// Removes `preset "<name>"` from under `parent`. Missing is a no-op.
+pub fn remove_shader_preset(text: &str, parent: &str, name: &str) -> Result<String, PatchError> {
+    let parent = crate::parse_path(parent)?;
+    let found = nodes(text);
+    let Some(index) = preset_index(&found, &parent, name.trim()) else {
+        return Ok(text.to_owned());
+    };
+    if shares_a_line_with_an_ancestor(&found, index) {
+        return Err(PatchError::Syntax(format!(
+            "cannot remove preset `{name}`: it shares a line with its parent block"
+        )));
+    }
+    let node = &found[index];
+    remove_span_with_blank(text, node.start_line, node.end_line)
 }
 
 // ------------------------------------------- block-valued layout settings
@@ -1373,6 +1474,68 @@ environment {
         assert!(added.contains("fixed 800"));
         let removed = remove_preset_column_width(&added, 2).unwrap();
         assert_eq!(removed, CONFIG);
+    }
+
+    #[test]
+    fn add_and_remove_named_blocks_round_trip() {
+        let text = add_workspace("", "scratch").unwrap();
+        assert!(text.contains(r#"workspace "scratch""#));
+        let text = remove_workspace(&text, "scratch").unwrap();
+        assert!(!text.contains("scratch"));
+    }
+
+    #[test]
+    fn workspace_add_remove_preserve_neighbours_and_parse() {
+        let base = "// keep\nworkspace \"chat\" {\n    hidden true\n}\nlayout {\n    gaps 16\n}\n";
+        // Adding an existing workspace (block or plain node) is a no-op.
+        assert_eq!(add_workspace(base, "chat").unwrap(), base);
+        let added = add_workspace(base, "scratch").unwrap();
+        assert!(added.contains("workspace \"scratch\" {\n}\n"));
+        assert!(added.contains("// keep"));
+        niri_config::Config::parse_mem(&added)
+            .unwrap_or_else(|err| panic!("added workspace parses: {err}\n---\n{added}---"));
+        // Removing one workspace leaves the other nodes byte-identical.
+        let removed = remove_workspace(&added, "scratch").unwrap();
+        assert_eq!(removed, base);
+        assert_eq!(remove_workspace(base, "missing").unwrap(), base);
+
+        // A childless workspace node is removable too.
+        let plain = "workspace \"media\"\nlayout {\n    gaps 16\n}\n";
+        assert_eq!(
+            remove_workspace(plain, "media").unwrap(),
+            "layout {\n    gaps 16\n}\n"
+        );
+    }
+
+    #[test]
+    fn shader_presets_are_added_inside_their_parent_and_removed() {
+        let base =
+            "window-shaders {\n    preset \"crt\" {\n        path \"/tmp/crt.frag\"\n    }\n}\n";
+        // An existing preset is left alone.
+        assert_eq!(
+            add_shader_preset(base, "window-shaders", "crt").unwrap(),
+            base
+        );
+        let added = add_shader_preset(base, "window-shaders", "video").unwrap();
+        assert!(added.contains("preset \"video\" {"));
+        assert!(added.contains("preset \"crt\" {"));
+        niri_config::Config::parse_mem(&added).expect("added preset parses");
+        assert_eq!(
+            remove_shader_preset(&added, "window-shaders", "video").unwrap(),
+            base
+        );
+        assert_eq!(
+            remove_shader_preset(base, "window-shaders", "missing").unwrap(),
+            base
+        );
+
+        // A missing parent block is created, and stays after the preset goes.
+        let created = add_shader_preset("", "output-shaders", "blur").unwrap();
+        assert!(created.contains("output-shaders {\n    preset \"blur\" {\n    }\n}"));
+        niri_config::Config::parse_mem(&created).expect("created parent parses");
+        let removed = remove_shader_preset(&created, "output-shaders", "blur").unwrap();
+        assert!(!removed.contains("blur"));
+        assert!(niri_config::Config::parse_mem(&removed).is_ok());
     }
 
     #[test]

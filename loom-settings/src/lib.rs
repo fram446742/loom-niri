@@ -1298,10 +1298,11 @@ fn check_pass_span(
 /// a repeated `region-shader` exposes all of them.
 ///
 /// An empty fragment removes only the `pass` blocks; the parent keeps its
-/// other settings. A non-empty fragment is refused when the first-to-last
-/// pass span contains anything that is not a pass block. The fragment is
-/// re-indented to the parent's own indentation, and the result is validated by
-/// reading the chain back and by parsing it with niri's parser.
+/// other settings. Re-applying the value the row displays is a no-op. A
+/// non-empty fragment is refused when the first-to-last pass span contains
+/// anything that is not a pass block. The fragment is re-indented to the
+/// parent's own indentation, and the result is validated by reading the chain
+/// back and by parsing it with niri's parser.
 pub fn set_pass_chain(text: &str, parent_path: &str, raw: &str) -> Result<String, PatchError> {
     let parent = parse_path(parent_path)?;
     set_pass_chain_at(text, &parent, raw)
@@ -1341,6 +1342,14 @@ fn set_pass_chain_at(text: &str, parent: &[Segment], raw: &str) -> Result<String
         }
         let out = join_lines_with(lines, text.ends_with('\n'), line_ending(text));
         return check_chain(out, parent, &fragment);
+    }
+
+    // The value the row displays must save back unchanged, even when other
+    // settings sit between pass blocks (a real edit of such a span is refused
+    // below). `chain_text` is exactly what `current` shows for the row.
+    let shown = chain_text(text, parent)?.unwrap_or_default();
+    if shown.trim_end() == fragment.join("\n").trim_end() {
+        return Ok(text.to_owned());
     }
 
     if targets.is_empty() {
@@ -2169,6 +2178,21 @@ layout {
         )
         .unwrap();
         assert_eq!(out, text);
+    }
+
+    #[test]
+    fn repeated_region_shaders_are_edited_as_one_fragment() {
+        let text = "region-shader {\n    geometry x=0 y=0 width=10 height=10\n    pass {\n        path \"/a.frag\"\n    }\n}\n\nregion-shader {\n    geometry x=0 y=0 width=10 height=10\n    pass {\n        path \"/b.frag\"\n    }\n}\n";
+        // The flat rows only reach the first block, so the chain spans them all.
+        let value = current(text, "region-shader.pass-chain")
+            .unwrap()
+            .expect("chain value");
+        assert!(
+            value.contains("/a.frag") && value.contains("/b.frag"),
+            "{value}"
+        );
+        // Whatever the row displays must save back unchanged.
+        assert_eq!(set_pass_chain(text, "region-shader", &value).unwrap(), text);
     }
 
     #[test]

@@ -836,6 +836,83 @@ fn is_property_list(value: &str) -> bool {
     seen_token
 }
 
+/// True when `needle` occurs in `text` outside a quoted string.
+fn unquoted_contains(text: &str, needle: char) -> bool {
+    let bytes = text.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'"' {
+            index = skip_string(bytes, index);
+            continue;
+        }
+        let ch = text[index..].chars().next().unwrap();
+        if ch == needle {
+            return true;
+        }
+        index += ch.len_utf8();
+    }
+    false
+}
+
+/// True when every `"` in `text` is closed (escapes inside strings count).
+fn quotes_balanced(text: &str) -> bool {
+    let mut quoted = false;
+    let mut escaped = false;
+    for ch in text.chars() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match ch {
+            '\\' if quoted => escaped = true,
+            '"' => quoted = !quoted,
+            _ => {}
+        }
+    }
+    !quoted
+}
+
+/// Checks that `raw` can be written after the node `name` without changing the
+/// node's structure: one line, balanced quotes, no braces, semicolons or
+/// comments outside strings, and scanning back to the same value.
+fn validate_header(name: &str, raw: &str) -> Result<(), PatchError> {
+    if raw.is_empty() {
+        return Ok(());
+    }
+    if raw.contains('\n') || raw.contains('\r') {
+        return Err(PatchError::Syntax(
+            "a node header must stay on one line".to_owned(),
+        ));
+    }
+    if !quotes_balanced(raw) {
+        return Err(PatchError::Syntax(format!(
+            "`{raw}` has an unterminated string"
+        )));
+    }
+    if ['{', '}', ';']
+        .into_iter()
+        .any(|ch| unquoted_contains(raw, ch))
+    {
+        return Err(PatchError::Syntax(format!(
+            "`{raw}` must be a property list without braces or semicolons"
+        )));
+    }
+    let synthetic = format!("{name} {raw}");
+    let scan = scan(&synthetic)?;
+    let expected = unquote_single(raw).unwrap_or_else(|| raw.to_owned());
+    let round_trips = scan.blocks.is_empty()
+        && scan.keys.len() == 1
+        && scan.keys[0].path.len() == 1
+        && scan.keys[0].path[0].name == name
+        && scan.keys[0].value == expected;
+    if !round_trips {
+        return Err(PatchError::Syntax(format!(
+            "`{raw}` is not a KDL property list"
+        )));
+    }
+    Ok(())
+}
+
 /// Reads `mode` from the `hdr` node header (block or childless node).
 fn hdr_mode_at(text: &str, parent: &[Segment]) -> Result<Option<String>, PatchError> {
     let scan = scan(text)?;
@@ -912,8 +989,18 @@ fn set_hdr_mode(text: &str, parent: &[Segment], value: &str) -> Result<String, P
 /// (`geometry x=0 y=0 width=100 height=100`). Its name, indentation, body and
 /// trailing comment are preserved; the rest of the header is rewritten. Used
 /// for catalog rows that expose one node header as a raw value.
+///
+/// `raw_header` must be a single-line KDL property list: braces, semicolons
+/// and comments outside strings, unbalanced quotes and anything the scanner
+/// does not read back unchanged are rejected before writing.
 pub fn set_block_header(text: &str, path: &str, raw_header: &str) -> Result<String, PatchError> {
     let path = parse_path(path)?;
+    let raw_header = raw_header.trim();
+    let name = &path
+        .last()
+        .ok_or_else(|| PatchError::Syntax("empty header path".to_owned()))?
+        .name;
+    validate_header(name, raw_header)?;
     let scan = scan(text)?;
     let line = scan
         .block(&path)
@@ -1582,6 +1669,30 @@ layout {
         assert_eq!(
             patched,
             "global-shader {\n    source \"vec4 y = 2.0;\"\n}\n"
+        );
+    }
+
+    #[test]
+    fn set_block_header_rejects_malformed_headers() {
+        let text = "region-shader {\n    geometry x=0 y=0 width=100 height=100\n}\n";
+        for raw in [
+            "x=0 {",
+            "x=0 }",
+            "x=0 // note",
+            "x=0 /* note */",
+            "x=0\ny=0",
+            "x=0; y=0",
+            "\"unterminated",
+        ] {
+            assert!(
+                set_block_header(text, "region-shader.geometry", raw).is_err(),
+                "{raw} was accepted"
+            );
+        }
+        // A cleared header is allowed: the node keeps only its name.
+        assert_eq!(
+            set_block_header(text, "region-shader.geometry", " ").unwrap(),
+            "region-shader {\n    geometry\n}\n"
         );
     }
 

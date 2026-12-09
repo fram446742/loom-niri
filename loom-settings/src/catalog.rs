@@ -1140,7 +1140,7 @@ pub const CATALOG: &[SettingSpec] = &[
         path: "layout.focus-ring.shader.draw-inside",
         label: "Focus ring shader draws inside",
         help: "Draw the shader inside the ring instead of outside.",
-        kind: Kind::Flag,
+        kind: Kind::Bool,
         section: "Decoration shader",
     },
     SettingSpec {
@@ -1202,7 +1202,7 @@ pub const CATALOG: &[SettingSpec] = &[
         path: "layout.border.shader.draw-inside",
         label: "Border shader draws inside",
         help: "Draw the shader inside the border instead of outside.",
-        kind: Kind::Flag,
+        kind: Kind::Bool,
         section: "Decoration shader",
     },
     SettingSpec {
@@ -1648,10 +1648,16 @@ mod tests {
 global-shader {
     enable
     path "/tmp/global.frag"
+    mode "niri"
+    reads-cursor
+    cursor-radius 200
+    redraw "auto"
 }
 region-shader {
     geometry x=0 y=0 width=100 height=100
+    output "eDP-1"
     mode "niri"
+    path "/tmp/region.frag"
 }
 output "eDP-1" {
     shader {
@@ -1663,41 +1669,150 @@ layout {
     focus-ring {
         shader {
             path "/tmp/ring.frag"
+            enable true
             animated false
             speed 2
             padding 8
-            draw-inside
-            light spread=120
+            draw-inside true
+            light enable=true spread=120 intensity=1 threshold=0.5
+        }
+    }
+    border {
+        shader {
+            path "/tmp/border.frag"
+            enable false
+            animated true
+            speed 3
+            padding 4
+            draw-inside false
+            light enable=false
         }
     }
 }
 "#;
 
+    /// A second file for the `source` children: a decoration shader rejects
+    /// `source` and `path` in the same block, and each parent appears once.
+    const SHADER_SOURCE_REFERENCE: &str = r#"
+global-shader {
+    source "tex2D_screen(c.xy)"
+}
+region-shader {
+    source "tex2D_screen(c.xy).bgra"
+}
+output "eDP-1" {
+    shader {
+        source "tex2D_screen(c.xy).grba"
+    }
+}
+layout {
+    focus-ring {
+        shader {
+            source "tex2D_screen(c.xy)"
+        }
+    }
+    border {
+        shader {
+            source "tex2D_screen(c.xy).gbra"
+        }
+    }
+}
+"#;
+
+    const SHADER_PRESET_REFERENCE: &str = r#"
+output "eDP-1" {
+    shader {
+        preset "grayscale"
+    }
+}
+"#;
+
+    fn shader_references() -> [&'static str; 3] {
+        [
+            SHADER_REFERENCE,
+            SHADER_SOURCE_REFERENCE,
+            SHADER_PRESET_REFERENCE,
+        ]
+    }
+
+    fn shader_specs() -> impl Iterator<Item = &'static SettingSpec> {
+        CATALOG.iter().filter(|spec| {
+            matches!(
+                spec.section,
+                "Global shader" | "Region shader" | "Decoration shader"
+            )
+        })
+    }
+
     #[test]
     fn shader_settings_resolve_on_a_reference_config() {
-        // niri-config has no `enable` on `region-shader` or on an output's
-        // `shader` block, so the reference config uses real children only.
-        for path in [
-            "global-shader.enable",
-            "global-shader.path",
-            "region-shader.geometry",
-            "region-shader.mode",
-            r#"output "eDP-1".shader.path"#,
-            r#"output "eDP-1".shader.mode"#,
-            "layout.focus-ring.shader.light",
-            "layout.focus-ring.shader.draw-inside",
-        ] {
+        // The references are real niri KDL, not just text the scanner likes.
+        for text in shader_references() {
+            niri_config::Config::parse_mem(text).expect("reference config parses");
+        }
+        for spec in shader_specs() {
             assert!(
-                catalog_for(SHADER_REFERENCE).iter().any(|s| s.path == path),
+                shader_references()
+                    .iter()
+                    .any(|text| crate::current(text, spec.path).unwrap().is_some()),
+                "missing catalog path {}",
+                spec.path
+            );
+        }
+        for template in OUTPUT_TEMPLATES
+            .iter()
+            .filter(|template| template.section == "Outputs / Shader")
+        {
+            let path = format!("output \"eDP-1\".{}", template.suffix);
+            assert!(
+                shader_references()
+                    .iter()
+                    .any(|text| crate::current(text, &path).unwrap().is_some()),
                 "missing catalog path {path}"
             );
         }
     }
 
     #[test]
+    fn shader_switches_write_kdl_that_niri_accepts() {
+        let base = r#"
+global-shader {
+    source "tex2D_screen(c.xy)"
+}
+layout {
+    focus-ring {
+        shader {
+            path "/tmp/ring.frag"
+        }
+    }
+    border {
+        shader {
+            path "/tmp/border.frag"
+        }
+    }
+}
+"#;
+        // `unwrap(argument)` booleans (draw-inside, enable, animated) need a
+        // value; a bare flag is a decode error. Flag-typed children are fine
+        // bare, so write each kind the way the catalog does and let niri decide.
+        for spec in shader_specs().filter(|spec| matches!(spec.kind, Kind::Bool | Kind::Flag)) {
+            let edit = if spec.kind == Kind::Flag {
+                crate::Edit::flag(spec.path, true)
+            } else {
+                crate::Edit::new(spec.path, "false")
+            };
+            let patched = crate::patch(base, &edit).unwrap();
+            niri_config::Config::parse_mem(&patched)
+                .unwrap_or_else(|err| panic!("{} wrote invalid KDL: {err}", spec.path));
+        }
+    }
+
+    #[test]
     fn shader_reference_config_round_trips_through_the_patcher() {
-        let report = crate::validate(SHADER_REFERENCE);
-        assert!(report.errors.is_empty(), "{:?}", report.errors);
+        for text in shader_references() {
+            let report = crate::validate(text);
+            assert!(report.errors.is_empty(), "{text}: {:?}", report.errors);
+        }
     }
 
     #[test]

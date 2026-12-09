@@ -90,7 +90,7 @@ const TOOLS: &[Tool] = &[
         aliases: &["pick-hdr"],
         binary: "loom-auto-hdr-pick",
         manifest: None,
-        summary: "Pick a window and add its app-id to per-application Auto HDR",
+        summary: "Pick a window or remove an app from per-application Auto HDR",
         category: "Display & HDR",
     },
     Tool {

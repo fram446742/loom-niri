@@ -1107,25 +1107,12 @@ pub fn set_block_header(text: &str, path: &str, raw_header: &str) -> Result<Stri
     ))
 }
 
-/// Top-level blocks that may repeat; the flat catalog rows only reach the
-/// first one, so their `pass-chain` row edits every block as one fragment.
-const REPEATED_CHAIN_PARENTS: &[&str] = &["region-shader"];
-
-/// The repeated blocks edited by a `….pass-chain` row, in file order.
+/// The `pass` blocks edited by a `….pass-chain` row, in file order.
 ///
-/// A parent's direct `pass` children are the chain. A repeatable top-level
-/// parent (`region-shader`) is the chain itself instead: its flat rows only
-/// reach the first block, so the whole repeated set is exposed as one
-/// fragment, even after the user collapses it to a single block.
+/// Every block matching the parent path contributes its direct `pass`
+/// children, so a repeatable parent (`region-shader`) exposes the passes of
+/// all its blocks. Non-pass lines are never part of the chain.
 fn chain_blocks<'a>(scan: &'a Scan, parent: &[Segment]) -> Vec<&'a BlockInfo> {
-    let parents: Vec<&BlockInfo> = scan
-        .blocks
-        .iter()
-        .filter(|block| path_matches(parent, &block.path))
-        .collect();
-    if parent.len() == 1 && REPEATED_CHAIN_PARENTS.contains(&parent[0].name.as_str()) {
-        return parents;
-    }
     let mut pass = parent.to_vec();
     pass.push(Segment::new("pass"));
     scan.blocks
@@ -1200,11 +1187,8 @@ fn chain_text(text: &str, parent: &[Segment]) -> Result<Option<String>, PatchErr
 }
 
 /// A minimal config containing `raw` inside `parent`, for the compositor's
-/// parser. In the repeated-parent case `raw` is already a set of whole blocks.
-fn chain_probe(parent: &[Segment], raw: &str, repeated_parent: bool) -> String {
-    if repeated_parent {
-        return format!("{raw}\n");
-    }
+/// parser.
+fn chain_probe(parent: &[Segment], raw: &str) -> String {
     let mut probe = String::new();
     for segment in parent {
         probe.push_str(&segment.to_string());
@@ -1220,12 +1204,7 @@ fn chain_probe(parent: &[Segment], raw: &str, repeated_parent: bool) -> String {
 
 /// Checks that the chain reads back as written and that niri's own parser
 /// accepts it in context.
-fn check_chain(
-    out: String,
-    parent: &[Segment],
-    expected: &[String],
-    repeated_parent: bool,
-) -> Result<String, PatchError> {
+fn check_chain(out: String, parent: &[Segment], expected: &[String]) -> Result<String, PatchError> {
     let expected = expected.join("\n");
     let read = chain_text(&out, parent)?.unwrap_or_default();
     if read.trim_end() != expected.trim_end() {
@@ -1236,7 +1215,7 @@ fn check_chain(
         )));
     }
     if !expected.trim().is_empty() {
-        let probe = chain_probe(parent, &expected, repeated_parent);
+        let probe = chain_probe(parent, &expected);
         niri_config::Config::parse_mem(&probe).map_err(|err| {
             PatchError::Syntax(format!(
                 "the pass chain is not valid for `{}`: {err}",
@@ -1251,13 +1230,78 @@ fn check_chain(
     Ok(out)
 }
 
-/// Replaces the repeated `pass` blocks of `parent_path` with `raw`, a
-/// multi-line KDL fragment. When the parent block is itself repeated
-/// (`region-shader`), the repeated parent blocks are replaced instead, so the
-/// flat rows' first-block limitation does not hide the rest.
+fn parent_label(parent: &BlockInfo) -> String {
+    parent
+        .path
+        .iter()
+        .map(Segment::to_string)
+        .collect::<Vec<_>>()
+        .join(".")
+}
+
+/// Refuses to edit a pass that shares a line with its parent's header or
+/// closing brace: replacing that line would delete the parent.
+fn check_pass_boundaries(parents: &[&BlockInfo], targets: &[&BlockInfo]) -> Result<(), PatchError> {
+    for block in targets {
+        let end = block.close_line.unwrap_or(block.header_line);
+        for parent in parents {
+            let header = parent.header_line;
+            let overlaps_header = block.header_line <= header && header <= end;
+            let overlaps_close = parent
+                .close_line
+                .is_some_and(|close| block.header_line <= close && close <= end);
+            if overlaps_header || overlaps_close {
+                return Err(PatchError::Syntax(format!(
+                    "a pass block shares a line with `{}`; edit the pass chain by hand",
+                    parent_label(parent)
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Ensures that replacing `start..=end` with a non-empty fragment only touches
+/// `pass` lines: no key, comment or parent boundary may be silently dropped.
+fn check_pass_span(
+    text: &str,
+    parents: &[&BlockInfo],
+    targets: &[&BlockInfo],
+    start: usize,
+    end: usize,
+) -> Result<(), PatchError> {
+    check_pass_boundaries(parents, targets)?;
+    let lines: Vec<&str> = text.lines().collect();
+    for index in start..=end {
+        let Some(line) = lines.get(index) else {
+            break;
+        };
+        if line.trim().is_empty() {
+            continue;
+        }
+        let inside = targets.iter().any(|block| {
+            index >= block.header_line && index <= block.close_line.unwrap_or(block.header_line)
+        });
+        if !inside {
+            return Err(PatchError::Syntax(format!(
+                "line {} (`{}`) is not part of a pass block; edit the pass chain by hand to keep it",
+                index + 1,
+                line.trim()
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Replaces the `pass` blocks of `parent_path` with `raw`, a multi-line KDL
+/// fragment. Every block matching the parent path contributes its passes, so
+/// a repeated `region-shader` exposes all of them.
 ///
-/// The fragment is re-indented to the parent's own indentation. The result is
-/// validated by reading the chain back and by parsing it with niri's parser.
+/// An empty fragment removes only the `pass` blocks; the parent keeps its
+/// other settings. A non-empty fragment is refused when the first-to-last
+/// pass span contains anything that is not a pass block. The fragment is
+/// re-indented to the parent's own indentation, and the result is validated by
+/// reading the chain back and by parsing it with niri's parser.
 pub fn set_pass_chain(text: &str, parent_path: &str, raw: &str) -> Result<String, PatchError> {
     let parent = parse_path(parent_path)?;
     set_pass_chain_at(text, &parent, raw)
@@ -1271,20 +1315,33 @@ fn set_pass_chain_at(text: &str, parent: &[Segment], raw: &str) -> Result<String
         .iter()
         .filter(|block| path_matches(parent, &block.path))
         .collect();
-    let repeated_parent =
-        parent.len() == 1 && REPEATED_CHAIN_PARENTS.contains(&parent[0].name.as_str());
     let targets = chain_blocks(&scan, parent);
-    let base = if repeated_parent {
-        parents
-            .first()
-            .map(|block| block.header_indent)
-            .unwrap_or(0)
-    } else {
-        parents
-            .first()
-            .map(|block| block.key_indent.unwrap_or(block.header_indent + 4))
-            .unwrap_or(4)
-    };
+    let base = parents
+        .first()
+        .map(|block| block.key_indent.unwrap_or(block.header_indent + 4))
+        .unwrap_or(4);
+
+    if fragment.is_empty() {
+        // Clearing removes the pass blocks only; geometry, source, mode and
+        // everything else in the parent stay where they are.
+        if targets.is_empty() {
+            return Ok(text.to_owned());
+        }
+        check_pass_boundaries(&parents, &targets)?;
+        let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+        for block in targets.iter().rev() {
+            let end = block.close_line.unwrap_or(block.header_line);
+            if block.header_line > end || end >= lines.len() {
+                return Err(PatchError::Syntax(format!(
+                    "pass block at line {} is outside the file",
+                    block.header_line + 1
+                )));
+            }
+            lines.drain(block.header_line..=end);
+        }
+        let out = join_lines_with(lines, text.ends_with('\n'), line_ending(text));
+        return check_chain(out, parent, &fragment);
+    }
 
     if targets.is_empty() {
         if let Some(block) = parents.first() {
@@ -1301,7 +1358,7 @@ fn set_pass_chain_at(text: &str, parent: &[Segment], raw: &str) -> Result<String
             let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
             lines.splice(close..close, indent_lines(&fragment, base));
             let out = join_lines_with(lines, text.ends_with('\n'), line_ending(text));
-            return check_chain(out, parent, &fragment, false);
+            return check_chain(out, parent, &fragment);
         }
         // No parent block either: let `patch` create it with a placeholder,
         // fill in the chain, then drop the placeholder.
@@ -1324,10 +1381,11 @@ fn set_pass_chain_at(text: &str, parent: &[Segment], raw: &str) -> Result<String
         .unwrap()
         .close_line
         .unwrap_or(targets.last().unwrap().header_line);
+    check_pass_span(text, &parents, &targets, start, end)?;
     let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
     lines.splice(start..=end, indent_lines(&fragment, base));
     let out = join_lines_with(lines, text.ends_with('\n'), line_ending(text));
-    check_chain(out, parent, &fragment, repeated_parent)
+    check_chain(out, parent, &fragment)
 }
 
 /// Expands a childless `hdr mode="on"` node into a block so a child key such
@@ -2114,24 +2172,34 @@ layout {
     }
 
     #[test]
-    fn repeated_region_shaders_are_edited_as_one_fragment() {
-        let text = "region-shader {\n    geometry x=0 y=0 width=10 height=10\n    pass {\n        path \"/a.frag\"\n    }\n}\n\nregion-shader {\n    geometry x=0 y=0 width=10 height=10\n    pass {\n        path \"/b.frag\"\n    }\n}\n";
-        // The flat rows only reach the first block, so the chain is the whole set.
-        let value = current(text, "region-shader.pass-chain")
-            .unwrap()
-            .expect("chain value");
-        assert!(
-            value.contains("/a.frag") && value.contains("/b.frag"),
-            "{value}"
-        );
-        assert_eq!(set_pass_chain(text, "region-shader", &value).unwrap(), text);
+    fn clearing_a_region_pass_chain_keeps_the_region_fields() {
+        let text = "region-shader {\n    geometry x=0 y=0 width=10 height=10\n    output \"eDP-1\"\n    mode \"niri\"\n    pass {\n        path \"/a.frag\"\n    }\n}\nregion-shader {\n    geometry x=20 y=0 width=5 height=5\n    pass {\n        path \"/b.frag\"\n    }\n}\n";
+        let out = set_pass_chain(text, "region-shader", "").unwrap();
+        assert!(out.contains("geometry x=0 y=0 width=10 height=10"), "{out}");
+        assert!(out.contains("output \"eDP-1\""), "{out}");
+        assert!(out.contains("mode \"niri\""), "{out}");
+        assert!(out.contains("geometry x=20 y=0 width=5 height=5"), "{out}");
+        assert!(!out.contains("/a.frag"), "{out}");
+        assert!(!out.contains("/b.frag"), "{out}");
+        assert_eq!(out.matches("region-shader {").count(), 2, "{out}");
+        niri_config::Config::parse_mem(&out).expect("cleared region shaders parse");
+    }
 
-        let replacement = "region-shader {\n    geometry x=0 y=0 width=20 height=20\n    pass {\n        path \"/c.frag\"\n    }\n}";
-        let out = set_pass_chain(text, "region-shader", replacement).unwrap();
-        assert!(!out.contains("/a.frag"));
-        assert!(!out.contains("/b.frag"));
-        assert!(out.contains("/c.frag"));
-        niri_config::Config::parse_mem(&out).expect("replaced region shaders parse");
+    #[test]
+    fn replacing_a_pass_span_with_interleaved_keys_errors() {
+        let text = "global-shader {\n    pass {\n        path \"/a.frag\"\n    }\n    enable\n    pass {\n        path \"/b.frag\"\n    }\n}\n";
+        let err =
+            set_pass_chain(text, "global-shader", "pass {\n    path \"/c.frag\"\n}").unwrap_err();
+        assert!(
+            err.to_string().contains("not part of a pass block"),
+            "{err}"
+        );
+        // Clearing still removes only the passes and keeps `enable`.
+        let cleared = set_pass_chain(text, "global-shader", "").unwrap();
+        assert!(cleared.contains("enable"), "{cleared}");
+        assert!(!cleared.contains("/a.frag"), "{cleared}");
+        assert!(!cleared.contains("/b.frag"), "{cleared}");
+        niri_config::Config::parse_mem(&cleared).expect("cleared shader parses");
     }
 
     #[test]

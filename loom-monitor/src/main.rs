@@ -5,8 +5,9 @@ use std::time::Duration;
 use loom_monitor::{
     ApplyReport, ApplyStatus, OutputMatch, Rule, RuleStore, SCHEMA_VERSION, Store, WatchOptions,
     apply_named, apply_profile_object, arrange, build_rules_profile, cancel, confirm,
-    current_positions, evaluate_rules, parse_plan, pending_path, plan_profile, query_outputs,
-    restore, run_watch, snapshot, state_path, watch_once, watch_pending, write_pending,
+    current_positions, evaluate_rules, mirror, parse_plan, pending_path, plan_profile,
+    query_outputs, restore, run_watch, snapshot, state_path, watch_once, watch_pending,
+    write_pending,
 };
 use serde_json::{Value, json};
 
@@ -27,6 +28,10 @@ fn usage() -> &'static str {
        position                     Print current logical output geometry\n\
        position <output> <x> <y>    Move one output (stores __previous first)\n\
        arrange --plan JSON          Apply logical positions from a JSON plan\n\
+       mirror set --profile P --output O --mirror-of S [--dry-run]\n\
+                                    Store that O mirrors S, then sync wl-mirror\n\
+       mirror clear --profile P --output O\n\
+                                    Remove the stored mirror for O\n\
        delete <name>                Delete a profile\n\
        migrate                      Rewrite all profiles in schema v2\n\
        rules list                   List rules\n\
@@ -44,11 +49,12 @@ fn usage() -> &'static str {
        --json                       Machine-readable JSON envelope output\n\
        --dry-run                    Plan without changing the compositor\n\
        --once                       Evaluate watch once and exit\n\
-       --profile NAME               Profile for watch or rules add\n\
+       --profile NAME               Profile for watch, rules add or mirror\n\
        --priority N                 Rule priority (higher wins)\n\
        --match-name NAME            Rule/profile output connector match\n\
        --make NAME --model NAME --serial NAME   Rule output matches\n\
-       --output NAME                Filter rules explain\n\
+       --output NAME                Filter rules explain; mirror target output\n\
+       --mirror-of SOURCE           Output whose content is mirrored\n\
        --debounce-ms N --poll-ms N --cooldown-ms N   Watch timings\n\n\
      Socket defaults to $NIRI_SOCKET; state to $XDG_STATE_HOME/loom-monitor/.\n\
      `mirror` uses wl-mirror from PATH; set LOOM_MONITOR_WL_MIRROR to override."
@@ -71,6 +77,7 @@ struct Cli {
     model: Option<String>,
     serial: Option<String>,
     output: Option<String>,
+    mirror_of: Option<String>,
     debounce: Duration,
     poll: Duration,
     cooldown: Duration,
@@ -104,6 +111,7 @@ impl Cli {
             model: None,
             serial: None,
             output: None,
+            mirror_of: None,
             debounce: Duration::from_millis(DEFAULT_DEBOUNCE_MS),
             poll: Duration::from_millis(DEFAULT_POLL_MS),
             cooldown: Duration::from_millis(DEFAULT_COOLDOWN_MS),
@@ -140,6 +148,7 @@ impl Cli {
                 "--model" => self.model = Some(next_value(&mut iter, "--model")?),
                 "--serial" => self.serial = Some(next_value(&mut iter, "--serial")?),
                 "--output" => self.output = Some(next_value(&mut iter, "--output")?),
+                "--mirror-of" => self.mirror_of = Some(next_value(&mut iter, "--mirror-of")?),
                 "--debounce-ms" => {
                     self.debounce = Duration::from_millis(parse_u64(&mut iter, "--debounce-ms")?);
                 }
@@ -410,6 +419,7 @@ fn run(cli: &mut Cli) -> Result<bool, String> {
         }
         "position" => run_position(cli, &mut store),
         "arrange" => run_arrange(cli, &mut store),
+        "mirror" => run_mirror(cli, &mut store),
         "migrate" => {
             let mut rules =
                 RuleStore::load(&cli.rules).map_err(|err| format!("cannot load rules: {err}"))?;
@@ -482,6 +492,129 @@ fn run_arrange(cli: &Cli, store: &mut Store) -> Result<bool, String> {
     } else {
         print_json(&report);
     }
+    Ok(ok)
+}
+
+/// Validates and stores one mirror relationship (or clears it) in a profile.
+///
+/// `mirror_of` names the output whose content is shown on `output`. The source
+/// must exist in the same profile and be enabled; an isolated output cannot
+/// mirror, and an output cannot mirror itself.
+fn apply_mirror(
+    store: &mut Store,
+    profile: &str,
+    output: &str,
+    mirror_of: Option<&str>,
+) -> Result<(), String> {
+    let stored = store
+        .get(profile)
+        .ok_or_else(|| format!("unknown profile `{profile}`"))?;
+    if !stored.outputs.contains_key(output) {
+        return Err(format!("profile `{profile}` has no output `{output}`"));
+    }
+    if let Some(source) = mirror_of {
+        if source == output {
+            return Err(format!("output `{output}` cannot mirror itself"));
+        }
+        let Some(source_entry) = stored.outputs.get(source) else {
+            return Err(format!(
+                "mirror source `{source}` does not exist in profile `{profile}`"
+            ));
+        };
+        if source_entry.off {
+            return Err(format!("mirror source `{source}` is disabled"));
+        }
+        if stored.outputs[output].isolated == Some(true) {
+            return Err(format!(
+                "output `{output}` is isolated; disable isolation before mirroring"
+            ));
+        }
+    }
+    store
+        .profiles
+        .get_mut(profile)
+        .expect("the profile was just checked")
+        .outputs
+        .get_mut(output)
+        .expect("the output was just checked")
+        .mirror = mirror_of.map(str::to_owned);
+    Ok(())
+}
+
+fn run_mirror(cli: &Cli, store: &mut Store) -> Result<bool, String> {
+    let action = cli
+        .positionals
+        .get(1)
+        .map(String::as_str)
+        .ok_or_else(|| "mirror needs `set` or `clear`".to_owned())?;
+    let profile = cli
+        .profile
+        .clone()
+        .ok_or_else(|| "mirror needs --profile".to_owned())?;
+    let output = cli
+        .output
+        .clone()
+        .ok_or_else(|| "mirror needs --output".to_owned())?;
+    let mirror_of = match action {
+        "set" => Some(
+            cli.mirror_of
+                .clone()
+                .ok_or_else(|| "mirror set needs --mirror-of".to_owned())?,
+        ),
+        "clear" => {
+            if cli.mirror_of.is_some() {
+                return Err("mirror clear does not take --mirror-of".to_owned());
+            }
+            None
+        }
+        other => return Err(format!("unknown mirror command `{other}`\n\n{}", usage())),
+    };
+    apply_mirror(store, &profile, &output, mirror_of.as_deref())?;
+
+    let command = format!("mirror {action}");
+    if cli.dry_run {
+        emit(
+            cli,
+            &command,
+            true,
+            json!({
+                "profile": profile,
+                "output": output,
+                "mirror": mirror_of,
+                "dry_run": true,
+                "saved": false,
+                "steps": [],
+            }),
+        );
+        return Ok(true);
+    }
+
+    store.version = SCHEMA_VERSION;
+    let connected = query_outputs(cli.socket()?)?;
+    store
+        .save(&cli.state)
+        .map_err(|err| format!("cannot save state: {err}"))?;
+    let desired = store
+        .get(&profile)
+        .map(|profile| mirror::desired_from(&profile.outputs))
+        .unwrap_or_default();
+    let steps = mirror::sync(&cli.state, &desired, &connected);
+    let ok = steps
+        .iter()
+        .all(|step| step.status != mirror::MirrorStatus::Failed);
+    emit(
+        cli,
+        &command,
+        ok,
+        json!({
+            "profile": profile,
+            "output": output,
+            "mirror": mirror_of,
+            "dry_run": false,
+            "saved": true,
+            "steps": steps,
+        }),
+    );
     Ok(ok)
 }
 
@@ -796,5 +929,89 @@ fn print_report_default(report: &ApplyReport) {
         ApplyStatus::Planned => eprintln!("dry run: {} action(s) planned", report.actions.len()),
         ApplyStatus::Applied => eprintln!("applied {} action(s)", report.applied.len()),
         ApplyStatus::Restored => eprintln!("restored {} action(s)", report.applied.len()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use loom_monitor::{OutputProfile, Profile};
+
+    use super::*;
+
+    fn profile_with_outputs(names: &[&str]) -> Profile {
+        let mut profile = Profile::default();
+        for name in names {
+            profile
+                .outputs
+                .insert((*name).to_owned(), OutputProfile::default());
+        }
+        profile
+    }
+
+    #[test]
+    fn mirror_set_updates_the_profile() {
+        let mut store = Store::default();
+        store.insert("desk", profile_with_outputs(&["eDP-1", "HDMI-1"]));
+        apply_mirror(&mut store, "desk", "HDMI-1", Some("eDP-1")).unwrap();
+        assert_eq!(
+            store.get("desk").unwrap().outputs["HDMI-1"]
+                .mirror
+                .as_deref(),
+            Some("eDP-1")
+        );
+    }
+
+    #[test]
+    fn mirror_rejects_a_missing_source() {
+        let mut store = Store::default();
+        store.insert("desk", profile_with_outputs(&["eDP-1", "HDMI-1"]));
+        assert!(apply_mirror(&mut store, "desk", "HDMI-1", Some("DP-9")).is_err());
+    }
+
+    #[test]
+    fn mirror_rejects_self_mirror() {
+        let mut store = Store::default();
+        store.insert("desk", profile_with_outputs(&["eDP-1", "HDMI-1"]));
+        let err = apply_mirror(&mut store, "desk", "HDMI-1", Some("HDMI-1")).unwrap_err();
+        assert!(err.contains("cannot mirror itself"), "{err}");
+        assert_eq!(store.get("desk").unwrap().outputs["HDMI-1"].mirror, None);
+    }
+
+    #[test]
+    fn mirror_rejects_a_disabled_source() {
+        let mut store = Store::default();
+        let mut profile = profile_with_outputs(&["eDP-1", "HDMI-1"]);
+        profile.outputs.get_mut("eDP-1").unwrap().off = true;
+        store.insert("desk", profile);
+        let err = apply_mirror(&mut store, "desk", "HDMI-1", Some("eDP-1")).unwrap_err();
+        assert!(err.contains("disabled"), "{err}");
+    }
+
+    #[test]
+    fn mirror_rejects_an_isolated_output() {
+        let mut store = Store::default();
+        let mut profile = profile_with_outputs(&["eDP-1", "HDMI-1"]);
+        profile.outputs.get_mut("HDMI-1").unwrap().isolated = Some(true);
+        store.insert("desk", profile);
+        let err = apply_mirror(&mut store, "desk", "HDMI-1", Some("eDP-1")).unwrap_err();
+        assert!(err.contains("isolated"), "{err}");
+    }
+
+    #[test]
+    fn mirror_clear_removes_the_mirror() {
+        let mut store = Store::default();
+        let mut profile = profile_with_outputs(&["eDP-1", "HDMI-1"]);
+        profile.outputs.get_mut("HDMI-1").unwrap().mirror = Some("eDP-1".to_owned());
+        store.insert("desk", profile);
+        apply_mirror(&mut store, "desk", "HDMI-1", None).unwrap();
+        assert_eq!(store.get("desk").unwrap().outputs["HDMI-1"].mirror, None);
+    }
+
+    #[test]
+    fn mirror_rejects_unknown_profiles_and_outputs() {
+        let mut store = Store::default();
+        store.insert("desk", profile_with_outputs(&["eDP-1"]));
+        assert!(apply_mirror(&mut store, "missing", "eDP-1", None).is_err());
+        assert!(apply_mirror(&mut store, "desk", "DP-1", None).is_err());
     }
 }

@@ -16,6 +16,7 @@ complete -c loom-monitor -l make -r
 complete -c loom-monitor -l model -r
 complete -c loom-monitor -l serial -r
 complete -c loom-monitor -l output -r
+complete -c loom-monitor -l mirror-of -r
 complete -c loom-monitor -l debounce-ms -r
 complete -c loom-monitor -l poll-ms -r
 complete -c loom-monitor -l cooldown-ms -r
@@ -32,6 +33,7 @@ complete -c loom-monitor -n '__fish_use_subcommand' -a 'delete'
 complete -c loom-monitor -n '__fish_use_subcommand' -a 'migrate'
 complete -c loom-monitor -n '__fish_use_subcommand' -a 'position'
 complete -c loom-monitor -n '__fish_use_subcommand' -a 'arrange'
+complete -c loom-monitor -n '__fish_use_subcommand' -a 'mirror'
 complete -c loom-monitor -n '__fish_use_subcommand' -a 'rules'
 complete -c loom-monitor -n '__fish_use_subcommand' -a 'watch'
 complete -c loom-monitor -n '__fish_seen_subcommand_from rules' -a 'list'
@@ -39,3 +41,5 @@ complete -c loom-monitor -n '__fish_seen_subcommand_from rules' -a 'add'
 complete -c loom-monitor -n '__fish_seen_subcommand_from rules' -a 'remove'
 complete -c loom-monitor -n '__fish_seen_subcommand_from rules' -a 'explain'
 complete -c loom-monitor -n '__fish_seen_subcommand_from rules' -a 'apply'
+complete -c loom-monitor -n '__fish_seen_subcommand_from mirror' -a 'set'
+complete -c loom-monitor -n '__fish_seen_subcommand_from mirror' -a 'clear'

@@ -14,6 +14,7 @@ _loom_monitor() {
         'migrate'
         'position'
         'arrange'
+        'mirror'
         'rules'
         'watch'
     )

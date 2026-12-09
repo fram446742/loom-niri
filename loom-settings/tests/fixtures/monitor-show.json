@@ -10,7 +10,8 @@
         },
         "eDP-1": {
           "off": false,
-          "scale": 1.5
+          "scale": 1.5,
+          "mirror": "DP-1"
         }
       },
       "version": 2

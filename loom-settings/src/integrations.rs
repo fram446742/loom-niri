@@ -14,6 +14,7 @@
 //! explicit (`--apply` on the CLI, a button in the GTK window) and default to
 //! the tool's own `--dry-run` preview where one exists.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -3864,6 +3865,134 @@ pub fn companion_marks(runner: &dyn CommandRunner) -> Result<Value, IntegrationE
     companion_run(runner, "marks", "list", None, false)
 }
 
+/// One window tracked by the companion's sticky, stage or scratchpad
+/// workflows, merged by window id across the three lists.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct CompanionWindow {
+    pub id: u64,
+    pub title: String,
+    pub app_id: String,
+    pub sticky: bool,
+    pub staged: bool,
+    pub scratchpad: Option<String>,
+}
+
+/// The first of `fields` that holds a JSON array. The companion names the same
+/// list differently across commands (`windows`, `sticky`, `scratchpads`).
+fn companion_window_list<'a>(
+    value: &'a Value,
+    fields: &[&str],
+    tool: Tool,
+) -> Result<&'a Vec<Value>, IntegrationError> {
+    for field in fields {
+        if let Some(list) = value.get(field) {
+            return as_array(list, tool, field);
+        }
+    }
+    Err(IntegrationError::new(
+        tool,
+        format!("JSON has no `{}` list", fields.join("` or `")),
+    ))
+}
+
+/// Sticky and stage entries carry `id`/`title`/`app_id` directly; stage,
+/// scratchpad and parker entries nest the niri window in `snapshot`.
+fn companion_window_detail(entry: &Value) -> &Value {
+    entry
+        .get("snapshot")
+        .filter(|snapshot| snapshot.is_object())
+        .unwrap_or(entry)
+}
+
+fn merge_companion_window(
+    windows: &mut BTreeMap<u64, CompanionWindow>,
+    entry: &Value,
+    sticky: bool,
+    staged: bool,
+    scratchpad: Option<String>,
+) -> Result<(), IntegrationError> {
+    let tool = Tool::Companion;
+    let detail = companion_window_detail(entry);
+    let id = entry
+        .get("window")
+        .and_then(Value::as_u64)
+        .or_else(|| detail.get("id").and_then(Value::as_u64))
+        .ok_or_else(|| IntegrationError::new(tool, "window entry has no numeric id"))?;
+    let title = detail
+        .get("title")
+        .and_then(Value::as_str)
+        .or_else(|| entry.get("title").and_then(Value::as_str))
+        .unwrap_or_default()
+        .to_owned();
+    let app_id = detail
+        .get("app_id")
+        .and_then(Value::as_str)
+        .or_else(|| entry.get("app_id").and_then(Value::as_str))
+        .unwrap_or_default()
+        .to_owned();
+    let window = windows.entry(id).or_insert_with(|| CompanionWindow {
+        id,
+        title: String::new(),
+        app_id: String::new(),
+        sticky: false,
+        staged: false,
+        scratchpad: None,
+    });
+    if window.title.is_empty() {
+        window.title = title;
+    }
+    if window.app_id.is_empty() {
+        window.app_id = app_id;
+    }
+    window.sticky |= sticky;
+    window.staged |= staged;
+    if scratchpad.is_some() {
+        window.scratchpad = scratchpad;
+    }
+    Ok(())
+}
+
+/// Sticky, staged and scratchpad windows, merged by id and sorted numerically.
+///
+/// Scratchpad assignments are supplementary metadata: a companion without the
+/// namespace still returns its sticky and staged windows. A daemon error is
+/// never swallowed.
+pub fn companion_windows(
+    runner: &dyn CommandRunner,
+) -> Result<Vec<CompanionWindow>, IntegrationError> {
+    let mut windows = BTreeMap::new();
+
+    let sticky = companion_run(runner, "windows", "list-sticky", None, false)?;
+    for entry in companion_window_list(&sticky, &["sticky", "windows"], Tool::Companion)? {
+        let flag = entry.get("sticky").and_then(Value::as_bool).unwrap_or(true);
+        merge_companion_window(&mut windows, entry, flag, false, None)?;
+    }
+
+    let staged = companion_run(runner, "stage", "list", None, false)?;
+    for entry in companion_window_list(&staged, &["windows"], Tool::Companion)? {
+        let flag = entry.get("staged").and_then(Value::as_bool).unwrap_or(true);
+        merge_companion_window(&mut windows, entry, false, flag, None)?;
+    }
+
+    match companion_run(runner, "scratchpad", "list", None, false) {
+        Ok(value) => {
+            for entry in companion_window_list(&value, &["scratchpads", "slots"], Tool::Companion)?
+            {
+                let slot = entry
+                    .get("slot")
+                    .or_else(|| entry.get("name"))
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+                merge_companion_window(&mut windows, entry, false, false, slot)?;
+            }
+        }
+        Err(err) if err.is_missing() => {}
+        Err(err) => return Err(err),
+    }
+
+    Ok(windows.into_values().collect())
+}
+
 // ---------------------------------------------------------------------------
 // Combined views used by the GTK sections and the CLI
 // ---------------------------------------------------------------------------
@@ -6751,6 +6880,99 @@ mod tests {
                 .contains(&"loom-companion call idle enable".to_owned())
         );
         assert!(companion_adapter_set_enabled(&runner, "nope", true, false).is_err());
+    }
+
+    #[test]
+    fn lists_sticky_and_staged_windows() {
+        let runner = ScriptedRunner::new()
+            .on(
+                "loom-companion",
+                &["call", "windows", "list-sticky"],
+                CommandResult::output(
+                    "loom-companion",
+                    vec!["call", "windows", "list-sticky"],
+                    0,
+                    r#"{"kind":"ok","sticky":[{"id":7,"title":"Term","app_id":"foot","sticky":true}]}"#,
+                    "",
+                ),
+            )
+            .on(
+                "loom-companion",
+                &["call", "stage", "list"],
+                CommandResult::output(
+                    "loom-companion",
+                    vec!["call", "stage", "list"],
+                    0,
+                    r#"{"kind":"ok","windows":[{"id":8,"title":"Chat","app_id":"fractal","staged":true}]}"#,
+                    "",
+                ),
+            );
+        let windows = companion_windows(&runner).unwrap();
+        assert_eq!(windows.len(), 2);
+        assert!(windows[0].sticky);
+        assert!(windows[1].staged);
+    }
+
+    #[test]
+    fn companion_windows_merges_scratchpads_and_surfaces_errors() {
+        let runner = ScriptedRunner::new()
+            .on(
+                "loom-companion",
+                &["call", "windows", "list-sticky"],
+                CommandResult::output(
+                    "loom-companion",
+                    ["call", "windows", "list-sticky"],
+                    0,
+                    r#"{"windows":[{"id":7,"title":"Term","app_id":"foot"}],"count":1}"#,
+                    "",
+                ),
+            )
+            .on(
+                "loom-companion",
+                &["call", "stage", "list"],
+                CommandResult::output(
+                    "loom-companion",
+                    ["call", "stage", "list"],
+                    0,
+                    r#"{"lot":"stage","windows":[{"window":8,"snapshot":{"id":8,"title":"Chat","app_id":"fractal"}}],"count":1}"#,
+                    "",
+                ),
+            )
+            .on(
+                "loom-companion",
+                &["call", "scratchpad", "list"],
+                CommandResult::output(
+                    "loom-companion",
+                    ["call", "scratchpad", "list"],
+                    0,
+                    r#"{"lot":"scratchpad","scratchpads":[{"slot":"term","window":7,"hidden":true,"snapshot":{"id":7,"title":"Term","app_id":"foot"}}],"count":1}"#,
+                    "",
+                ),
+            );
+        let windows = companion_windows(&runner).unwrap();
+        assert_eq!(windows.len(), 2);
+        assert_eq!(windows[0].id, 7);
+        assert!(windows[0].sticky);
+        assert_eq!(windows[0].scratchpad.as_deref(), Some("term"));
+        assert_eq!(windows[1].id, 8);
+        assert!(windows[1].staged);
+        assert_eq!(windows[1].title, "Chat");
+        assert_eq!(windows[1].app_id, "fractal");
+
+        let failing = ScriptedRunner::new().on(
+            "loom-companion",
+            &["call", "windows", "list-sticky"],
+            CommandResult::output(
+                "loom-companion",
+                ["call", "windows", "list-sticky"],
+                0,
+                r#"{"kind":"error","message":"niri is unreachable"}"#,
+                "",
+            ),
+        );
+        let err = companion_windows(&failing).unwrap_err();
+        assert_eq!(err.tool, "loom-companion");
+        assert!(err.message.contains("niri is unreachable"));
     }
 
     #[test]

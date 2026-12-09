@@ -2312,6 +2312,39 @@ output-shaders {
                 ),
             )
             .on(
+                "loom-companion",
+                &["call", "windows", "list-sticky"],
+                CommandResult::output(
+                    "loom-companion",
+                    ["call", "windows", "list-sticky"],
+                    0,
+                    r#"{"windows":[{"id":7,"title":"Term","app_id":"foot"}],"count":1}"#,
+                    "",
+                ),
+            )
+            .on(
+                "loom-companion",
+                &["call", "stage", "list"],
+                CommandResult::output(
+                    "loom-companion",
+                    ["call", "stage", "list"],
+                    0,
+                    r#"{"lot":"stage","windows":[],"count":0}"#,
+                    "",
+                ),
+            )
+            .on(
+                "loom-companion",
+                &["call", "scratchpad", "list"],
+                CommandResult::output(
+                    "loom-companion",
+                    ["call", "scratchpad", "list"],
+                    0,
+                    r#"{"lot":"scratchpad","scratchpads":[],"count":0}"#,
+                    "",
+                ),
+            )
+            .on(
                 "loom-session",
                 &["template", "list"],
                 CommandResult::output(
@@ -2463,6 +2496,21 @@ output-shaders {
                     "Apply mirrors",
                 ],
             );
+        }
+        if let Some(automation) = app.stack.child_by_name(Page::Automation.name()) {
+            assert!(
+                has_group_title(&automation, "Windows"),
+                "the companion Windows group is missing"
+            );
+            assert!(
+                has_row_title(&automation, "#7 · Term"),
+                "the sticky window row is missing"
+            );
+            assert!(
+                has_row_title(&automation, "Scratchpad slot"),
+                "the scratchpad slot row is missing"
+            );
+            assert_labels(&automation, &["Refresh", "Assign"]);
         }
 
         // Switching pages updates the title and visible child.

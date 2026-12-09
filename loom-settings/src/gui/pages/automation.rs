@@ -169,6 +169,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         "Auto-rotation",
         integrations::rotate_status,
     ));
+    daemon_page.add(&windows_group(app));
 
     let marks = widgets::group(
         "Window marks",
@@ -426,4 +427,183 @@ where
         }
     }
     group
+}
+
+/// Sticky, staged and scratchpad windows with their toggles. Every action goes
+/// through `companion_run` and only refreshes the page after it succeeds.
+fn windows_group(app: &Rc<App>) -> libadwaita::PreferencesGroup {
+    let group = widgets::group(
+        "Windows",
+        Some("Sticky, staged and scratchpad windows managed by loom-companion."),
+    );
+    match integrations::companion_windows(app.runner.as_ref()) {
+        Ok(windows) if !windows.is_empty() => {
+            let slot = adw::EntryRow::new();
+            slot.set_title("Scratchpad slot");
+            slot.set_text("default");
+            slot.set_show_apply_button(false);
+            group.add(&slot);
+            for window in windows {
+                group.add(&window_row(app, &slot, &window));
+            }
+        }
+        Ok(_) => group.add(&widgets::info_row(
+            "No tracked windows",
+            "Windows appear here once they are sticky, staged or assigned to a scratchpad.",
+        )),
+        Err(err) => {
+            let row = app.error_row("Windows unavailable", &err.to_string());
+            row.add_css_class("error");
+            group.add(&row);
+        }
+    }
+    {
+        let app = app.clone();
+        group.add(&widgets::button_row(
+            "Refresh windows",
+            "Re-read sticky, staged and scratchpad windows from the companion.",
+            "Refresh",
+            false,
+            move || app.rebuild_deferred(),
+        ));
+    }
+    group
+}
+
+fn window_row(
+    app: &Rc<App>,
+    slot: &adw::EntryRow,
+    window: &integrations::CompanionWindow,
+) -> adw::ActionRow {
+    let title = if window.title.is_empty() {
+        format!("Window {}", window.id)
+    } else {
+        format!("#{} · {}", window.id, window.title)
+    };
+    let mut details = vec![window.app_id.clone()];
+    if window.sticky {
+        details.push("sticky".to_owned());
+    }
+    if window.staged {
+        details.push("staged".to_owned());
+    }
+    if let Some(name) = &window.scratchpad {
+        details.push(format!("scratchpad: {name}"));
+    }
+    let row = widgets::info_row(&title, &details.join(" · "));
+
+    let id = window.id;
+    row.add_suffix(&switch_suffix(
+        app,
+        window.sticky,
+        "Sticky",
+        move |runner, _want| {
+            let params = format!(r#"{{"window":{id}}}"#);
+            integrations::companion_run(runner, "windows", "toggle-sticky", Some(&params), false)
+        },
+    ));
+    row.add_suffix(&switch_suffix(
+        app,
+        window.staged,
+        "Stage",
+        move |runner, _want| {
+            let params = format!(r#"{{"window":{id}}}"#);
+            integrations::companion_run(runner, "stage", "toggle", Some(&params), false)
+        },
+    ));
+
+    let assign = gtk::Button::with_label("Assign");
+    assign.set_valign(gtk::Align::Center);
+    {
+        let app = app.clone();
+        let slot = slot.clone();
+        assign.connect_clicked(move |_| {
+            let name = slot.text().to_string();
+            if name.trim().is_empty() {
+                app.toast("Enter a scratchpad slot");
+                return;
+            }
+            let params = serde_json::json!({ "name": name, "window": id }).to_string();
+            app.run_with_runner(
+                move |runner| {
+                    integrations::companion_run(
+                        runner,
+                        "scratchpad",
+                        "assign",
+                        Some(&params),
+                        false,
+                    )
+                },
+                move |app, result| match result {
+                    Ok(value) => {
+                        app.toast(format!("Scratchpad assigned: {}", format::pretty(&value)));
+                        app.rebuild_deferred();
+                    }
+                    Err(err) => app.report("Scratchpad assign failed", &err.to_string()),
+                },
+            );
+        });
+    }
+    row.add_suffix(&assign);
+    row
+}
+
+/// A switch that runs a companion mutation and reverts (and reports) when it
+/// fails. The guard keeps the programmatic revert from starting another call.
+fn switch_suffix<F>(app: &Rc<App>, active: bool, label: &'static str, call: F) -> gtk::Switch
+where
+    F: Fn(
+            &dyn integrations::CommandRunner,
+            bool,
+        ) -> Result<serde_json::Value, integrations::IntegrationError>
+        + Clone
+        + Send
+        + 'static,
+{
+    let switch = gtk::Switch::new();
+    switch.set_active(active);
+    switch.set_valign(gtk::Align::Center);
+    let current = Rc::new(std::cell::Cell::new(active));
+    let guard = Rc::new(std::cell::Cell::new(false));
+    let app = app.clone();
+    switch.connect_active_notify(move |switch| {
+        if guard.get() {
+            return;
+        }
+        let want = switch.is_active();
+        if want == current.get() {
+            return;
+        }
+        let switch = switch.clone();
+        let revert = switch.clone();
+        let guard = guard.clone();
+        let guard_for_done = guard.clone();
+        let current = current.clone();
+        let current_for_done = current.clone();
+        let call = call.clone();
+        let app = app.clone();
+        guard.set(true);
+        let started = app.run_with_runner(
+            move |runner| call(runner, want),
+            move |app, result| {
+                guard_for_done.set(false);
+                match result {
+                    Ok(value) => {
+                        current_for_done.set(want);
+                        app.toast(format!("{label}: {}", format::pretty(&value)));
+                        app.rebuild_deferred();
+                    }
+                    Err(err) => {
+                        switch.set_active(current_for_done.get());
+                        app.report(&format!("{label} failed"), &err.to_string());
+                    }
+                }
+            },
+        );
+        if !started {
+            guard.set(false);
+            revert.set_active(current.get());
+        }
+    });
+    switch
 }

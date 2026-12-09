@@ -1101,8 +1101,8 @@ pub const CATALOG: &[SettingSpec] = &[
     },
     SettingSpec {
         path: "region-shader.pass-chain",
-        label: "Region shaders (raw)",
-        help: "Every region-shader block as one KDL fragment; the fields above only edit the first.",
+        label: "Region pass chain",
+        help: "Pass blocks of all region-shader blocks; clearing removes only the passes.",
         kind: Kind::Multiline,
         section: "Region shader",
     },

@@ -23,9 +23,6 @@ fn sample(kind: Kind, path: &str) -> String {
             "proportion 0.5, fixed 640".to_owned()
         }
         Kind::Raw => "x=0 y=5".to_owned(),
-        Kind::Multiline if path.starts_with("region-shader.") => {
-            "region-shader {\n    pass {\n        path \"/tmp/pass.frag\"\n    }\n}".to_owned()
-        }
         Kind::Multiline => "pass {\n    path \"/tmp/pass.frag\"\n}".to_owned(),
     }
 }

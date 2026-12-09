@@ -1003,6 +1003,215 @@ pub const CATALOG: &[SettingSpec] = &[
         },
         section: "Cursor",
     },
+    // ---------------------------------------------------------------- shaders
+    SettingSpec {
+        path: "global-shader.enable",
+        label: "Enable global shader",
+        help: "Turn on the whole-output shader.",
+        kind: Kind::Flag,
+        section: "Global shader",
+    },
+    SettingSpec {
+        path: "global-shader.source",
+        label: "Inline source",
+        help: "GLSL written inline; prefer a path for anything long.",
+        kind: Kind::Text,
+        section: "Global shader",
+    },
+    SettingSpec {
+        path: "global-shader.path",
+        label: "Source path",
+        help: "Path to a .frag file with the shader source.",
+        kind: Kind::Text,
+        section: "Global shader",
+    },
+    SettingSpec {
+        path: "global-shader.mode",
+        label: "Shader dialect",
+        help: "GLSL dialect the source is written in.",
+        kind: Kind::Choice(&["niri", "hyprland"]),
+        section: "Global shader",
+    },
+    SettingSpec {
+        path: "global-shader.reads-cursor",
+        label: "Reads cursor",
+        help: "Let the shader sample the cursor texture.",
+        kind: Kind::Flag,
+        section: "Global shader",
+    },
+    SettingSpec {
+        path: "global-shader.cursor-radius",
+        label: "Cursor radius",
+        help: "Logical-pixel radius around the cursor that is redrawn; 0 is the whole output.",
+        kind: Kind::Int { min: 0, max: 65535 },
+        section: "Global shader",
+    },
+    SettingSpec {
+        path: "global-shader.redraw",
+        label: "Redraw mode",
+        help: "When to redraw: auto detects animation, on-damage only on changes, continuous every frame.",
+        kind: Kind::Choice(&["auto", "on-damage", "continuous"]),
+        section: "Global shader",
+    },
+    SettingSpec {
+        path: "region-shader.geometry",
+        label: "Region geometry",
+        help: "Rectangle properties, for example x=0 y=0 width=100 height=100.",
+        kind: Kind::Raw,
+        section: "Region shader",
+    },
+    SettingSpec {
+        path: "region-shader.output",
+        label: "Region output",
+        help: "Restrict the region to one output name; empty applies it everywhere.",
+        kind: Kind::Text,
+        section: "Region shader",
+    },
+    SettingSpec {
+        path: "region-shader.source",
+        label: "Inline source",
+        help: "GLSL written inline; prefer a path for anything long.",
+        kind: Kind::Text,
+        section: "Region shader",
+    },
+    SettingSpec {
+        path: "region-shader.path",
+        label: "Source path",
+        help: "Path to a .frag file with the shader source.",
+        kind: Kind::Text,
+        section: "Region shader",
+    },
+    SettingSpec {
+        path: "region-shader.mode",
+        label: "Shader dialect",
+        help: "GLSL dialect the source is written in.",
+        kind: Kind::Choice(&["niri", "hyprland"]),
+        section: "Region shader",
+    },
+    SettingSpec {
+        path: "layout.focus-ring.shader.source",
+        label: "Focus ring shader source",
+        help: "Inline GLSL for the focus-ring shader; prefer a path.",
+        kind: Kind::Text,
+        section: "Decoration shader",
+    },
+    SettingSpec {
+        path: "layout.focus-ring.shader.path",
+        label: "Focus ring shader path",
+        help: "Path to a .frag file for the focus-ring shader.",
+        kind: Kind::Text,
+        section: "Decoration shader",
+    },
+    SettingSpec {
+        path: "layout.focus-ring.shader.enable",
+        label: "Focus ring shader enabled",
+        help: "Draw the focus ring with the shader (default on).",
+        kind: Kind::Bool,
+        section: "Decoration shader",
+    },
+    SettingSpec {
+        path: "layout.focus-ring.shader.animated",
+        label: "Focus ring shader animated",
+        help: "Pass animation time to the focus-ring shader (default on).",
+        kind: Kind::Bool,
+        section: "Decoration shader",
+    },
+    SettingSpec {
+        path: "layout.focus-ring.shader.speed",
+        label: "Focus ring shader speed",
+        help: "Animation speed multiplier.",
+        kind: Kind::Float {
+            min: 0.0,
+            max: 10.0,
+        },
+        section: "Decoration shader",
+    },
+    SettingSpec {
+        path: "layout.focus-ring.shader.padding",
+        label: "Focus ring shader padding",
+        help: "Extra pixels around the ring that the shader may draw into.",
+        kind: Kind::Float {
+            min: 0.0,
+            max: 1024.0,
+        },
+        section: "Decoration shader",
+    },
+    SettingSpec {
+        path: "layout.focus-ring.shader.draw-inside",
+        label: "Focus ring shader draws inside",
+        help: "Draw the shader inside the ring instead of outside.",
+        kind: Kind::Flag,
+        section: "Decoration shader",
+    },
+    SettingSpec {
+        path: "layout.focus-ring.shader.light",
+        label: "Focus ring shader light",
+        help: "Light spill properties, for example enable=true spread=80 intensity=1 threshold=0.5.",
+        kind: Kind::Raw,
+        section: "Decoration shader",
+    },
+    SettingSpec {
+        path: "layout.border.shader.source",
+        label: "Border shader source",
+        help: "Inline GLSL for the border shader; prefer a path.",
+        kind: Kind::Text,
+        section: "Decoration shader",
+    },
+    SettingSpec {
+        path: "layout.border.shader.path",
+        label: "Border shader path",
+        help: "Path to a .frag file for the border shader.",
+        kind: Kind::Text,
+        section: "Decoration shader",
+    },
+    SettingSpec {
+        path: "layout.border.shader.enable",
+        label: "Border shader enabled",
+        help: "Draw the border with the shader (default on).",
+        kind: Kind::Bool,
+        section: "Decoration shader",
+    },
+    SettingSpec {
+        path: "layout.border.shader.animated",
+        label: "Border shader animated",
+        help: "Pass animation time to the border shader (default on).",
+        kind: Kind::Bool,
+        section: "Decoration shader",
+    },
+    SettingSpec {
+        path: "layout.border.shader.speed",
+        label: "Border shader speed",
+        help: "Animation speed multiplier.",
+        kind: Kind::Float {
+            min: 0.0,
+            max: 10.0,
+        },
+        section: "Decoration shader",
+    },
+    SettingSpec {
+        path: "layout.border.shader.padding",
+        label: "Border shader padding",
+        help: "Extra pixels around the border that the shader may draw into.",
+        kind: Kind::Float {
+            min: 0.0,
+            max: 1024.0,
+        },
+        section: "Decoration shader",
+    },
+    SettingSpec {
+        path: "layout.border.shader.draw-inside",
+        label: "Border shader draws inside",
+        help: "Draw the shader inside the border instead of outside.",
+        kind: Kind::Flag,
+        section: "Decoration shader",
+    },
+    SettingSpec {
+        path: "layout.border.shader.light",
+        label: "Border shader light",
+        help: "Light spill properties, for example enable=true spread=80 intensity=1 threshold=0.5.",
+        kind: Kind::Raw,
+        section: "Decoration shader",
+    },
     // -------------------------------------------------------------- clipboard
     SettingSpec {
         path: "clipboard.disable-primary",
@@ -1222,6 +1431,34 @@ pub const OUTPUT_TEMPLATES: &[OutputTemplate] = &[
         kind: Kind::Raw,
         section: "Outputs / Layout",
     },
+    OutputTemplate {
+        suffix: "shader.source",
+        label: "Shader source",
+        help: "Inline GLSL for this output's shader; prefer a path.",
+        kind: Kind::Text,
+        section: "Outputs / Shader",
+    },
+    OutputTemplate {
+        suffix: "shader.path",
+        label: "Shader path",
+        help: "Path to a .frag file for this output's shader.",
+        kind: Kind::Text,
+        section: "Outputs / Shader",
+    },
+    OutputTemplate {
+        suffix: "shader.mode",
+        label: "Shader dialect",
+        help: "GLSL dialect the source is written in.",
+        kind: Kind::Choice(&["niri", "hyprland"]),
+        section: "Outputs / Shader",
+    },
+    OutputTemplate {
+        suffix: "shader.preset",
+        label: "Shader preset",
+        help: "Preset reference and properties, for example temperature kelvin=3200.",
+        kind: Kind::Raw,
+        section: "Outputs / Shader",
+    },
 ];
 
 /// Output names mentioned by output "<name>" blocks, in file order.
@@ -1405,6 +1642,62 @@ mod tests {
                 .any(|setting| setting.path == "output \"eDP-1\".layout.gaps")
         );
         assert_eq!(output_names(text).unwrap(), vec!["eDP-1", "HDMI-A-1"]);
+    }
+
+    const SHADER_REFERENCE: &str = r#"
+global-shader {
+    enable
+    path "/tmp/global.frag"
+}
+region-shader {
+    geometry x=0 y=0 width=100 height=100
+    mode "niri"
+}
+output "eDP-1" {
+    shader {
+        path "/tmp/output.frag"
+        mode "niri"
+    }
+}
+layout {
+    focus-ring {
+        shader {
+            path "/tmp/ring.frag"
+            animated false
+            speed 2
+            padding 8
+            draw-inside
+            light spread=120
+        }
+    }
+}
+"#;
+
+    #[test]
+    fn shader_settings_resolve_on_a_reference_config() {
+        // niri-config has no `enable` on `region-shader` or on an output's
+        // `shader` block, so the reference config uses real children only.
+        for path in [
+            "global-shader.enable",
+            "global-shader.path",
+            "region-shader.geometry",
+            "region-shader.mode",
+            r#"output "eDP-1".shader.path"#,
+            r#"output "eDP-1".shader.mode"#,
+            "layout.focus-ring.shader.light",
+            "layout.focus-ring.shader.draw-inside",
+        ] {
+            assert!(
+                catalog_for(SHADER_REFERENCE).iter().any(|s| s.path == path),
+                "missing catalog path {path}"
+            );
+        }
+    }
+
+    #[test]
+    fn shader_reference_config_round_trips_through_the_patcher() {
+        let report = crate::validate(SHADER_REFERENCE);
+        assert!(report.errors.is_empty(), "{:?}", report.errors);
     }
 
     #[test]

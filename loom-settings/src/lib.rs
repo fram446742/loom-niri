@@ -774,6 +774,68 @@ fn set_header_property(line: &str, name: &str, quoted: &str) -> String {
     )
 }
 
+/// Byte offset just past the node name in a header prefix.
+fn node_name_end(prefix: &str) -> usize {
+    let bytes = prefix.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() && bytes[index].is_ascii_whitespace() {
+        index += 1;
+    }
+    while index < bytes.len() && !bytes[index].is_ascii_whitespace() {
+        index += 1;
+    }
+    index
+}
+
+/// Replaces everything after the node name on a header, keeping the name,
+/// indentation, trailing spaces, `{` and any comment.
+fn replace_header_properties(line: &str, raw: &str) -> String {
+    let (prefix, suffix) = header_parts(line);
+    let start = node_name_end(prefix);
+    let end = prefix.trim_end().len();
+    let mut out = String::with_capacity(line.len() + raw.len());
+    out.push_str(&prefix[..start]);
+    if !raw.is_empty() {
+        if out.chars().last().is_some_and(|ch| !ch.is_whitespace()) {
+            out.push(' ');
+        }
+        out.push_str(raw);
+    }
+    out.push_str(&prefix[end..]);
+    out.push_str(suffix);
+    out
+}
+
+/// True when a key line's value is a KDL property list (`x=0 y=5`,
+/// `mode="on"`): every token carries an unquoted `name=value` pair.
+fn is_property_list(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    let mut index = 0;
+    let mut seen_token = false;
+    while index < bytes.len() {
+        if bytes[index].is_ascii_whitespace() {
+            index += 1;
+            continue;
+        }
+        seen_token = true;
+        let mut has_equals = false;
+        while index < bytes.len() && !bytes[index].is_ascii_whitespace() {
+            match bytes[index] {
+                b'"' => index = skip_string(bytes, index),
+                b'=' => {
+                    has_equals = true;
+                    index += 1;
+                }
+                _ => index += 1,
+            }
+        }
+        if !has_equals {
+            return false;
+        }
+    }
+    seen_token
+}
+
 /// Reads `mode` from the `hdr` node header (block or childless node).
 fn hdr_mode_at(text: &str, parent: &[Segment]) -> Result<Option<String>, PatchError> {
     let scan = scan(text)?;
@@ -836,6 +898,38 @@ fn set_hdr_mode(text: &str, parent: &[Segment], value: &str) -> Result<String, P
     })?;
     let indent = block.key_indent.unwrap_or(block.header_indent + 4);
     lines.insert(close, format!("{}hdr mode={quoted}", " ".repeat(indent)));
+    Ok(join_lines_with(
+        lines,
+        text.ends_with('\n'),
+        line_ending(text),
+    ))
+}
+
+/// Replaces everything after the node name on the header of the node at
+/// `path` with `raw_header`.
+///
+/// The node may be a block (`hdr mode="on" { … }`) or a childless node
+/// (`geometry x=0 y=0 width=100 height=100`). Its name, indentation, body and
+/// trailing comment are preserved; the rest of the header is rewritten. Used
+/// for catalog rows that expose one node header as a raw value.
+pub fn set_block_header(text: &str, path: &str, raw_header: &str) -> Result<String, PatchError> {
+    let path = parse_path(path)?;
+    let scan = scan(text)?;
+    let line = scan
+        .block(&path)
+        .map(|block| block.header_line)
+        .or_else(|| scan.key(&path).map(|key| key.line));
+    let Some(line) = line else {
+        return Err(PatchError::Syntax(format!(
+            "`{}` is not present, so its header cannot be edited",
+            path.iter()
+                .map(Segment::to_string)
+                .collect::<Vec<_>>()
+                .join(".")
+        )));
+    };
+    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    lines[line] = replace_header_properties(&lines[line], raw_header.trim());
     Ok(join_lines_with(
         lines,
         text.ends_with('\n'),
@@ -971,6 +1065,18 @@ pub fn patch(text: &str, edit: &Edit) -> Result<String, PatchError> {
         && let Some(key) = scan.key(parent)
     {
         return expand_hdr_node(text, key, &path.last().unwrap().name, &value);
+    }
+
+    // A raw row that names an existing node edits that node's header instead
+    // of a `key value` line: `geometry x=… y=…`, `light spread=…`, or a
+    // property-bearing block such as `hdr mode="on" { … }`.
+    if edit.raw && !edit.flag {
+        let key_has_properties = scan
+            .key(&path)
+            .is_some_and(|key| is_property_list(&key.value));
+        if scan.block(&path).is_some() || key_has_properties {
+            return set_block_header(text, &edit.path, edit.value.trim());
+        }
     }
 
     if let Some(key) = scan.key(&path) {
@@ -1452,6 +1558,41 @@ layout {
         );
         // Re-applying is a no-op.
         assert_eq!(patch_many(&patched, &edits).unwrap(), patched);
+    }
+
+    #[test]
+    fn set_block_header_replaces_only_the_header() {
+        let text = "region-shader {\n    geometry x=0 y=0 width=100 height=100\n}\n";
+        let patched = set_block_header(
+            text,
+            "region-shader.geometry",
+            "x=10 y=20 width=200 height=50",
+        )
+        .unwrap();
+        assert_eq!(
+            patched,
+            "region-shader {\n    geometry x=10 y=20 width=200 height=50\n}\n"
+        );
+    }
+
+    #[test]
+    fn set_block_header_replaces_a_value_argument_too() {
+        let text = "global-shader {\n    source \"vec4 x = 1.0;\"\n}\n";
+        let patched = set_block_header(text, "global-shader.source", "\"vec4 y = 2.0;\"").unwrap();
+        assert_eq!(
+            patched,
+            "global-shader {\n    source \"vec4 y = 2.0;\"\n}\n"
+        );
+    }
+
+    #[test]
+    fn set_block_header_keeps_a_block_body_and_comment() {
+        let text = "output \"eDP-1\" {\n    hdr mode=\"on\" { // keep\n        reference-luminance 300\n    }\n}\n";
+        let patched = set_block_header(text, "output \"eDP-1\".hdr", "mode=\"off\"").unwrap();
+        assert_eq!(
+            patched,
+            "output \"eDP-1\" {\n    hdr mode=\"off\" { // keep\n        reference-luminance 300\n    }\n}\n"
+        );
     }
 
     #[test]

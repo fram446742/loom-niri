@@ -1102,7 +1102,7 @@ pub const CATALOG: &[SettingSpec] = &[
     SettingSpec {
         path: "region-shader.pass-chain",
         label: "Region pass chain",
-        help: "Pass blocks of all region-shader blocks; clearing removes only the passes.",
+        help: "Pass blocks of all region-shader blocks; clearing removes the passes only, and a rewrite is refused when other settings sit between passes.",
         kind: Kind::Multiline,
         section: "Region shader",
     },

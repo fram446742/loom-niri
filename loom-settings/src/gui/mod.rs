@@ -1702,6 +1702,7 @@ mod tests {
         saving_edits_writes_the_owning_include_and_not_the_root();
         buttons_and_file_propagation();
         shaders_page_builds();
+        shader_preset_remove_targets_the_owning_file();
     }
 
     /// The Shaders page groups every shader catalog section and the preset
@@ -1805,6 +1806,66 @@ output-shaders {
                 .contains("test-preset"),
             "Remove preset did not remove the preset block"
         );
+    }
+
+    /// With the same parent block in several files, Remove edits the file that
+    /// owns the clicked preset (the first one here), not the last matching one.
+    fn shader_preset_remove_targets_the_owning_file() {
+        if !ensure_gtk() {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!(
+            "loom-settings-shaders-multi-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let root = dir.join("config.kdl");
+        std::fs::write(
+            &root,
+            "include \"extra.kdl\"\nwindow-shaders {\n    preset \"root-preset\" {\n        path \"/tmp/root.frag\"\n    }\n}\n",
+        )
+        .unwrap();
+        let extra = dir.join("extra.kdl");
+        std::fs::write(
+            &extra,
+            "window-shaders {\n    preset \"extra-preset\" {\n        path \"/tmp/extra.frag\"\n    }\n}\n",
+        )
+        .unwrap();
+
+        let application = adw::Application::builder()
+            .application_id("org.loom.Settings.ShadersFilesTest")
+            .build();
+        let _ = application.register(None::<&gtk::gio::Cancellable>);
+        application.connect_activate(|_| {});
+        application.activate();
+        let app = build_application_with_config(
+            &application,
+            ConfigSet::load(&root).unwrap(),
+            Arc::new(ScriptedRunner::new()) as Arc<dyn CommandRunner>,
+        );
+
+        let page = app
+            .stack
+            .child_by_name(Page::Shaders.name())
+            .expect("the Shaders page is not in the stack");
+        let row = find_row_with_title(&page, "window-shaders preset \"root-preset\"")
+            .expect("the preset from the first file is not listed");
+        click(&find_button(row.upcast_ref(), "Remove").unwrap());
+        pump(120);
+
+        let root_text = std::fs::read_to_string(&root).unwrap();
+        assert!(
+            !root_text.contains("root-preset"),
+            "the preset in the first file was not removed: {root_text}"
+        );
+        assert!(
+            std::fs::read_to_string(&extra)
+                .unwrap()
+                .contains("extra-preset"),
+            "the other file's preset was removed instead"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn headless_control_center_builds_every_page() {

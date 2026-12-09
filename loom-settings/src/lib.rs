@@ -1184,6 +1184,21 @@ pub fn patch(text: &str, edit: &Edit) -> Result<String, PatchError> {
         }
         return set_hdr_mode(text, parent, edit.value.trim());
     }
+    // A `workspace "<name>"` written childless or inline must become a real
+    // block before a child key is patched into it; otherwise the scan cannot
+    // see it and the patch would append a duplicate workspace stanza.
+    if path.len() > 1
+        && path[0].name == "workspace"
+        && let Some(expanded) = nodes::expand_workspace_block(text, &path[0])?
+    {
+        let patched = patch(&expanded, edit)?;
+        // Keep the original form when the edit changes nothing.
+        return Ok(if patched == expanded {
+            text.to_owned()
+        } else {
+            patched
+        });
+    }
     let value = if edit.flag {
         normalize(Kind::Flag, &edit.value).map_err(PatchError::Syntax)?
     } else if edit.raw {

@@ -848,6 +848,83 @@ pub fn environment(text: &str) -> BTreeMap<String, Option<String>> {
 
 // ------------------------------------------------------------ named blocks
 
+/// Expands a top-level `workspace "<name>"` written as a childless node or an
+/// inline block into a multi-line block, so a child key can be patched into it
+/// instead of appending a duplicate workspace stanza. Returns `None` when the
+/// workspace is missing or already a multi-line block.
+pub(crate) fn expand_workspace_block(
+    text: &str,
+    workspace: &Segment,
+) -> Result<Option<String>, PatchError> {
+    let found = nodes(text);
+    let Some(node) = found
+        .iter()
+        .find(|node| node.depth == 0 && node.name == "workspace" && node.args == workspace.args)
+    else {
+        return Ok(None);
+    };
+    if node.block && !node.inline {
+        return Ok(None);
+    }
+    let lines: Vec<&str> = text.lines().collect();
+    let line = lines.get(node.start_line).copied().unwrap_or("");
+    let pad = " ".repeat(line_indent(line));
+
+    let replacement = if node.block {
+        // Inline block: move the braces apart, keeping their contents verbatim.
+        let mut in_block_comment = false;
+        let (code, _, _) = blank_code(line, &mut in_block_comment);
+        let open = code
+            .find('{')
+            .ok_or_else(|| PatchError::Syntax(format!("`{workspace}` has no opening brace")))?;
+        let mut depth = 0usize;
+        let mut close = None;
+        for (offset, ch) in code.char_indices().skip(open) {
+            match ch {
+                '{' => depth += 1,
+                '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        close = Some(offset);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let close = close.ok_or_else(|| PatchError::MissingClosingBrace(workspace.to_string()))?;
+        let inner = line[open + 1..close].trim();
+        let mut replacement = vec![line[..=open].to_owned()];
+        if !inner.is_empty() {
+            replacement.push(format!("{pad}    {inner}"));
+        }
+        replacement.push(format!("{pad}{}", &line[close..]));
+        replacement
+    } else {
+        // Childless node: keep the header and any trailing comment.
+        let header = node.raw_header.trim();
+        let rest = line.trim_start().strip_prefix(header).unwrap_or("").trim();
+        let rest = rest.strip_prefix(';').unwrap_or(rest).trim();
+        let (comment, following) = if rest.starts_with("//") || rest.starts_with("/*") {
+            (rest, "")
+        } else {
+            ("", rest)
+        };
+        let mut opening = format!("{pad}{header} {{");
+        if !comment.is_empty() {
+            opening.push(' ');
+            opening.push_str(comment);
+        }
+        let mut replacement = vec![opening, format!("{pad}}}")];
+        if !following.is_empty() {
+            replacement.push(format!("{pad}{following}"));
+        }
+        replacement
+    };
+
+    replace_span(text, node.start_line, node.end_line, &replacement).map(Some)
+}
+
 fn workspace_index(found: &[Node], name: &str) -> Option<usize> {
     found.iter().position(|node| {
         node.depth == 0 && node.name == "workspace" && node.args.len() == 1 && node.args[0] == name
@@ -1536,6 +1613,34 @@ environment {
         let removed = remove_shader_preset(&created, "output-shaders", "blur").unwrap();
         assert!(!removed.contains("blur"));
         assert!(niri_config::Config::parse_mem(&removed).is_ok());
+    }
+
+    #[test]
+    fn childless_and_inline_workspaces_expand_before_editing() {
+        // Childless: the node becomes a block instead of a duplicate stanza.
+        let text = "workspace \"media\" // keep\nlayout {\n    gaps 16\n}\n";
+        let patched = patch(text, &Edit::new("workspace \"media\".hidden", "true")).unwrap();
+        assert_eq!(
+            patched,
+            "workspace \"media\" { // keep\n    hidden true\n}\nlayout {\n    gaps 16\n}\n"
+        );
+        assert_eq!(patched.matches("workspace ").count(), 1);
+        niri_config::Config::parse_mem(&patched).expect("expanded workspace parses");
+
+        // Inline block: children and the trailing comment survive.
+        let text = "workspace \"chat\" { hidden true } // keep\n";
+        let patched = patch(text, &Edit::new("workspace \"chat\".hidden", "false")).unwrap();
+        assert_eq!(
+            patched,
+            "workspace \"chat\" {\n    hidden false\n} // keep\n"
+        );
+        niri_config::Config::parse_mem(&patched).expect("expanded workspace parses");
+
+        // A no-op edit leaves the inline form untouched.
+        assert_eq!(
+            patch(text, &Edit::new("workspace \"chat\".hidden", "true")).unwrap(),
+            text
+        );
     }
 
     #[test]

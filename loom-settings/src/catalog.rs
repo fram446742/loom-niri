@@ -1505,37 +1505,44 @@ pub struct PresetTemplate {
     pub kind: Kind,
 }
 
-const PRESET_FIELDS: &[PresetTemplate] = &[
-    PresetTemplate {
-        suffix: "source",
-        label: "Shader source",
-        help: "Inline GLSL for this preset; prefer a path.",
-        kind: Kind::Text,
-    },
-    PresetTemplate {
-        suffix: "path",
-        label: "Shader path",
-        help: "Path to a .frag file for this preset.",
-        kind: Kind::Text,
-    },
-    PresetTemplate {
-        suffix: "mode",
-        label: "Shader dialect",
-        help: "GLSL dialect the source is written in.",
-        kind: Kind::Choice(&["niri", "hyprland"]),
-    },
-    PresetTemplate {
-        suffix: "preset",
-        label: "Preset reference",
-        help: "Built-in preset reference and properties, for example saturation amount=1.5.",
-        kind: Kind::Raw,
-    },
-];
+const PRESET_SOURCE: PresetTemplate = PresetTemplate {
+    suffix: "source",
+    label: "Shader source",
+    help: "Inline GLSL for this preset; prefer a path.",
+    kind: Kind::Text,
+};
+
+const PRESET_PATH: PresetTemplate = PresetTemplate {
+    suffix: "path",
+    label: "Shader path",
+    help: "Path to a .frag file for this preset.",
+    kind: Kind::Text,
+};
+
+const PRESET_MODE: PresetTemplate = PresetTemplate {
+    suffix: "mode",
+    label: "Shader dialect",
+    help: "GLSL dialect the source is written in.",
+    kind: Kind::Choice(&["niri", "hyprland"]),
+};
+
+const PRESET_REFERENCE: PresetTemplate = PresetTemplate {
+    suffix: "preset",
+    label: "Preset reference",
+    help: "Built-in preset reference and properties, for example saturation amount=1.5.",
+    kind: Kind::Raw,
+};
+
+/// `WindowShaderPreset` has no `preset` child, unlike `OutputShaderPreset`.
+const WINDOW_PRESET_TEMPLATES: &[PresetTemplate] = &[PRESET_SOURCE, PRESET_PATH, PRESET_MODE];
+
+const OUTPUT_PRESET_TEMPLATES: &[PresetTemplate] =
+    &[PRESET_SOURCE, PRESET_PATH, PRESET_MODE, PRESET_REFERENCE];
 
 /// One template list per `preset` parent block.
 pub const PRESET_TEMPLATES: &[(&str, &[PresetTemplate])] = &[
-    ("window-shaders", PRESET_FIELDS),
-    ("output-shaders", PRESET_FIELDS),
+    ("window-shaders", WINDOW_PRESET_TEMPLATES),
+    ("output-shaders", OUTPUT_PRESET_TEMPLATES),
 ];
 
 /// Workspace names declared by `workspace "<name>"` nodes, blocks or not.
@@ -1839,10 +1846,95 @@ output-shaders {
         assert_eq!(
             paths
                 .iter()
-                .filter(|path| *path == &r#"workspace "b".hidden"#)
+                .filter(|path| path.as_str() == r#"workspace "b".hidden"#)
                 .count(),
             1
         );
+    }
+
+    const NAMED_REFERENCE: &str = r#"
+workspace "chat" {
+    hidden true
+}
+window-shaders {
+    preset "video" {
+        source "tex2D_screen(c.xy)"
+        path "/tmp/v.frag"
+        mode "niri"
+    }
+}
+output-shaders {
+    preset "video" {
+        source "tex2D_screen(c.xy)"
+        path "/tmp/v.frag"
+        mode "niri"
+        preset "saturation" amount=0.5
+    }
+}
+"#;
+
+    #[test]
+    fn named_templates_resolve_on_a_reference_config() {
+        // The reference is real niri KDL, not just text the scanner likes.
+        niri_config::Config::parse_mem(NAMED_REFERENCE).expect("named reference parses");
+        for template in WORKSPACE_TEMPLATES {
+            let path = format!("workspace \"chat\".{}", template.suffix);
+            assert!(
+                crate::current(NAMED_REFERENCE, &path).unwrap().is_some(),
+                "missing catalog path {path}"
+            );
+        }
+        for &(parent, templates) in PRESET_TEMPLATES {
+            for template in templates {
+                let path = format!("{parent}.preset \"video\".{}", template.suffix);
+                assert!(
+                    crate::current(NAMED_REFERENCE, &path).unwrap().is_some(),
+                    "missing catalog path {path}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn preset_templates_write_kdl_that_niri_accepts() {
+        for &(parent, templates) in PRESET_TEMPLATES {
+            let mut text = format!("{parent} {{\n    preset \"video\" {{\n    }}\n}}\n");
+            for template in templates {
+                let path = format!("{parent}.preset \"video\".{}", template.suffix);
+                let edit = match template.kind {
+                    Kind::Text => crate::Edit::string(path, "/tmp/x.frag"),
+                    Kind::Choice(choices) => crate::Edit::string(path, choices[0]),
+                    Kind::Raw => crate::Edit::raw(path, r#""saturation" amount=0.5"#),
+                    _ => crate::Edit::new(path, "true"),
+                };
+                text = crate::patch(&text, &edit).unwrap();
+            }
+            niri_config::Config::parse_mem(&text)
+                .unwrap_or_else(|err| panic!("{parent} preset fields are invalid: {err}\n{text}"));
+        }
+    }
+
+    #[test]
+    fn window_shader_presets_have_no_preset_reference_row() {
+        let paths: Vec<String> = catalog_for(NAMED_REFERENCE)
+            .into_iter()
+            .map(|setting| setting.path)
+            .collect();
+        // `WindowShaderPreset` has no `preset` child; only output presets do.
+        assert!(!paths.contains(&r#"window-shaders.preset "video".preset"#.to_owned()));
+        assert!(paths.contains(&r#"output-shaders.preset "video".preset"#.to_owned()));
+
+        // The output preset reference row writes KDL niri accepts.
+        let patched = crate::patch(
+            NAMED_REFERENCE,
+            &crate::Edit::raw(
+                r#"output-shaders.preset "video".preset"#,
+                r#""temperature" kelvin=3200"#,
+            ),
+        )
+        .unwrap();
+        assert!(patched.contains(r#"preset "temperature" kelvin=3200"#));
+        niri_config::Config::parse_mem(&patched).expect("output preset reference parses");
     }
 
     const SHADER_REFERENCE: &str = r#"

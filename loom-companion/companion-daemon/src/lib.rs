@@ -159,6 +159,15 @@ impl ConfigTarget for DaemonConfigTarget {
     fn apply_adapter(&self, namespace: &str, patch: &serde_json::Value) -> Result<(), String> {
         self.adapters.apply_config(namespace, patch)
     }
+
+    fn apply_plugins(
+        &self,
+        _plugins: &BTreeMap<String, companion_config::PluginConfig>,
+    ) -> Result<usize, String> {
+        // The daemon does not host a plugin manager yet; wiring it here would
+        // have nothing to apply to.
+        Ok(0)
+    }
 }
 
 /// Builds every context and the event/history plumbing.

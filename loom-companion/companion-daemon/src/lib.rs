@@ -12,7 +12,7 @@
 //! window marks are shared by `marks`, `windows` and `rules`, and the optional
 //! user config file is applied at startup and by `config.reload`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -109,32 +109,52 @@ pub struct Runtime {
     /// The plugin manager shared with the `plugins` context, so config reloads
     /// and `plugins.*` actions control the same plugins.
     pub plugins: Arc<Mutex<PluginManager>>,
-    /// The plugin section applied last: a reload only reconfigures or removes
-    /// entries that came from config, never plugins registered by the daemon.
-    pub applied_plugins: Arc<Mutex<BTreeMap<String, PluginConfig>>>,
+    /// Plugin ids the `plugins` config section registered: a reload only
+    /// reconfigures or removes these, never plugins registered by the daemon.
+    pub owned_plugins: Arc<Mutex<BTreeSet<String>>>,
 }
 
 impl Runtime {
     /// Config target backed by this runtime's live contexts.
+    ///
+    /// This is the target `config.reload` uses, so plugin failures are
+    /// reported as request errors.
     pub fn config_target(&self) -> Arc<DaemonConfigTarget> {
+        self.target(false)
+    }
+
+    /// Config target for the startup pass, where a failed plugin is logged
+    /// instead of preventing the daemon from starting.
+    fn startup_target(&self) -> Arc<DaemonConfigTarget> {
+        self.target(true)
+    }
+
+    fn target(&self, startup: bool) -> Arc<DaemonConfigTarget> {
         Arc::new(DaemonConfigTarget {
             rules: self.rules.clone(),
             hooks: self.hooks.clone(),
             automation: self.automation.clone(),
             adapters: self.adapters.clone(),
             plugins: self.plugins.clone(),
-            applied_plugins: self.applied_plugins.clone(),
+            owned_plugins: self.owned_plugins.clone(),
+            startup,
         })
     }
 
     /// Applies the optional user config file and registers `config.*`.
     ///
     /// Missing files are a no-op. Validation happens before any context is
-    /// changed, so an invalid file leaves the daemon untouched.
+    /// changed, so an invalid file leaves the daemon untouched. Plugin
+    /// failures during this startup pass are logged, not fatal; the
+    /// `config.*` context registered afterwards reports them on reload.
     pub fn apply_config(&mut self, path: &Path) -> Result<ReloadReport, String> {
-        let config = companion_config::Config::new(path, Box::new(self.config_target()));
+        let config =
+            companion_config::Config::new(path.to_path_buf(), Box::new(self.startup_target()));
         let report = config.apply()?;
-        self.registry.register(config);
+        self.registry.register(companion_config::Config::new(
+            path.to_path_buf(),
+            Box::new(self.config_target()),
+        ));
         Ok(report)
     }
 }
@@ -146,7 +166,9 @@ pub struct DaemonConfigTarget {
     automation: Arc<companion_automation::Automation>,
     adapters: companion_adapters::Adapters,
     plugins: Arc<Mutex<PluginManager>>,
-    applied_plugins: Arc<Mutex<BTreeMap<String, PluginConfig>>>,
+    owned_plugins: Arc<Mutex<BTreeSet<String>>>,
+    /// Startup applies plugins best-effort; reload reports failures.
+    startup: bool,
 }
 
 impl ConfigTarget for DaemonConfigTarget {
@@ -174,15 +196,19 @@ impl ConfigTarget for DaemonConfigTarget {
     }
 
     fn apply_plugins(&self, plugins: &BTreeMap<String, PluginConfig>) -> Result<usize, String> {
-        let mut applied = self
-            .applied_plugins
+        let mut owned = self
+            .owned_plugins
             .lock()
-            .map_err(|_| "the applied plugin config lock is poisoned".to_owned())?;
+            .map_err(|_| "the plugin ownership lock is poisoned".to_owned())?;
         let mut manager = self
             .plugins
             .lock()
             .map_err(|_| "the plugin manager lock is poisoned".to_owned())?;
-        reconcile_plugins(&mut manager, &mut applied, plugins)
+        if self.startup {
+            Ok(apply_plugins_startup(&mut manager, &mut owned, plugins))
+        } else {
+            reconcile_plugins(&mut manager, &mut owned, plugins)
+        }
     }
 }
 
@@ -206,39 +232,18 @@ fn plugin_manifest(id: &str, config: &PluginConfig) -> PluginManifest {
 
 /// Brings the plugin manager in line with the `plugins` config section.
 ///
-/// Entries that were configured before and are gone now are unloaded and
-/// forgotten; new ids are registered; a changed socket or permission set is
-/// re-registered from scratch; `enabled` toggles load/unload. Entries are
-/// handled independently, so one broken plugin is reported without skipping
-/// the others.
+/// Plugin ids the section registered before and no longer lists are unloaded
+/// and forgotten, but only when this section owns them; a plugin the daemon
+/// registered itself is never removed. New ids are registered, a socket or
+/// permission set that differs from the manager's live state is re-registered,
+/// and `enabled` toggles load/unload. Entries are handled independently, so one
+/// broken plugin is reported without skipping the others.
 fn reconcile_plugins(
     manager: &mut PluginManager,
-    applied: &mut BTreeMap<String, PluginConfig>,
+    owned: &mut BTreeSet<String>,
     plugins: &BTreeMap<String, PluginConfig>,
 ) -> Result<usize, String> {
-    let mut errors = Vec::new();
-    let removed: Vec<String> = applied
-        .keys()
-        .filter(|id| !plugins.contains_key(*id))
-        .cloned()
-        .collect();
-    for id in removed {
-        if let Err(error) = manager.unregister(&id) {
-            errors.push(format!("plugin `{id}`: {error}"));
-        }
-        applied.remove(&id);
-    }
-
-    let mut count = 0;
-    for (id, config) in plugins {
-        match apply_plugin(manager, id, config, applied.get(id)) {
-            Ok(()) => {
-                applied.insert(id.clone(), config.clone());
-                count += 1;
-            }
-            Err(error) => errors.push(format!("plugin `{id}`: {error}")),
-        }
-    }
+    let (count, errors) = reconcile(manager, owned, plugins);
     if errors.is_empty() {
         Ok(count)
     } else {
@@ -249,24 +254,85 @@ fn reconcile_plugins(
     }
 }
 
-/// Reconciles one configured plugin against its previous config entry.
+/// Startup variant of [`reconcile_plugins`]: failures are logged, not fatal.
+///
+/// One unreachable plugin service must never prevent the daemon from starting;
+/// the failed plugin stays registered and is visible through `plugins.*`.
+pub fn apply_plugins_startup(
+    manager: &mut PluginManager,
+    owned: &mut BTreeSet<String>,
+    plugins: &BTreeMap<String, PluginConfig>,
+) -> usize {
+    let (count, errors) = reconcile(manager, owned, plugins);
+    for error in errors {
+        eprintln!("loom-companion-daemon: plugin startup: {error}");
+    }
+    count
+}
+
+/// Shared reconciliation used by startup and reload.
+fn reconcile(
+    manager: &mut PluginManager,
+    owned: &mut BTreeSet<String>,
+    plugins: &BTreeMap<String, PluginConfig>,
+) -> (usize, Vec<String>) {
+    let mut errors = Vec::new();
+    let removed: Vec<String> = owned
+        .iter()
+        .filter(|id| !plugins.contains_key(*id))
+        .cloned()
+        .collect();
+    for id in removed {
+        if manager.status(&id).is_none() {
+            owned.remove(&id);
+            continue;
+        }
+        match manager.unregister(&id) {
+            Ok(()) => {
+                owned.remove(&id);
+            }
+            Err(error) => errors.push(format!("plugin `{id}`: {error}")),
+        }
+    }
+
+    let mut count = 0;
+    for (id, config) in plugins {
+        match apply_plugin(manager, owned, id, config) {
+            Ok(()) => count += 1,
+            Err(error) => errors.push(format!("plugin `{id}`: {error}")),
+        }
+    }
+    (count, errors)
+}
+
+/// Reconciles one configured plugin against the manager's live state.
 fn apply_plugin(
     manager: &mut PluginManager,
+    owned: &mut BTreeSet<String>,
     id: &str,
     config: &PluginConfig,
-    previous: Option<&PluginConfig>,
 ) -> Result<(), String> {
     if manager.status(id).is_none() {
         let Some(socket) = &config.socket else {
             return Err("it has no socket and no compiled implementation".to_owned());
         };
         manager.register_service(plugin_manifest(id, config), socket.clone())?;
+        owned.insert(id.to_owned());
     } else {
         let socket = manager.service_socket(id).map(Path::to_path_buf);
-        let changed = previous.is_some_and(|old| {
-            old.socket != config.socket || old.permissions != config.permissions
-        });
-        if changed {
+        let permissions = manager
+            .manifest(id)
+            .map(|manifest| manifest.permissions.clone())
+            .unwrap_or_default();
+        let matches = socket == config.socket && permissions == config.permissions;
+        if !matches {
+            if !owned.contains(id) {
+                return Err(
+                    "it is already registered outside the plugins config; changing its socket \
+                     or permissions needs a restart"
+                        .to_owned(),
+                );
+            }
             match (&socket, &config.socket) {
                 (Some(_), Some(new_socket)) => {
                     manager.unregister(id)?;
@@ -285,15 +351,11 @@ fn apply_plugin(
                     );
                 }
                 (None, None) => {
-                    if manager.manifest(id).map(|manifest| &manifest.permissions)
-                        != Some(&config.permissions)
-                    {
-                        return Err(
-                            "it is compiled into the daemon; changing its permissions needs a \
-                             restart"
-                                .to_owned(),
-                        );
-                    }
+                    return Err(
+                        "it is compiled into the daemon; changing its permissions needs a \
+                         restart"
+                            .to_owned(),
+                    );
                 }
             }
         }
@@ -383,7 +445,7 @@ pub fn build_runtime(
         bus.clone(),
     )));
     registry.register(Plugins::new(plugins.clone()));
-    let applied_plugins = Arc::new(Mutex::new(BTreeMap::new()));
+    let owned_plugins = Arc::new(Mutex::new(BTreeSet::new()));
     Ok(Runtime {
         registry,
         parking,
@@ -396,7 +458,7 @@ pub fn build_runtime(
         hooks,
         automation,
         plugins,
-        applied_plugins,
+        owned_plugins,
     })
 }
 
@@ -903,6 +965,16 @@ mod tests {
         let _ = std::fs::remove_file(&socket);
     }
 
+    /// State files are shared by every runtime in the process, so tests that
+    /// apply a config take turns.
+    static STATE_TESTS: Mutex<()> = Mutex::new(());
+
+    fn state_test_guard() -> std::sync::MutexGuard<'static, ()> {
+        STATE_TESTS
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     /// Serves the plugin service protocol: `describe` advertises `ping`, and
     /// every call answers `"pong"`.
     fn spawn_echo_plugin(socket: &Path) {
@@ -947,8 +1019,68 @@ mod tests {
         }
     }
 
+    /// Serves one named action and counts how often the service is described.
+    fn spawn_named_plugin(
+        socket: &Path,
+        action: &str,
+        describes: Arc<std::sync::atomic::AtomicUsize>,
+    ) {
+        let listener = UnixListener::bind(socket).unwrap();
+        let action = action.to_owned();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else { break };
+                let action = action.clone();
+                let describes = Arc::clone(&describes);
+                std::thread::spawn(move || serve_named_plugin(stream, &action, &describes));
+            }
+        });
+    }
+
+    fn serve_named_plugin(
+        stream: UnixStream,
+        action: &str,
+        describes: &std::sync::atomic::AtomicUsize,
+    ) {
+        use std::sync::atomic::Ordering;
+
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let mut writer = stream;
+        let mut line = String::new();
+        while reader.read_line(&mut line).unwrap_or(0) > 0 {
+            let request: serde_json::Value = serde_json::from_str(line.trim()).unwrap();
+            let response = match request["kind"].as_str() {
+                Some("describe") => {
+                    describes.fetch_add(1, Ordering::SeqCst);
+                    serde_json::json!({
+                        "kind": "description",
+                        "protocol": "loom-plugin",
+                        "version": 1,
+                        "actions": [
+                            {"name": action, "description": action, "params": [], "permissions": []}
+                        ],
+                    })
+                }
+                Some("call") => serde_json::json!({
+                    "kind": "value",
+                    "id": request["id"],
+                    "value": {"action": action},
+                }),
+                _ => serde_json::json!({
+                    "kind": "error",
+                    "id": 0,
+                    "code": "bad_request",
+                    "message": "unknown request",
+                }),
+            };
+            writeln!(writer, "{response}").unwrap();
+            line.clear();
+        }
+    }
+
     #[test]
     fn config_reload_loads_and_unloads_a_service_plugin() {
+        let _guard = state_test_guard();
         let socket = temp_socket("plugin-config");
         let service = socket.with_file_name("echo.sock");
         spawn_echo_plugin(&service);
@@ -999,6 +1131,38 @@ mod tests {
         assert!(!runtime.registry.shared_handle().contains("echo"));
     }
 
+    #[test]
+    fn a_failing_plugin_does_not_abort_startup() {
+        let _guard = state_test_guard();
+        let socket = temp_socket("plugin-startup-failure");
+        let mut runtime = build_runtime(&socket, companion_idle::ActivityClock::new()).unwrap();
+        let path = socket.with_file_name("config.json");
+        std::fs::write(
+            &path,
+            serde_json::to_vec(&serde_json::json!({
+                "plugins": {
+                    "broken": {
+                        "enabled": true,
+                        "socket": socket.with_file_name("missing.sock"),
+                        "permissions": {"actions": ["broken.*"]}
+                    }
+                }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        // Startup logs the failure but still succeeds.
+        let report = runtime.apply_config(&path).unwrap();
+        assert_eq!(report.plugins, 0);
+        assert!(!runtime.registry.shared_handle().contains("broken"));
+        let status = runtime.plugins.lock().unwrap().status("broken").unwrap();
+        assert!(matches!(
+            status.state,
+            companion_core::PluginState::Failed(_)
+        ));
+    }
+
     struct BuiltinContext;
 
     impl companion_core::Context for BuiltinContext {
@@ -1020,7 +1184,7 @@ mod tests {
     }
 
     #[test]
-    fn config_reload_leaves_unconfigured_compiled_plugins_alone() {
+    fn a_compiled_plugin_survives_a_config_entry_appearing_and_disappearing() {
         let registry = Registry::new();
         let mut manager = PluginManager::new(registry.shared_handle(), EventBus::new());
         manager
@@ -1041,13 +1205,49 @@ mod tests {
         manager.load("builtin").unwrap();
         assert!(registry.shared_handle().contains("builtin"));
 
-        // An empty config owns nothing, so it must not remove the compiled
-        // plugin the daemon registered itself.
-        let mut applied = BTreeMap::new();
-        reconcile_plugins(&mut manager, &mut applied, &BTreeMap::new()).unwrap();
+        // The entry matches the live plugin, so it is toggled but never taken
+        // over: the config did not register it.
+        let mut owned = BTreeSet::new();
+        let entry = BTreeMap::from([(
+            "builtin".to_owned(),
+            PluginConfig {
+                enabled: true,
+                socket: None,
+                permissions: companion_core::PluginPermissions {
+                    actions: vec!["builtin.*".into()],
+                    ..Default::default()
+                },
+            },
+        )]);
+        reconcile_plugins(&mut manager, &mut owned, &entry).unwrap();
+        assert!(registry.shared_handle().contains("builtin"));
+        assert!(!owned.contains("builtin"));
+
+        // Removing the entry must not remove the daemon's compiled plugin.
+        reconcile_plugins(&mut manager, &mut owned, &BTreeMap::new()).unwrap();
         assert!(registry.shared_handle().contains("builtin"));
 
-        // A configured service is owned by the config and removed with it.
+        // A config entry that wants to change the unowned plugin is refused
+        // (and still not taken over), rather than silently ignored.
+        let conflicting = BTreeMap::from([(
+            "builtin".to_owned(),
+            PluginConfig {
+                enabled: true,
+                socket: Some(PathBuf::from("/nonexistent/plugin.sock")),
+                permissions: companion_core::PluginPermissions {
+                    actions: vec!["builtin.*".into()],
+                    ..Default::default()
+                },
+            },
+        )]);
+        let error = reconcile_plugins(&mut manager, &mut owned, &conflicting).unwrap_err();
+        assert!(error.contains("outside the plugins config"), "{error}");
+        assert!(registry.shared_handle().contains("builtin"));
+        assert!(!owned.contains("builtin"));
+        reconcile_plugins(&mut manager, &mut owned, &BTreeMap::new()).unwrap();
+        assert!(registry.shared_handle().contains("builtin"));
+
+        // A service registered by the config is owned and removed with it.
         let service = temp_socket("reconcile").with_file_name("echo.sock");
         spawn_echo_plugin(&service);
         let configured = BTreeMap::from([(
@@ -1061,16 +1261,82 @@ mod tests {
                 },
             },
         )]);
-        reconcile_plugins(&mut manager, &mut applied, &configured).unwrap();
+        reconcile_plugins(&mut manager, &mut owned, &configured).unwrap();
         assert!(registry.shared_handle().contains("echo"));
+        assert!(owned.contains("echo"));
 
-        reconcile_plugins(&mut manager, &mut applied, &BTreeMap::new()).unwrap();
+        reconcile_plugins(&mut manager, &mut owned, &BTreeMap::new()).unwrap();
         assert!(!registry.shared_handle().contains("echo"));
+        assert!(!owned.contains("echo"));
         assert!(registry.shared_handle().contains("builtin"));
 
         let plugins = Mutex::new(manager);
         shutdown_plugins(&plugins);
         assert!(!registry.shared_handle().contains("builtin"));
+    }
+
+    #[test]
+    fn a_service_is_reconfigured_when_its_socket_or_permissions_change() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let registry = Registry::new();
+        let mut manager = PluginManager::new(registry.shared_handle(), EventBus::new());
+        let mut owned = BTreeSet::new();
+        let first = temp_socket("reconfigure-first").with_file_name("plugin.sock");
+        let second = temp_socket("reconfigure-second").with_file_name("plugin.sock");
+        let first_describes = Arc::new(AtomicUsize::new(0));
+        let second_describes = Arc::new(AtomicUsize::new(0));
+        spawn_named_plugin(&first, "alpha", first_describes.clone());
+        spawn_named_plugin(&second, "beta", second_describes.clone());
+
+        let config = |socket: &Path, actions: &str| {
+            BTreeMap::from([(
+                "echo".to_owned(),
+                PluginConfig {
+                    enabled: true,
+                    socket: Some(socket.to_path_buf()),
+                    permissions: companion_core::PluginPermissions {
+                        actions: vec![actions.to_owned()],
+                        ..Default::default()
+                    },
+                },
+            )])
+        };
+
+        reconcile_plugins(&mut manager, &mut owned, &config(&first, "echo.*")).unwrap();
+        assert_eq!(
+            registry
+                .shared_handle()
+                .call("echo", "alpha", &serde_json::json!({}))
+                .unwrap(),
+            serde_json::json!({"action": "alpha"})
+        );
+        assert_eq!(first_describes.load(Ordering::SeqCst), 1);
+
+        // A changed socket replaces the context: only the new action exists.
+        reconcile_plugins(&mut manager, &mut owned, &config(&second, "echo.*")).unwrap();
+        assert_eq!(
+            registry
+                .shared_handle()
+                .call("echo", "beta", &serde_json::json!({}))
+                .unwrap(),
+            serde_json::json!({"action": "beta"})
+        );
+        assert!(
+            registry
+                .shared_handle()
+                .call("echo", "alpha", &serde_json::json!({}))
+                .is_err()
+        );
+        assert_eq!(second_describes.load(Ordering::SeqCst), 1);
+
+        // A changed permission set re-registers the same socket.
+        reconcile_plugins(&mut manager, &mut owned, &config(&second, "echo.beta")).unwrap();
+        assert_eq!(second_describes.load(Ordering::SeqCst), 2);
+
+        reconcile_plugins(&mut manager, &mut owned, &BTreeMap::new()).unwrap();
+        assert!(!registry.shared_handle().contains("echo"));
+        assert!(owned.is_empty());
     }
 
     #[test]

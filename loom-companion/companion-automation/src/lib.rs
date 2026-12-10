@@ -217,11 +217,11 @@ mod tests {
     #[test]
     fn sequence_runs_in_order_through_the_registry() {
         let log = Arc::new(Mutex::new(Vec::new()));
-        let mut registry = Registry::new();
+        let registry = Registry::new();
         registry.register(Automation::load(temp_path("order")).unwrap());
         registry.register(Counter(log.clone()));
 
-        registry.handle_request(Request::Call {
+        registry.handle(Request::Call {
             namespace: "automation".into(),
             action: "set".into(),
             params: json!({
@@ -234,7 +234,7 @@ mod tests {
             id: None,
         });
 
-        let response = registry.handle_request(Request::Call {
+        let response = registry.handle(Request::Call {
             namespace: "automation".into(),
             action: "run".into(),
             params: json!({ "name": "greet" }),
@@ -246,9 +246,9 @@ mod tests {
 
     #[test]
     fn recursive_automation_run_is_rejected() {
-        let mut registry = Registry::new();
+        let registry = Registry::new();
         registry.register(Automation::load(temp_path("recursive")).unwrap());
-        registry.handle_request(Request::Call {
+        registry.handle(Request::Call {
             namespace: "automation".into(),
             action: "set".into(),
             params: json!({
@@ -259,7 +259,7 @@ mod tests {
             }),
             id: None,
         });
-        let response = registry.handle_request(Request::Call {
+        let response = registry.handle(Request::Call {
             namespace: "automation".into(),
             action: "run".into(),
             params: json!({ "name": "loop" }),

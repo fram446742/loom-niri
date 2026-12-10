@@ -896,11 +896,11 @@ impl Registry {
 
     /// Registers `context`, replacing any context with the same namespace.
     pub fn register(&self, context: impl Context + 'static) {
-        self.handle().register(context);
+        self.shared_handle().register(context);
     }
 
     /// Handle to the shared context map, for runtime load and unload.
-    pub fn handle(&self) -> RegistryHandle {
+    pub fn shared_handle(&self) -> RegistryHandle {
         RegistryHandle(Arc::clone(&self.contexts))
     }
 
@@ -930,11 +930,11 @@ impl Registry {
     }
 
     pub fn namespaces(&self) -> Vec<String> {
-        self.handle().namespaces()
+        self.shared_handle().namespaces()
     }
 
     pub fn list(&self) -> BTreeMap<String, Vec<ActionInfo>> {
-        self.handle()
+        self.shared_handle()
             .snapshot()
             .into_iter()
             .map(|(name, ctx)| {
@@ -950,7 +950,7 @@ impl Registry {
     }
 
     /// Handles one protocol request.
-    pub fn handle_request(&self, request: Request) -> Response {
+    pub fn handle(&self, request: Request) -> Response {
         match request {
             Request::List => Response::Contexts {
                 contexts: self.list(),
@@ -1010,7 +1010,7 @@ impl Registry {
         }
 
         let context = self
-            .handle()
+            .shared_handle()
             .context(namespace)
             .ok_or_else(|| format!("unknown namespace `{namespace}`"))?;
         let result = context.call(action, params);
@@ -1026,7 +1026,7 @@ impl Registry {
             .and_then(Value::as_str)
             .ok_or_else(|| "automation.run needs a string `name`".to_owned())?;
         let context = self
-            .handle()
+            .shared_handle()
             .context("automation")
             .ok_or_else(|| "automation context is not registered".to_owned())?;
         let steps = context
@@ -1056,7 +1056,7 @@ impl Registry {
         let window = params.get("window").and_then(Value::as_u64);
         let workspace = params.get("workspace_state");
         let context = self
-            .handle()
+            .shared_handle()
             .context("rules")
             .ok_or_else(|| "rules context is not registered".to_owned())?;
         let steps = match &event {
@@ -1272,13 +1272,13 @@ mod tests {
         let registry = Registry::new();
         registry.register(EchoContext);
 
-        let listed = match registry.handle_request(Request::List) {
+        let listed = match registry.handle(Request::List) {
             Response::Contexts { contexts, .. } => contexts,
             other => panic!("unexpected: {other:?}"),
         };
         assert_eq!(listed["echo"][0].name, "say");
 
-        let response = registry.handle_request(Request::Call {
+        let response = registry.handle(Request::Call {
             namespace: "echo".into(),
             action: "say".into(),
             params: serde_json::json!({ "text": "hi" }),
@@ -1296,7 +1296,7 @@ mod tests {
     #[test]
     fn registry_handle_registers_and_unregisters_at_runtime() {
         let registry = Registry::new();
-        let handle = registry.handle();
+        let handle = registry.shared_handle();
         handle.register(EchoContext::default());
         assert!(handle.contains("echo"));
         let namespaces = registry.namespaces();
@@ -1309,7 +1309,7 @@ mod tests {
     #[test]
     fn registry_handle_checked_registration_rejects_duplicates() {
         let registry = Registry::new();
-        let handle = registry.handle();
+        let handle = registry.shared_handle();
         handle.register(EchoContext::default());
         assert!(handle.register_checked(EchoContext::default()).is_err());
         assert!(handle.unregister("echo"));
@@ -1319,7 +1319,7 @@ mod tests {
     #[test]
     fn registry_handle_calls_registered_contexts() {
         let registry = Registry::new();
-        let handle = registry.handle();
+        let handle = registry.shared_handle();
         handle.register(EchoContext::default());
         assert_eq!(
             handle
@@ -1352,9 +1352,9 @@ mod tests {
         }
 
         let registry = Registry::new();
-        let handle = registry.handle();
+        let handle = registry.shared_handle();
         handle.register(Reentrant(handle.clone()));
-        let response = registry.handle_request(Request::Call {
+        let response = registry.handle(Request::Call {
             namespace: "reentrant".into(),
             action: "anything".into(),
             params: Value::Null,
@@ -1369,7 +1369,7 @@ mod tests {
         let registry = Registry::new();
         registry.register(EchoContext);
 
-        let missing_ns = registry.handle_request(Request::Call {
+        let missing_ns = registry.handle(Request::Call {
             namespace: "nope".into(),
             action: "x".into(),
             params: Value::Null,
@@ -1377,7 +1377,7 @@ mod tests {
         });
         assert!(matches!(missing_ns, Response::Error { .. }));
 
-        let missing_action = registry.handle_request(Request::Call {
+        let missing_action = registry.handle(Request::Call {
             namespace: "echo".into(),
             action: "nope".into(),
             params: Value::Null,
@@ -1396,7 +1396,7 @@ mod tests {
             version,
             actions,
             ..
-        } = registry.handle_request(Request::Describe)
+        } = registry.handle(Request::Describe)
         else {
             panic!("unexpected response");
         };
@@ -1510,7 +1510,7 @@ mod tests {
         let registry = Registry::new();
         registry.register(EchoContext);
 
-        let response = registry.handle_request(Request::Call {
+        let response = registry.handle(Request::Call {
             namespace: "echo".into(),
             action: "say".into(),
             params: serde_json::json!({ "text": "hi" }),
@@ -1524,7 +1524,7 @@ mod tests {
             }
         );
 
-        match registry.handle_request(Request::Call {
+        match registry.handle(Request::Call {
             namespace: "nope".into(),
             action: "x".into(),
             params: Value::Null,
@@ -1538,7 +1538,7 @@ mod tests {
             other => panic!("unexpected: {other:?}"),
         }
 
-        match registry.handle_request(Request::Call {
+        match registry.handle(Request::Call {
             namespace: "echo".into(),
             action: "nope".into(),
             params: Value::Null,
@@ -1556,7 +1556,7 @@ mod tests {
         let registry = Registry::new();
         registry.register(EchoContext);
 
-        match registry.handle_request(Request::Call {
+        match registry.handle(Request::Call {
             namespace: "echo".into(),
             action: "say".into(),
             params: serde_json::json!({ "text": "hi", "dry_run": true }),
@@ -1570,7 +1570,7 @@ mod tests {
         }
 
         // Supported actions keep receiving the flag.
-        let response = registry.handle_request(Request::Call {
+        let response = registry.handle(Request::Call {
             namespace: "automation".into(),
             action: "run".into(),
             params: serde_json::json!({ "name": "missing", "dry_run": true }),
@@ -1586,7 +1586,7 @@ mod tests {
 
     #[test]
     fn subscribe_requests_are_rejected_off_the_stream() {
-        match Registry::new().handle_request(Request::Subscribe {
+        match Registry::new().handle(Request::Subscribe {
             events: vec!["park".into()],
             id: Some(3),
         }) {
@@ -1686,7 +1686,7 @@ mod tests {
         let mut registry = Registry::new();
         registry.register(Sequence);
         registry.set_recorder(Arc::new(Recorder(records.clone())));
-        let response = registry.handle_request(Request::Call {
+        let response = registry.handle(Request::Call {
             namespace: "automation".into(),
             action: "run".into(),
             params: serde_json::json!({"name": "anything", "dry_run": true}),
@@ -1741,7 +1741,7 @@ mod tests {
         registry.register(Sequence);
         registry.set_recorder(Arc::new(Recorder(records.clone())));
 
-        let response = registry.handle_request(Request::Call {
+        let response = registry.handle(Request::Call {
             namespace: "automation".into(),
             action: "run".into(),
             params: serde_json::json!({"name": "greet"}),

@@ -552,9 +552,13 @@ impl EventBus {
 }
 
 fn subscriber_matches(subscriber: &Subscriber, event: &str) -> bool {
+    // One matching rule everywhere: an empty topic list means every topic,
+    // and each topic is an exact name or a prefix pattern ending in `*`.
     subscriber.topics.is_empty()
-        || subscriber.topics.contains("*")
-        || subscriber.topics.contains(event)
+        || subscriber
+            .topics
+            .iter()
+            .any(|pattern| pattern_matches(pattern, event))
 }
 
 /// Runtime that hosts a plugin.
@@ -1700,6 +1704,20 @@ mod tests {
         // only_park is still there; the slow wildcard subscriber was removed.
         assert_eq!(bus.subscriber_count(), 1);
         drop(slow);
+    }
+
+    #[test]
+    fn event_bus_matches_prefix_patterns() {
+        let bus = EventBus::new();
+        let windows = bus.subscribe(["window-*".to_owned()], 4);
+
+        assert_eq!(bus.publish(Event::new("window-focused", Value::Null)), 1);
+        assert_eq!(
+            bus.publish(Event::new("workspace-activated", Value::Null)),
+            0
+        );
+        assert_eq!(windows.recv().unwrap().event, "window-focused");
+        assert!(windows.try_recv().is_none());
     }
 
     #[test]

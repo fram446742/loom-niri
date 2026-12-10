@@ -688,6 +688,40 @@ mod tests {
     }
 
     #[test]
+    fn prefix_event_permissions_reach_the_plugin_context() {
+        let registry = Registry::new();
+        let bus = EventBus::new();
+        let mut manager = PluginManager::new(registry.shared_handle(), bus.clone());
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let factory_seen = Arc::clone(&seen);
+        let mut event_manifest = manifest("events", &["events.*"]);
+        event_manifest.permissions.events = vec!["window-*".to_owned()];
+        manager
+            .register_compiled(
+                event_manifest,
+                Box::new(move || {
+                    Box::new(EventContext {
+                        seen: Arc::clone(&factory_seen),
+                    })
+                }),
+            )
+            .unwrap();
+        manager.load("events").unwrap();
+
+        // The bus uses the same prefix rule as the manifest permission check.
+        bus.publish(Event::new("window-focused", json!({"window": 7})));
+        for _ in 0..100 {
+            if !seen.lock().unwrap().is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(*seen.lock().unwrap(), vec!["window-focused".to_owned()]);
+
+        manager.unload("events").unwrap();
+    }
+
+    #[test]
     fn no_event_permission_means_no_subscription() {
         let registry = Registry::new();
         let bus = EventBus::new();

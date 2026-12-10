@@ -557,6 +557,125 @@ fn subscriber_matches(subscriber: &Subscriber, event: &str) -> bool {
         || subscriber.topics.contains(event)
 }
 
+/// Runtime that hosts a plugin.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum PluginRuntime {
+    /// First-party module compiled into the daemon.
+    Compiled,
+    /// External process reached over a Unix socket.
+    Service,
+}
+
+/// Capabilities a plugin asks for in its manifest.
+///
+/// Every field is optional on the wire and defaults to no permission.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PluginPermissions {
+    /// Action patterns the plugin may expose or call (`echo.*`, `parking.list`).
+    #[serde(default)]
+    pub actions: Vec<String>,
+    /// Event topics the plugin may receive (`window.focused`, `*`).
+    #[serde(default)]
+    pub events: Vec<String>,
+    /// Whether the plugin may spawn processes.
+    #[serde(default)]
+    pub spawn: bool,
+    /// Whether the plugin may inject input.
+    #[serde(default)]
+    pub input: bool,
+    /// Whether the plugin may access the filesystem.
+    #[serde(default)]
+    pub filesystem: bool,
+    /// Whether the plugin may send notifications.
+    #[serde(default)]
+    pub notifications: bool,
+}
+
+/// Metadata and requested capabilities of one plugin.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PluginManifest {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub runtime: PluginRuntime,
+    #[serde(default)]
+    pub permissions: PluginPermissions,
+}
+
+impl PluginManifest {
+    /// Returns every problem with the manifest; an empty list means it is valid.
+    pub fn validate(&self) -> Vec<String> {
+        let mut problems = Vec::new();
+        if self.id.trim().is_empty() {
+            problems.push("plugin id is empty".to_owned());
+        }
+        if self.name.trim().is_empty() {
+            problems.push("plugin name is empty".to_owned());
+        }
+        if self.version.trim().is_empty() {
+            problems.push("plugin version is empty".to_owned());
+        }
+        for pattern in &self.permissions.actions {
+            if pattern.is_empty() || pattern.chars().any(char::is_whitespace) {
+                problems.push(format!(
+                    "action permission `{pattern}` is empty or contains whitespace"
+                ));
+            }
+        }
+        for pattern in &self.permissions.events {
+            if pattern.is_empty() || pattern.chars().any(char::is_whitespace) {
+                problems.push(format!(
+                    "event permission `{pattern}` is empty or contains whitespace"
+                ));
+            }
+        }
+        problems
+    }
+
+    /// True when the manifest grants `action` through one of its patterns.
+    pub fn allows_action(&self, action: &str) -> bool {
+        self.permissions
+            .actions
+            .iter()
+            .any(|pattern| pattern_matches(pattern, action))
+    }
+
+    /// True when the manifest grants `topic` through one of its patterns.
+    pub fn allows_event(&self, topic: &str) -> bool {
+        self.permissions
+            .events
+            .iter()
+            .any(|pattern| pattern_matches(pattern, topic))
+    }
+}
+
+/// Matches an exact value or a prefix when `pattern` ends in `*`.
+pub fn pattern_matches(pattern: &str, value: &str) -> bool {
+    match pattern.strip_suffix('*') {
+        Some(prefix) => value.starts_with(prefix),
+        None => pattern == value,
+    }
+}
+
+/// Lifecycle state of a plugin known to the host.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub enum PluginState {
+    Loaded,
+    Disabled,
+    Failed(String),
+}
+
+/// One plugin as reported by status/listing requests.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PluginStatus {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub runtime: PluginRuntime,
+    pub state: PluginState,
+}
+
 /// A single step of an automation sequence.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Step {
@@ -1469,5 +1588,65 @@ mod tests {
         assert_eq!(records[0].name, "greet");
         assert_eq!(records[0].steps.len(), 1);
         assert_eq!(records[0].result["ok"], true);
+    }
+
+    #[test]
+    fn manifest_permissions_gate_actions_and_events() {
+        let manifest = PluginManifest {
+            id: "echo".into(),
+            name: "Echo".into(),
+            version: "0.1.0".into(),
+            runtime: PluginRuntime::Service,
+            permissions: PluginPermissions {
+                actions: vec!["echo.*".into()],
+                events: vec!["window.focused".into()],
+                ..Default::default()
+            },
+        };
+        assert!(manifest.validate().is_empty());
+        assert!(manifest.allows_action("echo.ping"));
+        assert!(!manifest.allows_action("windows.toggle-sticky"));
+        assert!(manifest.allows_event("window.focused"));
+        assert!(!manifest.allows_event("workspace.activated"));
+    }
+
+    #[test]
+    fn pattern_matches_supports_a_trailing_star() {
+        assert!(pattern_matches("echo.*", "echo.ping"));
+        assert!(pattern_matches("*", "anything"));
+        assert!(!pattern_matches("echo.*", "echos.ping"));
+    }
+
+    #[test]
+    fn manifest_validation_reports_bad_metadata_and_patterns() {
+        let manifest = PluginManifest {
+            id: String::new(),
+            name: "  ".into(),
+            version: String::new(),
+            runtime: PluginRuntime::Compiled,
+            permissions: PluginPermissions {
+                actions: vec!["".into(), "echo ping".into()],
+                events: vec!["window.*".into(), "bad topic".into()],
+                ..Default::default()
+            },
+        };
+        let problems = manifest.validate();
+        assert_eq!(problems.len(), 6, "{problems:?}");
+        assert!(problems.iter().any(|problem| problem.contains("id")));
+        assert!(problems.iter().any(|problem| problem.contains("name")));
+        assert!(problems.iter().any(|problem| problem.contains("version")));
+        // Valid patterns are not reported.
+        assert!(!problems.iter().any(|problem| problem.contains("window.*")));
+    }
+
+    #[test]
+    fn plugin_manifest_deserializes_with_default_permissions() {
+        let manifest: PluginManifest = serde_json::from_str(
+            r#"{"id":"echo","name":"Echo","version":"0.1.0","runtime":"service"}"#,
+        )
+        .unwrap();
+        assert_eq!(manifest.runtime, PluginRuntime::Service);
+        assert_eq!(manifest.permissions, PluginPermissions::default());
+        assert!(!manifest.permissions.spawn);
     }
 }

@@ -33,6 +33,7 @@ mod grid_scroll;
 mod keyboard_config;
 mod layer_shell;
 mod pick_color;
+mod pointer_warping;
 mod remove_output;
 mod renderer_cleanup;
 mod suspended;

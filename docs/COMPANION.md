@@ -48,15 +48,21 @@ ownership clear without a dozen near-empty crates.
 ```
 loom-companion/
   Cargo.toml                 workspace
-  crates/
-    companion-core/          IPC client, state, event bus, config, action registry,
-                             override pipeline, permissions, UDS API, diagnostics
-    companion-parking/       modules: sticky, stage, scratchpad
-    companion-automation/    modules: rules, launch, singleton, swallow
-    companion-hooks/         module: hooks (workspace/output/session events)
-    companion-system/        modules: idle, orientation (candidates)
-    loomctl/            CLI
-    loom-companion/        daemon binary
+  companion-core/            protocol, state, event bus, config, registry, UDS API
+  companion-parking/         parking lots (auto:workspaces, auto:windows, parker)
+  companion-niri/            compositor bridge: windows, swallow, stage,
+                             scratchpad, nsticky aliases
+  companion-rules/           rule engine
+  companion-automation/      automation sequences
+  companion-adapters/        optional session/monitor/audio/wallpaper namespaces
+  companion-idle/            idle module
+  companion-rotate/          orientation module
+  companion-hooks/           hooks module
+  companion-history/         bounded run history
+  companion-config/          config file
+  companion-system/          system context (ping/status/paths)
+  companion-daemon/          daemon binary (loom-companion-daemon)
+  loom-companion/            CLI binary (loom-companion)
 ```
 
 Rules:
@@ -91,7 +97,7 @@ Rules:
 - State changes go through the core state manager.
 - Configuration lives under `[modules.<name>]`, with validation and defaults.
 - Ordering is explicit and deterministic; conflicts are resolved by priority and
-  rule specificity, and explained by `loomctl explain`.
+  rule specificity, and explained by `loomctl companion explain`.
 - A module can be disabled at runtime and must then do no work and hold no
   timers.
 - Errors in one module are reported and do not kill the daemon.
@@ -146,30 +152,29 @@ Core, not module-owned:
    (`window.opened`, `window.closed`, `workspace.activated`, `output.changed`,
    `focus.changed`, `config.reloaded`), and only receive what they subscribe to.
 6. Every action returns a typed result/error, is listed by
-   `loomctl actions --json`, and is covered by the module's tests.
+   `loomctl companion describe`, and is covered by the module's tests.
 
 ### Naming and hierarchy
 
 Actions are hierarchical and explicit:
 
-- `window.sticky.toggle`
-- `window.stage.restore`
-- `window.scratchpad.toggle`
-- `automation.rules.explain`
-- `automation.launch.focus-or-spawn`
-- `system.idle.inhibit`
+- `windows.toggle-sticky`
+- `stage.restore`
+- `scratchpad.toggle`
+- `rules.explain`
+- `windows.run-or-raise`
+- `idle.inhibit`
 
 Namespaces (`window`, `automation`, `event`, `system`, `core`) are grouping
 nodes; a module owns a **leaf subtree**, not the whole namespace. The registry
 uses longest-prefix matching and rejects duplicate subtree owners.
 
-- CLI: `loomctl window sticky toggle`,
-  `loomctl automation launch focus-or-spawn`,
-  `loomctl system idle inhibit`.
-- UDS/JSON: `window.sticky.toggle`, `automation.rules.explain`.
-- Config: `[modules.sticky]`, `[modules.stage]`, `[modules.scratchpad]`,
-  `[modules.rules]`, `[modules.launch]`, `[modules.idle]`. Config names stay
-  short; action names stay explicit.
+- CLI: `loomctl companion call windows toggle-sticky`,
+  `loomctl companion call windows run-or-raise`,
+  `loomctl companion call idle inhibit`.
+- UDS/JSON: `windows.toggle-sticky`, `rules.explain`.
+- Config: JSON `config.json` sections (`rules`, `hooks`, `automation`,
+  `adapters`). Config names stay short; action names stay explicit.
 - Events: `event.window.opened`, `event.window.changed`, `event.window.closed`,
   `event.workspace.activated`, `event.output.changed`, `event.focus.changed`,
   `event.config.reloaded`.
@@ -269,32 +274,18 @@ Modules own:
 - `modules/scratchpad`: LIFO scratchpads, parking areas, selector.
 - `modules/rules`: nsticky's app/title/output/floating rules, merged with Piri's
   rule engine (one rule model, not two).
-- Compatibility: accept `nsticky` CLI commands and its config path as aliases in
-  loom-companion. Do not modify or deprecate the standalone nsticky
-  repository; users who want only sticky/staged can keep using it.
+- Compatibility: accept the `nsticky` CLI verbs as aliases in loom-companion.
+  Its config path is not read; only `loom-companion/config.json` is. Do not
+  modify or deprecate the standalone nsticky repository; users who want only
+  sticky/staged can keep using it.
 - Preserve history/attribution when merging code (BSD-3-Clause).
 
 ## 7. Configuration and permissions
 
-```toml
-[modules.sticky]
-enabled = true
+Companion config is JSON at `$XDG_CONFIG_HOME/loom-companion/config.json`
+(sections such as `rules`, `hooks`, `automation` and `adapters`; niri stays
+KDL). See `loom-companion/README.md` for the schema.
 
-[modules.scratchpad]
-enabled = true
-workspace = "scratch"
-
-[modules.rules]
-enabled = true
-dry_run = false
-allow_spawn = false
-
-[permissions]
-execute = ["^/usr/bin/(foot|firefox)$"]
-input = false
-```
-
-- TOML for companion config (niri stays KDL).
 - Hot reload and validation; invalid config keeps the previous one.
 - No arbitrary shell execution by default.
 - Input injection is off by default and requires explicit permission.
@@ -400,8 +391,9 @@ niri's Cargo workspace):
   terminal; closing the child restores it. Pairs persist in the `swallow` lot.
 - `companion-adapters`: optional Phase C namespaces `session.*`, `monitor.*`,
   `audio.*`, `wallpaper.*` for loom-session/monitor/audio/wallpaper. Each
-  stores explicit commands and event hooks; only the explicit `dispatch`
-  action runs a command. Disabled by default.
+  stores explicit commands and event hooks; commands run only through the
+  explicit `dispatch`/`test` entry points or from an enabled event
+  subscription. Disabled by default.
 - `companion-system`: ping/status/paths.
 - `companion-niri`: `compositor.*` bridge over the niri IPC socket — perform a
   typed `Action`, and query version/outputs/workspaces/windows/focused window.
@@ -411,8 +403,9 @@ niri's Cargo workspace):
   lots: `park`/`restore` a window and `park-workspace`/`restore-workspace` a
   group, minimizing/unminimizing through niri and recording snapshots in the
   `parker` lot.
-- `companion-daemon` (`loom-companion`): Unix socket server, mode 0600.
-- `loomctl`: list/status/call client. Window workflows are
+- `loom-companion-daemon`: Unix socket server, mode 0600.
+- `loom-companion`: list/describe/status/call/explain client, dispatched as
+  `loomctl companion`. Window workflows are
   `loomctl companion call windows list-sticky|toggle-sticky|set-sticky`,
   `stage list|toggle|restore` and `scratchpad list|toggle|assign`.
 
@@ -427,10 +420,13 @@ event lines, reconnects from a full snapshot, bounds its window cache and
 rejects oversized requests without closing the socket. Phase C adapters are in:
 `session.*`, `monitor.*`, `audio.*`, `wallpaper.*` store commands/hooks and
 execute only on explicit dispatch. The companion apps live as excluded
-workspaces in this repository (`loom-monitor`, `loom-session`, `loom-shot`,
-`loom-wallpaper`, `loom-settings`, `loom-audio`, `loom-sidepanels`).
-Not yet: nsticky's `stage`/`scratchpad` workflow with compatibility aliases;
-parking still means minimizing.
+workspaces in this repository (`loom-companion`, `loom-portal`, `loom-monitor`,
+`loom-session`, `loom-shot`, `loom-wallpaper`, `loom-settings`, `loom-audio`,
+`loom-sidepanels`, `loom-tui`), plus the `loom-noctalia-plugins` source;
+`loom-state` is a shared crate in the root workspace.
+Delivered since: nsticky's `stage`/`scratchpad` workflow with compatibility
+aliases (see §6). Parking still means minimizing for windows without the native
+sticky capability.
 
 ## 9. Roadmap
 

@@ -24,7 +24,7 @@ on GitHub; full history remains in the source repositories.
 | Blur/KDE/groups | https://github.com/Naxdy/niri | `main` | `b09a30b7` | GPL-3.0-or-later |
 | DPMS/privacy | https://github.com/demoj1/niri | `main` | `3d4ba3e` | GPL-3.0-or-later |
 | Liquid glass | https://github.com/zaroutt/Niri-glass | `main` | `72ee163` | GPL-3.0-or-later |
-| Sticky/staged daemon | https://github.com/fram446742/loom-nsticky | `main` | `f4f5bfd` | BSD-3-Clause |
+| Sticky/staged daemon | https://github.com/fram446742/better-nsticky | `main` | `f4f5bfd` | BSD-3-Clause |
 
 Divergence measured against the newest common niri commit:
 
@@ -51,6 +51,10 @@ Divergence measured against the newest common niri commit:
   individual fixes as separate commits referencing the alternative.
 
 ## 2b. Base decision update: niri-elite + MEKCCK Smithay
+
+> Snapshot of the first integration (2026-11-23): the hashes below record what
+> was merged at that time. The current pin is in
+> [`COMPATIBILITY.md`](COMPATIBILITY.md).
 
 Per project direction, the functional base is now
 [`MEKCCK/niri-elite`](https://github.com/MEKCCK/niri-elite) and
@@ -211,7 +215,8 @@ commits. This is the lowest-risk large integration today.
 | Multi-action binds | `5dd439d5`…`7101252f` |
 | Drag physics | `d0e0693c` |
 
-Design documents worth carrying over (adapt names/paths):
+Design documents worth carrying over from the source projects (not all are
+present in this repository; adapt names/paths):
 
 - `docs/superpowers/specs/2026-06-18-global-shader-design.md`
 - `docs/superpowers/specs/2026-06-22-global-shader-multipass-design.md`
@@ -282,22 +287,23 @@ Verified in niri `02ee0585`:
 Several fork commits are therefore obsolete. Porting them would create duplicate
 code and conflict with upstream on the next sync.
 
-## 5. loom-nsticky
+## 5. better-nsticky
 
-- Repository: `fram446742/loom-nsticky`, `main` @ `f4f5bfd`, BSD-3-Clause,
+- Repository: `fram446742/better-nsticky`, `main` @ `f4f5bfd`, BSD-3-Clause,
   originally a fork of `lonerOrz/nsticky`.
 - Mechanism: a daemon connects to `$NIRI_SOCKET`, watches events, and moves
   pinned windows between workspaces; it exposes its own CLI socket and adds
   staging, scratchpads, rules, persistence and a selector.
-- Chosen integration: keep it as an independent daemon for staging/scratchpads,
-  and implement native sticky windows in loom-niri (biri implementation).
-  Then add a compatibility mode in nsticky:
+- Chosen integration: it stays a standalone executable, unchanged. Its workflow
+  is absorbed into loom-companion (`stage.*`, `scratchpad.*`, `nsticky.*`
+  aliases), and native sticky windows are implemented in loom-niri (biri
+  implementation). A compatibility patch lets the standalone daemon delegate
+  sticky to the compositor:
   - If the compositor advertises native sticky support (new IPC capability),
     `nsticky sticky …` delegates to native actions instead of moving windows.
-  - Staging/scratchpads remain nsticky-only until/if they become compositor
-    features.
-- Do not duplicate the move-based sticky mechanism in the compositor, and do not
-  implement staging twice.
+  - Staging/scratchpads are implemented in companion; the standalone daemon
+    keeps its own.
+- Do not duplicate the move-based sticky mechanism in the compositor.
 
 ## 6. Attribution obligations
 
@@ -305,6 +311,6 @@ code and conflict with upstream on the next sync.
 - Use `cherry-pick -x`; mention the source repository and commit in the body.
 - `docs/ATTRIBUTION.md` lists projects and authors; update it for every series.
 - GPL-3.0-or-later is compatible with all compositor forks listed (all GPL-3.0).
-  Smithay is MIT; loom-smithay remains MIT and must keep its notices. loom-nsticky is
-  BSD-3-Clause; it is combined at runtime over IPC, not linked, and its notices
-  stay in its repository.
+  Smithay is MIT; loom-smithay remains MIT and must keep its notices.
+  better-nsticky is BSD-3-Clause; it is combined at runtime over IPC, not
+  linked, and its notices stay in its repository.

@@ -3,7 +3,7 @@
 This document connects loom-niri with the wider Loom family. It
 turns the reference-project list into concrete responsibilities, interfaces and
 phases. It complements `MODULES.md` (what lives inside the compositor) and the
-umbrella `EXPANSION_PLAN.m`.
+umbrella expansion plan, which is kept outside this repository.
 
 ## 1. Principle
 
@@ -27,9 +27,9 @@ management, capture protocols, sticky primitive, virtual outputs, IPC/config.
 
 ### Layer B — Native services
 
-loom-nsticky, loom-companion, loom-session, loom-sidepanels, loom-shot,
-loom-monitor, loom-audio, loom-wallpaper, loom-settings, optionally
-loom-portal.
+loom-companion (including the nsticky workflow and aliases), loom-session,
+loom-sidepanels, loom-shot, loom-monitor, loom-audio, loom-wallpaper,
+loom-settings, loom-tui, the standalone nsticky (optional) and loom-portal.
 
 Own policy, state and UI. Communicate over niri IPC, Unix sockets, D-Bus and
 PipeWire. Never in the compositor's render loop.
@@ -59,14 +59,14 @@ operate the desktop without the shell.
 | Minimisation | SHORiN / niri-elite | Window state | Core (`layout`) |
 | Magnifier | SHORiN / niri-elite | Navigation aid | Module `navigation` |
 | Hot corners | niri-elite | Input/gesture policy | Core |
-| Agent seat | SHORiN / niri-elite | Automation primitive, security-sensitive | Module `agent`, default off |
+| Agent seat | SHORiN / niri-elite | Automation primitive, security-sensitive | Module `agent`, on by default; `agent { off }` disables the seat |
 | KDE protocols / blur | upstream / Naxdy | Optional integration | Module `kde` |
 | SVG cursors | niri-elite | Cosmetic dependency | Module `cursor` |
 | Shake-to-enlarge | niri-elite | Cursor effect | Module `cursor` |
 | Software EGL / multi-GPU | niri-elite | Backend support | Core |
-| Native portal | niri-elite | Separate daemon from the start | `loom-portal` |
+| Native portal | niri-elite | Separate installable daemon, plus the built-in compositor backend under `dbus` | `loom-portal` + core |
 | Window groups | Naxdy / upstream tabs | Tile-group model with tab indicator | Core (`layout`) |
-| Sticky windows | loom-nsticky, biri | Native primitive in core; workflow absorbed into loom-companion | Core primitive + loom-companion |
+| Sticky windows | better-nsticky, biri | Native primitive in core; workflow absorbed into loom-companion | Core primitive + loom-companion |
 | Focus-ring shaders | biri | Scope of `effects` | Module `effects` |
 | Scratchpads | Piri, niri-scratchpad-rs, nsticky | Companion feature | loom-companion / nsticky |
 | Run-or-raise, singleton, swallow | Piri, niri-ror | Companion automation | loom-companion |
@@ -86,17 +86,17 @@ operate the desktop without the shell.
 | --- | --- | --- |
 | loom-niri | Compositor, core + built-in modules | active |
 | loom-smithay | Wayland/DRM/render infrastructure | active |
-| loom-nsticky | Sticky/staged windows, scratchpads, workflow | existing, left untouched; loom-companion absorbs its code and offers compatibility aliases/config |
-| loom-companion | Automation, rules, run-or-raise, singleton, swallow, orchestration | **delivered**: one daemon + per-context crates; parking, rules, windows, stage/scratchpad, nsticky aliases, swallow, idle/rotate modules and event adapters (187 tests) |
-| loom-session | Context/session save/restore | **delivered**: named contexts with outputs, workspaces, windows, hooks, ordered idempotent restore, late-app waiting, monitor/audio/wallpaper/companion profile orchestration with partial success, history/snapshots, import/export, templates and `.desktop`/Flatpak launches (54 tests) |
-| loom-sidepanels | Persistent side panels | **delivered**: layer-shell panels on all edges, built-in modules (clock/workspaces/title/media/battery/cpu/memory/network/volume/tray/custom), SNI tray host with pixmap/SVG icons, actions, per-output config, reload (67 tests + 104 stack tests) |
-| loom-shot | Capture/recording/annotation | **delivered**: screenshots with HDR modes, full annotation engine (blur/pixelate/redaction/crop/zoom/spotlight/lines), annotation log with undo/redo, capture history, OCR, multi-output stitching, metadata and screen recording (`wf-recorder`, xdg-desktop-portal ScreenCast via gst-launch, and command backends; region/window/output, codecs, audio, PID state, `--stop`) (132 tests) |
-| loom-monitor | Output profiles, safe apply | **delivered**: schema v2 with matching, rules, watch, validation, rollback and JSON output, plus the safe-apply confirmation window (`apply --confirm-timeout`/`confirm`/`cancel`), runtime `position`/`arrange` and a GTK drag arrangement editor (80 tests) |
-| loom-audio | PipeWire routing | **delivered**: native PipeWire backend (registry, port-link moves, metadata default sink, volume/mute) with pactl/wpctl fallbacks and restore, plus sources, profiles, focus/workspace context rules, hotplug gating, diagnostics and a volume/mute mixer with a GTK mixer (54 tests) |
-| loom-wallpaper | Scenes, per-workspace wallpapers | **delivered**: native layer-shell background backend with cover-scaled shm images, reload and command fallback, cross-fade transitions, native video wallpapers with HDR→SDR tone mapping, playlists, time rules and per-session scenes (47 tests) |
-| loom-settings | Unified GTK4/libadwaita control center | **delivered**: full niri catalog coverage with byte-preserving KDL edits, dry-run diffs, import/export, plus Overview, Compositor, Displays (profiles, drag arrangement, HDR), Sessions, Wallpaper, Audio (mixer), Side panels, Automation (rules/idle/rotate/marks/history), Services and About through each app's own CLI/JSON (98 tests) |
-| loom-portal | XDG portal backend + external layer-shell picker daemon | **delivered**: Screenshot/PickColor native, ScreenCast proxy, picker, install/uninstall, portal descriptor, D-Bus/systemd units and smoke script (42 tests) |
-| loom-noctalia-plugins | Shell integration | **delivered**: in-repo Luau plugin source with bar widgets for companion, sticky/stage, monitor, session, shot, audio, wallpaper and sidepanels; manifest + Lua syntax checked, live Noctalia check pending (8 plugins) |
+| nsticky | Sticky/staged windows, scratchpads, workflow | existing upstream repo, not modified; the local checkout carries `contrib/patches/nsticky-native-sticky.patch`. loom-companion absorbs the workflow and offers CLI aliases |
+| loom-companion | Automation, rules, run-or-raise, singleton, swallow, orchestration | **delivered**: one daemon + per-context crates; parking, rules, windows, stage/scratchpad, nsticky aliases, swallow, idle/rotate modules and event adapters |
+| loom-session | Context/session save/restore | **delivered**: named contexts with outputs, workspaces, windows, hooks, ordered idempotent restore, late-app waiting, monitor/audio/wallpaper/companion profile orchestration with partial success, history/snapshots, import/export, templates and `.desktop`/Flatpak launches |
+| loom-sidepanels | Persistent side panels | **delivered**: layer-shell panels on all edges, built-in modules (clock/workspaces/title/media/battery/cpu/memory/network/volume/tray/custom), SNI tray host with pixmap/SVG icons, actions, per-output config, reload |
+| loom-shot | Capture/recording/annotation | **delivered**: screenshots with HDR modes, full annotation engine (blur/pixelate/redaction/crop/zoom/spotlight/lines), annotation log with undo/redo, capture history, OCR, multi-output stitching, metadata and screen recording (`wf-recorder`, xdg-desktop-portal ScreenCast via gst-launch, and command backends; region/window/output, codecs, audio, PID state, `--stop`) |
+| loom-monitor | Output profiles, safe apply | **delivered**: schema v2 with matching, rules, watch, validation, rollback and JSON output, plus the safe-apply confirmation window (`apply --confirm-timeout`/`confirm`/`cancel`), runtime `position`/`arrange` (JSON/CLI; the GTK drag arrangement editor lives in loom-settings) |
+| loom-audio | PipeWire routing | **delivered**: native PipeWire backend (registry, port-link moves, metadata default sink, volume/mute) with pactl/wpctl fallbacks and restore, plus sources, profiles, focus/workspace context rules, hotplug gating, diagnostics and volume/mute controls for sinks, sources and streams (there is no graphical mixer) |
+| loom-wallpaper | Scenes, per-workspace wallpapers | **delivered**: native layer-shell background backend with cover-scaled shm images, reload and command fallback, cross-fade transitions, native video wallpapers (10-bit PQ/BT.2020 when the output is HDR, SDR tone mapping otherwise), playlists, time rules and per-session scenes |
+| loom-settings | Unified GTK4/libadwaita control center | **delivered**: full niri catalog coverage with byte-preserving KDL edits, dry-run diffs, import/export, plus Overview, Compositor, Displays (profiles, drag arrangement, HDR), Sessions, Wallpaper, Audio (mixer), Side panels, Automation (rules/idle/rotate/marks/history), Services and About through each app's own CLI/JSON |
+| loom-portal | XDG portal backend + external layer-shell picker daemon | **delivered**: Screenshot/PickColor native, ScreenCast proxy, picker, install/uninstall, portal descriptor, D-Bus/systemd units and smoke script |
+| loom-noctalia-plugins | Shell integration | **delivered**: in-repo Luau plugin source with nine bar widgets (companion, sticky/stage, monitor, session, shot, audio, wallpaper, sidepanels, screentime); manifests, Lua syntax and a stub-runtime callback pass are checked, and 8 of 9 widgets have a recorded live Noctalia load (screentime was added after that run) |
 
 **Do not create repositories or publish anything without explicit approval.**
 Piri and niri-sidepanels should preserve upstream history/attribution if reused.
@@ -120,7 +120,7 @@ exists as packaging recipes and `docs/PACKAGING.md`, not as a runtime component.
 | loom-idle | idle/suspend policy, game/audio inhibition (Stasis reference) | start as a loom-companion module; split only if it needs its own lifecycle |
 | loom-rotate | accelerometer-based output rotation (iio-niri reference) | start as a companion module/service |
 | loom-desktop | umbrella docs, package profiles, compatibility matrix | documentation only, no runtime dependency |
-| loom-noctalia-plugins | Noctalia widgets for the ecosystem | later; shell remains frozen |
+| loom-noctalia-plugins | Noctalia widgets for the ecosystem | delivered as in-repo source; shell remains frozen |
 
 Rules:
 
@@ -147,16 +147,17 @@ Both the compositor and loom-companion expose a machine-readable action
 registry grouped by category:
 
 - `loom-niri` IPC: module/capability query plus the native actions.
-- `loom-companion`: `loomctl actions --json`, UDS `core.api.actions`.
-- Each action has a stable hierarchical name (`window.sticky.toggle`,
-  `automation.rules.explain`, `compositor.navigation.open-grid`), owner,
+- `loom-companion`: `loomctl companion describe`, UDS `describe` request.
+- Each action has a stable hierarchical name (`windows.toggle-sticky`,
+  `rules.explain`), owner,
   argument schema, permissions and runtime availability.
 - Namespaces are grouping nodes; a module owns a leaf subtree. Tools and
   Noctalia plugins query this registry instead of hardcoding feature detection.
 
 ### Companion APIs
 
-- Versioned JSON over Unix sockets under `$XDG_RUNTIME_DIR/loom-<name>/`.
+- Versioned JSON over Unix sockets: `$XDG_RUNTIME_DIR/loom-companion.sock`, with
+  state under `$XDG_STATE_HOME/loom-companion/`.
 - Request IDs, typed errors, subscriptions, capability discovery.
 - Socket permissions restricted; no HTTP localhost; no arbitrary shell by
   default.
@@ -166,17 +167,17 @@ registry grouped by category:
 
 - If `sticky` capability is present: nsticky delegates sticky to native actions.
   Implemented by `contrib/patches/nsticky-native-sticky.patch`; the local
-  loom-nsticky checkout has it applied and its 473-test suite passes.
+  nsticky checkout has it applied (473 tests as last recorded).
 - Otherwise: nsticky uses its move-based fallback.
-- Staging/scratchpads remain nsticky; companion may call nsticky rather than
-  duplicating it.
+- Staging/scratchpads live in loom-companion (`stage.*`/`scratchpad.*`); the
+  standalone nsticky remains usable.
 - Never run two sticky engines.
 
 ### Portals
 
 - Compositor provides buffers/protocols and the picker UI where needed.
-- The portal backend lives in `loom-portal` from the start; do not duplicate
-  capture paths.
+- The installable portal backend lives in `loom-portal`; the compositor also
+  serves its built-in backend under `dbus`. Do not duplicate capture paths.
 
 ## 6. Roadmap
 
@@ -256,10 +257,11 @@ Resolved:
 
 1. **Default build**: full binary with all built-in modules enabled; minimal via
    `--no-default-features` and installation profiles.
-2. **Portal**: `loom-portal` daemon from the start; the compositor keeps only
+2. **Portal**: `loom-portal` daemon from the start for the installable backend,
+   plus the compositor's built-in backend under `dbus`; the compositor keeps
    capture plumbing and screenshot/IPC actions.
-3. **Agent seat**: module off by default, explicit authorization, restricted
-   socket; automation policy in loom-companion.
+3. **Agent seat**: module on by default (disable with `agent { off }`), explicit
+   authorization, restricted socket; automation policy in loom-companion.
 4. **Sticky/staged/scratchpads**: native primitive in the compositor; workflow
    absorbed into loom-companion with nsticky's history/attribution.
 5. **Navigation/minimise**: minimise core; grid/carousel/magnifier in the
@@ -275,10 +277,11 @@ More resolved:
   `scratchpad`, `rules` modules, modelled on Piri's compiled-plugin idea and
   absorbing nsticky's workflows. It does not vendor Piri code: the daemon's
   core is the JSON/UDS protocol and per-namespace crates, which Piri does not
-  provide (see `EXPANSION_PLAN.m` §26.11 for the deviation and rationale).
-- **nsticky compatibility**: loom-companion accepts `nsticky` CLI/config as
-  aliases. The nsticky repository is **not modified or deprecated**; it remains
-  a standalone option for users who want only sticky/staged windows.
+  provide (see the expansion plan §26.11 for the deviation and rationale).
+- **nsticky compatibility**: loom-companion accepts the `nsticky` CLI verbs as
+  aliases; it does not read nsticky's config path. The nsticky repository is
+  **not modified or deprecated**; it remains a standalone option for users who
+  want only sticky/staged windows.
 - **Portal picker**: external layer-shell picker owned by loom-portal.
 
 Resolved during delivery:
@@ -297,7 +300,7 @@ Resolved during delivery:
   own config/CLI; it never owns their data. HDR mode and reference luminance
   are editable in KDL, and the Displays tab also has the runtime selector.
 - **nsticky delegation**: `contrib/patches/nsticky-native-sticky.patch` makes
-  loom-nsticky use the compositor's native sticky flag when `Capabilities`
+  better-nsticky use the compositor's native sticky flag when `Capabilities`
   reports it, with the move-based fallback otherwise.
 
 

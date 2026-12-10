@@ -3,6 +3,8 @@
 Status legend:
 
 - **Upstream** — present in niri `main` at `02ee0585` (audited 2026-11-23).
+  The upstream base has since moved (current merge: `81367d1c`), so re-check
+  this column before relying on it.
 - **Partial** — the mechanism exists upstream but is incomplete for the feature as
   described (e.g. 10-bit formats exist, general HDR output does not).
 - **Absent** — not in upstream at this commit.
@@ -11,7 +13,8 @@ Status legend:
 
 The status column was refreshed on 2026-11-25 against `main`:
 everything marked **Integrated** is implemented and covered by the workspace test
-suite (894 tests on the default build, 425 with `--no-default-features`).
+suite (last recorded: 980 tests on the default build, 488 with
+`--no-default-features`, 2026-11-29 at `dd2b57f8`; earlier 942/461).
 All planned core protocol ports are integrated;
 hardware behaviour (VRR, tearing, explicit sync, multi-GPU, HDR mixed) is
 implemented but still needs validation on real panels. The rows below keep the
@@ -22,7 +25,7 @@ state.
 
 | Feature | Upstream | Best source | Decision | loom-niri | Notes |
 | --- | --- | --- | --- | --- | --- |
-| HDR output signalling (`HDR_OUTPUT_METADATA`, BT.2020, 10-bit) | Absent | niri-spicy | Integrate niri-spicy | Integrated | Default auto on HDR-capable outputs; `auto` follows fullscreen HDR, `hybrid` any visible HDR window, `on` always, `off` never; runtime `niri msg output <out> hdr …` overrides; hardware pass entered/left HDR on DP-1. |
+| HDR output signalling (`HDR_OUTPUT_METADATA`, BT.2020, 10-bit) | Absent | niri-spicy | Integrate niri-spicy | Integrated | Default `auto` on HDR-capable outputs; an `hdr` block overrides (`auto` follows fullscreen HDR, `hybrid` any visible HDR window, `on` always, `off` never); runtime `niri msg output <out> hdr …` overrides; hardware pass entered/left HDR on DP-1. |
 | `wp_color_management_v1` | Absent | niri-spicy | niri-spicy | Integrated | Windows scRGB, BT.2100, extended target volume, custom primaries. |
 | Tone mapping | Absent | niri-spicy | niri-spicy | Integrated | `hdr { peak-luminance N }` overrides EDID peak in metadata/tone map/advertised luminance; cursor-plane/LUT acceleration on the HDR path. |
 | scRGB / Windows HDR | Absent | niri-spicy | niri-spicy | Integrated | Wine/Proton detection fixes included. |
@@ -30,7 +33,7 @@ state.
 | Custom primaries | Absent | niri-spicy | niri-spicy | Integrated | Smithay side required. |
 | SDR/HDR mixing | Absent | niri-spicy | niri-spicy | Integrated | SDR composited at reference luminance; niri-elite has an equivalent always-HDR blend fix. |
 | HDR → SDR capture | Absent | niri-spicy, niri-elite | niri-spicy | Integrated | Must cover screenshot, ext-image-copy-capture, PipeWire. |
-| Vulkan renderer | Absent | niri-spicy + losnoco/smithay | niri-spicy, optional Cargo feature | Integrated | TTY backend renders through `TtyRenderer`/`TtyFrame` over GLES and Vulkan; `NIRI_RENDERER=auto|gles|vulkan` selects it with a logged fallback. Borders, shadows, clipping, decorations, global/scoped/textured shaders, per-window blur and liquid glass, carousel panels, decoration light, snapshots/resize/transitions, screenshot UI and magnifier, xray backdrops, HDR mixed compositing, closing animations and the capture protocols all draw on Vulkan (SHM via offscreen readback, dmabuf via `Bind<Dmabuf>`). |
+| Vulkan renderer | Absent | niri-spicy + losnoco/smithay | niri-spicy, optional Cargo feature | Integrated | TTY backend renders through `TtyRenderer`/`TtyFrame` over GLES and Vulkan; `NIRI_RENDERER=auto\|gles\|vulkan` selects it with a logged fallback. Borders, shadows, clipping, decorations, global/scoped/textured shaders, per-window blur and liquid glass, carousel panels, decoration light, snapshots/resize/transitions, screenshot UI and magnifier, xray backdrops, HDR mixed compositing, closing animations and the capture protocols all draw on Vulkan (SHM via offscreen readback, dmabuf via `Bind<Dmabuf>`). |
 | GLES renderer | Upstream | upstream | upstream | Upstream | HDR/Vulkan work must not regress it. |
 | DMA-BUF import/export | Upstream | upstream | upstream | Upstream | Extend format probes for HDR. |
 | GPU format probing | Partial | niri-spicy, niri-elite | niri-spicy | Integrated | niri already has a 10-bit scanout format list; HDR needs per-plane colour probing. |
@@ -38,11 +41,11 @@ state.
 | Direct scanout | Upstream | upstream | upstream | Upstream | Must survive effects-disabled paths. |
 | Shader pipeline (GLSL) | Absent | biri | biri | Integrated | Global, `region-shader`, per-window, per-output and focus-ring chains; multipass, feedback, presets, watched-file reload. |
 | Multipass + frame history | Absent | biri | biri | Integrated | `niri_prev`, `niri_buffer`, `niri_screen`, `niri_source`, per-pass chains, black-seeded feedback. |
-| Blur | Upstream | upstream | upstream | Upstream | `passes`, `offset`, `noise`, `saturation`, `xray`; `ext-background-effect-v1`. |
+| Blur | Upstream | upstream | upstream + Loom extensions | Upstream (extensions Integrated) | upstream `passes`, `offset`, `noise`, `saturation`, `xray`; Loom adds `ignore-opacity` and `draw-interval`; `ext-background-effect-v1`. |
 | KDE blur protocol | Absent | kde-niri | kde-niri | Integrated | `org_kde_kwin_blur` is different from upstream's `ext-background-effect-v1`. |
 | Liquid glass / refraction / lens / edge light | Absent | zaroutt/Niri-glass via niri-elite | niri-elite port | Integrated | Implement as a background-effect shader, not a second engine. |
 | VRR | Upstream | upstream | upstream | Upstream | On-demand and per-window rules. |
-| Tearing control | Absent | urayde | urayde | Integrated | Upstream Smithay has no `wp_tearing_control_v1`; loom-smithay must add it. Per-output gate: `allow-tearing always|never|fullscreen` (focused fullscreen by default). |
+| Tearing control | Absent | urayde | urayde | Integrated | Upstream Smithay has no `wp_tearing_control_v1`; loom-smithay must add it. Per-output gate: `allow-tearing always\|never\|fullscreen` (focused fullscreen by default). |
 
 ## Presentation and DRM
 
@@ -77,7 +80,7 @@ state.
 | Sticky windows | Absent | biri | biri native | Integrated | Native monitor-level sticky space, `open-sticky`, `toggle-window-sticky`, `float-above-fullscreen`; sticky windows render above workspaces. |
 | Sticky floating windows | Absent | biri (niri PR #3302, closed) | biri | Integrated | `open-sticky` implies floating; sticky tiles live on the monitor, not a workspace. |
 | Float above fullscreen | Absent | biri (niri PR #4062, open) | biri | Integrated | Opt-in window rule. |
-| Stage / scratchpad workspaces | External | loom-nsticky | loom-nsticky | Integrated | Keep as external daemon; add compatibility mode. |
+| Stage / scratchpad workspaces | External | nsticky (better-nsticky) | loom-companion (absorbed) | Integrated | Companion owns `stage.*`/`scratchpad.*` and the `nsticky.*` aliases; standalone better-nsticky remains as a compatibility executable. |
 
 ## Windows and desktop UX
 
@@ -86,8 +89,8 @@ state.
 | Grid overview | Absent | niri-elite (SHORiN) | niri-elite | Integrated | Per-monitor, tab cells, gestures, IPC focus report. |
 | Window minimisation | Absent | niri-spicy, niri-elite | niri-spicy base + elite UX | Integrated | Real state, actions, rule, grid placeholder, strip. |
 | Magnifier | Absent | niri-elite (SHORiN) | niri-elite | Integrated | Movement actions/binds; pick-colour overlay. |
-| Window groups | Naxdy | Integrated | Tile groups with auto-group, expel-to-column, tab titles/indicator, group-aware movement and animations; groups flatten under upstream tabbed-column display. Reference animation tests ported. |
-| Hot corners | Upstream (overview booleans) | niri-elite | niri-elite | Integrated | Extend to arbitrary actions (`grid-overview`, etc.). |
+| Window groups | Upstream (tabbed columns) | kde-niri (Naxdy) | Naxdy refinements | Integrated | Tile groups with auto-group, expel-to-column, tab titles/indicator, group-aware movement and animations; groups flatten under upstream tabbed-column display. Reference animation tests ported. |
+| Hot corners | Upstream (overview booleans) | niri-elite | niri-elite | Integrated | Per-corner `overview`/`grid-overview` action (`HotCornerAction`); not arbitrary actions. |
 | Agent seat | Absent | niri-elite (SHORiN) | niri-elite | Integrated | Second seat over IPC; needs Smithay per-client seat filter. |
 | Focus-ring shaders | Absent | biri | biri | Integrated | Watched-file per-window focus-ring shaders, animated rainbow/wax ring, hot reload, and decoration light spill. |
 | Custom borders | Upstream (colours/width) | upstream + biri shaders | biri shader layer | Integrated | Border/focus-ring shader programs with watched files and light spill; upstream border geometry retained. |
@@ -132,19 +135,21 @@ state.
 
 ## Reference-fork refinements
 
-| Feature | Source | Status |
-| --- | --- | --- |
-| `hdr peak-luminance` | niri-spicy | Integrated |
-| Per-output `allow-tearing` | niri-spicy | Integrated |
-| Initial `xdg_toplevel` Suspended while locked/off | niri-spicy | Integrated |
-| Async NVIDIA frame-fence wait before KMS queue | niri-spicy | Integrated (hardware pending) |
-| Active decorations only on focused workspace | demoji | Integrated |
-| `overview { focus-ring; shadow }` overrides | demoji | Integrated |
-| Sticky focus switching/centering | biri | Integrated |
-| Pointer warp on carousel confirm | biri | Integrated |
-| Hidden-workspace child placement | biri | Integrated |
-| Spawn floating relative to cursor | Naxdy | Integrated |
-| Blur brightness/contrast | Naxdy | Integrated |
+| Feature | Source | Status | Notes |
+| --- | --- | --- | --- |
+| `hdr peak-luminance` | niri-spicy | Integrated | |
+| Per-output `allow-tearing` | niri-spicy | Integrated | |
+| Initial `xdg_toplevel` Suspended while locked/off | niri-spicy | Integrated | |
+| Async NVIDIA frame-fence wait before KMS queue | niri-spicy | Integrated (hardware pending) | |
+| Active decorations only on focused workspace | demoji | Integrated | |
+| `overview { focus-ring; shadow }` overrides | demoji | Integrated | |
+| Sticky focus switching/centering | biri | Integrated | |
+| Pointer warp on carousel confirm | biri | Integrated | |
+| Hidden-workspace child placement | biri | Integrated | |
+| Spawn floating relative to cursor | Naxdy | Integrated | |
+| Blur brightness/contrast | Naxdy | Integrated | |
+| Blur alpha threshold (`ignore-alpha`) | Naxdy/biri | Integrated | Exposed as the `background-effect` rule's `ignore-opacity` (bool or `0.0`–`1.0`); clips the blurred backdrop where the surface's own alpha is at or below the threshold. |
+| Blur redraw interval (`draw-interval`) | Naxdy | Integrated | `blur { draw-interval }` plus a per-surface `background-effect { draw-interval }` override; throttles non-xray captures only, xray stays damage-baked. |
 | Layer fade in/out | Naxdy | Integrated | `animations.layer-open`/`layer-close`; offscreen open fade, per-output closing snapshot, Vulkan/GLES, skipped for blocked-out targets. |
 | HDR scanout colour pipelines, post-blend encode, HDR cursor plane | niri-spicy | Integrated (hardware pending) | Per-element scanout transforms, post-blend PQ encode and cursor-plane transform in the TTY path; KMS colour programming still needs the NVIDIA hardware run. |
 | KDE Screenshot2 fd interface | Naxdy | Integrated | `org.kde.KWin.ScreenShot2` with `CaptureWorkspace`/`CaptureActiveScreen`/`CaptureScreen`/`CaptureActiveWindow`/`CaptureArea`/`CaptureInteractive`, raw RGBA8888 through the client pipe. |
@@ -154,8 +159,8 @@ state.
 | Item | Decision |
 | --- | --- |
 | Dynamic `.so` plugins | Rejected; ABI and render-loop cost outweigh flexibility. |
-| Cargo workspace crates | Only existing `niri-config` / `niri-ipc`; no new crate until a second consumer exists. |
-| Cargo features | Only heavy backends: `vulkan`, `agent`, portal, SVG. |
+| Cargo workspace crates | The in-tree workspace keeps `niri-config`/`niri-ipc` (plus `niri-visual-tests` and the shared `loom-state`); no new crate until a second consumer exists. |
+| Cargo features | Heavy/platform modules only: `vulkan`, `agent`, `kde`, `cursor`, `effects`, `navigation` (default on), plus `dbus`, `systemd` and `xdp-gnome-screencast`; opt-in `dinit` and `profile-with-tracy*`; the portal backend is gated by `dbus`, SVG by `cursor`, shaders by `effects`. |
 | Configuration | KDL, per-domain modules, defaults documented, runtime toggles where meaningful. |
 | IPC | Typed actions/events in `niri-ipc`, no scripts for native behaviour. |
 | Upstream sync | Merge-based, upstream first, drift script, no rebase of `main`. |

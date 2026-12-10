@@ -2,11 +2,11 @@
 
 ## 1. Current pins
 
-### Safe baseline (`main`)
+### Safe baseline (`upstream` branch)
 
 | Component | Source | Revision | Notes |
 | --- | --- | --- | --- |
-| loom-niri | `fram446742/loom-niri` | `main` (audit baseline `02ee0585` + docs) | No behavioural changes. |
+| loom-niri | `fram446742/loom-niri` | `upstream` branch (audit baseline `02ee0585` + docs) | No behavioural changes. |
 | loom-smithay | `fram446742/loom-smithay` | `a38bb709a0400759b6a4fab6129e0f1dd72808c3` | Identical to Smithay `master`; the revision niri upstream pins. |
 | smithay-drm-extras | same loom-smithay commit | `a38bb709…` | Must always match `smithay`. |
 
@@ -20,11 +20,14 @@
 | niri-config / niri-ipc | workspace | `26.4.0+loom.1` | Loom build metadata, no elite suffix. |
 | Rust | toolchain | MSRV 1.95 (edition 2024) | |
 
-Verified at this pin: `cargo check --workspace`, `cargo test --workspace`
-(942 tests), `cargo test -p niri --no-default-features` (461 tests),
-`cargo clippy --workspace --all-targets` (no errors) and `cargo fmt --check`.
+Last recorded test runs: `cargo test --workspace` **980 passed** and
+`cargo test -p niri --no-default-features` **488 passed** (2026-11-29 at
+`dd2b57f8`, see `validation/reports/regression-2026-11-29.md`). The earlier
+baseline was 942 / 461 (`validation/baselines/A/`). Re-run at the current pin
+before releasing; `cargo check --workspace`, `cargo clippy --workspace
+--all-targets` and `cargo fmt --check` are part of the release checks.
 Hardware: DP-1 on RADV passed Vulkan, VRR, 10-bit, explicit sync, multi-device
-and HDR signalling; other GPUs/panels are still untested.
+and HDR signalling (2026-11-24); other GPUs/panels are still untested.
 
 ## 2. Integration-branch API adaptation
 
@@ -87,7 +90,7 @@ clean checkouts and CI.
 | GLES + SDR | Supported upstream | CI build + hardware smoke. |
 | GLES + HDR | Planned | GPU/driver matrix; colour and transparency tests. |
 | Vulkan + SDR | Experimental, opt-in (`NIRI_RENDERER=vulkan`) | Core output rendering via `TtyRenderer`; GLSL-only visuals skipped. |
-| Vulkan + HDR | Experimental: passthrough and hybrid validation | The TTY HDR signalling is renderer-independent; a fullscreen HDR10 clip works (mpv, 1083-nit peak). Hybrid mode also engages for windowed HDR surfaces and composites SDR around them. |
+| Vulkan + HDR | Experimental: fullscreen passthrough validated; hybrid implemented, hardware validation pending | The TTY HDR signalling is renderer-independent; a fullscreen HDR10 clip works (mpv, 1083-nit peak). Hybrid mode also engages for windowed HDR surfaces and composites SDR around them. |
 | Vulkan requested but unsupported | Must fall back to GLES with a clear log/config error | Implemented: `NIRI_RENDERER=vulkan` logs the reason; `niri --check-vulkan` prints the plan. Test with a Vulkan-less build/GPU. |
 | Software EGL (llvmpipe) | Upstream rejects; planned support | VM test. |
 | Multi-GPU (render on dGPU, scan out on iGPU) | Partial upstream | Hybrid laptop test; format list `Abgr2101010` already accounts for Nvidia copy quirks. |
@@ -96,7 +99,7 @@ clean checkouts and CI.
 
 Build-time:
 
-- Rust >= 1.88 (nightly is used in this environment but stable should work).
+- Rust >= 1.95 (edition 2024; nightly is used in this environment but stable should work).
 - `clang` / `libclang` (`LIBCLANG_PATH=/usr/lib` if bindgen cannot find it).
 - `libpipewire-0.3` headers (screencasting).
 - `libseat`, `libinput`, `libdrm`, `libgbm`, `libEGL`, `libGLESv2`.

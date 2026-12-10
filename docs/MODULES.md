@@ -60,7 +60,7 @@ Proposed modules:
 | `effects` | One shader engine: global, region, window and focus-ring scopes; multipass; feedback buffers; presets; liquid-glass presets; capture opt-in | on | none (GLES); Vulkan path follows the renderer |
 | `navigation` | Grid overview, consolidated carousel, dynamic overview zoom, magnifier | on | none |
 | `cursor` | SVG cursor themes, shake-to-enlarge, cursor-specific effects | on | `resvg`/`usvg` |
-| `agent` | Agent seat, agent IPC socket, AT-SPI automation helpers | **off** | none, but security-sensitive |
+| `agent` | Agent seat, agent IPC socket, AT-SPI automation helpers | **on** (disable with `agent { off }`) | none, but security-sensitive |
 | `kde` | `org_kde_kwin_blur`, KDE screenshot/colour-picker D-Bus, KDE output order | on | `zbus` |
 | `vulkan` | Vulkan renderer selection (backend) | on for the full build, off for minimal | Vulkan loader, Smithay `renderer_vulkan` |
 
@@ -77,14 +77,15 @@ Delivery note: per the current instruction not to create new repositories, the
 Tier 3 services ship as **separate Cargo workspaces excluded from niri's
 workspace** inside this repository (`loom-companion/`, `loom-portal/`,
 `loom-monitor/`, `loom-session/`, `loom-shot/`, `loom-wallpaper/`,
-`loom-settings/`, `loom-audio/`, `loom-sidepanels/`). Each has its own
-`Cargo.toml`, `[workspace]`, tests and README, so it can be split into its own
-repository later with history intact. The `loom` command is only a dispatcher
+`loom-settings/`, `loom-audio/`, `loom-sidepanels/`, `loom-tui/`). Each has its own
+`Cargo.toml` (most declare their own `[workspace]`), tests and README, so it can be split into its own
+repository later with history intact. The `loomctl` command is only a dispatcher
 over those binaries; it owns no state and no policy.
 
-- **loom-nsticky** — sticky/staged windows, persistent state, scratchpads,
-  selectors. Owns the sticky/staged *workflow*; the compositor owns the sticky
-  *primitive*.
+- **loom-companion (`nsticky.*` compatibility)** — sticky/staged windows,
+  persistent state, scratchpads, selectors. Owns the sticky/staged *workflow*
+  (absorbed from nsticky, see §8); the compositor owns the sticky *primitive*.
+  The standalone nsticky checkout remains available during migration.
 - **loom-companion** — automation based on Piri: rules, singleton, swallow,
   run-or-raise, workspace hooks, scratchpad orchestration, event API.
 - **loom-session** — save/restore work contexts (windows, workspaces, outputs,
@@ -137,8 +138,10 @@ graphs, failure modes and tests are unrelated.
 
 A built-in module must:
 
-1. Live in `src/modules/<name>/` (or a dedicated file under the relevant domain
-   for small modules), with its own state struct.
+1. Live in `src/modules/<name>/` (planned; today most modules live under their
+   domain, e.g. `src/layout/grid_overview/`,
+   `src/input/magnifier_center_grab.rs`) or in a dedicated file under the
+   relevant domain for small modules, with its own state struct.
 2. Add **one** registration and at most a few hooks in core files; all hooks are
    listed in `UPSTREAM.md`.
 3. Check `enabled` once per output/frame, not per window/event where avoidable.
@@ -227,9 +230,10 @@ presets, liquid glass), `navigation` (grid, carousel, dynamic zoom, magnifier),
 
 ### Companion services (Tier 3)
 
-Sticky/staged workflows and scratchpads (nsticky), automation/rules/singleton/
-swallow/run-or-raise (companion), sessions, sidepanels, screenshots/recording,
-monitor profiles, audio routing, wallpapers, settings, portal daemon.
+Sticky/staged workflows and scratchpads (nsticky compatibility in companion),
+automation/rules/singleton/swallow/run-or-raise (companion), sessions,
+sidepanels, screenshots/recording, monitor profiles, audio routing, wallpapers,
+settings, terminal dashboard, portal daemon.
 
 ### Shell (Tier 4)
 
@@ -264,7 +268,9 @@ Decision: **loom-portal is a separate daemon from the start.**
   windows, regions, permissions). A compositor-native picker may be added later
   behind an IPC request if the external one cannot meet the UX or security bar.
 - The compositor keeps capture protocol plumbing and its screenshot/IPC actions;
-  it does not embed a portal backend.
+  it also serves the built-in XDG portal backend
+  (`org.freedesktop.impl.portal.desktop.niri`) under the `dbus` feature.
+  `loom-portal` is the separate installable backend with its own picker.
 - Permissions and persisted grants live in loom-portal.
 - Do not implement capture twice; the compositor remains the source of buffers.
 
@@ -284,20 +290,20 @@ extract everything at once:
 
 ## 11. Open decisions
 
-See `ECOSYSTEM.md` section "Open questions". The short list:
+See `ECOSYSTEM.md` §8 ("Decisions and remaining questions"). The short list:
 
 Resolved:
 
 - default build: full binary with all modules; minimal via features/profile;
 - portal: separate `loom-portal` daemon from the start;
-- agent seat: module off by default, explicit authorization and restricted
-  socket;
+- agent seat: module on by default, disabled with `agent { off }`; explicit
+  authorization and restricted socket;
 - sticky/staged/scratchpads: absorbed into loom-companion, native primitive in
   the compositor;
 - minimise: core; grid/carousel/magnifier: `navigation` module;
 - companion repositories: after Phase 1;
 - Piri: architecture reference only; loom-companion is implemented in-tree
-  with no Piri code (see the expansion plan's delivery update).
+  with no Piri code (the expansion plan is kept outside this repository).
 
 Remaining: the exact way loom-companion absorbs nsticky (module layout,
 compatibility CLI) and whether the portal picker starts external or gets a
@@ -350,4 +356,4 @@ compositor IPC fallback.
   GLES path and skip on Vulkan;
   animated resize stretches also stay GLES-only, with the window drawing
   normally on Vulkan during a resize.
-- `agent` (off by default): the automation seat.
+- `agent` (on by default; `agent { off }` disables it): the automation seat.

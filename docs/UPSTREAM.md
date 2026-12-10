@@ -126,7 +126,7 @@ time. Format: file, function, purpose, feature, owner commit.
 | `Cargo.toml` | workspace Smithay deps | Pin loom-smithay | infrastructure | Both `smithay` and `smithay-drm-extras`. |
 | `niri-ipc/src/lib.rs` | `Action` enum | New IPC actions | all interactive features | Additive. |
 | `niri-config/src/lib.rs` | `Config` struct + `pub mod` | Register option modules | all config features | Keep to declarations. |
-| `src/handlers/mod.rs` | `delegate_dispatch!` list | Register protocol handlers | protocols | One line per protocol. |
+| `src/niri.rs` | `delegate_dispatch2!` list | Register protocol handlers | protocols | One line per protocol; protocol delegates also live in `src/handlers/mod.rs`. |
 | `src/niri.rs` | `State` fields / `Niri::new` | Register globals/state | protocols, portals | Prefer sub-structs. |
 
 This table will grow during integration; it is the authoritative list for
@@ -134,9 +134,10 @@ reviewing upstream merges.
 
 ## 7. Simulated sync result (baseline)
 
-At audit time loom-niri is exactly upstream `02ee0585`; a merge is a no-op and
-there are zero conflicts. loom-smithay is exactly Smithay `a38bb709`, the
-revision niri pins.
+At audit time (2026-11-23) loom-niri was exactly upstream `02ee0585`; a merge
+was a no-op with zero conflicts. The safe-baseline branch pins loom-smithay
+`a38bb709` (the revision niri upstream pins); the integration line currently
+pins `f57c8bf9` (see [`COMPATIBILITY.md`](COMPATIBILITY.md)).
 
 The first real sync simulation will be run after the Smithay consolidation and
 the first two feature series. Expected outcome from the conflict map:

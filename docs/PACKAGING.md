@@ -19,7 +19,7 @@ change niri's source, workspace manifests or `Cargo.lock`.
 | --- | --- | --- | --- |
 | Arch Linux | source package provided | `packaging/arch/PKGBUILD` | Split build: `loom-niri`, one package per companion and `loom-desktop`. Not in an official repository. |
 | CachyOS | source package provided | same as Arch | CachyOS is Arch-compatible; `makepkg` works as-is. Use the tuned toolchain your system provides. |
-| AUR | published as `loom-niri-git` | `packaging/aur/loom-niri-git` | Published at `ssh://aur@aur.archlinux.org/loom-niri-git.git`. Update by copying the `PKGBUILD`, `.SRCINFO` and local recipe files into the AUR checkout. |
+| AUR | published as `loom-niri-git` | `packaging/aur/loom-niri-git` | VCS package tracking `main`. |
 | Fedora | unmaintained in this tree | `niri.spec.rpkg` | The upstream spec exists but is not validated against this branch's extra crates and portal files. |
 | NixOS | compositor only | `flake.nix` | The flake builds niri, not the excluded companion workspaces. |
 | Debian/Ubuntu | metadata only | `Cargo.toml` `[package.metadata.deb]` | No Debian source package is maintained here. |
@@ -105,17 +105,17 @@ installing a subset never rebuilds niri or another Rust crate.
 | `loom-niri` | `loom-niri`, `loom-niri-session` | coexisting compositor, own XDG paths, session/desktop files, `loom-niri.portal`, systemd units, completions, config, docs | niri's GL/Wayland/PipeWire/Vulkan libraries; optional portals, terminal/launcher, GPU drivers |
 | `loom-niri-replace` | `niri`, `niri-session` | compositor under the niri names; conflicts with niri/niri-git | same as `loom-niri` |
 | `loom-portal` | `loom-portal`, `loom-portal-picker` | `loom.portal`, systemd user unit, D-Bus activation file, example `portals.conf` | `dbus`, `systemd`; optional `xdg-desktop-portal{,-gtk}` |
-| `loom-companion` | `loom-companion`, `loomctl` | automation/parking daemon, control CLI and optional systemd user unit | `gcc-libs`, `glibc`; optional `systemd`, `libpulse`, `libnotify` |
-| `loom-monitor` | `loom-monitor` | output profile save/apply/rollback | `gcc-libs`, `glibc` |
+| `loom-companion` | `loom-companion`, `loom-companion-daemon` | automation/parking daemon, control CLI and optional systemd user unit | `gcc-libs`, `glibc`; optional `systemd`, `libpulse`, `libnotify` |
+| `loom-monitor` | `loom-monitor` | output profile save/apply/rollback | `gcc-libs`, `glibc`; optional `wl-mirror` |
 | `loom-session` | `loom-session` | named workspace/window/output contexts | `gcc-libs`, `glibc` |
-| `loom-shot` | `loom-shot` | screenshot capture, built-in annotations | `gcc-libs`, `glibc`; optional `satty`, `wl-clipboard` |
-| `loom-wallpaper` | `loom-wallpaper` | per-workspace wallpaper scenes | `gcc-libs`, `glibc`, `wayland`; optional `swaybg`, `swww` |
+| `loom-shot` | `loom-shot` | screenshot capture, built-in annotations | `gcc-libs`, `glibc`; optional `satty`, `wl-clipboard`, `wf-recorder`, `gstreamer`, `tesseract`, `xdg-desktop-portal` |
+| `loom-wallpaper` | `loom-wallpaper` | per-workspace wallpaper scenes | `gcc-libs`, `glibc`, `lcms2`, `wayland`; optional `swaybg`, `swww`, `ffmpeg` |
 | `loom-settings` | `loom-settings`, `loom-settingsctl` | GTK4 settings UI, CLI and desktop entry | `gtk4`/`libadwaita`, `gcc-libs`, `glibc` |
 | `loom-audio` | `loom-audio` | rule-based PipeWire routing and default sink | `libpipewire`, `gcc-libs`, `glibc`; optional `pipewire`, `wireplumber`, `libpulse`, `pulseaudio` |
 | `loom-sidepanels` | `loom-sidepanels`, `loom-sidepanels-stack` | layer-shell panels, floating stacks and optional minimap | `cairo`, `glib2`, `wayland`, `gcc-libs`, `glibc`; optional `playerctl`, `libpulse`, `wireplumber`, `libnotify` |
 | `loom-tui` | `loom-tui` | terminal dashboard over `loom-state` | `gcc-libs`, `glibc` |
 | `loom-noctalia-plugins` | — | Noctalia plugin source (Luau bar widgets) installed under `/usr/share/loom/noctalia-plugins` | optional `noctalia`, `loom-companion`, `loom-monitor`, `loom-session`, `loom-shot`, `loom-audio`, `loom-wallpaper`, `loom-sidepanels` |
-| `loom-desktop` | `loom` | meta package and unified tool selector, post-install notes | depends on every package above |
+| `loom-desktop` | `loomctl` | meta package and unified tool selector, post-install notes | depends on every package above |
 
 `loom-monitor`, `loom-session` and `loom-sidepanels` need no niri package
 beyond the IPC socket; `loom-companion`, `loom-shot`, `loom-settings` and
@@ -130,24 +130,17 @@ Build the whole split once, then install only what you need:
 cd packaging/arch
 makepkg -s                                  # build every split in one pass
 
-sudo pacman -U loom-niri-*.pkg.tar.zst    # compositor only
+# the glob below also matches loom-niri-replace; name the file explicitly
+sudo pacman -U loom-niri-*.pkg.tar.zst    # compositor (and replace variant)
 sudo pacman -U loom-niri-*.pkg.tar.zst \
   loom-portal-*.pkg.tar.zst \
   loom-settings-*.pkg.tar.zst             # compositor + portal + settings
 makepkg -si                                 # install the whole split, meta included
 ```
 
-Or let `makepkg` install selected packages directly:
-
-```sh
-makepkg -si --pkg loom-niri
-makepkg -si --pkg loom-portal loom-settings
-```
-
-`makepkg -si --pkg` still builds all splits, but only the named packages are
-installed; install sibling packages from the same build too when they have
-local dependencies. `loom-desktop` depends on every split, so install the
-whole set (plain `makepkg -si`) rather than the meta package alone. Install
+`makepkg --packagelist` prints the exact file name of every split if you need to
+disambiguate. `loom-desktop` depends on every split, so install the whole set
+(plain `makepkg -si`) rather than the meta package alone. Install
 `loom-niri-replace` instead of `loom-niri` when replacing niri; the companion
 packages have no such conflict.
 
@@ -156,7 +149,7 @@ component files. `loom-portal` owns `loom.portal`, its systemd/D-Bus files
 and `/usr/share/doc/loom-portal/portals.conf.loom.example`;
 `loom-niri` owns `loom-niri.portal` and `loom-niri-portals.conf`;
 `loom-niri-replace` owns `niri.portal` and `niri-portals.conf`. The `loom-desktop`
-package installs the `loom` selector (`loom shot`, `loom monitor`, …) and
+package installs the `loomctl` selector (`loomctl shot`, `loomctl monitor`, …) and
 its `.install` script only prints instructions; it never starts or enables a
 service.
 
@@ -174,8 +167,7 @@ subpackages. Both use the same boundaries:
 The packages always build the compositor with its default Cargo features; use
 `packaging/scripts/build-profile.sh` when you need a different feature set.
 
-There are no man pages in the tree yet; `loom-niri` installs them
-automatically if `resources/man/*.1` appears later.
+There are no man pages in the tree yet.
 
 ## Shell completions
 
@@ -191,8 +183,9 @@ python3 packaging/scripts/generate-completions.py --check  # CI/verify
 ```
 
 Add or change a command/option in the table at the top of that script, rerun it,
-and `verify.sh` checks the committed files are in sync and that every split
-package installs the completions for its own binaries. `niri` keeps its
+and `generate-completions.py --check` verifies the committed files are in sync
+(it runs in `scripts/test-all.sh`); `verify.sh` checks that every split package
+installs the completions for its own binaries. `niri` keeps its
 upstream-generated completions.
 
 ## Portal setup
@@ -304,8 +297,7 @@ that the combination was hardware-tested in this tree.
 
 ## AUR
 
-The VCS recipe lives in `packaging/aur/loom-niri-git/` and is published at
-`ssh://aur@aur.archlinux.org/loom-niri-git.git`. It produces:
+The VCS recipe is `loom-niri-git` (`packaging/aur/loom-niri-git/`). It produces:
 
 - `loom-niri-git` — coexisting compositor, binary `loom-niri`, own XDG paths;
 - `loom-niri-replace-git` — compositor installed as `niri`, conflicts with
@@ -316,30 +308,8 @@ The VCS recipe lives in `packaging/aur/loom-niri-git/` and is published at
   `loom-tui-git`, `loom-noctalia-plugins-git`;
 - `loom-desktop-git`, the meta package for the coexisting compositor.
 
-The stable and `-bin` sets can be added later with the same names without the
-suffix. A package named just `loom` cannot be published; that AUR name is
-already taken.
-
-Build locally before publishing:
-
-```sh
-cd packaging/aur/loom-niri-git
-makepkg -s
-```
-
-`prepare()` fetches the root lockfile and every tool workspace lockfile into
-`$srcdir/cargo-home`; `build()` uses `--frozen`. `LIBCLANG_PATH=/usr/lib` is set
-for bindgen. All split packages share the one build.
-
-The recipe directory carries files that are not in the source checkout:
-`loom-settings.desktop`, `loom-desktop-git.README.md` and
-`loom-desktop-git.install`. `loom-noctalia-plugins-git` installs the plugin
-source under `/usr/share/loom/noctalia-plugins`.
-
-Regenerate metadata with `packaging/scripts/update-srcinfo.sh`, then copy
-`PKGBUILD`, `.SRCINFO` and the three local files into the AUR checkout. Never
-force-push an AUR history. The older `niri-better` base is superseded by
-`loom-niri-git`.
+Install with `paru -S loom-niri-git` (or `yay`). The stable and `-bin` sets can
+be added later with the same names without the suffix.
 
 ## Verification
 

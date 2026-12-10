@@ -221,7 +221,7 @@ mod tests {
         registry.register(Automation::load(temp_path("order")).unwrap());
         registry.register(Counter(log.clone()));
 
-        registry.handle(Request::Call {
+        registry.handle_request(Request::Call {
             namespace: "automation".into(),
             action: "set".into(),
             params: json!({
@@ -234,7 +234,7 @@ mod tests {
             id: None,
         });
 
-        let response = registry.handle(Request::Call {
+        let response = registry.handle_request(Request::Call {
             namespace: "automation".into(),
             action: "run".into(),
             params: json!({ "name": "greet" }),
@@ -248,7 +248,7 @@ mod tests {
     fn recursive_automation_run_is_rejected() {
         let mut registry = Registry::new();
         registry.register(Automation::load(temp_path("recursive")).unwrap());
-        registry.handle(Request::Call {
+        registry.handle_request(Request::Call {
             namespace: "automation".into(),
             action: "set".into(),
             params: json!({
@@ -259,7 +259,7 @@ mod tests {
             }),
             id: None,
         });
-        let response = registry.handle(Request::Call {
+        let response = registry.handle_request(Request::Call {
             namespace: "automation".into(),
             action: "run".into(),
             params: json!({ "name": "loop" }),

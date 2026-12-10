@@ -370,7 +370,7 @@ pub fn serve_stream_with_events(
             return stream_events(&mut writer, reader, &subscription, id);
         }
 
-        let response = registry.handle(request);
+        let response = registry.handle_request(request);
         write_response(&mut writer, &response)?;
     }
 }
@@ -662,7 +662,7 @@ mod tests {
             version,
             actions,
             ..
-        } = registry.handle(Request::Describe)
+        } = registry.handle_request(Request::Describe)
         else {
             panic!("unexpected response");
         };
@@ -717,12 +717,12 @@ mod tests {
         let report = runtime.apply_config(&path).unwrap();
         assert!(!report.reloaded);
 
-        let Response::Contexts { contexts, .. } = runtime.registry.handle(Request::List) else {
+        let Response::Contexts { contexts, .. } = runtime.registry.handle_request(Request::List) else {
             panic!("unexpected response");
         };
         assert!(contexts.contains_key("config"));
 
-        let Response::Value { value, .. } = runtime.registry.handle(Request::Call {
+        let Response::Value { value, .. } = runtime.registry.handle_request(Request::Call {
             namespace: "config".into(),
             action: "show".into(),
             params: serde_json::json!({}),

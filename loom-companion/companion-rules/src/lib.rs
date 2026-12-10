@@ -965,7 +965,7 @@ mod tests {
         registry.register(rules);
         registry.register(Counter(log.clone()));
 
-        let response = registry.handle(Request::Call {
+        let response = registry.handle_request(Request::Call {
             namespace: "rules".into(),
             action: "set".into(),
             params: json!({
@@ -977,7 +977,7 @@ mod tests {
         });
         assert!(matches!(response, Response::Value { .. }), "{response:?}");
 
-        let applied = registry.handle(Request::Call {
+        let applied = registry.handle_request(Request::Call {
             namespace: "rules".into(),
             action: "apply".into(),
             params: json!({ "window": 10 }),
@@ -990,7 +990,7 @@ mod tests {
             other => panic!("unexpected: {other:?}"),
         }
 
-        let ran = registry.handle(Request::Call {
+        let ran = registry.handle_request(Request::Call {
             namespace: "rules".into(),
             action: "run".into(),
             params: json!({ "window": 10 }),
@@ -1010,7 +1010,7 @@ mod tests {
         registry.register(rules);
         registry.register(Counter(log.clone()));
 
-        registry.handle(Request::Call {
+        registry.handle_request(Request::Call {
             namespace: "rules".into(),
             action: "set".into(),
             params: json!({
@@ -1020,7 +1020,7 @@ mod tests {
             }),
             id: None,
         });
-        let ran = registry.handle(Request::Call {
+        let ran = registry.handle_request(Request::Call {
             namespace: "rules".into(),
             action: "run".into(),
             params: json!({}),
@@ -1431,7 +1431,7 @@ mod tests {
         let mut registry = Registry::new();
         registry.register(rules);
         registry.register(Counter(log.clone()));
-        let ran = registry.handle(Request::Call {
+        let ran = registry.handle_request(Request::Call {
             namespace: "rules".into(),
             action: "run".into(),
             params: json!({ "event": "workspace-activated" }),

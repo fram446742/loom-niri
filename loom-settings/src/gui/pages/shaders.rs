@@ -12,7 +12,7 @@ use std::rc::Rc;
 use gtk4 as gtk;
 use libadwaita as adw;
 use libadwaita::prelude::*;
-use loom_settings::catalog::preset_names;
+use loom_settings::catalog::{duplicate_preset_names, preset_names};
 use loom_settings::nodes::{add_shader_preset, remove_shader_preset};
 use loom_settings::{OwnedSetting, catalog_for};
 
@@ -191,15 +191,45 @@ fn add_preset_group(app: &Rc<App>, page: &adw::PreferencesPage, index: &Rc<setti
     let files = config_snapshot(app);
     let multi = files.len() > 1;
     let mut entries = Vec::new();
+    let mut duplicates = Vec::new();
     for (path, text) in &files {
         for parent in PRESET_PARENTS {
+            let repeated = duplicate_preset_names(text, parent).unwrap_or_default();
             for name in preset_names(text, parent).unwrap_or_default() {
-                entries.push((path.clone(), *parent, name));
+                let duplicate = repeated.contains(&name);
+                if duplicate {
+                    duplicates.push((path.clone(), *parent, name.clone()));
+                }
+                entries.push((path.clone(), *parent, name, duplicate));
             }
         }
     }
-    for (path, parent, name) in entries {
-        let subtitle = if multi {
+    for (_, parent, name) in duplicates {
+        let row = settings::summary_row(
+            &format!("Duplicate preset \"{name}\""),
+            &format!(
+                "{parent} defines preset \"{name}\" more than once; niri uses the first \
+                 block. Edit the blocks by hand."
+            ),
+        );
+        index.row(
+            group_index,
+            &row,
+            format!("{parent} preset {name} duplicate"),
+        );
+        group.add(&row);
+    }
+    for (path, parent, name, duplicate) in entries {
+        let subtitle = if duplicate {
+            format!(
+                "Duplicate name: niri uses the first block, so this row cannot be edited{}",
+                if multi {
+                    format!(" (in {})", file_label(app, &path))
+                } else {
+                    String::new()
+                }
+            )
+        } else if multi {
             format!("In {}", file_label(app, &path))
         } else {
             "Remove this preset block".to_owned()
@@ -211,6 +241,12 @@ fn add_preset_group(app: &Rc<App>, page: &adw::PreferencesPage, index: &Rc<setti
         let name_for_remove = name.clone();
         let remove = gtk::Button::with_label("Remove");
         remove.set_valign(gtk::Align::Center);
+        remove.set_sensitive(!duplicate);
+        if duplicate {
+            remove.set_tooltip_text(Some(
+                "Resolve the duplicate preset blocks by hand before removing one",
+            ));
+        }
         remove.connect_clicked(move |_| {
             let path = path_for_remove.clone();
             let parent = parent_for_remove.clone();

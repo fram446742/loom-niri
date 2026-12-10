@@ -1584,9 +1584,8 @@ pub fn workspace_names(text: &str) -> Result<Vec<String>, PatchError> {
     Ok(names)
 }
 
-/// Preset names declared under `parent`, including inline preset blocks.
-pub fn preset_names(text: &str, parent: &str) -> Result<Vec<String>, PatchError> {
-    let parent = crate::parse_path(parent)?;
+/// Every `preset "<name>"` under `parent`, in file order, without deduping.
+fn preset_name_list(text: &str, parent: &[Segment]) -> Vec<String> {
     let found = crate::nodes::nodes(text);
     let mut names = Vec::new();
     for index in 0..found.len() {
@@ -1595,12 +1594,41 @@ pub fn preset_names(text: &str, parent: &str) -> Result<Vec<String>, PatchError>
             continue;
         }
         let segment = &path[parent.len()];
-        if segment.name == "preset" && segment.args.len() == 1 && !names.contains(&segment.args[0])
-        {
+        if segment.name == "preset" && segment.args.len() == 1 {
             names.push(segment.args[0].clone());
         }
     }
+    names
+}
+
+/// Preset names declared under `parent`, including inline preset blocks.
+pub fn preset_names(text: &str, parent: &str) -> Result<Vec<String>, PatchError> {
+    let parent = crate::parse_path(parent)?;
+    let mut names = Vec::new();
+    for name in preset_name_list(text, &parent) {
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
     Ok(names)
+}
+
+/// Preset names declared more than once under `parent`, in first-seen order.
+///
+/// niri resolves a repeated preset by first match, so an edit to one of the
+/// duplicates is ambiguous: it could rewrite a block that is shadowed. The
+/// callers report these names and refuse to edit them instead of collapsing
+/// the blocks.
+pub fn duplicate_preset_names(text: &str, parent: &str) -> Result<Vec<String>, PatchError> {
+    let parent = crate::parse_path(parent)?;
+    let all = preset_name_list(text, &parent);
+    let mut duplicates = Vec::new();
+    for name in &all {
+        if all.iter().filter(|other| *other == name).count() > 1 && !duplicates.contains(name) {
+            duplicates.push(name.clone());
+        }
+    }
+    Ok(duplicates)
 }
 
 fn preset_section(parent: &str) -> &'static str {
@@ -1665,7 +1693,14 @@ pub fn catalog_for(text: &str) -> Vec<OwnedSetting> {
         let Ok(parent_path) = crate::parse_path(parent) else {
             continue;
         };
+        // A preset name declared twice has no unambiguous row: the edit would
+        // target one block while niri resolves the first. Validation and the
+        // Shaders page report the duplicates instead.
+        let duplicates = duplicate_preset_names(text, parent).unwrap_or_default();
         for name in preset_names(text, parent).unwrap_or_default() {
+            if duplicates.contains(&name) {
+                continue;
+            }
             let mut segments = parent_path.clone();
             segments.push(Segment::with_arg("preset", name.as_str()));
             let prefix = segments
@@ -1875,6 +1910,56 @@ output-shaders {
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn duplicate_preset_names_are_reported_instead_of_collapsed() {
+        let text = "\
+window-shaders {
+    preset \"video\" {
+        path \"/tmp/a.frag\"
+    }
+    preset \"video\" {
+        path \"/tmp/b.frag\"
+    }
+}
+";
+        assert_eq!(
+            duplicate_preset_names(text, "window-shaders").unwrap(),
+            vec!["video"]
+        );
+        assert_eq!(
+            duplicate_preset_names(text, "output-shaders").unwrap(),
+            Vec::<String>::new()
+        );
+
+        // The ambiguous preset gets no editable catalog rows, so a save cannot
+        // rewrite one block and delete the other's fields.
+        let paths: Vec<String> = catalog_for(text).into_iter().map(|s| s.path).collect();
+        assert!(
+            !paths
+                .iter()
+                .any(|path| path.starts_with(r#"window-shaders.preset "video""#)),
+            "{paths:?}"
+        );
+
+        // Validation reports it as a warning.
+        let report = crate::validate(text);
+        assert!(
+            report
+                .warnings
+                .iter()
+                .any(|warning| warning.contains("duplicate") && warning.contains("video")),
+            "{:?}",
+            report.warnings
+        );
+
+        // Both patch and the save path refuse the edit rather than collapsing.
+        let edit = crate::Edit::string(r#"window-shaders.preset "video".path"#, "/tmp/c.frag");
+        assert!(crate::patch(text, &edit).is_err());
+        let set =
+            crate::ConfigSet::single(std::path::PathBuf::from("/tmp/dup.kdl"), text.to_owned());
+        assert!(set.apply(&[edit]).is_err());
     }
 
     const NAMED_REFERENCE: &str = r#"

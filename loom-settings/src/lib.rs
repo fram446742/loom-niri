@@ -440,12 +440,17 @@ pub fn scan(text: &str) -> Result<Scan, PatchError> {
                 continue;
             }
             // Children can sit on the header line (`workspace "chat" { hidden
-            // true`). Track the block so a later `}` closes it and `patch`
-            // edits it instead of appending a duplicate stanza; the children
-            // themselves stay opaque. A nested block after the brace
-            // (`binds { Mod+Left { … } }`) is left entirely opaque, as before,
-            // so the brace stack cannot drift.
-            if unquoted_contains(rest, '{') {
+            // true`). A block that opens and closes on the same line stays
+            // opaque: it has no line of its own to insert a child into, so
+            // tracking it would make `patch` insert a line above the whole
+            // block. Named workspaces are expanded by
+            // `expand_workspace_block` before scanning, so they still edit
+            // correctly. Multi-line header children are tracked so a later
+            // `}` closes the block and `patch` edits it instead of appending a
+            // duplicate stanza; the children themselves stay opaque. A nested
+            // block after the brace (`binds { Mod+Left { … } }`) is left
+            // entirely opaque, as before, so the brace stack cannot drift.
+            if unquoted_contains(rest, '{') || unquoted_contains(rest, '}') {
                 continue;
             }
             let mut path = stack.clone();
@@ -453,14 +458,12 @@ pub fn scan(text: &str) -> Result<Scan, PatchError> {
             scan.blocks.push(BlockInfo {
                 path,
                 header_line: index,
-                close_line: unquoted_contains(rest, '}').then_some(index),
+                close_line: None,
                 header_indent: indent_of(original),
                 key_indent: None,
             });
-            if !unquoted_contains(rest, '}') {
-                stack.push(segment);
-                key_indents.push(None);
-            }
+            stack.push(segment);
+            key_indents.push(None);
             continue;
         }
 
@@ -697,6 +700,30 @@ fn hdr_child_parent(path: &[Segment]) -> Option<&[Segment]> {
 pub(crate) fn pass_chain_parent(path: &[Segment]) -> Option<&[Segment]> {
     let last = path.last()?;
     (last.name == "pass-chain").then(|| &path[..path.len() - 1])
+}
+
+/// Refuses an edit to a preset name that occurs more than once under its
+/// parent block: the write would hit one block while niri resolves the first,
+/// and the save path collapses duplicates before patching.
+pub(crate) fn check_preset_target(text: &str, path: &[Segment]) -> Result<(), PatchError> {
+    let Some(index) = path
+        .iter()
+        .position(|segment| segment.name == "preset" && segment.args.len() == 1)
+    else {
+        return Ok(());
+    };
+    let parent = path[..index]
+        .iter()
+        .map(Segment::to_string)
+        .collect::<Vec<_>>()
+        .join(".");
+    let name = &path[index].args[0];
+    if catalog::duplicate_preset_names(text, &parent)?.contains(name) {
+        return Err(PatchError::Syntax(format!(
+            "preset \"{name}\" is defined more than once under `{parent}`; edit the blocks by hand"
+        )));
+    }
+    Ok(())
 }
 
 fn is_ident_byte(byte: u8) -> bool {
@@ -938,7 +965,7 @@ fn header_probe_config(path: &[Segment], raw: &str) -> String {
 /// one line, balanced quotes, no braces, semicolons or comments outside
 /// strings, scanning back to the same value, and accepted by the compositor's
 /// own parser in a minimal parent config.
-fn validate_header(path: &[Segment], raw: &str) -> Result<(), PatchError> {
+pub(crate) fn validate_header(path: &[Segment], raw: &str) -> Result<(), PatchError> {
     let name = &path
         .last()
         .ok_or_else(|| PatchError::Syntax("empty header path".to_owned()))?
@@ -1369,17 +1396,20 @@ fn set_pass_chain_at(text: &str, parent: &[Segment], raw: &str) -> Result<String
             let out = join_lines_with(lines, text.ends_with('\n'), line_ending(text));
             return check_chain(out, parent, &fragment);
         }
-        // No parent block either: let `patch` create it with a placeholder,
-        // fill in the chain, then drop the placeholder.
+        // No parent block either: let `patch` create it with a valid child,
+        // fill in the chain, then drop the child again.
         let placeholder = format!(
-            "{}.__loom_settings_pass_chain__",
+            "{}.path",
             parent
                 .iter()
                 .map(Segment::to_string)
                 .collect::<Vec<_>>()
                 .join(".")
         );
-        let expanded = patch(text, &Edit::raw(placeholder.clone(), "0"))?;
+        let expanded = patch(
+            text,
+            &Edit::string(placeholder.clone(), "/tmp/loom-settings-pass-chain.frag"),
+        )?;
         let filled = set_pass_chain_at(&expanded, parent, &fragment.join("\n"))?;
         return remove_key(&filled, &placeholder);
     }
@@ -1430,6 +1460,10 @@ pub struct Edit {
     pub flag: bool,
     /// When set, `value` is written verbatim instead of being quoted.
     pub raw: bool,
+    /// When set, `value` is a whole node header (properties or arguments),
+    /// so creating the node must pass the compositor's header validation.
+    /// [`Edit::string`] writes a raw quoted string but is not a header.
+    pub header: bool,
 }
 
 impl Edit {
@@ -1439,6 +1473,7 @@ impl Edit {
             value: value.into(),
             flag: false,
             raw: false,
+            header: false,
         }
     }
 
@@ -1448,6 +1483,7 @@ impl Edit {
             value: if enabled { "true" } else { "false" }.to_owned(),
             flag: true,
             raw: false,
+            header: false,
         }
     }
 
@@ -1457,6 +1493,7 @@ impl Edit {
             value: value.into(),
             flag: false,
             raw: true,
+            header: true,
         }
     }
 
@@ -1470,6 +1507,7 @@ impl Edit {
             value: nodes::quote_always(value.trim()),
             flag: false,
             raw: true,
+            header: false,
         }
     }
 }
@@ -1480,6 +1518,7 @@ impl Edit {
 /// rewritten; everything else, including comments, is preserved byte for byte.
 pub fn patch(text: &str, edit: &Edit) -> Result<String, PatchError> {
     let path = parse_path(&edit.path)?;
+    check_preset_target(text, &path)?;
     if let Some(parent) = pass_chain_parent(&path) {
         if edit.flag {
             return Err(PatchError::Syntax(format!(
@@ -1588,6 +1627,14 @@ pub fn patch(text: &str, edit: &Edit) -> Result<String, PatchError> {
     // A flag that is not present is already disabled.
     if edit.flag && value == "false" {
         return Ok(text.to_owned());
+    }
+    // Creating a raw node header is a write like any other: run the same
+    // validation `set_block_header` uses for existing nodes, so an invalid
+    // `geometry x=0`, `light bogus=1` or preset reference is rejected before
+    // it reaches the file (the later `validate` pass re-applies the same bytes
+    // and cannot catch it).
+    if edit.header && !edit.flag {
+        validate_header(&path, edit.value.trim())?;
     }
     if path.len() == 1 {
         let key = &path[0].name;
@@ -2245,6 +2292,42 @@ layout {
             Some("false")
         );
         niri_config::Config::parse_mem(&patched).expect("patched workspace parses");
+    }
+
+    #[test]
+    fn inline_blocks_never_get_a_line_inserted_above_them() {
+        let inline = "output \"eDP-1\" { scale 2 }\n";
+        let patched = patch(inline, &Edit::new("output \"eDP-1\".scale", "3")).unwrap();
+        assert_eq!(
+            patched.lines().next(),
+            Some("output \"eDP-1\" { scale 2 }"),
+            "a line was inserted above the inline block: {patched}"
+        );
+
+        let inline_hdr = "output \"eDP-1\" { hdr mode=\"on\" }\n";
+        let err = patch(inline_hdr, &Edit::new("output \"eDP-1\".hdr.mode", "off")).unwrap_err();
+        assert!(
+            err.to_string().contains("cannot create"),
+            "an inline hdr edit was not refused: {err}"
+        );
+    }
+
+    #[test]
+    fn raw_creation_validates_the_header() {
+        let err = patch(
+            "region-shader {\n}\n",
+            &Edit::raw("region-shader.geometry", "x=0"),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("geometry"), "{err}");
+
+        let text = "layout {\n    focus-ring {\n        shader {\n            path \"/tmp/ring.frag\"\n        }\n    }\n}\n";
+        let err = patch(
+            text,
+            &Edit::raw("layout.focus-ring.shader.light", "bogus=1"),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("light"), "{err}");
     }
 
     #[test]

@@ -19,7 +19,7 @@
 //! defines service-to-host events), and calls are serialized per plugin behind
 //! a mutex (bounded by the 2 s timeout).
 
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -39,6 +39,8 @@ pub const SERVICE_PROTOCOL_VERSION: u32 = 1;
 
 /// Read/write timeout for one service request.
 const SERVICE_TIMEOUT: Duration = Duration::from_secs(2);
+/// How long one connection attempt may block its caller.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(1);
 /// Largest accepted response line, in bytes.
 const MAX_RESPONSE: u64 = 1024 * 1024;
 /// Event lines a single call may skip before it is considered unanswered.
@@ -65,12 +67,28 @@ pub struct ServiceClient {
 impl ServiceClient {
     /// Connects to `socket` and applies the mandatory read/write timeouts.
     pub fn connect(socket: &Path) -> Result<Self, String> {
-        let stream = UnixStream::connect(socket).map_err(|error| {
-            format!(
+        Self::connect_until(socket, Instant::now() + CONNECT_TIMEOUT)
+    }
+
+    /// Connects to `socket`, giving up at `deadline`.
+    fn connect_until(socket: &Path, deadline: Instant) -> Result<Self, String> {
+        let attempt = ConnectAttempt::start(socket);
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        match attempt.wait(remaining) {
+            Some(Ok(stream)) => Self::from_stream(stream),
+            Some(Err(error)) => Err(format!(
                 "connecting to plugin service `{}` failed: {error}",
                 socket.display()
-            )
-        })?;
+            )),
+            None => Err(format!(
+                "connecting to plugin service `{}` timed out",
+                socket.display()
+            )),
+        }
+    }
+
+    /// Wraps a connected stream with the mandatory read/write timeouts.
+    fn from_stream(stream: UnixStream) -> Result<Self, String> {
         stream
             .set_read_timeout(Some(SERVICE_TIMEOUT))
             .map_err(|error| format!("setting the plugin service read timeout failed: {error}"))?;
@@ -90,8 +108,12 @@ impl ServiceClient {
 
     /// Asks the service which actions it offers.
     pub fn describe(&mut self) -> Result<Vec<ActionInfo>, String> {
+        self.describe_until(Instant::now() + SERVICE_TIMEOUT)
+    }
+
+    fn describe_until(&mut self, deadline: Instant) -> Result<Vec<ActionInfo>, String> {
         self.send(&json!({ "kind": "describe" }))?;
-        let response = self.receive()?;
+        let response = self.receive_until(deadline)?;
         match response["kind"].as_str() {
             Some("description") => {
                 let protocol = response["protocol"].as_str().unwrap_or_default();
@@ -138,6 +160,7 @@ impl ServiceClient {
         params: &Value,
         budget: Duration,
     ) -> Result<Value, ClientError> {
+        let deadline = Instant::now() + budget;
         self.next_id += 1;
         let id = self.next_id;
         self.send(&json!({
@@ -147,7 +170,7 @@ impl ServiceClient {
             "params": params,
         }))
         .map_err(ClientError::Connection)?;
-        let outcome = self.await_response(id, budget);
+        let outcome = self.await_response(id, budget, deadline);
         // Reads are shortened to the remaining budget; restore the default.
         let _ = self
             .reader
@@ -156,23 +179,25 @@ impl ServiceClient {
         outcome
     }
 
-    fn await_response(&mut self, id: u64, budget: Duration) -> Result<Value, ClientError> {
-        let deadline = Instant::now() + budget;
+    fn await_response(
+        &mut self,
+        id: u64,
+        budget: Duration,
+        deadline: Instant,
+    ) -> Result<Value, ClientError> {
         let mut skipped = 0usize;
         loop {
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
                 return Err(timeout_error(id, budget, "deadline exceeded"));
             }
-            self.reader
-                .get_ref()
-                .set_read_timeout(Some(remaining.max(Duration::from_millis(1))))
-                .map_err(|error| {
-                    ClientError::Connection(format!(
-                        "setting the plugin service read timeout failed: {error}"
-                    ))
-                })?;
-            let response = self.receive().map_err(ClientError::Connection)?;
+            let response = match read_message(&mut self.reader, &mut self.buffer, Some(deadline)) {
+                Ok(ReadOutcome::Message(message)) => message,
+                Ok(ReadOutcome::Timeout) => {
+                    return Err(timeout_error(id, budget, "deadline exceeded"));
+                }
+                Err(error) => return Err(ClientError::Connection(error)),
+            };
             match response["kind"].as_str() {
                 Some("value") => {
                     check_id(&response, id)?;
@@ -213,11 +238,43 @@ impl ServiceClient {
             .map_err(|error| format!("writing to the plugin service failed: {error}"))
     }
 
-    fn receive(&mut self) -> Result<Value, String> {
-        match read_message(&mut self.reader, &mut self.buffer)? {
+    fn receive_until(&mut self, deadline: Instant) -> Result<Value, String> {
+        match read_message(&mut self.reader, &mut self.buffer, Some(deadline))? {
             ReadOutcome::Message(message) => Ok(message),
             ReadOutcome::Timeout => {
-                Err("the plugin service did not answer before the read timeout".to_owned())
+                Err("the plugin service did not answer before the deadline".to_owned())
+            }
+        }
+    }
+}
+
+/// One connection attempt running on a helper thread.
+///
+/// `UnixStream::connect` has no timeout of its own and can block while a
+/// listener's backlog is full, so it runs off-thread and the caller waits with
+/// a deadline. A timed-out attempt ends as soon as the kernel completes or
+/// refuses it; callers that retry keep the attempt instead of spawning a new
+/// thread every time.
+struct ConnectAttempt(std::sync::mpsc::Receiver<std::io::Result<UnixStream>>);
+
+impl ConnectAttempt {
+    fn start(socket: &Path) -> Self {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let path = socket.to_owned();
+        thread::spawn(move || {
+            let _ = sender.send(UnixStream::connect(&path));
+        });
+        Self(receiver)
+    }
+
+    /// Waits up to `timeout`; `None` means the attempt is still running and
+    /// the same attempt should be polled again later.
+    fn wait(&self, timeout: Duration) -> Option<std::io::Result<UnixStream>> {
+        match self.0.recv_timeout(timeout) {
+            Ok(result) => Some(result),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => None,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                Some(Err(std::io::Error::other("the connect thread vanished")))
             }
         }
     }
@@ -269,11 +326,14 @@ enum ReadOutcome {
 
 /// Reads one JSON line into `buffer`, keeping partial data across timeouts.
 ///
-/// The line is capped at [`MAX_RESPONSE`] bytes; a longer line is an error
-/// rather than an unbounded allocation.
+/// When `deadline` is set, every read is shortened to the time left and the
+/// clock is checked between reads, so a service that trickles one byte at a
+/// time cannot outlive the deadline. The line is capped at [`MAX_RESPONSE`]
+/// bytes; a longer line is an error rather than an unbounded allocation.
 fn read_message(
     reader: &mut BufReader<UnixStream>,
     buffer: &mut Vec<u8>,
+    deadline: Option<Instant>,
 ) -> Result<ReadOutcome, String> {
     loop {
         if buffer.ends_with(b"\n") {
@@ -284,10 +344,34 @@ fn read_message(
                 "plugin service response exceeds {MAX_RESPONSE} bytes"
             ));
         }
-        let limit = MAX_RESPONSE - buffer.len() as u64;
-        match (&mut *reader).take(limit).read_until(b'\n', buffer) {
-            Ok(0) => return Err("the plugin service closed the connection".to_owned()),
-            Ok(_) => {}
+        if let Some(deadline) = deadline {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Ok(ReadOutcome::Timeout);
+            }
+            reader
+                .get_ref()
+                .set_read_timeout(Some(remaining.max(Duration::from_millis(1))))
+                .map_err(|error| {
+                    format!("setting the plugin service read timeout failed: {error}")
+                })?;
+        }
+        // One `fill_buf` is at most one read syscall: the deadline is checked
+        // between bytes instead of inside `read_until`'s own loop.
+        let used = match reader.fill_buf() {
+            Ok([]) => {
+                return Err("the plugin service closed the connection".to_owned());
+            }
+            Ok(available) => match available.iter().position(|&byte| byte == b'\n') {
+                Some(position) => {
+                    buffer.extend_from_slice(&available[..=position]);
+                    position + 1
+                }
+                None => {
+                    buffer.extend_from_slice(available);
+                    available.len()
+                }
+            },
             Err(error)
                 if matches!(
                     error.kind(),
@@ -299,7 +383,15 @@ fn read_message(
             Err(error) => {
                 return Err(format!("reading from the plugin service failed: {error}"));
             }
-        }
+        };
+        reader.consume(used);
+    }
+    if buffer.len() as u64 > MAX_RESPONSE {
+        // One buffered read can overshoot the cap by at most the BufReader's
+        // chunk, so the exact limit is checked once the line is complete.
+        return Err(format!(
+            "plugin service response exceeds {MAX_RESPONSE} bytes"
+        ));
     }
     let message = serde_json::from_slice(buffer)
         .map_err(|error| format!("invalid JSON from the plugin service: {error}"))?;
@@ -350,8 +442,11 @@ impl ServiceContext {
                 problems.join("; ")
             ));
         }
-        let mut client = ServiceClient::connect(&socket)?;
-        let actions = client.describe()?;
+        // One budget for connect + describe: startup must fail into `Failed`
+        // within a bounded time instead of pinning the daemon thread.
+        let deadline = Instant::now() + SERVICE_TIMEOUT;
+        let mut client = ServiceClient::connect_until(&socket, deadline)?;
+        let actions = client.describe_until(deadline)?;
         check_permissions(&manifest, &manifest.id, &actions)?;
 
         let failure: FailureHook = Arc::new(Mutex::new(None));
@@ -511,36 +606,60 @@ fn spawn_supervisor(
     stop: Arc<AtomicBool>,
 ) -> JoinHandle<()> {
     thread::spawn(move || {
+        // One connect attempt at a time: a blocked connect must not leave a
+        // thread behind on every retry.
+        let mut attempt: Option<ConnectAttempt> = None;
         while !stop.load(Ordering::Relaxed) {
             let disconnected = client.lock().map(|slot| slot.is_none()).unwrap_or(true);
             if disconnected {
-                let outcome = ServiceClient::connect(&socket).and_then(|mut connection| {
-                    let actions = connection.describe()?;
-                    check_permissions(&manifest, &manifest.id, &actions)?;
-                    Ok((connection, actions))
-                });
-                match outcome {
-                    Ok((connection, actions)) => {
-                        if let Ok(mut slot) = client.lock()
-                            && slot.is_none()
-                        {
-                            *slot = Some(connection);
-                            drop(slot);
-                            if let Ok(mut state) = state.lock() {
-                                state.actions = actions;
-                                state.failure = None;
+                let current = attempt
+                    .take()
+                    .unwrap_or_else(|| ConnectAttempt::start(&socket));
+                match current.wait(CONNECT_TIMEOUT) {
+                    Some(Ok(stream)) => {
+                        let outcome =
+                            ServiceClient::from_stream(stream).and_then(|mut connection| {
+                                let deadline = Instant::now() + SERVICE_TIMEOUT;
+                                let actions = connection.describe_until(deadline)?;
+                                check_permissions(&manifest, &manifest.id, &actions)?;
+                                Ok((connection, actions))
+                            });
+                        match outcome {
+                            Ok((connection, actions)) => {
+                                if let Ok(mut slot) = client.lock()
+                                    && slot.is_none()
+                                {
+                                    *slot = Some(connection);
+                                    drop(slot);
+                                    if let Ok(mut state) = state.lock() {
+                                        state.actions = actions;
+                                        state.failure = None;
+                                    }
+                                    clear_service_failed(&failure);
+                                }
                             }
-                            clear_service_failed(&failure);
+                            Err(error) => {
+                                // The last known action list stays readable but
+                                // calls refuse to use it while the failure is
+                                // recorded.
+                                if let Ok(mut state) = state.lock() {
+                                    state.failure = Some(error.clone());
+                                }
+                                mark_service_failed(&failure, &manifest.id, &error);
+                            }
                         }
                     }
-                    Err(error) => {
-                        // The last known action list stays readable but calls
-                        // refuse to use it while the failure is recorded.
+                    Some(Err(error)) => {
+                        let error = format!(
+                            "connecting to plugin service `{}` failed: {error}",
+                            socket.display()
+                        );
                         if let Ok(mut state) = state.lock() {
                             state.failure = Some(error.clone());
                         }
                         mark_service_failed(&failure, &manifest.id, &error);
                     }
+                    None => attempt = Some(current),
                 }
             }
             sleep_unless_stopped(&stop, RECONNECT_DELAY);
@@ -557,6 +676,8 @@ struct Forwarder {
     stop: Arc<AtomicBool>,
     failure: FailureHook,
     state: Arc<Mutex<ActionState>>,
+    /// Pending connection attempt, kept across retries.
+    attempt: Option<ConnectAttempt>,
 }
 
 fn spawn_event_forwarder(
@@ -575,14 +696,16 @@ fn spawn_event_forwarder(
         stop,
         failure,
         state,
+        attempt: None,
     };
     thread::spawn(move || {
+        let mut forwarder = forwarder;
         // The first connection was already described by `ServiceContext::new`.
         let mut first = true;
         while !forwarder.stop.load(Ordering::Relaxed) {
             let redescribe = !first;
             first = false;
-            if let Some(error) = forward_events(&forwarder, redescribe) {
+            if let Some(error) = forward_events(&mut forwarder, redescribe) {
                 mark_service_failed(&forwarder.failure, &forwarder.manifest.id, &error);
             }
             sleep_unless_stopped(&forwarder.stop, RECONNECT_DELAY);
@@ -596,21 +719,40 @@ fn spawn_event_forwarder(
 /// refreshed before subscribing, so a restarted service does not leave stale
 /// actions in the registry.
 ///
-/// Returns the connection error, or `None` when stopped cleanly.
-fn forward_events(forwarder: &Forwarder, redescribe: bool) -> Option<String> {
+/// Returns the connection error, `None` when stopped or while a connection
+/// attempt is still running.
+fn forward_events(forwarder: &mut Forwarder, redescribe: bool) -> Option<String> {
+    let attempt = forwarder
+        .attempt
+        .take()
+        .unwrap_or_else(|| ConnectAttempt::start(&forwarder.socket));
+    let stream = match attempt.wait(CONNECT_TIMEOUT) {
+        Some(Ok(stream)) => stream,
+        Some(Err(error)) => {
+            return Some(format!(
+                "connecting to plugin service `{}` failed: {error}",
+                forwarder.socket.display()
+            ));
+        }
+        None => {
+            // Still connecting: keep the attempt and retry from the loop.
+            forwarder.attempt = Some(attempt);
+            return None;
+        }
+    };
+    let mut client = match ServiceClient::from_stream(stream) {
+        Ok(client) => client,
+        Err(error) => return Some(error),
+    };
     let Forwarder {
-        socket,
         manifest,
         topics,
         bus,
         stop,
         failure,
         state,
-    } = forwarder;
-    let mut client = match ServiceClient::connect(socket) {
-        Ok(client) => client,
-        Err(error) => return Some(error),
-    };
+        ..
+    } = &*forwarder;
     if redescribe {
         match client.describe().and_then(|actions| {
             check_permissions(manifest, &manifest.id, &actions).map(|()| actions)
@@ -633,12 +775,14 @@ fn forward_events(forwarder: &Forwarder, redescribe: bool) -> Option<String> {
         return Some(error);
     }
     clear_service_failed(failure);
-    // A short read timeout keeps the stop flag responsive without treating an
-    // idle connection as broken. It is set after describe/subscribe so those
-    // requests keep the full service timeout.
-    let _ = client.reader.get_ref().set_read_timeout(Some(EVENT_POLL));
     while !stop.load(Ordering::Relaxed) {
-        match read_message(&mut client.reader, &mut client.buffer) {
+        // Each message attempt is short so the stop flag stays responsive;
+        // partial lines are kept in the buffer across attempts.
+        match read_message(
+            &mut client.reader,
+            &mut client.buffer,
+            Some(Instant::now() + EVENT_POLL),
+        ) {
             Ok(ReadOutcome::Message(message)) => match message["kind"].as_str() {
                 Some("event") => {
                     let topic = message["topic"].as_str().unwrap_or_default();
@@ -729,6 +873,13 @@ mod tests {
             count: usize,
             delay: Duration,
         },
+        /// Writes `count` raw bytes, `delay` apart: a line that never completes.
+        Trickle {
+            count: usize,
+            delay: Duration,
+        },
+        /// Writes nothing and keeps the connection open.
+        Silent,
     }
 
     impl From<Value> for Reply {
@@ -768,7 +919,7 @@ mod tests {
         let mut writer = stream.try_clone().unwrap();
         let mut reader = BufReader::new(stream);
         let mut buffer = Vec::new();
-        while let Ok(ReadOutcome::Message(request)) = read_message(&mut reader, &mut buffer) {
+        while let Ok(ReadOutcome::Message(request)) = read_message(&mut reader, &mut buffer, None) {
             match handler(request) {
                 Reply::Send(response) => {
                     if write_message(&mut writer, &response).is_err() {
@@ -790,6 +941,15 @@ mod tests {
                         }
                     }
                 }
+                Reply::Trickle { count, delay } => {
+                    for _ in 0..count {
+                        if writer.write_all(b"x").is_err() {
+                            return;
+                        }
+                        thread::sleep(delay);
+                    }
+                }
+                Reply::Silent => {}
                 Reply::Close => break,
             }
         }
@@ -1112,6 +1272,68 @@ mod tests {
         assert!(
             started.elapsed() < Duration::from_secs(2),
             "the deadline did not bound the request: {:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn a_trickling_service_cannot_outlive_the_request_deadline() {
+        let socket = temp_socket("trickle.sock");
+        spawn_service(&socket, |request| match request["kind"].as_str() {
+            Some("call") => Reply::Trickle {
+                count: 200,
+                delay: Duration::from_millis(20),
+            },
+            _ => {
+                Reply::Send(json!({"kind":"error","id":0,"code":"bad_request","message":"unknown"}))
+            }
+        });
+        let mut client = ServiceClient::connect(&socket).unwrap();
+        let started = Instant::now();
+        let error = match client.request_within("echo.ping", &json!({}), Duration::from_millis(150))
+        {
+            Err(error) => error.message(),
+            Ok(value) => panic!("expected a timeout, got {value}"),
+        };
+        assert!(error.contains("did not answer"), "{error}");
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "the deadline did not bound the request: {:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn describe_of_a_silent_service_times_out() {
+        let socket = temp_socket("silent.sock");
+        spawn_service(&socket, |_request| Reply::Silent);
+        let mut client = ServiceClient::connect(&socket).unwrap();
+        let started = Instant::now();
+        let error = client
+            .describe_until(Instant::now() + Duration::from_millis(150))
+            .unwrap_err();
+        assert!(error.contains("did not answer"), "{error}");
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "the deadline did not bound describe: {:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn a_silent_service_fails_startup_within_the_bound() {
+        let socket = temp_socket("silent-startup.sock");
+        spawn_service(&socket, |_request| Reply::Silent);
+        let started = Instant::now();
+        let error =
+            match ServiceContext::new(manifest("echo", &["echo.*"]), socket, EventBus::new()) {
+                Ok(_) => panic!("the service context accepted a silent service"),
+                Err(error) => error,
+            };
+        assert!(error.contains("did not answer"), "{error}");
+        assert!(
+            started.elapsed() < SERVICE_TIMEOUT + Duration::from_secs(1),
+            "startup was not bounded: {:?}",
             started.elapsed()
         );
     }

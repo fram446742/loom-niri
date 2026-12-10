@@ -125,6 +125,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "companion-plugin"
+version = "0.1.0"
+dependencies = [
+ "companion-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "companion-rotate"
 version = "0.1.0"
 dependencies = [

@@ -596,6 +596,21 @@ binds {
 }
 ```
 
+#### `toggle-workspace-visibility`
+
+<sup>Since: next release</sup>
+
+Toggle whether a named workspace is hidden.
+Hidden workspaces are kept out of the overview and the render regions.
+
+Takes the workspace name as an argument.
+
+```kdl
+binds {
+    Mod+Shift+S { toggle-workspace-visibility "scratch"; }
+}
+```
+
 #### `screenshot`, `screenshot-screen`, `screenshot-window`
 
 Actions for taking screenshots.
@@ -775,7 +790,7 @@ binds {
 
 #### `overview-zoom-cycle`
 
-Cycle through the zoom levels defined in [`zoom-presets`](./Configuration:-Miscellaneous.md#zoom-presets) while in the [Overview](./Overview.md).
+Cycle through the zoom levels defined in [`zoom-presets`](./Overview.md#dynamic-zoom) while in the [Overview](./Overview.md).
 If the overview is closed, it will automatically open at the first preset.
 Does nothing if no presets are configured.
 
@@ -793,7 +808,7 @@ binds {
 
 #### `overview-zoom-in`, `overview-zoom-out`
 
-Zoom in or out to the next preset in [`zoom-presets`](./Configuration:-Miscellaneous.md#zoom-presets) while in the [Overview](./Overview.md).
+Zoom in or out to the next preset in [`zoom-presets`](./Overview.md#dynamic-zoom) while in the [Overview](./Overview.md).
 Unlike `overview-zoom-cycle`, these actions move directionally based on zoom value rather than cycling through the preset list.
 
 - `overview-zoom-in`: moves to the next higher zoom value (workspaces appear larger); if already at the highest preset, automatically closes the overview

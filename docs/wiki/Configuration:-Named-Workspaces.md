@@ -15,6 +15,17 @@ workspace "chat" {
 Contrary to normal dynamic workspaces, named workspaces always exist, even when they have no windows.
 Otherwise, they behave like any other workspace: you can move them around, move to a different monitor, and so on.
 
+<sup>Since: next release</sup> A named workspace can be declared hidden:
+
+```kdl
+workspace "scratch" {
+    hidden true
+}
+```
+
+Hidden workspaces are kept out of the overview and the render regions, and are placed after the visible workspaces.
+Toggle one at runtime with the [`toggle-workspace-visibility`](./Configuration:-Key-Bindings.md#toggle-workspace-visibility) action.
+
 Actions like `focus-workspace` or `move-column-to-workspace` can refer to workspaces by name.
 Also, you can use an `open-on-workspace` window rule to make a window open on a specific named workspace:
 

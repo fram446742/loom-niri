@@ -1,8 +1,8 @@
-site_name: niri
+site_name: Loom
 docs_dir: wiki
-site_url: https://niri-wm.github.io/niri
-repo_url: https://github.com/niri-wm/niri
-edit_uri: edit/main/docs/wiki/
+site_url: https://fram446742.github.io/loom/
+repo_url: https://github.com/fram446742/loom
+copyright: Loom is built on niri and gathers ideas from its community forks; see About Loom.
 use_directory_urls: false
 
 theme:
@@ -66,17 +66,20 @@ validation:
 not_in_nav: |
   _Sidebar.md
   Configuration:-Overview.md
-  README.md
 # ah, wouldn't it be nice if we could autogenerate this with wiki/_Sidebar.md
 nav:
+  - Home: README.md
+  - About Loom: About-Loom.md
   - Usage:
     - Getting Started: Getting-Started.md
     - Example systemd Setup: Example-systemd-Setup.md
     - Important Software: Important-Software.md
     - Workspaces: Workspaces.md
+    - Virtual Outputs: Virtual-Outputs.md
     - Floating Windows: Floating-Windows.md
     - Tabs: Tabs.md
     - Overview: Overview.md
+    - Grid Overview: Grid-Overview.md
     - Screencasting: Screencasting.md
     - Layer‐Shell Components: Layer‐Shell-Components.md
     - IPC, niri msg: IPC.md
@@ -99,6 +102,7 @@ nav:
     - Key Bindings: Configuration:-Key-Bindings.md
     - Switch Events: Configuration:-Switch-Events.md
     - Layout: Configuration:-Layout.md
+    - Global Shader: Configuration:-Global-Shader.md
     - Named Workspaces: Configuration:-Named-Workspaces.md
     - Miscellaneous: Configuration:-Miscellaneous.md
     - Window Rules: Configuration:-Window-Rules.md

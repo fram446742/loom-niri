@@ -923,6 +923,7 @@ struct ConfigReport {
     blocks: usize,
     keys: usize,
     errors: Vec<String>,
+    warnings: Vec<String>,
 }
 
 impl ConfigReport {
@@ -946,7 +947,7 @@ impl ConfigReport {
     }
 
     fn detail(&self) -> String {
-        if self.ok() {
+        let mut detail = if self.ok() {
             format!(
                 "{} file(s), {} blocks, {} keys. Each setting is read from the effective \
                  config and written to the file that defines it.",
@@ -954,7 +955,12 @@ impl ConfigReport {
             )
         } else {
             self.errors.join("\n")
+        };
+        if !self.warnings.is_empty() {
+            detail.push_str("\nWarnings:\n");
+            detail.push_str(&self.warnings.join("\n"));
         }
+        detail
     }
 }
 
@@ -964,6 +970,7 @@ fn config_report(set: &ConfigSet) -> ConfigReport {
         blocks: 0,
         keys: 0,
         errors: Vec::new(),
+        warnings: Vec::new(),
     };
     for file in &set.files {
         let validation = validate(&file.text);
@@ -973,6 +980,11 @@ fn config_report(set: &ConfigSet) -> ConfigReport {
             report
                 .errors
                 .push(format!("{}: {error}", file.path.display()));
+        }
+        for warning in validation.warnings {
+            report
+                .warnings
+                .push(format!("{}: {warning}", file.path.display()));
         }
     }
     report
@@ -1722,6 +1734,7 @@ mod tests {
         buttons_and_file_propagation();
         shaders_page_builds();
         shader_preset_remove_targets_the_owning_file();
+        duplicate_preset_names_disable_the_row();
         workspaces_page_builds();
         displays_mirror_apply_reaches_the_monitor_cli();
     }
@@ -1887,6 +1900,53 @@ output-shaders {
             "the other file's preset was removed instead"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A preset name declared twice has no unambiguous field rows, is called
+    /// out in the page, and its Remove button is disabled.
+    fn duplicate_preset_names_disable_the_row() {
+        if !ensure_gtk() {
+            return;
+        }
+        let application = adw::Application::builder()
+            .application_id("org.loom.Settings.DuplicatePresetTest")
+            .build();
+        let _ = application.register(None::<&gtk::gio::Cancellable>);
+        application.connect_activate(|_| {});
+        application.activate();
+        let path = std::env::temp_dir().join("loom-settings-duplicate-preset.kdl");
+        let text = "\
+window-shaders {
+    preset \"video\" {
+        path \"/tmp/a.frag\"
+    }
+    preset \"video\" {
+        path \"/tmp/b.frag\"
+    }
+}
+";
+        let app = build_application(
+            &application,
+            path,
+            text.to_owned(),
+            Arc::new(ScriptedRunner::new()) as Arc<dyn CommandRunner>,
+        );
+        let page = app
+            .stack
+            .child_by_name(Page::Shaders.name())
+            .expect("the Shaders page is not in the stack");
+        assert!(
+            has_row_title(&page, "Duplicate preset \"video\""),
+            "the duplicate preset is not reported"
+        );
+        assert!(
+            find_row_with_title(&page, "video:").is_none(),
+            "an ambiguous preset still has editable field rows"
+        );
+        let row = find_row_with_title(&page, "window-shaders preset \"video\"")
+            .expect("the duplicated preset block is not listed");
+        let remove = find_button(row.upcast_ref(), "Remove").expect("no Remove button");
+        assert!(!remove.is_sensitive(), "Remove is enabled for a duplicate");
     }
 
     /// The Workspaces page lists the named-workspace catalog rows, adds and

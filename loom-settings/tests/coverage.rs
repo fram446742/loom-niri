@@ -22,6 +22,20 @@ fn sample(kind: Kind, path: &str) -> String {
         Kind::Raw if path.ends_with("preset-column-widths") => {
             "proportion 0.5, fixed 640".to_owned()
         }
+        // Each raw row is a whole node header, and creation is validated by
+        // the compositor parser, so the sample must fit the node it names.
+        Kind::Raw if path.ends_with("geometry") => "x=0 y=0 width=100 height=100".to_owned(),
+        Kind::Raw if path.ends_with("light") => {
+            "enable=true spread=80 intensity=1 threshold=0.5".to_owned()
+        }
+        Kind::Raw if path.ends_with("spring") => {
+            "damping-ratio=1.0 stiffness=800 epsilon=0.0001".to_owned()
+        }
+        Kind::Raw if path.ends_with("scroll-factor") => "vertical=1.0 horizontal=-2.0".to_owned(),
+        Kind::Raw if path.ends_with("calibration-matrix") => "1.0 0.0 0.0 0.0 1.0 0.0".to_owned(),
+        Kind::Raw if path.rsplit('.').next() == Some("preset") => {
+            "\"saturation\" amount=0.5".to_owned()
+        }
         Kind::Raw => "x=0 y=5".to_owned(),
         Kind::Multiline => "pass {\n    path \"/tmp/pass.frag\"\n}".to_owned(),
     }

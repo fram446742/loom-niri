@@ -36,6 +36,10 @@ pub struct FilePatch {
 /// is effective after every include and leaves the generated palette intact.
 fn append_override(text: &str, edit: &Edit) -> Result<String, PatchError> {
     let segments = parse_path(&edit.path)?;
+    // This is a creation path too: validate a raw header before writing it.
+    if edit.header && !edit.flag {
+        crate::validate_header(&segments, edit.value.trim())?;
+    }
     let value = if edit.flag {
         normalize(Kind::Flag, &edit.value).map_err(PatchError::Syntax)?
     } else if edit.raw {
@@ -237,6 +241,10 @@ impl ConfigSet {
         let mut texts = before.clone();
         for edit in edits {
             let parsed = parse_path(&edit.path)?;
+            // Refuse an ambiguous preset edit before any duplicate collapse.
+            for text in &texts {
+                crate::check_preset_target(text, &parsed)?;
+            }
             let disable = edit.flag && edit.value == "false";
             let owners = self.owners_with(&before, &edit.path)?;
             if disable {

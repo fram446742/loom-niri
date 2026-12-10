@@ -1313,6 +1313,7 @@ pub struct Validation {
     pub blocks: usize,
     pub keys: usize,
     pub errors: Vec<String>,
+    pub warnings: Vec<String>,
 }
 
 impl Validation {
@@ -1324,16 +1325,21 @@ impl Validation {
 impl fmt::Display for Validation {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.ok() {
-            write!(formatter, "ok: {} blocks, {} keys", self.blocks, self.keys)
+            write!(formatter, "ok: {} blocks, {} keys", self.blocks, self.keys)?;
         } else {
-            write!(formatter, "{}", self.errors.join("\n"))
+            write!(formatter, "{}", self.errors.join("\n"))?;
         }
+        for warning in &self.warnings {
+            write!(formatter, "\nwarning: {warning}")?;
+        }
+        Ok(())
     }
 }
 
 /// Structural validation plus a catalog round-trip check.
 pub fn validate(text: &str) -> Validation {
     let mut errors = Vec::new();
+    let mut warnings = Vec::new();
     let mut stack: Vec<String> = Vec::new();
     let mut in_block_comment = false;
     let mut depth: i64 = 0;
@@ -1405,6 +1411,14 @@ pub fn validate(text: &str) -> Validation {
         }
     };
 
+    for &(parent, _) in crate::catalog::PRESET_TEMPLATES {
+        for name in crate::catalog::duplicate_preset_names(text, parent).unwrap_or_default() {
+            warnings.push(format!(
+                "duplicate preset \"{name}\" in {parent}: niri uses the first block; edit the blocks by hand"
+            ));
+        }
+    }
+
     if errors.is_empty() {
         for spec in catalog_for(text) {
             if let Some(segment) = spec.path.rsplit('.').next()
@@ -1443,6 +1457,7 @@ pub fn validate(text: &str) -> Validation {
         blocks,
         keys,
         errors,
+        warnings,
     }
 }
 

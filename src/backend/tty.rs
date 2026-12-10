@@ -4986,7 +4986,7 @@ fn gamma_must_wait(session_active: bool, hdr: bool, offload_owns_gamma: bool) ->
 
 /// Whether a requested `max bpc` can carry PQ. No property means the driver decides.
 fn hdr_can_scanout(max_bpc: Option<u32>) -> bool {
-    max_bpc.map_or(true, |bpc| bpc >= 10)
+    max_bpc.is_none_or(|bpc| bpc >= 10)
 }
 
 /// The `max bpc` to request for an output: the configured value, or 10 when HDR is enabled but no

@@ -38,6 +38,7 @@ use crate::niri::{Niri, State};
 use crate::render_helpers::{resources, shaders};
 use crate::utils::{get_monotonic_time, logical_output};
 
+#[derive(Default)]
 pub struct Headless {
     renderer: Option<GlesRenderer>,
     dmabuf_global: Option<DmabufGlobal>,
@@ -491,22 +492,6 @@ impl Headless {
     }
 }
 
-impl Default for Headless {
-    fn default() -> Self {
-        // This is only used by tests / callers that don't care about input.
-        // Headless libinput requires an event loop handle, so default disables it.
-        Self {
-            renderer: None,
-            dmabuf_global: None,
-            render_node: None,
-            #[cfg(feature = "xdp-gnome-screencast")]
-            gbm: None,
-            ipc_outputs: Default::default(),
-            output_counter: 0,
-            outputs: HashMap::new(),
-        }
-    }
-}
 
 #[cfg(feature = "xdp-gnome-screencast")]
 fn try_init_headless_gbm_device(render_node: DrmNode) -> anyhow::Result<GbmDevice<DeviceFd>> {

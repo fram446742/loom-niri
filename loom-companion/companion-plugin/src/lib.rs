@@ -24,8 +24,10 @@ use companion_core::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+mod context;
 mod service;
 
+pub use context::Plugins;
 pub use service::{ServiceClient, ServiceContext};
 
 /// Builds a fresh context for a plugin instance.

@@ -387,9 +387,14 @@ output "HDMI-A-1" {
 > HDR support is experimental. Auto mode follows fullscreen HDR content; hybrid mode follows HDR
 > content anywhere on the output, so showing an HDR window switches the whole output and SDR
 > windows are composited into PQ while it is engaged.
+>
+> Prefer `auto` (or `on` if you want HDR permanently). `hybrid` is not recommended for daily use:
+> any HDR window - a video thumbnail, a game launcher, a browser video - flips the entire desktop
+> into HDR and back, every flip is a modeset, and while it is engaged all SDR windows are
+> rendered in PQ, so their look changes with each HDR window that appears or disappears.
 
 HDR is enabled by default in `auto` mode on outputs whose driver and display expose the HDR
-connector properties (amdgpu, recent Intel, and nvidia do). No `hdr` node is required: niri:
+connector properties (amdgpu, recent Intel, and nvidia do). No `hdr` node is required. niri:
 
 - advertises the `wp-color-management-v1` protocol to clients (so an HDR app, e.g. `mpv --vo=gpu-next`
   or gamescope, can tell niri its content is HDR);
@@ -412,6 +417,12 @@ niri msg output DP-1 hdr auto --reference-luminance 203
 ```
 
 loom-settings exposes the same selector in its Displays section.
+
+> [!NOTE]
+> Not to be confused with **Auto HDR**, the per-application SDR→HDR shader converter
+> (`loomctl auto-hdr-pick`). `hdr mode=auto` controls when the *output* is signalled as HDR;
+> Auto HDR is a window shader that inverse-tone-maps one SDR application into an output that is
+> already in HDR.
 
 The optional `mode` property controls when the output is in HDR:
 

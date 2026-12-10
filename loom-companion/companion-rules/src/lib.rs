@@ -961,11 +961,11 @@ mod tests {
         let parking = parking_with_windows("run");
         let rules = Rules::load(temp_dir("run-rules").join("rules.json"), parking.clone()).unwrap();
 
-        let mut registry = Registry::new();
+        let registry = Registry::new();
         registry.register(rules);
         registry.register(Counter(log.clone()));
 
-        let response = registry.handle_request(Request::Call {
+        let response = registry.handle(Request::Call {
             namespace: "rules".into(),
             action: "set".into(),
             params: json!({
@@ -977,7 +977,7 @@ mod tests {
         });
         assert!(matches!(response, Response::Value { .. }), "{response:?}");
 
-        let applied = registry.handle_request(Request::Call {
+        let applied = registry.handle(Request::Call {
             namespace: "rules".into(),
             action: "apply".into(),
             params: json!({ "window": 10 }),
@@ -990,7 +990,7 @@ mod tests {
             other => panic!("unexpected: {other:?}"),
         }
 
-        let ran = registry.handle_request(Request::Call {
+        let ran = registry.handle(Request::Call {
             namespace: "rules".into(),
             action: "run".into(),
             params: json!({ "window": 10 }),
@@ -1006,11 +1006,11 @@ mod tests {
         let parking = parking_with_windows("dedupe");
         let rules = Rules::load(temp_dir("dedupe-rules").join("rules.json"), parking).unwrap();
 
-        let mut registry = Registry::new();
+        let registry = Registry::new();
         registry.register(rules);
         registry.register(Counter(log.clone()));
 
-        registry.handle_request(Request::Call {
+        registry.handle(Request::Call {
             namespace: "rules".into(),
             action: "set".into(),
             params: json!({
@@ -1020,7 +1020,7 @@ mod tests {
             }),
             id: None,
         });
-        let ran = registry.handle_request(Request::Call {
+        let ran = registry.handle(Request::Call {
             namespace: "rules".into(),
             action: "run".into(),
             params: json!({}),
@@ -1428,10 +1428,10 @@ mod tests {
         assert!(removed["matches"].as_array().unwrap().is_empty());
 
         // Window rules do not leak into workspace runs and vice versa.
-        let mut registry = Registry::new();
+        let registry = Registry::new();
         registry.register(rules);
         registry.register(Counter(log.clone()));
-        let ran = registry.handle_request(Request::Call {
+        let ran = registry.handle(Request::Call {
             namespace: "rules".into(),
             action: "run".into(),
             params: json!({ "event": "workspace-activated" }),

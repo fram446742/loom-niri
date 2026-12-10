@@ -30,10 +30,38 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use companion_adapters::ADAPTER_NAMESPACES;
-use companion_core::{ActionInfo, Context, ParamInfo, Step};
+use companion_core::{ActionInfo, Context, ParamInfo, PluginPermissions, Step};
 use companion_rules::{Rule, WORKSPACE_EVENTS, validate_rule};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+
+/// One configured plugin instance.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PluginConfig {
+    /// Whether the plugin is loaded. Defaults to enabled.
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    /// Socket of the plugin's service, when it runs out of process.
+    #[serde(default)]
+    pub socket: Option<PathBuf>,
+    /// Capabilities granted to the plugin.
+    #[serde(default)]
+    pub permissions: PluginPermissions,
+}
+
+impl Default for PluginConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            socket: None,
+            permissions: PluginPermissions::default(),
+        }
+    }
+}
+
+fn default_true() -> bool {
+    true
+}
 
 /// One config file. All sections are optional.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -47,6 +75,8 @@ pub struct ConfigFile {
     pub automation: BTreeMap<String, Vec<Step>>,
     #[serde(default)]
     pub adapters: BTreeMap<String, Value>,
+    #[serde(default)]
+    pub plugins: BTreeMap<String, PluginConfig>,
 }
 
 impl ConfigFile {
@@ -102,6 +132,30 @@ impl ConfigFile {
                 ));
             }
         }
+        for (id, plugin) in &self.plugins {
+            if id.trim().is_empty() {
+                errors.push("plugin id must not be empty".to_owned());
+            }
+            if let Some(socket) = &plugin.socket
+                && socket.as_os_str().is_empty()
+            {
+                errors.push(format!("plugin `{id}` has an empty socket path"));
+            }
+            for pattern in &plugin.permissions.actions {
+                if pattern.is_empty() || pattern.chars().any(char::is_whitespace) {
+                    errors.push(format!(
+                        "plugin `{id}` action permission `{pattern}` is empty or contains whitespace"
+                    ));
+                }
+            }
+            for pattern in &plugin.permissions.events {
+                if pattern.is_empty() || pattern.chars().any(char::is_whitespace) {
+                    errors.push(format!(
+                        "plugin `{id}` event permission `{pattern}` is empty or contains whitespace"
+                    ));
+                }
+            }
+        }
         errors
     }
 
@@ -112,6 +166,7 @@ impl ConfigFile {
             "hooks": self.hooks.len(),
             "automation": self.automation.len(),
             "adapters": self.adapters.len(),
+            "plugins": self.plugins.len(),
         })
     }
 }
@@ -123,6 +178,7 @@ pub trait ConfigTarget: Send + Sync {
     fn apply_hooks(&self, hooks: &BTreeMap<String, Vec<String>>) -> Result<usize, String>;
     fn apply_automation(&self, sequences: &BTreeMap<String, Vec<Step>>) -> Result<usize, String>;
     fn apply_adapter(&self, namespace: &str, patch: &Value) -> Result<(), String>;
+    fn apply_plugins(&self, plugins: &BTreeMap<String, PluginConfig>) -> Result<usize, String>;
 }
 
 impl<T: ConfigTarget + ?Sized> ConfigTarget for Arc<T> {
@@ -145,6 +201,10 @@ impl<T: ConfigTarget + ?Sized> ConfigTarget for Arc<T> {
     fn apply_adapter(&self, namespace: &str, patch: &Value) -> Result<(), String> {
         (**self).apply_adapter(namespace, patch)
     }
+
+    fn apply_plugins(&self, plugins: &BTreeMap<String, PluginConfig>) -> Result<usize, String> {
+        (**self).apply_plugins(plugins)
+    }
 }
 
 /// The `config.*` context.
@@ -163,6 +223,7 @@ pub struct ReloadReport {
     pub hooks: usize,
     pub automation: usize,
     pub adapters: usize,
+    pub plugins: usize,
 }
 
 impl Config {
@@ -210,6 +271,7 @@ impl Config {
                 hooks: 0,
                 automation: 0,
                 adapters: 0,
+                plugins: 0,
             });
         };
         let errors = self.validate_with_target(&config);
@@ -226,6 +288,7 @@ impl Config {
         for (namespace, patch) in &config.adapters {
             self.target.apply_adapter(namespace, patch)?;
         }
+        let plugins = self.target.apply_plugins(&config.plugins)?;
         Ok(ReloadReport {
             path: self.path.display().to_string(),
             exists: true,
@@ -234,6 +297,7 @@ impl Config {
             hooks,
             automation,
             adapters: config.adapters.len(),
+            plugins,
         })
     }
 
@@ -249,7 +313,7 @@ impl Config {
                 "path": self.path.display().to_string(),
                 "exists": false,
                 "config": Value::Null,
-                "sections": {"rules": 0, "hooks": 0, "automation": 0, "adapters": 0},
+                "sections": {"rules": 0, "hooks": 0, "automation": 0, "adapters": 0, "plugins": 0},
             }),
             Err(error) => json!({
                 "path": self.path.display().to_string(),
@@ -292,7 +356,7 @@ impl Config {
                 "exists": false,
                 "valid": true,
                 "errors": [],
-                "sections": {"rules": 0, "hooks": 0, "automation": 0, "adapters": 0},
+                "sections": {"rules": 0, "hooks": 0, "automation": 0, "adapters": 0, "plugins": 0},
             });
         };
         let errors = self.validate_with_target(&config);
@@ -385,6 +449,7 @@ mod tests {
         hooks: Mutex<usize>,
         automation: Mutex<usize>,
         adapters: Mutex<usize>,
+        plugins: Mutex<usize>,
     }
 
     impl ConfigTarget for Recorder {
@@ -416,6 +481,11 @@ mod tests {
         fn apply_adapter(&self, _namespace: &str, _patch: &Value) -> Result<(), String> {
             *self.adapters.lock().unwrap() += 1;
             Ok(())
+        }
+
+        fn apply_plugins(&self, plugins: &BTreeMap<String, PluginConfig>) -> Result<usize, String> {
+            *self.plugins.lock().unwrap() = plugins.len();
+            Ok(plugins.len())
         }
     }
 
@@ -467,7 +537,8 @@ mod tests {
             "rules": { "browser": rule() },
             "hooks": { "workspace-activated": ["notify-send hi"] },
             "automation": { "focus": [{ "namespace": "system", "action": "ping" }] },
-            "adapters": { "session": { "enabled": false } }
+            "adapters": { "session": { "enabled": false } },
+            "plugins": { "echo": { "enabled": false, "socket": "/run/echo.sock" } }
         }))
         .unwrap();
         std::fs::write(&path, &body).unwrap();
@@ -480,8 +551,18 @@ mod tests {
         assert_eq!(report["hooks"], 1);
         assert_eq!(report["automation"], 1);
         assert_eq!(report["adapters"], 1);
+        assert_eq!(report["plugins"], 1);
         assert_eq!(*target.rules.lock().unwrap(), 1);
+        assert_eq!(*target.plugins.lock().unwrap(), 1);
         assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
+
+    #[test]
+    fn plugin_config_defaults_to_enabled() {
+        let plugin: PluginConfig = serde_json::from_str("{}").unwrap();
+        assert!(plugin.enabled);
+        assert_eq!(plugin.socket, None);
+        assert_eq!(plugin.permissions, PluginPermissions::default());
     }
 
     #[test]
@@ -543,6 +624,12 @@ mod tests {
             fn apply_adapter(&self, namespace: &str, patch: &Value) -> Result<(), String> {
                 self.adapters.apply_config(namespace, patch)
             }
+            fn apply_plugins(
+                &self,
+                _plugins: &BTreeMap<String, PluginConfig>,
+            ) -> Result<usize, String> {
+                Ok(0)
+            }
         }
 
         let path = dir.join("config.json");
@@ -580,5 +667,15 @@ mod tests {
             adapters.context().call("status", &Value::Null).unwrap()["adapters"]["audio"]["enabled"],
             true
         );
+    }
+
+    #[test]
+    fn parses_and_validates_the_plugins_section() {
+        let file: ConfigFile = serde_json::from_str(r#"{"plugins":{"echo":{"socket":"/run/user/1000/echo.sock","permissions":{"actions":["echo.*"],"events":["window.*"]}}}}"#).unwrap();
+        assert!(file.validate().is_empty());
+        assert_eq!(file.plugins["echo"].permissions.actions, vec!["echo.*"]);
+
+        let bad: ConfigFile = serde_json::from_str(r#"{"plugins":{"":{"socket":""}}}"#).unwrap();
+        assert!(!bad.validate().is_empty());
     }
 }

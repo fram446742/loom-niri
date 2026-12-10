@@ -9,9 +9,16 @@ This document evaluates the hybrid plugin model for loom-companion:
 
 The goal is to keep one plugin system, not four independent ones.
 
-> This is a design evaluation, not a description of the current code. Today
-> loom-companion is built on `Context`/`Registry`/`EventBus`
-> (`companion-core/src/lib.rs`) and depends on no Piri crate.
+> **Status (v1, 2026-12-10).** The runtime-neutral manager and two adapters are
+> implemented in `companion-plugin`: compiled first-party modules and external
+> UDS services (JSON-lines `loom-plugin` protocol v1). The `plugins.*` context
+> exposes `list`, `status`, `enable`, `disable`, `reload` and `explain`, and the
+> `plugins` config section (`enabled`, `socket`, `permissions`) registers and
+> reconciles service plugins on startup and hot reload. Native ABI (C ABI,
+> xabi, savefile-abi) and WASM adapters remain experimental and are **not
+> implemented**; §3–§5 are still the design evaluation for them. loom-companion
+> is built on `Context`/`Registry`/`EventBus` (`companion-core/src/lib.rs`) and
+> depends on no Piri crate.
 
 ## 1. Decision summary
 

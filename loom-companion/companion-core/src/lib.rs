@@ -691,6 +691,11 @@ pub trait Context: Send + Sync {
     fn actions(&self) -> Vec<ActionInfo>;
     fn call(&self, action: &str, params: &Value) -> Result<Value, String>;
 
+    /// Optional event delivery for contexts subscribed to the daemon event bus.
+    ///
+    /// The default ignores every event, so existing contexts keep working.
+    fn on_event(&self, _event: &Event) {}
+
     /// Optional named sequence, used by the registry's `automation.run` support.
     fn sequence(&self, _name: &str) -> Option<Vec<Step>> {
         None
@@ -761,6 +766,10 @@ impl<T: Context + ?Sized> Context for Arc<T> {
 
     fn call(&self, action: &str, params: &Value) -> Result<Value, String> {
         (**self).call(action, params)
+    }
+
+    fn on_event(&self, event: &Event) {
+        (**self).on_event(event)
     }
 
     fn sequence(&self, name: &str) -> Option<Vec<Step>> {

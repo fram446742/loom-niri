@@ -10,6 +10,7 @@ members = [
     "companion-system",
     "companion-niri",
     "companion-rules",
+    "companion-plugin",
     "companion-adapters",
     "companion-idle",
     "companion-rotate",

@@ -2812,10 +2812,9 @@ impl State {
 
         // Compute from the effective outputs: transient IPC overrides restored above must keep
         // (or drop) the advertisement just like config-file blocks do.
-        self.niri.color_management_advertised.store(
-            old_config.outputs.0.iter().any(|o| o.hdr.is_some()),
-            Ordering::Relaxed,
-        );
+        self.niri
+            .color_management_advertised
+            .store(old_config.outputs.hdr_advertised(), Ordering::Relaxed);
 
         // Release the borrow.
         drop(old_config);
@@ -3152,13 +3151,7 @@ impl State {
         // Runtime HDR overrides add/clear an `hdr` block; keep the color-management
         // advertisement in sync without waiting for a config-file reload.
         self.niri.color_management_advertised.store(
-            self.niri
-                .config
-                .borrow()
-                .outputs
-                .0
-                .iter()
-                .any(|o| o.hdr.is_some()),
+            self.niri.config.borrow().outputs.hdr_advertised(),
             Ordering::Relaxed,
         );
         self.reload_output_config();
@@ -5173,15 +5166,14 @@ impl Niri {
             GammaControlManagerState::new::<State, _>(&display_handle, move |client| {
                 is_tty && !client.get_data::<ClientState>().unwrap().restricted
             });
-        // Advertise color management only when at least one output opts into HDR in the config.
-        // This keeps HDR fully opt-in and off by default — with no `hdr` config, niri behaves
-        // exactly as before. Actual HDR signalling is additionally restricted to the TTY backend
-        // (it lives in `Tty::render`), so advertising on winit/headless is harmless. The flag is
+        // Advertise color management unless every configured output explicitly disables HDR:
+        // HDR is on by default for HDR-capable outputs, and an output without an `hdr` block
+        // defaults to `auto`. Actual HDR signalling is restricted to the TTY backend (it lives
+        // in `Tty::render`), so advertising on winit/headless is harmless. The flag is
         // re-evaluated on config reload; clients connected afterwards see the global, earlier
         // clients must reconnect to bind it.
-        let advertise_color_management = Arc::new(AtomicBool::new(
-            config.borrow().outputs.0.iter().any(|o| o.hdr.is_some()),
-        ));
+        let advertise_color_management =
+            Arc::new(AtomicBool::new(config.borrow().outputs.hdr_advertised()));
         let color_management_filter = advertise_color_management.clone();
         let color_management_state = ColorManagementState::new::<State, _>(
             &display_handle,
@@ -5659,8 +5651,6 @@ impl Niri {
             primary_selection_disabled: config.clipboard.disable_primary,
             restricted,
             credentials_unknown,
-            #[cfg(feature = "agent")]
-            hide_agent_seat: crate::agent::hides_agent_seat(&client, &config),
             #[cfg(feature = "agent")]
             agent_client: agent,
         });
@@ -13808,9 +13798,6 @@ pub struct ClientState {
     pub restricted: bool,
     /// We cannot retrieve this client's socket credentials.
     pub credentials_unknown: bool,
-    /// Whether the agent seat global is hidden from this client.
-    #[cfg(feature = "agent")]
-    pub hide_agent_seat: bool,
     /// Whether this client connected through the agent socket.
     #[cfg(feature = "agent")]
     pub agent_client: bool,

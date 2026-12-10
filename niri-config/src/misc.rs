@@ -919,8 +919,8 @@ pub struct XwaylandSatellitePart {
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Agent {
     pub off: bool,
-    /// Executable names of clients that don't see the agent seat, in addition to the built-in
-    /// list of clients known to switch to the last seat they see.
+    /// Deprecated and ignored: the agent seat is only visible to clients connected through the
+    /// agent socket. Kept so existing configs still parse.
     pub hide_seat_from: Vec<String>,
 }
 

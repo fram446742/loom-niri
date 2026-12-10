@@ -68,6 +68,7 @@ dependencies = [
  "companion-idle",
  "companion-niri",
  "companion-parking",
+ "companion-plugin",
  "companion-rotate",
  "companion-rules",
  "companion-system",

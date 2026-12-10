@@ -22,4 +22,5 @@ companion-rules.workspace = true
 companion-adapters.workspace = true
 companion-idle.workspace = true
 companion-rotate.workspace = true
+companion-plugin = { path = "../companion-plugin" }
 serde_json.workspace = true

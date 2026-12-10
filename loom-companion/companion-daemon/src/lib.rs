@@ -17,10 +17,13 @@ use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
-use companion_config::{ConfigTarget, ReloadReport};
-use companion_core::{EventBus, Registry, Request, Response, Step, is_known_topic};
+use companion_config::{ConfigTarget, PluginConfig, ReloadReport};
+use companion_core::{
+    EventBus, PluginManifest, PluginRuntime, Registry, Request, Response, Step, is_known_topic,
+};
+use companion_plugin::{PluginManager, Plugins};
 
 /// Largest accepted request line. Larger lines are drained and rejected so one
 /// client cannot make the daemon allocate without bound.
@@ -103,6 +106,12 @@ pub struct Runtime {
     pub rules: Arc<companion_rules::Rules>,
     pub hooks: Arc<companion_hooks::Hooks>,
     pub automation: Arc<companion_automation::Automation>,
+    /// The plugin manager shared with the `plugins` context, so config reloads
+    /// and `plugins.*` actions control the same plugins.
+    pub plugins: Arc<Mutex<PluginManager>>,
+    /// The plugin section applied last: a reload only reconfigures or removes
+    /// entries that came from config, never plugins registered by the daemon.
+    pub applied_plugins: Arc<Mutex<BTreeMap<String, PluginConfig>>>,
 }
 
 impl Runtime {
@@ -113,6 +122,8 @@ impl Runtime {
             hooks: self.hooks.clone(),
             automation: self.automation.clone(),
             adapters: self.adapters.clone(),
+            plugins: self.plugins.clone(),
+            applied_plugins: self.applied_plugins.clone(),
         })
     }
 
@@ -134,6 +145,8 @@ pub struct DaemonConfigTarget {
     hooks: Arc<companion_hooks::Hooks>,
     automation: Arc<companion_automation::Automation>,
     adapters: companion_adapters::Adapters,
+    plugins: Arc<Mutex<PluginManager>>,
+    applied_plugins: Arc<Mutex<BTreeMap<String, PluginConfig>>>,
 }
 
 impl ConfigTarget for DaemonConfigTarget {
@@ -160,13 +173,149 @@ impl ConfigTarget for DaemonConfigTarget {
         self.adapters.apply_config(namespace, patch)
     }
 
-    fn apply_plugins(
-        &self,
-        _plugins: &BTreeMap<String, companion_config::PluginConfig>,
-    ) -> Result<usize, String> {
-        // The daemon does not host a plugin manager yet; wiring it here would
-        // have nothing to apply to.
-        Ok(0)
+    fn apply_plugins(&self, plugins: &BTreeMap<String, PluginConfig>) -> Result<usize, String> {
+        let mut applied = self
+            .applied_plugins
+            .lock()
+            .map_err(|_| "the applied plugin config lock is poisoned".to_owned())?;
+        let mut manager = self
+            .plugins
+            .lock()
+            .map_err(|_| "the plugin manager lock is poisoned".to_owned())?;
+        reconcile_plugins(&mut manager, &mut applied, plugins)
+    }
+}
+
+/// Builds the manifest a config entry describes.
+///
+/// A socket means an out-of-process service; without one the entry can only
+/// refer to a compiled plugin the daemon registered itself.
+fn plugin_manifest(id: &str, config: &PluginConfig) -> PluginManifest {
+    PluginManifest {
+        id: id.to_owned(),
+        name: id.to_owned(),
+        version: companion_core::VERSION.to_owned(),
+        runtime: if config.socket.is_some() {
+            PluginRuntime::Service
+        } else {
+            PluginRuntime::Compiled
+        },
+        permissions: config.permissions.clone(),
+    }
+}
+
+/// Brings the plugin manager in line with the `plugins` config section.
+///
+/// Entries that were configured before and are gone now are unloaded and
+/// forgotten; new ids are registered; a changed socket or permission set is
+/// re-registered from scratch; `enabled` toggles load/unload. Entries are
+/// handled independently, so one broken plugin is reported without skipping
+/// the others.
+fn reconcile_plugins(
+    manager: &mut PluginManager,
+    applied: &mut BTreeMap<String, PluginConfig>,
+    plugins: &BTreeMap<String, PluginConfig>,
+) -> Result<usize, String> {
+    let mut errors = Vec::new();
+    let removed: Vec<String> = applied
+        .keys()
+        .filter(|id| !plugins.contains_key(*id))
+        .cloned()
+        .collect();
+    for id in removed {
+        if let Err(error) = manager.unregister(&id) {
+            errors.push(format!("plugin `{id}`: {error}"));
+        }
+        applied.remove(&id);
+    }
+
+    let mut count = 0;
+    for (id, config) in plugins {
+        match apply_plugin(manager, id, config, applied.get(id)) {
+            Ok(()) => {
+                applied.insert(id.clone(), config.clone());
+                count += 1;
+            }
+            Err(error) => errors.push(format!("plugin `{id}`: {error}")),
+        }
+    }
+    if errors.is_empty() {
+        Ok(count)
+    } else {
+        Err(format!(
+            "the plugins section was only partly applied:\n- {}",
+            errors.join("\n- ")
+        ))
+    }
+}
+
+/// Reconciles one configured plugin against its previous config entry.
+fn apply_plugin(
+    manager: &mut PluginManager,
+    id: &str,
+    config: &PluginConfig,
+    previous: Option<&PluginConfig>,
+) -> Result<(), String> {
+    if manager.status(id).is_none() {
+        let Some(socket) = &config.socket else {
+            return Err("it has no socket and no compiled implementation".to_owned());
+        };
+        manager.register_service(plugin_manifest(id, config), socket.clone())?;
+    } else {
+        let socket = manager.service_socket(id).map(Path::to_path_buf);
+        let changed = previous.is_some_and(|old| {
+            old.socket != config.socket || old.permissions != config.permissions
+        });
+        if changed {
+            match (&socket, &config.socket) {
+                (Some(_), Some(new_socket)) => {
+                    manager.unregister(id)?;
+                    manager.register_service(plugin_manifest(id, config), new_socket.clone())?;
+                }
+                (Some(_), None) => {
+                    return Err(
+                        "it is a service plugin; removing its socket needs a restart".to_owned(),
+                    );
+                }
+                (None, Some(_)) => {
+                    return Err(
+                        "it is compiled into the daemon; replacing it with a service needs a \
+                         restart"
+                            .to_owned(),
+                    );
+                }
+                (None, None) => {
+                    if manager.manifest(id).map(|manifest| &manifest.permissions)
+                        != Some(&config.permissions)
+                    {
+                        return Err(
+                            "it is compiled into the daemon; changing its permissions needs a \
+                             restart"
+                                .to_owned(),
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    if config.enabled {
+        manager.enable(id)
+    } else {
+        manager.disable(id)
+    }
+}
+
+/// Unloads every plugin from the shared manager.
+///
+/// Used on daemon shutdown: unloading drops each plugin's event subscription
+/// and service workers instead of leaving them to process exit.
+pub fn shutdown_plugins(plugins: &Mutex<PluginManager>) {
+    let Ok(mut manager) = plugins.lock() else {
+        return;
+    };
+    for id in manager.list().into_iter().map(|status| status.id) {
+        let _ = manager.unload(&id);
     }
 }
 
@@ -229,6 +378,12 @@ pub fn build_runtime(
     }
     registry.register(adapters.context());
     registry.set_observer(adapters.observer());
+    let plugins = Arc::new(Mutex::new(PluginManager::new(
+        registry.shared_handle(),
+        bus.clone(),
+    )));
+    registry.register(Plugins::new(plugins.clone()));
+    let applied_plugins = Arc::new(Mutex::new(BTreeMap::new()));
     Ok(Runtime {
         registry,
         parking,
@@ -240,6 +395,8 @@ pub fn build_runtime(
         rules,
         hooks,
         automation,
+        plugins,
+        applied_plugins,
     })
 }
 
@@ -507,6 +664,7 @@ mod tests {
                 assert!(contexts.contains_key("system"));
                 assert!(contexts.contains_key("compositor"));
                 assert!(contexts.contains_key("parker"));
+                assert!(contexts.contains_key("plugins"));
                 assert!(contexts.contains_key("stage"));
                 assert!(contexts.contains_key("scratchpad"));
                 assert!(contexts.contains_key("nsticky"));
@@ -560,6 +718,7 @@ mod tests {
                 "nsticky",
                 "parker",
                 "parking",
+                "plugins",
                 "rotate",
                 "rules",
                 "scratchpad",
@@ -742,6 +901,176 @@ mod tests {
         assert_eq!(value["exists"], false);
         assert_eq!(value["path"], path.display().to_string());
         let _ = std::fs::remove_file(&socket);
+    }
+
+    /// Serves the plugin service protocol: `describe` advertises `ping`, and
+    /// every call answers `"pong"`.
+    fn spawn_echo_plugin(socket: &Path) {
+        let listener = UnixListener::bind(socket).unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else { break };
+                std::thread::spawn(move || serve_echo_plugin(stream));
+            }
+        });
+    }
+
+    fn serve_echo_plugin(stream: UnixStream) {
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let mut writer = stream;
+        let mut line = String::new();
+        while reader.read_line(&mut line).unwrap_or(0) > 0 {
+            let request: serde_json::Value = serde_json::from_str(line.trim()).unwrap();
+            let response = match request["kind"].as_str() {
+                Some("describe") => serde_json::json!({
+                    "kind": "description",
+                    "protocol": "loom-plugin",
+                    "version": 1,
+                    "actions": [
+                        {"name": "ping", "description": "Ping", "params": [], "permissions": []}
+                    ],
+                }),
+                Some("call") => serde_json::json!({
+                    "kind": "value",
+                    "id": request["id"],
+                    "value": "pong",
+                }),
+                _ => serde_json::json!({
+                    "kind": "error",
+                    "id": 0,
+                    "code": "bad_request",
+                    "message": "unknown request",
+                }),
+            };
+            writeln!(writer, "{response}").unwrap();
+            line.clear();
+        }
+    }
+
+    #[test]
+    fn config_reload_loads_and_unloads_a_service_plugin() {
+        let socket = temp_socket("plugin-config");
+        let service = socket.with_file_name("echo.sock");
+        spawn_echo_plugin(&service);
+        let mut runtime = build_runtime(&socket, companion_idle::ActivityClock::new()).unwrap();
+        let path = socket.with_file_name("config.json");
+        let write_config = |enabled: bool| {
+            std::fs::write(
+                &path,
+                serde_json::to_vec(&serde_json::json!({
+                    "plugins": {
+                        "echo": {
+                            "enabled": enabled,
+                            "socket": service.clone(),
+                            "permissions": {"actions": ["echo.*"]}
+                        }
+                    }
+                }))
+                .unwrap(),
+            )
+            .unwrap();
+        };
+
+        write_config(false);
+        let report = runtime.apply_config(&path).unwrap();
+        assert_eq!(report.plugins, 1);
+        assert!(!runtime.registry.shared_handle().contains("echo"));
+
+        write_config(true);
+        let report = runtime.apply_config(&path).unwrap();
+        assert_eq!(report.plugins, 1);
+        assert!(runtime.registry.shared_handle().contains("echo"));
+        assert_eq!(
+            runtime
+                .registry
+                .shared_handle()
+                .call("echo", "ping", &serde_json::json!({}))
+                .unwrap(),
+            serde_json::json!("pong")
+        );
+
+        write_config(false);
+        runtime.apply_config(&path).unwrap();
+        assert!(!runtime.registry.shared_handle().contains("echo"));
+
+        // Removing the entry forgets the plugin entirely.
+        std::fs::write(&path, b"{}").unwrap();
+        runtime.apply_config(&path).unwrap();
+        assert!(!runtime.registry.shared_handle().contains("echo"));
+    }
+
+    struct BuiltinContext;
+
+    impl companion_core::Context for BuiltinContext {
+        fn namespace(&self) -> &str {
+            "builtin"
+        }
+
+        fn actions(&self) -> Vec<companion_core::ActionInfo> {
+            vec![companion_core::ActionInfo::new("ping", "Ping")]
+        }
+
+        fn call(
+            &self,
+            _action: &str,
+            _params: &serde_json::Value,
+        ) -> Result<serde_json::Value, String> {
+            Ok(serde_json::json!("pong"))
+        }
+    }
+
+    #[test]
+    fn config_reload_leaves_unconfigured_compiled_plugins_alone() {
+        let registry = Registry::new();
+        let mut manager = PluginManager::new(registry.shared_handle(), EventBus::new());
+        manager
+            .register_compiled(
+                companion_core::PluginManifest {
+                    id: "builtin".into(),
+                    name: "builtin".into(),
+                    version: "0.1.0".into(),
+                    runtime: companion_core::PluginRuntime::Compiled,
+                    permissions: companion_core::PluginPermissions {
+                        actions: vec!["builtin.*".into()],
+                        ..Default::default()
+                    },
+                },
+                Box::new(|| Box::new(BuiltinContext)),
+            )
+            .unwrap();
+        manager.load("builtin").unwrap();
+        assert!(registry.shared_handle().contains("builtin"));
+
+        // An empty config owns nothing, so it must not remove the compiled
+        // plugin the daemon registered itself.
+        let mut applied = BTreeMap::new();
+        reconcile_plugins(&mut manager, &mut applied, &BTreeMap::new()).unwrap();
+        assert!(registry.shared_handle().contains("builtin"));
+
+        // A configured service is owned by the config and removed with it.
+        let service = temp_socket("reconcile").with_file_name("echo.sock");
+        spawn_echo_plugin(&service);
+        let configured = BTreeMap::from([(
+            "echo".to_owned(),
+            PluginConfig {
+                enabled: true,
+                socket: Some(service),
+                permissions: companion_core::PluginPermissions {
+                    actions: vec!["echo.*".into()],
+                    ..Default::default()
+                },
+            },
+        )]);
+        reconcile_plugins(&mut manager, &mut applied, &configured).unwrap();
+        assert!(registry.shared_handle().contains("echo"));
+
+        reconcile_plugins(&mut manager, &mut applied, &BTreeMap::new()).unwrap();
+        assert!(!registry.shared_handle().contains("echo"));
+        assert!(registry.shared_handle().contains("builtin"));
+
+        let plugins = Mutex::new(manager);
+        shutdown_plugins(&plugins);
+        assert!(!registry.shared_handle().contains("builtin"));
     }
 
     #[test]

@@ -11,7 +11,7 @@
 use std::any::Any;
 use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -353,6 +353,33 @@ impl PluginManager {
         self.load(id)
     }
 
+    /// Unloads a plugin and forgets it entirely.
+    ///
+    /// After this the id can be registered again with a different manifest or
+    /// socket, which is how config reload reconfigures a plugin.
+    pub fn unregister(&mut self, id: &str) -> Result<(), String> {
+        if !self.plugins.contains_key(id) {
+            return Err(format!("unknown plugin `{id}`"));
+        }
+        self.unload(id)?;
+        self.plugins.remove(id);
+        self.record(id, "unregister", true);
+        Ok(())
+    }
+
+    /// The manifest a registered plugin was created with.
+    pub fn manifest(&self, id: &str) -> Option<&PluginManifest> {
+        self.plugins.get(id).map(|plugin| &plugin.manifest)
+    }
+
+    /// The service socket of a registered plugin, when it runs out of process.
+    pub fn service_socket(&self, id: &str) -> Option<&Path> {
+        match &self.plugins.get(id)?.source {
+            PluginSource::Service(socket) => Some(socket),
+            PluginSource::Compiled(_) => None,
+        }
+    }
+
     /// Enables a plugin and loads it.
     pub fn enable(&mut self, id: &str) -> Result<(), String> {
         match self.plugins.get_mut(id) {
@@ -642,6 +669,36 @@ mod tests {
         manager.unload("echo").unwrap();
         assert!(!registry.shared_handle().contains("echo"));
         assert_eq!(manager.status("echo").unwrap().state, PluginState::Disabled);
+    }
+
+    #[test]
+    fn a_plugin_can_be_unregistered_and_registered_again() {
+        let registry = Registry::new();
+        let mut manager = PluginManager::new(registry.shared_handle(), EventBus::new());
+        manager
+            .register_compiled(
+                manifest("echo", &["echo.*"]),
+                Box::new(|| Box::new(EchoContext::default())),
+            )
+            .unwrap();
+        manager.load("echo").unwrap();
+        assert_eq!(manager.manifest("echo").unwrap().id, "echo");
+        assert_eq!(manager.service_socket("echo"), None);
+
+        manager.unregister("echo").unwrap();
+        assert!(!registry.shared_handle().contains("echo"));
+        assert!(manager.status("echo").is_none());
+        assert!(manager.unregister("echo").is_err());
+
+        manager
+            .register_compiled(
+                manifest("echo", &["echo.*"]),
+                Box::new(|| Box::new(EchoContext::default())),
+            )
+            .unwrap();
+        manager.load("echo").unwrap();
+        assert!(registry.shared_handle().contains("echo"));
+        manager.unregister("echo").unwrap();
     }
 
     #[test]

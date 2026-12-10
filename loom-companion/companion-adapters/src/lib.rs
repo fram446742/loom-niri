@@ -2452,7 +2452,7 @@ mod tests {
         let mut registry = Registry::new();
         registry.register(FakeParker);
         registry.set_observer(adapters.observer());
-        let response = registry.handle(Request::Call {
+        let response = registry.handle_request(Request::Call {
             namespace: "parker".into(),
             action: "park".into(),
             params: json!({ "window": 9 }),

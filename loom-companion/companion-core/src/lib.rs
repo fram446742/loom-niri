@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use std::{fs, io};
 
@@ -687,7 +687,7 @@ pub struct Step {
 
 /// One bounded context of the daemon.
 pub trait Context: Send + Sync {
-    fn namespace(&self) -> &'static str;
+    fn namespace(&self) -> &str;
     fn actions(&self) -> Vec<ActionInfo>;
     fn call(&self, action: &str, params: &Value) -> Result<Value, String>;
 
@@ -751,7 +751,7 @@ pub trait CallObserver: Send + Sync {
 type ContextResult = Result<Value, String>;
 
 impl<T: Context + ?Sized> Context for Arc<T> {
-    fn namespace(&self) -> &'static str {
+    fn namespace(&self) -> &str {
         (**self).namespace()
     }
 
@@ -782,11 +782,91 @@ impl<T: Context + ?Sized> Context for Arc<T> {
 
 /// The merged action registry.
 pub struct Registry {
-    contexts: BTreeMap<String, Box<dyn Context>>,
+    contexts: Arc<RwLock<BTreeMap<String, Arc<dyn Context>>>>,
     observer: Option<Arc<dyn CallObserver>>,
     recorder: Option<Arc<dyn RunRecorder>>,
     started: Instant,
     socket: Option<PathBuf>,
+}
+
+/// Cloneable handle to the registry's shared context map.
+///
+/// A handle can be moved into a plugin manager and used to load or unload
+/// contexts while the daemon keeps serving. It carries only the map: the call
+/// observer, run recorder and socket metadata stay on [`Registry`].
+#[derive(Clone)]
+pub struct RegistryHandle(Arc<RwLock<BTreeMap<String, Arc<dyn Context>>>>);
+
+impl RegistryHandle {
+    fn read(&self) -> std::sync::RwLockReadGuard<'_, BTreeMap<String, Arc<dyn Context>>> {
+        self.0
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn write(&self) -> std::sync::RwLockWriteGuard<'_, BTreeMap<String, Arc<dyn Context>>> {
+        self.0
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Every context, cloned out so callers never run context code under the lock.
+    fn snapshot(&self) -> Vec<(String, Arc<dyn Context>)> {
+        self.read()
+            .iter()
+            .map(|(name, context)| (name.clone(), Arc::clone(context)))
+            .collect()
+    }
+
+    /// One context, cloned out so callers never run context code under the lock.
+    fn context(&self, namespace: &str) -> Option<Arc<dyn Context>> {
+        self.read().get(namespace).cloned()
+    }
+
+    /// Registers `context`, replacing any context with the same namespace.
+    pub fn register(&self, context: impl Context + 'static) {
+        let namespace = context.namespace().to_owned();
+        self.write().insert(namespace, Arc::new(context));
+    }
+
+    /// Registers `context`, failing when its namespace is already taken.
+    pub fn register_checked(&self, context: impl Context + 'static) -> Result<(), String> {
+        let namespace = context.namespace().to_owned();
+        let mut contexts = self.write();
+        if contexts.contains_key(&namespace) {
+            return Err(format!("namespace `{namespace}` is already registered"));
+        }
+        contexts.insert(namespace, Arc::new(context));
+        Ok(())
+    }
+
+    /// Removes the context under `namespace`; true when one was removed.
+    pub fn unregister(&self, namespace: &str) -> bool {
+        self.write().remove(namespace).is_some()
+    }
+
+    /// True when a context is registered under `namespace`.
+    pub fn contains(&self, namespace: &str) -> bool {
+        self.read().contains_key(namespace)
+    }
+
+    /// Every registered namespace, sorted.
+    pub fn namespaces(&self) -> Vec<String> {
+        self.read().keys().cloned().collect()
+    }
+
+    /// Calls an action on a registered context.
+    ///
+    /// The registry builtins (`automation.run`, `rules.run`) and the call
+    /// observer belong to [`Registry`], not to this handle, so they are not
+    /// involved here.
+    pub fn call(&self, namespace: &str, action: &str, params: &Value) -> ContextResult {
+        refuse_unsupported_dry_run(namespace, action, params)?;
+        let context = self
+            .context(namespace)
+            .ok_or_else(|| format!("unknown namespace `{namespace}`"))?;
+        context.call(action, params)
+    }
 }
 
 impl Default for Registry {
@@ -798,7 +878,7 @@ impl Default for Registry {
 impl Registry {
     pub fn new() -> Self {
         Self {
-            contexts: BTreeMap::new(),
+            contexts: Arc::new(RwLock::new(BTreeMap::new())),
             observer: None,
             recorder: None,
             started: Instant::now(),
@@ -814,9 +894,14 @@ impl Registry {
         }
     }
 
-    pub fn register(&mut self, context: impl Context + 'static) {
-        let namespace = context.namespace().to_owned();
-        self.contexts.insert(namespace, Box::new(context));
+    /// Registers `context`, replacing any context with the same namespace.
+    pub fn register(&self, context: impl Context + 'static) {
+        self.handle().register(context);
+    }
+
+    /// Handle to the shared context map, for runtime load and unload.
+    pub fn handle(&self) -> RegistryHandle {
+        RegistryHandle(Arc::clone(&self.contexts))
     }
 
     /// Observes completed action calls without changing the action protocol.
@@ -845,25 +930,27 @@ impl Registry {
     }
 
     pub fn namespaces(&self) -> Vec<String> {
-        self.contexts.keys().cloned().collect()
+        self.handle().namespaces()
     }
 
     pub fn list(&self) -> BTreeMap<String, Vec<ActionInfo>> {
-        self.contexts
-            .iter()
+        self.handle()
+            .snapshot()
+            .into_iter()
             .map(|(name, ctx)| {
                 let mut actions = ctx.actions();
                 for action in &mut actions {
                     if action.owner.is_empty() {
-                        action.owner.clone_from(name);
+                        action.owner.clone_from(&name);
                     }
                 }
-                (name.clone(), actions)
+                (name, actions)
             })
             .collect()
     }
 
-    pub fn handle(&self, request: Request) -> Response {
+    /// Handles one protocol request.
+    pub fn handle_request(&self, request: Request) -> Response {
         match request {
             Request::List => Response::Contexts {
                 contexts: self.list(),
@@ -912,17 +999,7 @@ impl Registry {
     }
 
     fn call(&self, namespace: &str, action: &str, params: &Value) -> ContextResult {
-        // `dry_run` is a safety promise, not an advisory field: refuse it for
-        // actions that would execute anyway instead of silently ignoring it.
-        if params.get("dry_run").and_then(Value::as_bool) == Some(true)
-            && !supports_dry_run(namespace, action)
-        {
-            return Err(format!(
-                "`dry_run` is not supported by `{namespace}.{action}`; \
-                 it only applies to automation.run, rules.run, idle.tick, \
-                 rotate.tick, rotate.set and adapter tests"
-            ));
-        }
+        refuse_unsupported_dry_run(namespace, action, params)?;
         // Automation sequences dispatch other actions through the same registry,
         // so `automation.run` is the one cross-context builtin.
         if namespace == "automation" && action == "run" {
@@ -933,8 +1010,8 @@ impl Registry {
         }
 
         let context = self
-            .contexts
-            .get(namespace)
+            .handle()
+            .context(namespace)
             .ok_or_else(|| format!("unknown namespace `{namespace}`"))?;
         let result = context.call(action, params);
         if let Some(observer) = &self.observer {
@@ -949,8 +1026,8 @@ impl Registry {
             .and_then(Value::as_str)
             .ok_or_else(|| "automation.run needs a string `name`".to_owned())?;
         let context = self
-            .contexts
-            .get("automation")
+            .handle()
+            .context("automation")
             .ok_or_else(|| "automation context is not registered".to_owned())?;
         let steps = context
             .sequence(name)
@@ -979,8 +1056,8 @@ impl Registry {
         let window = params.get("window").and_then(Value::as_u64);
         let workspace = params.get("workspace_state");
         let context = self
-            .contexts
-            .get("rules")
+            .handle()
+            .context("rules")
             .ok_or_else(|| "rules context is not registered".to_owned())?;
         let steps = match &event {
             Some(event) => context
@@ -1044,6 +1121,21 @@ impl Registry {
         }
         Ok(results)
     }
+}
+
+fn refuse_unsupported_dry_run(namespace: &str, action: &str, params: &Value) -> Result<(), String> {
+    // `dry_run` is a safety promise, not an advisory field: refuse it for
+    // actions that would execute anyway instead of silently ignoring it.
+    if params.get("dry_run").and_then(Value::as_bool) == Some(true)
+        && !supports_dry_run(namespace, action)
+    {
+        return Err(format!(
+            "`dry_run` is not supported by `{namespace}.{action}`; \
+             it only applies to automation.run, rules.run, idle.tick, \
+             rotate.tick, rotate.set and adapter tests"
+        ));
+    }
+    Ok(())
 }
 
 fn supports_dry_run(namespace: &str, action: &str) -> bool {
@@ -1146,12 +1238,15 @@ pub fn secs(duration: Duration) -> u64 {
 }
 
 #[cfg(test)]
+// The task brief's registry tests construct the unit context with `default()`.
+#[allow(clippy::default_constructed_unit_structs)]
 mod tests {
     use super::*;
 
-    struct Echo;
+    #[derive(Default)]
+    struct EchoContext;
 
-    impl Context for Echo {
+    impl Context for EchoContext {
         fn namespace(&self) -> &'static str {
             "echo"
         }
@@ -1174,16 +1269,16 @@ mod tests {
 
     #[test]
     fn registry_lists_and_calls_contexts() {
-        let mut registry = Registry::new();
-        registry.register(Echo);
+        let registry = Registry::new();
+        registry.register(EchoContext);
 
-        let listed = match registry.handle(Request::List) {
+        let listed = match registry.handle_request(Request::List) {
             Response::Contexts { contexts, .. } => contexts,
             other => panic!("unexpected: {other:?}"),
         };
         assert_eq!(listed["echo"][0].name, "say");
 
-        let response = registry.handle(Request::Call {
+        let response = registry.handle_request(Request::Call {
             namespace: "echo".into(),
             action: "say".into(),
             params: serde_json::json!({ "text": "hi" }),
@@ -1199,11 +1294,82 @@ mod tests {
     }
 
     #[test]
-    fn unknown_namespace_and_action_are_errors() {
-        let mut registry = Registry::new();
-        registry.register(Echo);
+    fn registry_handle_registers_and_unregisters_at_runtime() {
+        let registry = Registry::new();
+        let handle = registry.handle();
+        handle.register(EchoContext::default());
+        assert!(handle.contains("echo"));
+        let namespaces = registry.namespaces();
+        assert!(namespaces.contains(&"echo".to_owned()));
+        assert!(handle.unregister("echo"));
+        assert!(!handle.contains("echo"));
+        assert!(!handle.unregister("echo"));
+    }
 
-        let missing_ns = registry.handle(Request::Call {
+    #[test]
+    fn registry_handle_checked_registration_rejects_duplicates() {
+        let registry = Registry::new();
+        let handle = registry.handle();
+        handle.register(EchoContext::default());
+        assert!(handle.register_checked(EchoContext::default()).is_err());
+        assert!(handle.unregister("echo"));
+        assert!(handle.register_checked(EchoContext::default()).is_ok());
+    }
+
+    #[test]
+    fn registry_handle_calls_registered_contexts() {
+        let registry = Registry::new();
+        let handle = registry.handle();
+        handle.register(EchoContext::default());
+        assert_eq!(
+            handle
+                .call("echo", "say", &serde_json::json!({ "text": "runtime" }))
+                .unwrap(),
+            serde_json::json!("runtime")
+        );
+        assert!(handle.call("missing", "anything", &Value::Null).is_err());
+    }
+
+    #[test]
+    fn a_context_may_reenter_the_registry_while_called() {
+        struct Reentrant(RegistryHandle);
+
+        impl Context for Reentrant {
+            fn namespace(&self) -> &str {
+                "reentrant"
+            }
+
+            fn actions(&self) -> Vec<ActionInfo> {
+                Vec::new()
+            }
+
+            fn call(&self, _action: &str, _params: &Value) -> ContextResult {
+                // Dispatch must not hold the registry lock while calling a
+                // context, or this write would deadlock.
+                self.0.register(Plain);
+                Ok(Value::Null)
+            }
+        }
+
+        let registry = Registry::new();
+        let handle = registry.handle();
+        handle.register(Reentrant(handle.clone()));
+        let response = registry.handle_request(Request::Call {
+            namespace: "reentrant".into(),
+            action: "anything".into(),
+            params: Value::Null,
+            id: None,
+        });
+        assert!(matches!(response, Response::Value { .. }), "{response:?}");
+        assert!(handle.contains("plain"));
+    }
+
+    #[test]
+    fn unknown_namespace_and_action_are_errors() {
+        let registry = Registry::new();
+        registry.register(EchoContext);
+
+        let missing_ns = registry.handle_request(Request::Call {
             namespace: "nope".into(),
             action: "x".into(),
             params: Value::Null,
@@ -1211,7 +1377,7 @@ mod tests {
         });
         assert!(matches!(missing_ns, Response::Error { .. }));
 
-        let missing_action = registry.handle(Request::Call {
+        let missing_action = registry.handle_request(Request::Call {
             namespace: "echo".into(),
             action: "nope".into(),
             params: Value::Null,
@@ -1222,15 +1388,15 @@ mod tests {
 
     #[test]
     fn describe_reports_protocol_owner_and_argument_schema() {
-        let mut registry = Registry::new();
-        registry.register(Echo);
+        let registry = Registry::new();
+        registry.register(EchoContext);
 
         let Response::Description {
             protocol,
             version,
             actions,
             ..
-        } = registry.handle(Request::Describe)
+        } = registry.handle_request(Request::Describe)
         else {
             panic!("unexpected response");
         };
@@ -1250,7 +1416,7 @@ mod tests {
     fn action_info_defaults_keep_old_metadata_working() {
         // A context that does not annotate metadata still reports a usable action: the registry
         // fills the owner and defaults availability to true.
-        let mut registry = Registry::new();
+        let registry = Registry::new();
         registry.register(Plain);
         let actions = registry.list();
         let plain = &actions["plain"][0];
@@ -1341,10 +1507,10 @@ mod tests {
 
     #[test]
     fn request_ids_are_echoed_and_errors_carry_codes() {
-        let mut registry = Registry::new();
-        registry.register(Echo);
+        let registry = Registry::new();
+        registry.register(EchoContext);
 
-        let response = registry.handle(Request::Call {
+        let response = registry.handle_request(Request::Call {
             namespace: "echo".into(),
             action: "say".into(),
             params: serde_json::json!({ "text": "hi" }),
@@ -1358,7 +1524,7 @@ mod tests {
             }
         );
 
-        match registry.handle(Request::Call {
+        match registry.handle_request(Request::Call {
             namespace: "nope".into(),
             action: "x".into(),
             params: Value::Null,
@@ -1372,7 +1538,7 @@ mod tests {
             other => panic!("unexpected: {other:?}"),
         }
 
-        match registry.handle(Request::Call {
+        match registry.handle_request(Request::Call {
             namespace: "echo".into(),
             action: "nope".into(),
             params: Value::Null,
@@ -1387,10 +1553,10 @@ mod tests {
 
     #[test]
     fn dry_run_is_refused_for_actions_that_would_execute_anyway() {
-        let mut registry = Registry::new();
-        registry.register(Echo);
+        let registry = Registry::new();
+        registry.register(EchoContext);
 
-        match registry.handle(Request::Call {
+        match registry.handle_request(Request::Call {
             namespace: "echo".into(),
             action: "say".into(),
             params: serde_json::json!({ "text": "hi", "dry_run": true }),
@@ -1404,7 +1570,7 @@ mod tests {
         }
 
         // Supported actions keep receiving the flag.
-        let response = registry.handle(Request::Call {
+        let response = registry.handle_request(Request::Call {
             namespace: "automation".into(),
             action: "run".into(),
             params: serde_json::json!({ "name": "missing", "dry_run": true }),
@@ -1420,7 +1586,7 @@ mod tests {
 
     #[test]
     fn subscribe_requests_are_rejected_off_the_stream() {
-        match Registry::new().handle(Request::Subscribe {
+        match Registry::new().handle_request(Request::Subscribe {
             events: vec!["park".into()],
             id: Some(3),
         }) {
@@ -1520,7 +1686,7 @@ mod tests {
         let mut registry = Registry::new();
         registry.register(Sequence);
         registry.set_recorder(Arc::new(Recorder(records.clone())));
-        let response = registry.handle(Request::Call {
+        let response = registry.handle_request(Request::Call {
             namespace: "automation".into(),
             action: "run".into(),
             params: serde_json::json!({"name": "anything", "dry_run": true}),
@@ -1571,11 +1737,11 @@ mod tests {
 
         let records = Arc::new(StdMutex::new(Vec::new()));
         let mut registry = Registry::new();
-        registry.register(Echo);
+        registry.register(EchoContext);
         registry.register(Sequence);
         registry.set_recorder(Arc::new(Recorder(records.clone())));
 
-        let response = registry.handle(Request::Call {
+        let response = registry.handle_request(Request::Call {
             namespace: "automation".into(),
             action: "run".into(),
             params: serde_json::json!({"name": "greet"}),

@@ -157,7 +157,7 @@ fn spawn_ticker(
     std::thread::spawn(move || {
         loop {
             std::thread::sleep(interval);
-            let response = registry.handle(Request::Call {
+            let response = registry.handle_request(Request::Call {
                 namespace: namespace.to_owned(),
                 action: action.to_owned(),
                 params: serde_json::json!({}),

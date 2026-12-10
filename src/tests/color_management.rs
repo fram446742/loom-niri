@@ -15,8 +15,8 @@ use super::client::ClientId;
 use super::*;
 use crate::backend::OutputHdrCaps;
 
-/// A fixture whose config opts an output into HDR, so the (gated) `wp_color_manager_v1` global is
-/// advertised. Without an HDR-enabled output, niri does not advertise color management at all.
+/// A fixture whose config sets an HDR mode on an output. Color management is advertised by
+/// default; this fixture keeps an explicit `hdr` block for the mode-specific tests.
 fn fixture_with_hdr() -> Fixture {
     let mut config = Config::default();
     config.outputs.0.push(Output {
@@ -42,8 +42,8 @@ fn global_is_advertised_and_bound() {
 }
 
 #[test]
-fn global_not_advertised_without_hdr_config() {
-    // Default config (no `hdr` on any output) must not advertise color management.
+fn global_advertised_by_default() {
+    // No `hdr` config: HDR defaults to auto on capable outputs, so color management is advertised.
     let mut f = Fixture::new();
     f.add_output(1, (1920, 1080));
 
@@ -51,26 +51,29 @@ fn global_not_advertised_without_hdr_config() {
     f.double_roundtrip(id);
 
     assert!(
-        f.client(id).state.color_manager.is_none(),
-        "wp_color_manager_v1 must not be advertised without an HDR-enabled output"
+        f.client(id).state.color_manager.is_some(),
+        "wp_color_manager_v1 must be advertised by default"
     );
 }
 
 #[test]
-fn global_advertised_to_new_clients_after_reload() {
-    // Enabling `hdr` in the config must not need a compositor restart: clients that connect after
-    // the reload see (and can bind) color management.
+fn global_dropped_for_new_clients_after_hdr_off_reload() {
+    // HDR is on by default; `mode="off"` must stop advertising color management to clients that
+    // connect afterwards, without a compositor restart.
     let mut f = Fixture::new();
     f.add_output(1, (1920, 1080));
 
     let before = f.add_client();
     f.double_roundtrip(before);
-    assert!(f.client(before).state.color_manager.is_none());
+    assert!(f.client(before).state.color_manager.is_some());
 
     let mut config = Config::default();
     config.outputs.0.push(Output {
         name: "headless-1".to_owned(),
-        hdr: Some(Hdr::default()),
+        hdr: Some(Hdr {
+            mode: niri_config::output::HdrMode::Off,
+            ..Default::default()
+        }),
         ..Default::default()
     });
     f.niri_state().reload_config(Ok(config));
@@ -78,13 +81,13 @@ fn global_advertised_to_new_clients_after_reload() {
     let after = f.add_client();
     f.double_roundtrip(after);
     assert!(
-        f.client(after).state.color_manager.is_some(),
-        "wp_color_manager_v1 was not advertised after enabling hdr without a restart"
+        f.client(after).state.color_manager.is_none(),
+        "wp_color_manager_v1 must not be advertised when every output disables HDR"
     );
 }
 
 #[test]
-fn global_advertised_after_runtime_hdr_override() {
+fn global_dropped_after_runtime_hdr_off_override() {
     // `niri msg output <out> hdr ...` goes through apply_transient_output_config, not a
     // config-file reload; the advertisement must still follow it.
     let mut f = Fixture::new();
@@ -92,13 +95,13 @@ fn global_advertised_after_runtime_hdr_override() {
 
     let before = f.add_client();
     f.double_roundtrip(before);
-    assert!(f.client(before).state.color_manager.is_none());
+    assert!(f.client(before).state.color_manager.is_some());
 
     f.niri_state().apply_transient_output_config(
         "headless-1",
         niri_ipc::OutputAction::Hdr {
             hdr: niri_ipc::HdrToSet {
-                mode: niri_ipc::HdrModeArg::On,
+                mode: niri_ipc::HdrModeArg::Off,
                 reference_luminance: None,
             },
         },
@@ -107,8 +110,8 @@ fn global_advertised_after_runtime_hdr_override() {
     let after = f.add_client();
     f.double_roundtrip(after);
     assert!(
-        f.client(after).state.color_manager.is_some(),
-        "wp_color_manager_v1 was not advertised after a runtime HDR override"
+        f.client(after).state.color_manager.is_none(),
+        "wp_color_manager_v1 must not be advertised after a runtime HDR off override"
     );
 }
 

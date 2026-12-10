@@ -12,7 +12,6 @@ mod receipt;
 mod takeover;
 
 use std::ffi::OsStr;
-use std::os::unix::net::UnixStream;
 use std::time::{Duration, Instant};
 use std::{fs, thread};
 
@@ -36,7 +35,6 @@ use smithay::input::{Seat, SeatState};
 use smithay::output::{Output, PhysicalProperties, Subpixel};
 use smithay::reexports::calloop::LoopHandle;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
-use smithay::reexports::rustix::net::sockopt::socket_peercred;
 use smithay::reexports::wayland_server::backend::ClientId;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::{Client, DisplayHandle, Resource as _};
@@ -90,22 +88,6 @@ const LAUNCH_TIMEOUT: Duration = Duration::from_secs(30);
 /// Windows that the user's apps open this soon after an agent action don't take focus.
 const RECENT_ACTION: Duration = Duration::from_secs(5);
 
-/// Executable names of clients that must not see the agent seat.
-const HIDE_SEAT_FROM: &[&str] = &[
-    // gpui keeps the seat whose capabilities arrive last, taking the user's keyboard, pointer and
-    // input method away when the agent seat appears.
-    "zed-editor",
-    // Input methods bind every seat. On the agent seat, they grab its keyboard as soon as an agent
-    // app focuses a text field, swallowing agent keys and sending unhandled ones back through a
-    // virtual keyboard that niri treats as the user's. The agent types without an input method
-    // anyway.
-    "fcitx5",
-    "ibus-wayland",
-    // It keeps one data device for the last seat it sees (through 0.8.3), so it would own and
-    // watch the clipboard on the agent seat, leaving Wayland <-> X11 copy/paste dead both ways.
-    "xwayland-satellite",
-];
-
 pub struct AgentState {
     seat: Seat<State>,
     popup_grab: Option<(WlSurface, PopupGrab<State>)>,
@@ -138,10 +120,17 @@ impl AgentState {
         display: &DisplayHandle,
         config: &Config,
     ) -> Self {
+        if !config.agent.hide_seat_from.is_empty() {
+            warn!(
+                "agent.hide-seat-from is deprecated and ignored: the agent seat is only visible \
+                 to clients connected through the agent socket"
+            );
+        }
+
         let mut seat = seat_state.new_wl_seat_with_filter(display, SEAT_NAME, |client| {
             client
                 .get_data::<ClientState>()
-                .is_none_or(|data| data.agent_client || !data.hide_agent_seat)
+                .is_some_and(|data| sees_agent_seat(data.agent_client))
         });
 
         // Same layout as the user's keyboard, so key combinations resolve the same way.
@@ -229,22 +218,14 @@ pub fn is_agent_surface(surface: &WlSurface) -> bool {
     })
 }
 
-/// Whether the agent seat should be hidden from a newly connected client.
-pub fn hides_agent_seat(stream: &UnixStream, config: &Config) -> bool {
-    let Some(name) = client_executable_name(stream) else {
-        return false;
-    };
-
-    let hide = hides_agent_seat_name(&name, config);
-    if hide {
-        debug!("hiding the agent seat from {name}");
-    }
-    hide
-}
-
-/// Whether a client executable must not see the agent seat.
-fn hides_agent_seat_name(name: &str, config: &Config) -> bool {
-    HIDE_SEAT_FROM.contains(&name) || config.agent.hide_seat_from.iter().any(|n| n == name)
+/// Whether a client sees the agent seat: only clients connected through the agent socket.
+///
+/// Exposing a second seat breaks clients that keep the last seat they see (gpui apps such as
+/// Zed, Heronite and Irori), input methods that bind every seat, and clipboard bridges that keep
+/// one data device per seat. Keeping the seat private to agent clients avoids a growing
+/// per-executable exception list.
+fn sees_agent_seat(agent_client: bool) -> bool {
+    agent_client
 }
 
 /// Error for agent actions on a locked session, if it is locked.
@@ -263,15 +244,6 @@ fn launch_id_of(pid: i32) -> Option<u64> {
         .split(|b| *b == 0)
         .find_map(|var| var.strip_prefix(prefix.as_bytes()))
         .and_then(|value| std::str::from_utf8(value).ok()?.parse().ok())
-}
-
-fn client_executable_name(stream: &UnixStream) -> Option<String> {
-    let cred = socket_peercred(stream).ok()?;
-    let pid = cred.pid.as_raw_nonzero().get();
-    let exe = fs::read_link(format!("/proc/{pid}/exe")).ok()?;
-    let name = exe.file_name()?.to_str()?;
-    // The link of a replaced binary ends with " (deleted)".
-    Some(name.trim_end_matches(" (deleted)").to_owned())
 }
 
 /// What a pointer action does once the pointer is at its point.
@@ -1323,15 +1295,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn hides_agent_seat_builtin_and_configured_names() {
-        let mut config = Config::default();
-        assert!(hides_agent_seat_name("xwayland-satellite", &config));
-        assert!(hides_agent_seat_name("fcitx5", &config));
-        assert!(!hides_agent_seat_name("zen", &config));
-
-        config.agent.hide_seat_from.push("zen".to_owned());
-        assert!(hides_agent_seat_name("zen", &config));
-        assert!(!hides_agent_seat_name("foot", &config));
+    fn only_agent_clients_see_the_agent_seat() {
+        assert!(sees_agent_seat(true));
+        assert!(!sees_agent_seat(false));
     }
 
     #[test]

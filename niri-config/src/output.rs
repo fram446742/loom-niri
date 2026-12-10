@@ -105,6 +105,14 @@ impl Output {
     pub fn is_vrr_always_off(&self) -> bool {
         self.variable_refresh_rate.is_none()
     }
+
+    /// Whether the config allows HDR signalling on this output.
+    ///
+    /// An output without an `hdr` block defaults to `auto`; only an explicit `mode="off"`
+    /// disables it.
+    pub fn hdr_allowed(&self) -> bool {
+        self.hdr.as_ref().is_none_or(|h| h.mode != HdrMode::Off)
+    }
 }
 
 impl Default for Output {
@@ -234,10 +242,13 @@ pub struct Vrr {
 
 /// HDR (high dynamic range) output configuration.
 ///
-/// Presence of the `hdr` node enables HDR signalling on the output: niri will request a 10-bit (or
-/// wider) scanout buffer, set the connector `Colorspace` to BT.2020 RGB, and attach an
-/// `HDR_OUTPUT_METADATA` infoframe advertising the PQ (SMPTE ST 2084) transfer function. This is
-/// only acted upon for outputs whose driver exposes the corresponding DRM connector properties.
+/// An `hdr` node overrides the HDR defaults of an output. HDR signalling is on by default in
+/// `auto` mode when the driver and display support it: niri requests a 10-bit (or wider) scanout
+/// buffer, sets the connector `Colorspace` to BT.2020 RGB, and attaches an `HDR_OUTPUT_METADATA`
+/// infoframe advertising the PQ (SMPTE ST 2084) transfer function while HDR content is shown.
+/// `mode="off"` disables it, `on`/`hybrid` force those modes, and the luminance children tune the
+/// metadata. This is only acted upon for outputs whose driver exposes the corresponding DRM
+/// connector properties.
 #[derive(knuffel::Decode, Debug, Clone, PartialEq, Default)]
 pub struct Hdr {
     /// When HDR engages on this output.
@@ -308,6 +319,14 @@ impl Outputs {
 
     pub fn find_mut(&mut self, name: &OutputName) -> Option<&mut Output> {
         self.0.iter_mut().find(|o| name.matches(&o.name))
+    }
+
+    /// Whether HDR may be signalled on some output.
+    ///
+    /// Outputs without an `hdr` block default to `auto`, so this is false only when every
+    /// configured output is explicitly `mode="off"`; an empty list means the defaults apply.
+    pub fn hdr_advertised(&self) -> bool {
+        self.0.is_empty() || self.0.iter().any(Output::hdr_allowed)
     }
 }
 
@@ -703,6 +722,27 @@ mod tests {
         assert_eq!("hybrid".parse::<HdrMode>().unwrap(), HdrMode::Hybrid);
         assert_eq!("off".parse::<HdrMode>().unwrap(), HdrMode::Off);
         assert!("sometimes".parse::<HdrMode>().is_err());
+    }
+
+    #[test]
+    fn hdr_defaults_to_allowed() {
+        let output = Output::default();
+        assert!(output.hdr_allowed());
+        assert!(Outputs(vec![output]).hdr_advertised());
+        assert!(Outputs(vec![]).hdr_advertised());
+    }
+
+    #[test]
+    fn hdr_off_disables_advertisement() {
+        let output = Output {
+            hdr: Some(Hdr {
+                mode: HdrMode::Off,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        assert!(!output.hdr_allowed());
+        assert!(!Outputs(vec![output]).hdr_advertised());
     }
 
     #[test]

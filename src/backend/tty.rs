@@ -2594,9 +2594,8 @@ impl Tty {
                     .map(|v| v.0),
             );
             let hdr_mode = hdr_config.as_ref().map(|h| h.mode).unwrap_or(HdrMode::Auto);
-            // Opt-in: no `hdr` block means SDR (see `is_hdr_enabled`).
-            let wants_hdr = hdr_config.as_ref().is_some_and(|h| h.mode != HdrMode::Off)
-                && surface.hdr_supported;
+            // Default is auto on HDR-capable outputs; `mode="off"` is the opt-out.
+            let wants_hdr = output_config.is_none_or(|o| o.hdr_allowed()) && surface.hdr_supported;
             let max_bpc = output_config
                 .map(|o| effective_max_bpc(o, &surface.max_bpc_range, wants_hdr))
                 .unwrap_or(None);
@@ -3412,9 +3411,9 @@ impl Tty {
                     .map(|hdr| hdr.mode)
                     .unwrap_or(HdrMode::Auto);
                 let hdr_enabled = hdr_supported
-                    && hdr_config
+                    && !hdr_config
                         .as_ref()
-                        .is_some_and(|hdr| hdr.mode != HdrMode::Off);
+                        .is_some_and(|hdr| hdr.mode == HdrMode::Off);
                 let hdr_active = surface
                     .and_then(|surface| surface.last_blend)
                     .is_some_and(|blend| blend.is_some());
@@ -4970,12 +4969,13 @@ impl ConnectorProperties {
 
 /// Whether HDR should be enabled for this output at all (10-bit scanout, colour management).
 ///
-/// Opt-in: an output needs an `hdr` config block (with a mode other than `off`) *and* sink/driver
-/// support. This matches the `wp_color_manager_v1` advertisement gate, which is driven by the
-/// same config blocks, so Auto/Hybrid can only be selected on an output where clients can
-/// actually attach an HDR image description.
+/// HDR is on by default for HDR-capable outputs (in `auto` mode); outputs without sink/driver
+/// support stay SDR. An `hdr` config block overrides the default: `mode="off"` disables HDR,
+/// while `on`/`hybrid` force those modes. This matches the `wp_color_manager_v1` advertisement
+/// gate, which follows the same config policy, so Auto/Hybrid are only selectable where clients
+/// can attach an HDR image description.
 fn is_hdr_enabled(output: &niri_config::Output, hdr_supported: bool) -> bool {
-    hdr_supported && output.hdr.as_ref().is_some_and(|h| h.mode != HdrMode::Off)
+    hdr_supported && output.hdr_allowed()
 }
 
 /// Whether a client gamma ramp must wait: the session is inactive, the output carries an HDR
@@ -5092,11 +5092,11 @@ mod tests {
     };
 
     #[test]
-    fn hdr_is_opt_in_and_off_disables_it() {
+    fn hdr_defaults_on_for_capable_sinks_and_off_disables_it() {
         let mut output = niri_config::Output::default();
         assert!(
-            !is_hdr_enabled(&output, true),
-            "absence of an hdr block means SDR, matching the color-management gate"
+            is_hdr_enabled(&output, true),
+            "no hdr block defaults to auto on an HDR-capable sink"
         );
         assert!(!is_hdr_enabled(&output, false), "the sink must support HDR");
 

@@ -5258,10 +5258,6 @@ impl<W: LayoutElement> Layout<W> {
         workspace.set_column_width(change);
     }
 
-    fn interactive_move_is_moving(&self) -> bool {
-        matches!(self.interactive_move, Some(InteractiveMoveState::Moving(_)))
-    }
-
     pub fn set_window_width(&mut self, window: Option<&W::Id>, change: SizeChange) {
         // Layout operations are no-ops for minimized windows.
         if let Some(id) = window
@@ -7601,6 +7597,13 @@ impl<W: LayoutElement> Layout<W> {
         };
 
         move_.output == *output
+    }
+
+    pub fn interactive_move_is_moving(&self) -> bool {
+        matches!(
+            &self.interactive_move,
+            Some(InteractiveMoveState::Moving(_))
+        )
     }
 
     pub fn dnd_update(&mut self, output: Output, pointer_pos_within_output: Point<f64, Logical>) {

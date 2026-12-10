@@ -85,6 +85,7 @@ fn run(
         adapters,
         bus,
         swallow,
+        plugins,
         ..
     } = runtime;
     adapters.start_worker();
@@ -115,7 +116,9 @@ fn run(
 
     if once {
         let (stream, _) = listener.accept()?;
-        return serve_stream_with_events(stream, &registry, Some(&bus));
+        let served = serve_stream_with_events(stream, &registry, Some(&bus));
+        companion_daemon::shutdown_plugins(&plugins);
+        return served;
     }
 
     // Timer loops make idle timeouts and auto-rotation autonomous. Both
@@ -144,6 +147,7 @@ fn run(
             Err(err) => eprintln!("loom-companion-daemon: accept error: {err}"),
         }
     }
+    companion_daemon::shutdown_plugins(&plugins);
     Ok(())
 }
 

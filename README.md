@@ -32,8 +32,10 @@ This tree is the Loom fork of niri. Alongside the compositor it ships
 a set of small, independent tools that share niri's IPC and configuration
 conventions: companion (automation, scratchpads, sticky workflow), session,
 monitor, settings, shot, audio, wallpaper, sidepanels and the Noctalia plugin
-source. They are maintained as separate workspaces and mirrored to their own
-repositories, so each can be built, tested and released on its own:
+source. They are maintained as separate workspaces (except the Noctalia plugin
+source, which is plain Luau, and better-nsticky, which lives in its own
+repository) and mirrored to their own repositories, so each can be built,
+tested and released on its own:
 [Loom](https://github.com/fram446742/loom),
 [loom-companion](https://github.com/fram446742/loom-companion),
 [loom-session](https://github.com/fram446742/loom-session),
@@ -46,7 +48,7 @@ repositories, so each can be built, tested and released on its own:
 [loom-tui](https://github.com/fram446742/loom-tui),
 [loom-portal](https://github.com/fram446742/loom-portal),
 [loom-noctalia-plugins](https://github.com/fram446742/loom-noctalia-plugins) and
-[loom-nsticky](https://github.com/fram446742/loom-nsticky).
+[better-nsticky](https://github.com/fram446742/better-nsticky).
 
 The compositor is built from niri and the work of its community: niri-elite,
 biri, SHORiN, urayde, niri-spicy, Naxdy, demoji, Niri-glass and the corresponding
@@ -144,7 +146,7 @@ run every tool through the `loomctl` command, which selects the right binary and
 falls back to the tool's own workspace:
 
 ```sh
-cargo run --bin loomctl -- --list             # installed tools only
+cargo run --bin loomctl -- --list             # available tools
 cargo run --bin loomctl -- --list --all       # mark missing tools
 cargo run --bin loomctl -- search hdr
 cargo run --bin loomctl -- help doctor
@@ -154,8 +156,8 @@ cargo run --bin loomctl -- monitor list
 cargo run --bin loomctl -- companion status
 ```
 
-`loomctl` is the global entrypoint; it discovers installed `loom-*` tools instead
-of advertising commands whose binary is missing. Shell completions are
+`loomctl` is the global entrypoint; it discovers the available `loom-*` tools
+instead of advertising commands whose binary is missing. Shell completions are
 available with `loomctl completions bash|zsh|fish`. A complete HDR and per-app
 Auto HDR example lives in [`docs/EXAMPLE-CONFIG.md`](docs/EXAMPLE-CONFIG.md).
 
@@ -180,8 +182,7 @@ falls back to the next start. Use `loomctl settings` (GUI) or `loomctl config`
 (settingsctl) for the same model from the terminal. Installed packages put the
 same command in `/usr/bin/loomctl`; each tool remains usable on its own. The
 `loomctl` dispatcher is also the development entry point. It runs an installed
-tool when present and otherwise falls back to that tool's own Cargo manifest,
-so the separate lockfiles stay intact:
+tool when present and otherwise falls back to that tool's own Cargo manifest:
 
 ```sh
 cargo run --bin loomctl -- monitor --help
@@ -195,15 +196,12 @@ cargo run --bin loomctl -- sidepanels --check
 cargo run --bin loomctl -- portal --version
 ```
 
-Installed packages still provide the individual binaries: `loomctl`, `loom-niri`,
+Installed packages provide the individual binaries: `loomctl`, `loom-niri`,
 `loom-companion`, `loom-companion-daemon`, `loom-portal`, `loom-portal-picker`,
 `loom-monitor`, `loom-session`, `loom-shot`, `loom-wallpaper`, `loom-settings`,
 `loom-settingsctl`, `loom-audio`, `loom-sidepanels`,
-`loom-sidepanels-stack` and `loom-tui`. The repository root no longer builds
-forwarding shims with those names: they collided with the real workspace
-binaries in the shared target directory and could be packaged by mistake. Use
-`cargo run --bin loomctl -- …` from the root, or build one app in its own
-workspace when you want a fully isolated build.
+`loom-sidepanels-stack` and `loom-tui`. Use `cargo run --bin loomctl -- …` from
+the root, or build one app in its own workspace for a fully isolated build.
 
 ## Contributing
 

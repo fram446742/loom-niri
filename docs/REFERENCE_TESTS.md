@@ -12,7 +12,7 @@ does not replace this document.
 | --- | --- | --- | --- |
 | xdg-toplevel Suspended while locked/off | niri-spicy `83783afb` `src/tests/suspended.rs` (2 tests) | `src/tests/suspended.rs` | Ported verbatim (API adapted) |
 | HDR peak-luminance metadata | niri-spicy `34722b2a` assertions in `backend/tty.rs` | `backend/tty.rs::hdr_metadata_luminance_priorities` | Assertions ported |
-| Per-output tearing parse | niri-spicy `2a052fa9` `parse_tearing_mode` | `niri-config/src/output.rs::parse_tearing_mode` | Ported |
+| Per-output tearing parse | niri-spicy `2a052fa9` `parse_tearing_mode` | `niri-config/src/output.rs` (`impl FromStr for TearingMode`) | Ported |
 | HDR scanout colour pipeline | niri-spicy `96c7e4a7^` blend/colorimetry tests | `render_helpers/colorimetry.rs`, `blend.rs`, Vulkan renderer tests | Ported/adapted by the HDR port |
 | NVIDIA frame-fence wait | niri-spicy `1bfaa833` | none | Reference has no tests for this path; hardware-only |
 | Overview focus-ring/shadow overrides | demoji `36f6868f` config test | `niri-config/src/lib.rs::reference_test_ports` | Ported (config level) |

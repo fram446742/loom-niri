@@ -31,27 +31,30 @@ coverage gaps. See
 [`validation/reports/phase2-2026-11-27.md`](../validation/reports/phase2-2026-11-27.md).
 The Phase 2 candidate has not replaced the approved baseline.
 
-## 1. Current results (2026-11-25)
+## 1. Recorded results (2026-11-25 baseline)
+
+Newer runs are recorded under `validation/reports/` (Phase 2 at `ff517672`,
+regression at `dd2b57f8`); the numbers below are the 2026-11-25 baseline.
 
 `scripts/test-all.sh` is the single non-hardware gate. It runs the compositor
 suite, the feature matrix, every companion workspace, packaging, completions,
-the Noctalia plugins and the external loom-nsticky checkout, and writes a TSV
+the Noctalia plugins and the external better-nsticky checkout, and writes a TSV
 summary under `/tmp/loom-test-run-<timestamp>/summary.tsv`.
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Compositor workspace | `cargo test --workspace` | **Pass**, 890 tests, 0 failed |
-| Minimal build | `cargo test -p niri --no-default-features` | **Pass**, 420 tests, 0 failed |
+| Compositor workspace | `cargo test --workspace` | **Pass**; latest recorded 980 tests (2026-11-29), baseline run 890 |
+| Minimal build | `cargo test -p niri --no-default-features` | **Pass**; latest recorded 488 tests (2026-11-29), baseline run 420 |
 | IPC clap feature | `cargo test -p niri-ipc --features clap` | **Pass** |
 | Visual-test build | `cargo build -p niri-visual-tests` | **Pass** |
 | Feature matrix | `cargo check -p niri --no-default-features --features <each>` for agent, effects, navigation, cursor, kde, dbus, systemd, xdp-gnome-screencast, vulkan; plus the full explicit set | **Pass** |
 | Clippy | `cargo clippy --workspace --all-targets` + all companion workspaces | **Pass** (root keeps pre-existing style warnings; companions clean) |
 | Format | `cargo fmt --check` in niri and every workspace | **Pass** |
-| Companion workspaces | `cargo test --workspace` in each of the nine apps | **Pass**; companion 225, portal 42, monitor 80, session 54, shot 122, wallpaper 43, settings 98, audio 54, sidepanels 62 |
+| Companion workspaces | `cargo test --workspace` in each of the ten apps plus the sidepanel stack | **Pass**; counts at the baseline run were companion 225, portal 42, monitor 80, session 54, shot 122, wallpaper 43, settings 98, audio 54, sidepanels 62 (they have since changed; re-run for current numbers) |
 | Packaging | `packaging/scripts/verify.sh` | **Pass** |
-| Completions | `generate-completions.py --check` | **Pass**, 36 files in sync |
+| Completions | `generate-completions.py --check` | **Pass**, 45 files in sync |
 | Noctalia plugins | `loom-noctalia-plugins/verify.sh` + live shell | **Pass**, 8 loaded, refresh/click exercised |
-| loom-nsticky (external) | `cargo test --all-targets` in the local checkout | **Pass**, 473 tests |
+| better-nsticky (external) | `cargo test --all-targets` in the local checkout | **Pass**, 473 tests |
 | Automated hardware pass | `HDR_OUTPUT=DP-1 scripts/pending-checks/hardware-validation.sh` on DP-1 | **Pass**: Vulkan, capabilities, VRR, 10-bit, explicit sync, 2 DRM devices, runtime HDR auto/off/auto, screenshot, HDR clip `hdr=true`→`hdr=false` |
 | Subjective hardware | tearing game, commit-timing client, second-GPU output, rotated transitions, HDR mixed contrast, popups/animations, real portal client | **Manual**, see `docs/validation/hardware.md` |
 
@@ -62,7 +65,7 @@ that is feature unification, not project code.
 Do not mark hardware features as tested based on a build. The automated hardware
 pass above is real DP-1 evidence; the subjective checklist still needs eyes.
 
-## 2. CI checks (no GPU required)
+## 2. Non-hardware checks (no GPU required)
 
 ```sh
 LIBCLANG_PATH=/usr/lib cargo check --workspace
@@ -72,7 +75,7 @@ cargo fmt --check
 ./scripts/test-all.sh
 ```
 
-Additional CI gates:
+Additional gates (run locally; not all are wired into GitHub Actions):
 
 - `cargo test -p niri-config` — includes the default-config parse test that
   catches duplicate binds.

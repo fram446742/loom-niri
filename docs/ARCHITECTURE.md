@@ -7,12 +7,15 @@ small patch in the right existing seam, not a new abstraction.
 
 ## 1. Constraints from the codebase
 
-Measured at niri `02ee0585`:
+Measured at niri `02ee0585` (churn: `git rev-list --max-count=800 02ee0585 --
+<file>`):
 
-- `src/niri.rs` (7,634 lines) owns `State`, `Niri`, the Wayland globals and the
-  render entry point. It changes in 132 of the last 800 upstream commits.
-- `src/input/mod.rs` (6,584 lines) owns input dispatch and grabs; 108 recent
-  changes. Layout modules (`layout/mod.rs`, `scrolling.rs`, `monitor.rs`,
+- `src/niri.rs` (7,634 lines at that base, 14,487 now) owns `State`, `Niri`, the
+  Wayland globals and the render entry point. It changed in 622 of the last 800
+  upstream commits at that base.
+- `src/input/mod.rs` (6,584 lines at that base, 8,630 now) owns input dispatch
+  and grabs; 263 of those commits touched it. Layout modules
+  (`layout/mod.rs`, `scrolling.rs`, `monitor.rs`,
   `workspace.rs`, `tile.rs`, `floating.rs`) change constantly.
 - Rendering is generic over Smithay renderer traits and has three targets:
   `RenderTarget::{Output, Screencast, ScreenCapture}`.
@@ -44,8 +47,8 @@ API. That is not a plugin system.
 
 ## 3. Module organisation
 
-One binary. New behaviour goes into dedicated modules in the domain it belongs
-to, with a short registration in the existing core.
+One compositor binary. New behaviour goes into dedicated modules in the domain it
+belongs to, with a short registration in the existing core.
 
 ```
 src/
@@ -57,7 +60,7 @@ src/
   ui/                  overlays (overview, dialogs, pickers, strip)
   dbus/                D-Bus services (portals, KDE, GNOME, accessibility)
   backend/             tty, winit, headless, virtual output
-  features/            (new, optional) cross-cutting feature glue only
+  features/            (planned) cross-cutting feature glue only
 niri-config/src/       KDL parsing, one module per config domain
 niri-ipc/src/          typed IPC actions/events
 ```
@@ -90,10 +93,15 @@ Only heavy or platform-specific dependencies are optional:
 | Feature | Default | Purpose |
 | --- | --- | --- |
 | `vulkan` | on | Compiles loom-smithay's `renderer_vulkan`, probes physical devices at startup, applies `NIRI_RENDERER` (`auto`/`gles`/`vulkan`) and falls back to EGL/GLES with a logged reason. The TTY backend renders through `TtyRenderer`/`TtyFrame` enums over the GLES and Vulkan multi-GPU renderers, so `vulkan` drives outputs with `VulkanRenderer`; borders, shadows, textured shader elements (panel/decoration-light programs), the per-window blur/background composite and liquid glass recompile their GLSL to SPIR-V and draw. `OffscreenBuffer` is backend-agnostic, so panel-source bakes and the decoration-light emission prepass run on the active renderer; the decoration light blurs its emission with the Vulkan dual-Kawase ladder (`blur_vulkan.rs`), the same ladder as the per-window effect. Producers that remain GLES-only (xray backdrops, resize/screen transitions) stay on GLES and are skipped; xray falls back to the per-window background effect on Vulkan. Capture paths are renderer-generic too: `render_capture_paths()` runs wlr-screencopy and ext-image-copy-capture on the active renderer, SHM targets are filled from a generic offscreen readback, dma-buf targets are rendered directly through `Bind<Dmabuf>`, and the PipeWire screencast renders both its dma-buf and SHM buffers on Vulkan (advertising SHM only when no EGL render-format list exists). `niri --check-vulkan` prints the plan as JSON. |
-| `agent` | on | Agent seat, agent IPC socket, automation helpers. No heavy dependency; default-on so the compositor is complete. |
-| `portal` | on | Built-in XDG portal backend (`zbus` already optional upstream). |
-| `svg-cursors` | on | SVG cursor themes (`resvg`/`usvg`). |
-| `shaders` | on | User GLSL pipeline; no extra crate, but allows minimal builds. |
+| `agent` | on | Agent seat, agent IPC socket, automation helpers. No heavy dependency; default-on so the compositor is complete. `agent { off }` disables the seat at runtime. |
+| `kde` | on | `org_kde_kwin_blur`, KDE output order, colour picker, `org.kde.kwin.Screenshot` and `org.kde.KWin.ScreenShot2`; pulls in `dbus`. |
+| `cursor` | on | SVG cursor themes (`resvg`/`usvg`) and shake-to-enlarge. |
+| `effects` | on | The GLSL pipeline (global, region, window, focus-ring and per-output scopes); no extra crate. |
+| `navigation` | on | Grid overview, consolidated carousel, overview zoom and the magnifier; no extra crate. |
+| `dbus` | on | D-Bus interfaces, the built-in XDG portal backend and AccessKit. |
+| `systemd` | on | Global environment and app scopes; implies `dbus`. |
+| `xdp-gnome-screencast` | on | GNOME/mutter screencast support through PipeWire. |
+| `dinit`, `profile-with-tracy*` | off | Alternative init integration and profiling instrumentation. |
 
 Do **not** gate layout/window-management features behind features: distribution
 builds must not silently lose hidden workspaces, sticky windows or per-keyboard
@@ -116,7 +124,9 @@ Features are classified before they are integrated:
   layout/window primitives, outputs, protocols, config/IPC).
 - **Tier 2 built-in modules** — shipped in the binary, compile-time optional,
   inert until configured: `effects`, `navigation`, `cursor`, `agent`, `kde`,
-  `vulkan`. The portal backend is the separate `loom-portal` daemon.
+  `vulkan`. The compositor also serves the built-in XDG portal backend
+  (`org.freedesktop.impl.portal.desktop.niri`) under `dbus`;
+  `loom-portal` is the separate installable backend with its own picker.
 - **Tier 3 companions** — separate repositories over IPC: loom-companion
   (which absorbs nsticky's workflow), sessions, panels, shot, monitor, audio,
   wallpaper, settings, portal.
@@ -134,7 +144,7 @@ must not be pulled into the render loop merely to simplify packaging.
 | Wayland protocols | `src/handlers/`, `src/protocols/`, `delegate_dispatch!` | One module per protocol; state stored in `Niri` or window data. |
 | Renderer effects | `Niri::render_inner`, `render_helpers`, render elements | Push an element only when active; report damage; never force full redraw when inactive. |
 | Outputs/DRM | `src/backend/tty.rs`, `src/backend/mod.rs` | Keep backend-specific code in backend modules; a `RenderTarget`-aware helper avoids duplicating logic. |
-| Layout behaviour | `layout/{layout,monitor,workspace,tile,floating}.rs` | Highest risk. Implement state transitions in feature modules and call them from a small number of layout methods. |
+| Layout behaviour | `layout/{mod,scrolling,monitor,workspace,tile,floating}.rs` | Highest risk. Implement state transitions in feature modules and call them from a small number of layout methods. |
 | Input | `src/input/mod.rs`, `niri-config/src/binds.rs` | Add actions to the existing action enum; extend grabs in new files. |
 | UI overlays | `src/ui/` | New overlay struct + one render/update hook. |
 | Config | `niri-config/src/<domain>.rs` | New struct + `MergeWith` part; re-export from `lib.rs`. |

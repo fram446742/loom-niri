@@ -5,7 +5,7 @@ does, see the [README](../README.md).
 
 ## Building
 
-Niri needs a Rust toolchain (1.87 or newer), the usual Wayland/DRM/pango
+Niri needs a Rust toolchain (1.95 or newer, edition 2024), the usual Wayland/DRM/pango
 dependencies, and — for screencasting — the `libpipewire` headers plus
 `libclang` for bindgen.
 
@@ -44,22 +44,11 @@ running fork build can never be mistaken for mainline niri.
 
 The package files live in [`packaging/aur`](../packaging/aur) (`loom-niri-git`).
 It builds from this repository's `main` branch and produces two compositor
-variants: `loom-niri` (binary `loom-niri`, own XDG paths, coexists with niri)
-and `loom-niri-replace` (binary `niri`, conflicts with `niri`/`niri-git`).
+packages: `loom-niri-git` (binary `loom-niri`, own XDG paths, coexists with niri)
+and `loom-niri-replace-git` (binary `niri`, conflicts with `niri`/`niri-git`).
 
 ```sh
 paru -S loom-niri-git     # or: yay -S loom-niri-git
-```
-
-To publish an update, copy `PKGBUILD` and the regenerated `.SRCINFO` into the
-AUR repository and push:
-
-```sh
-cd packaging/aur/loom-niri-git
-makepkg --printsrcinfo > .SRCINFO
-git clone ssh://aur@aur.archlinux.org/loom-niri-git.git
-cp PKGBUILD .SRCINFO loom-niri-git/ && cd loom-niri-git
-git add PKGBUILD .SRCINFO && git commit -m "upgpkg: update to $(grep ^pkgver= PKGBUILD | cut -d= -f2)" && git push
 ```
 
 ## Syncing upstreams
@@ -97,23 +86,18 @@ LIBCLANG_PATH=/usr/lib cargo test --workspace
 
 ## Smithay
 
-Three things in this fork need smithay work that is not upstream: `urayde/niri`'s
-DRM async flips, the agent seat's per-client seat filter (SHORiN's fork only), and
-HDR, which needs connector colour state and the colour management protocol.
-Instead of stacking `[patch]` redirects, this build pins
-[`MEKCCK/smithay`](https://github.com/MEKCCK/smithay), branch
-`elite-color-management`: urayde's async flip and tearing commits plus SHORiN's
-`seat: allow filtering which clients see a seat global`, with
-`dividebysandwich`'s `drm: support connector color state in atomic commits` and
-the `losnoco` colour management module (the version with custom primaries,
-extended target volume and Windows scRGB/BT.2100) cherry-picked on top.
+This build pins a single Smithay fork,
+[`fram446742/loom-smithay`](https://github.com/fram446742/loom-smithay), by commit
+(`f57c8bf9` at the time of writing; [`COMPATIBILITY.md`](COMPATIBILITY.md) has
+the current pin). It starts from the revision niri upstream pins and carries
+reviewed commits on top: colour management/HDR, DRM colour pipelines, async
+flips and tearing, SurfaceBarrier/commit timing, the Vulkan renderer, and
+per-client seat filtering for the agent seat.
 
-When any of these move upstream, drop the corresponding commits, rebase what is
+When one of those lands upstream, drop the corresponding commit, rebase what is
 left and bump the two `rev` lines in `Cargo.toml`
-(`[workspace.dependencies.smithay]` and `smithay-drm-extras`).
-
-When either side moves, rebase that fork and bump the two `rev` lines in
-`Cargo.toml` (`[workspace.dependencies.smithay]` and `smithay-drm-extras`).
+(`[workspace.dependencies.smithay]` and `smithay-drm-extras`), plus
+`Cargo.lock`.
 
 `zaroutt/Niri-glass` shares no history with this repository and cannot be
 merged either: port `src/render_helpers/liquid_glass.rs`,

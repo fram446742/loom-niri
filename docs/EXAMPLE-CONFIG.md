@@ -1,10 +1,10 @@
 # Example: HDR, brightness and per-app Auto HDR
 
 This is a copy-paste starting point for a single HDR desktop display. It uses
-the new `loom` entrypoint and the split-config style used by the Loom session.
+the `loomctl` entrypoint and the split-config style used by the Loom session.
 
 The example assumes an HDR-capable DisplayPort monitor on `DP-1` with a 4K
-160 Hz mode. Change the connector and mode to match `loom monitor position` or
+160 Hz mode. Change the connector and mode to match `loomctl monitor position` or
 `niri msg outputs`.
 
 ## Output and HDR
@@ -52,7 +52,7 @@ DDC brightness in HDR and you want no mode switches.
 
 ## Brightness keys
 
-`loom brightness` dispatches DDC in SDR and software reference
+`loomctl brightness` dispatches DDC in SDR and software reference
 luminance in HDR. After installing the new CLI, bind the normal keys to the
 global entrypoint:
 
@@ -60,23 +60,24 @@ global entrypoint:
 // ~/.config/loom-niri/cfg/keybinds.kdl
 binds {
     XF86MonBrightnessUp allow-when-locked=true {
-        spawn-sh "loom brightness up";
+        spawn-sh "loomctl brightness up";
     }
     XF86MonBrightnessDown allow-when-locked=true {
-        spawn-sh "loom brightness down";
+        spawn-sh "loomctl brightness down";
     }
 }
 ```
 
-`loom brightness up|down [percent]` defaults to 5%: in HDR it scales the
-reference luminance by that percent (truncated, clamped to 50–1000); in SDR
+`loomctl brightness up|down [percent]` defaults to 5%: in HDR it scales the
+reference luminance by that percent (truncated, clamped to 50 cd/m² up to the
+sink's peak, or 1000 when the peak is unknown); in SDR
 it forwards the same percent to Noctalia's daemon or a ddcutil write.
 
 A one-off adjustment:
 
 ```sh
-loom brightness up
-loom brightness down
+loomctl brightness up
+loomctl brightness down
 ```
 
 ## Per-application Auto HDR
@@ -88,9 +89,9 @@ and flat UI uncomfortable.
 Pick the window once:
 
 ```sh
-loom auto-hdr-pick
+loomctl auto-hdr-pick
 # or set the target SDR white explicitly:
-loom auto-hdr-pick --reference 400
+loomctl auto-hdr-pick --reference 400
 ```
 
 The helper writes a rule to `cfg/auto-hdr.kdl` (generated from its state file):
@@ -138,27 +139,33 @@ pick, or by removing its block from `cfg/auto-hdr.kdl` manually.
 ## Discover, complete and diagnose
 
 ```sh
-loom --list                 # installed tools only
-loom --list --all           # include [not installed]
-loom search hdr             # find commands by name or purpose
-loom help auto-hdr-pick
+loomctl --list              # available tools
+loomctl --list --all        # include [not installed]
+loomctl search hdr          # find commands by name or purpose
+loomctl help auto-hdr-pick
 
 # shell completions
-loom completions fish > ~/.config/fish/completions/loom.fish
-# or: eval "$(loom completions bash)"
-# or: source <(loom completions zsh)
+loomctl completions fish > ~/.config/fish/completions/loomctl.fish
+# or: eval "$(loomctl completions bash)"
+# or: source <(loomctl completions zsh)
 
-loom doctor                 # basic checks
-loom doctor --all           # services, journal, integrations, inventory
+loomctl doctor              # basic checks
+loomctl doctor --all        # services, journal, integrations, inventory
 ```
 
-`loom doctor` checks the compositor IPC, config validity, installed tools,
+`loomctl doctor` checks the compositor IPC, config validity, installed tools,
 user services, outputs/HDR state, DDC, PipeWire, portals and the Loom helpers.
 
 ## Notes
 
-- `hybrid` is useful when you prefer an SDR desktop and accept one monitor
-  re-sync when the first HDR window appears. `on` avoids all re-syncs.
+- `auto` is the recommended mode (and the default on HDR-capable outputs): it
+  only switches for fullscreen HDR content.
+- `hybrid` is not recommended for daily use: any HDR window - a video
+  thumbnail, a launcher, a browser video - switches the whole output into HDR
+  and back, every switch is a monitor re-sync, and SDR windows change their
+  look while it is engaged. Keep it for testing mixed HDR/SDR content.
+- `on` avoids all re-syncs and is the choice for a permanently HDR desktop;
+  `off` disables HDR on the output.
 - Per-region HDR requires the client to put HDR content on its own subsurface
   and attach an image description there. Inside one `wl_surface`, mixed SDR/HDR
   pixels are not representable by `wp_color_management_v1`.

@@ -34,17 +34,20 @@ licences behind the code. It is updated whenever a feature series is integrated.
 | https://github.com/reverb256/smithay | reverb256 | MIT | `hdr-modern` reference for HDR colour handling (audited) |
 | https://github.com/AmmoniumX/niri-qol | AmmoniumX | GPL-3.0-or-later | Hidden-workspace and QoL work folded into biri |
 | https://github.com/Asthestarsfalll/piri | Asthestarsfalll and contributors | MIT | Automation architecture reference (compiled plugins, rules, run-or-raise, swallow); loom-companion is an in-tree implementation and vendors no Piri code |
-| https://github.com/lonerOrz/nsticky | lonerOrz | BSD-3-Clause | Sticky-window daemon that loom-nsticky extends |
-| loom-nsticky | fram446742 and contributors | BSD-3-Clause | Staging, scratchpads, rules, persistence, selector, compatibility integration |
-| https://github.com/zgavin/niri-sidepanels | zgavin and contributors | MIT | Floating sidepanel stacks (`toggle-window`/`send`/`flip`/`focus`/`reorder`/struts), ported into `loom-sidepanels/stack` |
+| https://github.com/lonerOrz/nsticky | lonerOrz | BSD-3-Clause | Sticky-window daemon that better-nsticky extends |
+| better-nsticky | fram446742 and contributors | BSD-3-Clause | Standalone nsticky fork: staging, scratchpads, rules, persistence, selector; its workflow is also absorbed into loom-companion |
+| https://github.com/zgavin/niri-sidepanels | zgavin and contributors | MIT | Floating sidepanel stack behaviour (`toggle-window`/`send`/`flip`/`focus`/`reorder`/struts), adapted into `loom-sidepanels/stack` |
+| https://github.com/Vigintillionn/niri-sidebar | Vigintillion | MIT | `loom-sidepanels/stack` is a fork of niri-sidebar (dual-panel extension) |
 
 The companion tools are original implementations. Their behaviour was informed
-by these projects, without vendoring their code:
+by these projects, without vendoring their code, with one exception:
+`loom-sidepanels/stack` is an MIT fork of niri-sidebar, adapted from
+niri-sidepanels.
 
 - Piri, niri-ror, niri-pip, niri-float-sticky, nsticky, niri-scratchpad,
   niri-scratchpad-rs and ndrop for automation, staging, scratchpads,
   run-or-raise, marks and swallowing.
-- niri-sidepanels for the floating side stacks.
+- niri-sidebar and niri-sidepanels for the floating side stacks.
 - nirinit, niri-session-manager and niri-companion for session capture and
   restore.
 - NiriMod, niri_display_manager, nirimon, nirilayout and kanshi for settings,
@@ -91,7 +94,7 @@ and specification text are used under the licences shipped with
 | --- | --- | --- |
 | niri and forks | GPL-3.0-or-later | yes |
 | Smithay / loom-smithay | MIT | yes (MIT is GPL-compatible; keep notices) |
-| loom-nsticky | BSD-3-Clause | yes for the daemon; combined over IPC, not linked |
+| better-nsticky | BSD-3-Clause | yes for the daemon; combined over IPC, not linked |
 | Wayland protocol XML | MIT / HPND-style as shipped | yes, keep notices |
 | Linux DRM headers | MIT/GPL-2.0 WITH Linux-syscall-note | used as intended |
 

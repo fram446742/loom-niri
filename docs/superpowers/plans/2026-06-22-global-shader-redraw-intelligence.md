@@ -10,11 +10,12 @@
 
 ## Global Constraints
 
-- Spec: `docs/superpowers/specs/2026-06-22-global-shader-redraw-intelligence-design.md`. Read it first.
+- Spec: `docs/superpowers/specs/2026-06-22-global-shader-redraw-intelligence-design.md`
+  (not present in this repository).
 - **Additive config only** — `cursor-radius` and `redraw` are optional; existing `global-shader {}` blocks must parse and behave **unchanged**. `niri_region` defaults to `(0,0,1,1)` and `niri_output_size` to the true output size, so existing shaders render byte-identically.
 - **Capability scan is substring match** and may over-trigger (token in a comment) → at worst extra redraws, never a missed animation. Never under-trigger.
 - **No AI attribution** in commit messages (no Co-Authored-By, no "Generated with Claude").
-- **Build crib** (per spec §8 / roadmap §5): dev shell `nix develop /home/barrulus/quixote#rust-compositor`; per-task main-crate compile check `cargo check --no-default-features --features dbus,systemd` inside it; `niri-config` builds/tests standalone with `cargo test -p niri-config` outside the dev shell. `cargo insta accept` can hang — patch inline `@r#"..."#` snapshots from `niri-config/src/.lib.rs.pending-snap`.
+- **Build crib** (per spec §8 / roadmap §5): dev shell `nix develop <nixos-config>#rust-compositor`; per-task main-crate compile check `cargo check --no-default-features --features dbus,systemd` inside it; `niri-config` builds/tests standalone with `cargo test -p niri-config` outside the dev shell. `cargo insta accept` can hang — patch inline `@r#"..."#` snapshots from `niri-config/src/.lib.rs.pending-snap`.
 - **Phase C (Task 4) is descopable**: if region geometry fights smithay's damage tracking or DRM plane assignment, ship it inert (config field parses, region path warns once and falls back to full-output) and keep Tasks 1–3.
 
 ---

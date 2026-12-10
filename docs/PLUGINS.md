@@ -9,6 +9,10 @@ This document evaluates the hybrid plugin model for loom-companion:
 
 The goal is to keep one plugin system, not four independent ones.
 
+> This is a design evaluation, not a description of the current code. Today
+> loom-companion is built on `Context`/`Registry`/`EventBus`
+> (`companion-core/src/lib.rs`) and depends on no Piri crate.
+
 ## 1. Decision summary
 
 Recommended:
@@ -231,3 +235,27 @@ Proceed with the hybrid architecture, but in stages:
    if the numbers and isolation hold.
 4. Do not expose `Piri::Plugin` as a public ABI at any stage.
 5. Keep the C ABI design in reserve for non-Rust native plugins.
+
+## 10. Hot-reload research (2026-12-10)
+
+Options checked for swapping plugin code in a running daemon:
+
+- **`hot-lib-reloader`** (`libloading` + `notify`): a development tool. It reloads
+  `no_mangle` functions from a dylib, but signatures and type layouts must not
+  change, globals are re-initialised, and it is known to conflict with `tracing`.
+  Useful for iterating on our own modules, not as a plugin ABI.
+- **`subsecond`** (Dioxus): jump-table hot-patching. Development-only
+  (`debug_assertions`), patches the tip crate only, structs need re-instancing and
+  thread-locals can reset. Not a general plugin contract.
+- **`dlopen`/`dlclose` dylibs**: unloading code that already ran is unsafe (TLS
+  destructors, outstanding pointers) and there is no sandbox.
+- **WASM (Wasmtime component model)**: instances can be dropped and replaced,
+  with sandboxing and resource limits. This is the right runtime for reloadable
+  third-party code.
+- **Process-isolated services (UDS/D-Bus)**: restart and reconnect is hot reload
+  by construction, at the cost of latency.
+
+Decision: v1 hot reload means lifecycle (enable/disable, config changes and
+service reconnection) for compiled and service plugins; code hot-swap is
+deferred to the WASM adapter. `hot-lib-reloader`/`subsecond` may be used as
+development aids, never as the plugin ABI.

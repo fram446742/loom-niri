@@ -6,11 +6,12 @@ Validation campaign: the reproducible infrastructure, baselines, headless E2E,
 live AMD evidence and blocked register live in [`validation/`](../validation/).
 Start with `validation/README.md` and `validation/reports/unverified-2026-11-28.md`.
 
-## Safe baseline (`main`)
+## Safe baseline (`upstream` branch)
 
-`main` is niri upstream `02ee0585` plus documentation, the upstream drift
-script, and a pin to the pristine loom-smithay fork (`a38bb709`, identical to
-Smithay upstream). It has no behavioural changes.
+The local `upstream` branch is niri upstream `02ee0585` plus documentation, the
+upstream drift script, and a pin to the pristine loom-smithay fork
+(`a38bb709`, identical to Smithay upstream). It has no behavioural changes. The
+integration line is `main`, described below.
 
 ## Integration branch: `main`
 
@@ -38,7 +39,7 @@ is consumed by `rev = f57c8bf9d3ab1e088fa4991ef0021f79d357190b`.
   guards.
 - Verified: `cargo check -p smithay` with niri's GLES feature set and with
   `--all-features` (Vulkan) both pass.
-- Not hardware-tested.
+- Not hardware-tested beyond the hybrid NVIDIA/iGPU check above.
 
 ### loom-niri `main`
 
@@ -120,11 +121,10 @@ Verified on this branch:
 
 | Check | Result |
 | --- | --- |
-| `scripts/test-all.sh --quick` | **32/32 PASS** (2026-11-26, after the Loom rename: compositor, 9 tool workspaces, sidepanel stack, packaging, completions, plugins, nsticky) |
+| `scripts/test-all.sh --quick` | **32/32 PASS** (2026-11-26, after the Loom rename: compositor, 10 tool workspaces, sidepanel stack, packaging, completions, plugins, nsticky) |
 | `scripts/test-all.sh` | **54/54 PASS** (2026-11-26, Loom rename: compositor, feature matrix, visual tests, 10 tool workspaces, sidepanel stack, packaging, completions, plugins, nsticky) |
-| `cargo test --workspace` | pass, 942 tests, 0 failed |
-| `cargo test -p niri --no-default-features` | pass, 461 tests, 0 failed |
-| Re-verified 2026-11-27 (`HEAD 1ed3751a`) | `cargo test --workspace` 942 passed, 1 ignored; `cargo test -p niri --no-default-features` 461 passed |
+| `cargo test --workspace` | last recorded **980 passed** (2026-11-29, `dd2b57f8`); earlier 942 passed / 1 ignored (2026-11-27, `HEAD 1ed3751a`) |
+| `cargo test -p niri --no-default-features` | last recorded **488 passed** (2026-11-29); earlier 461 passed (2026-11-27) |
 | Feature matrix | pass for agent, effects, navigation, cursor, kde, dbus, systemd, xdp-gnome-screencast, vulkan, and the full explicit set |
 | `cargo test -p niri-ipc --features clap` | pass |
 | `cargo build -p niri-visual-tests` | pass |
@@ -162,7 +162,7 @@ The module boundary is now documented and drives the next integrations:
   per-keyboard), layout/window primitives, outputs, protocols, config/IPC.
 - **Built-in modules**: `effects` (all shader scopes + liquid glass presets),
   `navigation` (grid/carousel/zoom/magnifier), `cursor` (SVG/shake), `agent`
-  (off by default), `kde`, `vulkan`.
+  (on by default; `agent { off }` disables it), `kde`, `vulkan`.
 - **Companions**: loom-companion (absorbs nsticky's staging/scratchpad
   workflow), loom-session, loom-sidepanels, loom-shot, loom-monitor,
   loom-audio, loom-wallpaper, loom-settings, loom-portal (separate
@@ -177,10 +177,11 @@ unplugging the active keyboard reverts to the unnamed config. Layout changes
 emit `KeyboardLayoutsChanged` and `niri msg keyboard-layouts` reflects the
 active keymap.
 
-## What is still open
+## Integration work log (open and done)
 
 Ordered by plan value. Each item names the upstream references so it can be
-picked up without re-auditing.
+picked up without re-auditing. Items marked **done** stay for the references
+they cite.
 
 1. **Hardware validation** of the current branch on AMD/Intel/Nvidia and
    multi-monitor (HDR, VRR, tearing, explicit sync, DPCM, multi-GPU,
@@ -220,8 +221,10 @@ picked up without re-auditing.
    the frame blend state. Capture state is cleared after the output so
    screenshots/screencasts stay SDR; 10-bit scanout formats are unchanged.
    HDR is now enabled by default in `auto` mode on HDR-capable outputs (no
-   `hdr` block needed); `mode="off"` disables it permanently and `mode="on"`
-   keeps it always on. `niri msg output <out> hdr auto|on|off
+   `hdr` block needed); `mode="off"` disables it permanently, `mode="on"`
+   keeps it always on and `hybrid` follows any visible HDR window (not
+   recommended for daily use: frequent modesets and SDR appearance changes).
+   `niri msg output <out> hdr auto|hybrid|on|off
    [--reference-luminance N]` is a temporary runtime override, the output JSON
    exposes `hdr_supported`/`hdr_enabled`/`hdr_active`/`hdr_mode`, and
    loom-settings offers the same selector in Displays. Switching HDR
@@ -378,7 +381,7 @@ picked up without re-auditing.
    running shell with no Lua errors (see
    `docs/validation/noctalia-live-2026-11-24.md`); `loom-screentime` was added
    after that run and has no live load yet. The temporary source/plugins were
-   removed afterwards. loom-nsticky has the
+   removed afterwards. better-nsticky has the
    capability-gated native sticky delegation as
    `contrib/patches/nsticky-native-sticky.patch` (applied to the local external
    checkout, 473 tests): `sticky add/remove/list` and the focused/app-id/title
@@ -431,8 +434,8 @@ picked up without re-auditing.
    (rotated outputs rely on the output frame). The probe has been validated on real hardware
    (RADV, two usable devices) and the feature matrix builds
    (`--no-default-features`, `--no-default-features --features vulkan`,
-   default). Runtime TTY validation of the Vulkan output path still needs a
-   manual session start on a spare TTY.
+   default). Runtime TTY validation of the Vulkan output path was recorded on
+   2026-11-24 (see item 4); re-run it after renderer changes.
    `kde`, `cursor`, `effects` and `navigation` are done. The vertical main axis is available
    globally, per output and per workspace; axis-aware wheel/gesture input
    (`axis_policy`), spatial-movement and move-grab mapping, touch-overview

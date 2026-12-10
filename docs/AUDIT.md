@@ -13,9 +13,10 @@ Companion documents:
 - [`UPSTREAM.md`](UPSTREAM.md) — upstream sync procedure and conflict map.
 - [`COMPATIBILITY.md`](COMPATIBILITY.md) — pinned Niri/Smithay/DRM/renderer combinations.
 - [`TESTING.md`](TESTING.md) — CI vs hardware test plan and current results.
+- [`AUDIT_2026-11-27.md`](AUDIT_2026-11-27.md) — external inventory verification (2026-11-27).
 - [`ATTRIBUTION.md`](ATTRIBUTION.md) — authors, projects, licences.
 
-## 1. Repository state
+## 1. Repository state (2026-11-23)
 
 | Repository | Local path | Branch / HEAD | Relation to upstream | Working tree |
 | --- | --- | --- | --- | --- |
@@ -45,7 +46,7 @@ At `02ee0585`, niri mainline already has:
 
 - Background blur and the `ext-background-effect-v1` path (`handlers/background_effect.rs`,
   `render_helpers/background_effect.rs`, `niri-config::Blur`: `passes`, `offset`,
-  `noise`, `saturation`, `xray`). This is *not* the same protocol as
+  `noise`, `saturation`; `xray` lives in `BackgroundEffectRule`). This is *not* the same protocol as
   `org_kde_kwin_blur`.
 - `ext-image-copy-capture-v1` for outputs, windows and cursors, plus screencopy
   (PR #4554 merged 2026-09-12), and the GNOME/mutter screencast D-Bus paths.

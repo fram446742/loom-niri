@@ -6,8 +6,9 @@ hardware.
 
 ## Implemented
 
-- Per-output `hdr mode="auto|hybrid|on|off"` with EDID capability checks, reference
-  white, peak-luminance override and connector metadata.
+- Per-output `hdr mode="auto|hybrid|on|off"` (default `auto` on HDR-capable
+  outputs; `off` opts out) with EDID capability checks, reference white,
+  peak-luminance override and connector metadata.
 - `wp_color_manager_v1` exposure gated on an HDR-configured output.
 - Per-surface content classification from `wp_color_management_surface_v1`:
   sRGB, wide-gamut SDR, PQ, HLG, extended-linear/scRGB and Windows-BT.2100.
@@ -25,12 +26,13 @@ hardware.
 
 ## Per-application Auto HDR
 
-`loom auto-hdr-pick` picks a window, resolves its `app-id`, and writes a
+`loomctl auto-hdr-pick` picks a window, resolves its `app-id`, and writes a
 `window-rule { shader { path ... } }` plus a per-application copy of the
-embedded Auto HDR shader (`src/bin/loom/auto-hdr.glsl`). The shader decodes
+embedded Auto HDR shader (`src/bin/loomctl/auto-hdr.glsl`). The shader decodes
 the PQ capture to linear light, expands luminance with a reference-white-anchored gain, and re-encodes; the
-matched application's `reference-luminance` is the target SDR white. It is
-launcher-independent because it matches the window, not the command line.
+`reference` stored in `auto-hdr.json` (baked into the shader) is the target SDR
+white. It is launcher-independent because it matches the window, not the command
+line.
 
 Use it with an always-HDR output (`hdr mode="on"`) so the shader always has PQ
 input and the monitor never re-syncs. It is a heuristic inverse tone map, not
@@ -44,8 +46,8 @@ Loom does not synthesize HDR from SDR windows. The tested implementation for gam
 gamescope's inverse tone mapping, nested under Loom:
 
 ```sh
-# Built-in helper: loom auto-hdr COMMAND [ARGS...]
-loom auto-hdr %command%
+# Built-in helper: loomctl auto-hdr COMMAND [ARGS...]
+loomctl auto-hdr %command%
 ```
 
 Equivalent explicit invocation:
@@ -93,17 +95,22 @@ A true HDR wallpaper therefore needs two things on the client side:
 2. a PQ/BT.2020 image description attached to the layer surface.
 
 The compositor now advertises the 10-bit shm formats and the color-management
-global. The native wallpaper backend stays SDR for images and tone-maps HDR
-video to SDR; enabling 10-bit PQ output is a client feature, not a compositor
-flag. COSMIC's own `cosmic-bg` still has `hdr_layer = false` in its draw path,
-so it is not a completed reference for this either.
+global. The native wallpaper backend keeps images in SDR; HDR video is decoded
+to 10-bit PQ/BT.2020 and gets the matching image description when the output is
+HDR-active, colour management is available and 10-bit shm is accepted, and is
+tone-mapped to SDR otherwise. A true HDR wallpaper image still needs a client
+that attaches a PQ/BT.2020 description. COSMIC's own `cosmic-bg` still has
+`hdr_layer = false` in its draw path, so it is not a completed reference for
+this either.
 
 ## Remaining hardware checks
 
 - NVIDIA KMS: post-blend encode, HDR cursor plane, frame fences, suspend/resume.
 - A real HDR sink: mixed SDR/HDR windows, rotated outputs, direct scanout
-  transitions, screen capture with a colour-managed client.
-- A live Plasma/Spectacle call for the KDE ScreenShot2 interface.
+  transitions.
+- A live Spectacle/Plasma UI call for the KDE ScreenShot2 interface.
 
-Until those runs are recorded under `docs/validation/`, HDR support is tested
-by unit, protocol and RADV rendering tests only.
+The DP-1 HDR signalling run, colour-managed HDR capture and the KDE ScreenShot2
+D-Bus call are recorded under `docs/validation/` and `validation/reports/`;
+unit, protocol and RADV rendering tests cover the rest. The checks above are
+what still needs hardware.

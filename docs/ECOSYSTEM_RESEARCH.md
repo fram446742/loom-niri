@@ -67,7 +67,7 @@ ideas. Status values: `integrated` (code or behaviour lives in this tree),
 
 | Project | Status | Where / reason |
 | --- | --- | --- |
-| ledati16/pwsw | integrated | PipeWire routing rules in loom-audio. |
+| ledati16/pwsw | reference | PipeWire routing behaviour; loom-audio has its own native PipeWire backend and vendors no PWSW code. |
 | mikkurogue/kunai | reference | Per-keyboard layouts already handled by the compositor. |
 | Zhaith-Izaliel/iio-niri | integrated | `rotate.*` in companion. |
 | saltnpepper97/stasis | integrated | `idle.*` inhibitors in companion. |
@@ -130,11 +130,11 @@ would make us reconsider, and what we use instead.
 
 ### niri-sidebar (Vigintillionn)
 
-A single floating window stack at the screen edge. `niri-sidepanels` is its
-direct successor with two independent panels, per-panel widths, peek behaviour
-and managed struts, and we ported that successor in full as
-`loom-sidepanels-stack`. Keeping both would duplicate the same window-stack
-state and fight over the same windows.
+A single floating window stack at the screen edge. `loom-sidepanels/stack` is a
+fork of this project (MIT) extended to two independent panels, with behaviour
+adapted from `niri-sidepanels` (zgavin): per-panel widths, peek behaviour and
+managed struts. Keeping both would duplicate the same window-stack state and
+fight over the same windows.
 
 *Reconsider if* niri-sidepanels stops being maintained and a sidebar-specific
 feature has no equivalent there. *Use instead:* loom-sidepanels-stack.

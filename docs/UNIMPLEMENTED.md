@@ -1,9 +1,9 @@
 # Remaining work
 
 The reference-port round is in the tree. What follows is the small set of items
-that are not code ports: hardware validation, one deliberately rejected ABI, and
-two platform limits that belong to the compositor or the shell rather than to a
-companion.
+that are not code ports: hardware validation, one deliberately rejected plugin
+model, and three platform limits that belong to the compositor or the shell
+rather than to a companion.
 
 ## 1. Hardware validation
 
@@ -41,9 +41,10 @@ notices are preserved in `ATTRIBUTION.md`.
   images remain SDR, and a missing protocol or 10-bit buffer falls back to SDR
   tone-mapping. The live handshake and scanout still need a hardware run; see
   `docs/HDR.md`.
-- **Live Noctalia checks.** The plugin source is syntax- and manifest-checked;
-  exercising the widgets needs a running Noctalia session and remains a manual
-  check in `docs/validation/noctalia-live-2026-11-24.md`.
+- **Live Noctalia checks.** The plugin source is syntax- and manifest-checked.
+  Eight of the nine widgets have a recorded live load
+  (`docs/validation/noctalia-live-2026-11-24.md`); `loom-screentime` was added
+  after that run and still needs one.
 
 Everything else in `ECOSYSTEM_RESEARCH.md` is integrated, recorded as rejected
 with the conditions that would make us reconsider it, or kept as a

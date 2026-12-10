@@ -41,6 +41,8 @@ pub const SERVICE_PROTOCOL_VERSION: u32 = 1;
 const SERVICE_TIMEOUT: Duration = Duration::from_secs(2);
 /// Largest accepted response line, in bytes.
 const MAX_RESPONSE: u64 = 1024 * 1024;
+/// Event lines a single call may skip before it is considered unanswered.
+const MAX_SKIPPED_EVENTS: usize = 64;
 /// How long the event forwarder waits for data before checking its stop flag.
 const EVENT_POLL: Duration = Duration::from_millis(50);
 /// Delay between event-forwarder reconnection attempts.
@@ -123,6 +125,19 @@ impl ServiceClient {
     }
 
     fn request(&mut self, action: &str, params: &Value) -> Result<Value, ClientError> {
+        self.request_within(action, params, SERVICE_TIMEOUT)
+    }
+
+    /// One request bounded by a total deadline, not just the per-read timeout.
+    ///
+    /// The deadline covers every event line skipped while waiting for the
+    /// answer, so a service that streams events forever cannot pin the caller.
+    fn request_within(
+        &mut self,
+        action: &str,
+        params: &Value,
+        budget: Duration,
+    ) -> Result<Value, ClientError> {
         self.next_id += 1;
         let id = self.next_id;
         self.send(&json!({
@@ -132,7 +147,31 @@ impl ServiceClient {
             "params": params,
         }))
         .map_err(ClientError::Connection)?;
+        let outcome = self.await_response(id, budget);
+        // Reads are shortened to the remaining budget; restore the default.
+        let _ = self
+            .reader
+            .get_ref()
+            .set_read_timeout(Some(SERVICE_TIMEOUT));
+        outcome
+    }
+
+    fn await_response(&mut self, id: u64, budget: Duration) -> Result<Value, ClientError> {
+        let deadline = Instant::now() + budget;
+        let mut skipped = 0usize;
         loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(timeout_error(id, budget, "deadline exceeded"));
+            }
+            self.reader
+                .get_ref()
+                .set_read_timeout(Some(remaining.max(Duration::from_millis(1))))
+                .map_err(|error| {
+                    ClientError::Connection(format!(
+                        "setting the plugin service read timeout failed: {error}"
+                    ))
+                })?;
             let response = self.receive().map_err(ClientError::Connection)?;
             match response["kind"].as_str() {
                 Some("value") => {
@@ -144,8 +183,13 @@ impl ServiceClient {
                     return Err(ClientError::Service(service_error(&response)));
                 }
                 // Events may be pushed on the same connection; they do not
-                // answer this request.
-                Some("event") => continue,
+                // answer this request, so they consume the budget.
+                Some("event") => {
+                    skipped += 1;
+                    if skipped > MAX_SKIPPED_EVENTS {
+                        return Err(timeout_error(id, budget, "too many events"));
+                    }
+                }
                 Some(kind) => {
                     return Err(ClientError::Connection(format!(
                         "unexpected `{kind}` response to call {id} from the plugin service"
@@ -172,12 +216,17 @@ impl ServiceClient {
     fn receive(&mut self) -> Result<Value, String> {
         match read_message(&mut self.reader, &mut self.buffer)? {
             ReadOutcome::Message(message) => Ok(message),
-            ReadOutcome::Timeout => Err(format!(
-                "the plugin service did not answer within {} s",
-                SERVICE_TIMEOUT.as_secs()
-            )),
+            ReadOutcome::Timeout => {
+                Err("the plugin service did not answer before the read timeout".to_owned())
+            }
         }
     }
+}
+
+fn timeout_error(id: u64, budget: Duration, reason: &str) -> ClientError {
+    ClientError::Connection(format!(
+        "plugin service did not answer call {id} within {budget:?} ({reason})"
+    ))
 }
 
 fn check_id(response: &Value, id: u64) -> Result<(), ClientError> {
@@ -263,23 +312,25 @@ fn read_message(
 /// The namespace is the manifest id and the manifest's action permissions gate
 /// both the exposed actions and every call. Events the service pushes after a
 /// `subscribe` are forwarded to the daemon [`EventBus`] by a background thread
-/// that reconnects and re-subscribes when the connection drops. The action list
-/// is a snapshot that every reconnection replaces with a fresh description.
+/// that reconnects and re-subscribes when the connection drops. A second
+/// background thread restores the call connection and re-describes the service,
+/// so the action list is never served from a dead connection.
 pub struct ServiceContext {
     manifest: PluginManifest,
-    socket: PathBuf,
-    state: Arc<Mutex<ServiceState>>,
+    /// The one call connection. Held across one request to serialize calls;
+    /// never held while touching [`ActionState`].
+    client: Arc<Mutex<Option<ServiceClient>>>,
+    state: Arc<Mutex<ActionState>>,
     failure: FailureHook,
     stop: Arc<AtomicBool>,
-    worker: Option<JoinHandle<()>>,
+    workers: Vec<JoinHandle<()>>,
 }
 
-/// Mutable state shared by the context and its event forwarder.
+/// The cached action list and the last connection failure.
 ///
-/// The action list is only replaced while this lock is held, so `actions()` and
-/// `call()` never observe a half-updated service.
-struct ServiceState {
-    client: Option<ServiceClient>,
+/// This lock is only ever held briefly: socket I/O happens under the call mutex
+/// or outside every lock, so `actions()` never waits for a service.
+struct ActionState {
     actions: Vec<ActionInfo>,
     /// Why the last reconnection or description failed. While set, calls
     /// refuse to use the cached action list; the next successful
@@ -305,30 +356,36 @@ impl ServiceContext {
 
         let failure: FailureHook = Arc::new(Mutex::new(None));
         let stop = Arc::new(AtomicBool::new(false));
-        let state = Arc::new(Mutex::new(ServiceState {
-            client: Some(client),
+        let client = Arc::new(Mutex::new(Some(client)));
+        let state = Arc::new(Mutex::new(ActionState {
             actions,
             failure: None,
         }));
-        let worker = if manifest.permissions.events.is_empty() {
-            None
-        } else {
-            Some(spawn_event_forwarder(
+        let mut workers = vec![spawn_supervisor(
+            socket.clone(),
+            manifest.clone(),
+            Arc::clone(&client),
+            Arc::clone(&state),
+            Arc::clone(&failure),
+            Arc::clone(&stop),
+        )];
+        if !manifest.permissions.events.is_empty() {
+            workers.push(spawn_event_forwarder(
                 socket.clone(),
                 manifest.clone(),
                 bus,
                 Arc::clone(&stop),
                 Arc::clone(&failure),
                 Arc::clone(&state),
-            ))
-        };
+            ));
+        }
         Ok(Self {
             manifest,
-            socket,
+            client,
             state,
             failure,
             stop,
-            worker,
+            workers,
         })
     }
 
@@ -340,37 +397,8 @@ impl ServiceContext {
         }
     }
 
-    /// Replaces the connection and the cached action list.
-    ///
-    /// On failure the last known action list is kept for inspection but stays
-    /// read-only: `failure` makes [`Context::call`] refuse to use it.
-    fn reconnect(&self, state: &mut ServiceState) -> Result<(), String> {
-        state.client = None;
-        let outcome = ServiceClient::connect(&self.socket).and_then(|mut client| {
-            let actions = client.describe()?;
-            check_permissions(&self.manifest, &self.manifest.id, &actions)?;
-            Ok((client, actions))
-        });
-        match outcome {
-            Ok((client, actions)) => {
-                state.client = Some(client);
-                state.actions = actions;
-                state.failure = None;
-                Ok(())
-            }
-            Err(error) => {
-                state.failure = Some(error.clone());
-                Err(error)
-            }
-        }
-    }
-
     fn report_failure(&self, message: &str) {
         mark_service_failed(&self.failure, &self.manifest.id, message);
-    }
-
-    fn report_recovered(&self) {
-        clear_service_failed(&self.failure);
     }
 }
 
@@ -394,41 +422,44 @@ impl Context for ServiceContext {
                 self.manifest.id
             ));
         }
-        let mut state = self
-            .state
+        let mut slot = self
+            .client
             .lock()
             .map_err(|_| format!("plugin service `{}` state is poisoned", self.manifest.id))?;
-        let reconnecting = state.client.is_none() || state.failure.is_some();
-        if reconnecting {
-            match self.reconnect(&mut state) {
-                Ok(()) => self.report_recovered(),
-                Err(error) => {
-                    drop(state);
-                    self.report_failure(&error);
-                    return Err(error);
-                }
-            }
-        }
-        if !state.actions.iter().any(|info| info.name == action) {
+        let Some(client) = slot.as_mut() else {
+            // Reconnection belongs to the supervisor: a call never waits for
+            // a service to come back.
+            let failure = self
+                .state
+                .lock()
+                .ok()
+                .and_then(|state| state.failure.clone());
+            return Err(failure.unwrap_or_else(|| {
+                format!("plugin service `{}` is not connected", self.manifest.id)
+            }));
+        };
+        let offered = self
+            .state
+            .lock()
+            .map(|state| state.actions.iter().any(|info| info.name == action))
+            .unwrap_or(false);
+        if !offered {
             return Err(format!(
                 "plugin service `{}` does not offer `{action}`",
                 self.manifest.id
             ));
         }
-        let outcome = state
-            .client
-            .as_mut()
-            .expect("reconnected above")
-            .request(&full, params);
-        match outcome {
+        match client.request(&full, params) {
             Ok(value) => Ok(value),
             Err(ClientError::Service(message)) => Err(message),
             Err(ClientError::Connection(message)) => {
-                // The connection is unusable; the next call reconnects and
-                // re-describes before using any cached action.
-                state.client = None;
-                state.failure = Some(message.clone());
-                drop(state);
+                // The connection is unusable; the supervisor reconnects and
+                // re-describes before the next call can use it.
+                *slot = None;
+                drop(slot);
+                if let Ok(mut state) = self.state.lock() {
+                    state.failure = Some(message.clone());
+                }
                 self.report_failure(&message);
                 Err(message)
             }
@@ -439,7 +470,7 @@ impl Context for ServiceContext {
 impl Drop for ServiceContext {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
-        if let Some(worker) = self.worker.take() {
+        for worker in self.workers.drain(..) {
             let _ = worker.join();
         }
     }
@@ -466,6 +497,57 @@ fn clear_service_failed(hook: &FailureHook) {
     }
 }
 
+/// Restores the call connection and re-describes the service.
+///
+/// Connect and describe run outside every lock, so a blocked service cannot
+/// block calls, `actions()` or the daemon. Only installing the result touches
+/// the shared state, briefly.
+fn spawn_supervisor(
+    socket: PathBuf,
+    manifest: PluginManifest,
+    client: Arc<Mutex<Option<ServiceClient>>>,
+    state: Arc<Mutex<ActionState>>,
+    failure: FailureHook,
+    stop: Arc<AtomicBool>,
+) -> JoinHandle<()> {
+    thread::spawn(move || {
+        while !stop.load(Ordering::Relaxed) {
+            let disconnected = client.lock().map(|slot| slot.is_none()).unwrap_or(true);
+            if disconnected {
+                let outcome = ServiceClient::connect(&socket).and_then(|mut connection| {
+                    let actions = connection.describe()?;
+                    check_permissions(&manifest, &manifest.id, &actions)?;
+                    Ok((connection, actions))
+                });
+                match outcome {
+                    Ok((connection, actions)) => {
+                        if let Ok(mut slot) = client.lock()
+                            && slot.is_none()
+                        {
+                            *slot = Some(connection);
+                            drop(slot);
+                            if let Ok(mut state) = state.lock() {
+                                state.actions = actions;
+                                state.failure = None;
+                            }
+                            clear_service_failed(&failure);
+                        }
+                    }
+                    Err(error) => {
+                        // The last known action list stays readable but calls
+                        // refuse to use it while the failure is recorded.
+                        if let Ok(mut state) = state.lock() {
+                            state.failure = Some(error.clone());
+                        }
+                        mark_service_failed(&failure, &manifest.id, &error);
+                    }
+                }
+            }
+            sleep_unless_stopped(&stop, RECONNECT_DELAY);
+        }
+    })
+}
+
 /// Everything one event-forwarder connection needs.
 struct Forwarder {
     socket: PathBuf,
@@ -474,7 +556,7 @@ struct Forwarder {
     bus: EventBus,
     stop: Arc<AtomicBool>,
     failure: FailureHook,
-    state: Arc<Mutex<ServiceState>>,
+    state: Arc<Mutex<ActionState>>,
 }
 
 fn spawn_event_forwarder(
@@ -483,7 +565,7 @@ fn spawn_event_forwarder(
     bus: EventBus,
     stop: Arc<AtomicBool>,
     failure: FailureHook,
-    state: Arc<Mutex<ServiceState>>,
+    state: Arc<Mutex<ActionState>>,
 ) -> JoinHandle<()> {
     let forwarder = Forwarder {
         socket,
@@ -592,7 +674,7 @@ mod tests {
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::thread;
     use std::time::{Duration, Instant};
 
@@ -642,6 +724,11 @@ mod tests {
         Send(Value),
         SendAndClose(Value),
         Close,
+        /// Writes `count` event lines, `delay` apart, then keeps the connection.
+        Stream {
+            count: usize,
+            delay: Duration,
+        },
     }
 
     impl From<Value> for Reply {
@@ -692,6 +779,17 @@ mod tests {
                     let _ = write_message(&mut writer, &response);
                     break;
                 }
+                Reply::Stream { count, delay } => {
+                    for _ in 0..count {
+                        let event = json!({"kind":"event","topic":"ping","payload":{}});
+                        if write_message(&mut writer, &event).is_err() {
+                            return;
+                        }
+                        if !delay.is_zero() {
+                            thread::sleep(delay);
+                        }
+                    }
+                }
                 Reply::Close => break,
             }
         }
@@ -708,6 +806,25 @@ mod tests {
             EventRecv::Event(event) => event,
             other => panic!("no event: {other:?}"),
         }
+    }
+
+    /// Waits for the supervisor to install a re-described action list.
+    fn wait_for_actions(context: &ServiceContext, expected: &str) {
+        for _ in 0..500 {
+            let actions = context.actions();
+            if actions.first().map(|action| action.name.as_str()) == Some(expected) {
+                return;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        panic!(
+            "actions never became `{expected}`: {:?}",
+            context
+                .actions()
+                .iter()
+                .map(|action| action.name.clone())
+                .collect::<Vec<_>>()
+        );
     }
 
     #[test]
@@ -903,9 +1020,9 @@ mod tests {
 
         // The first call loses the connection...
         assert!(context.call("alpha", &json!({})).is_err());
-        // ...so the next one reconnects, re-describes and only sees beta.
+        // ...the supervisor reconnects and re-describes, so only beta is left.
+        wait_for_actions(&context, "beta");
         assert_eq!(context.call("beta", &json!({})).unwrap(), json!("ok"));
-        assert_eq!(context.actions()[0].name, "beta");
     }
 
     #[test]
@@ -932,10 +1049,116 @@ mod tests {
             ServiceContext::new(manifest("echo", &["echo.*"]), socket, EventBus::new()).unwrap();
         assert!(context.call("alpha", &json!({})).is_err());
 
-        let error = context.call("alpha", &json!({})).unwrap_err();
+        let mut error = String::new();
+        for _ in 0..500 {
+            error = context.call("alpha", &json!({})).unwrap_err();
+            if error.contains("cannot describe") {
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
         assert!(error.contains("cannot describe"), "{error}");
         // The last known list is kept for inspection, never used for calls.
         assert_eq!(context.actions()[0].name, "alpha");
+    }
+
+    #[test]
+    fn a_service_streaming_events_forever_times_out_the_call() {
+        let socket = temp_socket("streaming.sock");
+        spawn_service(&socket, |request| match request["kind"].as_str() {
+            Some("describe") => {
+                Reply::Send(description(json!([{"name":"ping","description":"Ping"}])))
+            }
+            Some("call") => Reply::Stream {
+                count: 1000,
+                delay: Duration::ZERO,
+            },
+            _ => {
+                Reply::Send(json!({"kind":"error","id":0,"code":"bad_request","message":"unknown"}))
+            }
+        });
+        let context =
+            ServiceContext::new(manifest("echo", &["echo.*"]), socket, EventBus::new()).unwrap();
+        let started = Instant::now();
+        let error = context.call("ping", &json!({})).unwrap_err();
+        assert!(error.contains("did not answer"), "{error}");
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "the call was not bounded: {:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn a_slow_event_stream_hits_the_request_deadline() {
+        let socket = temp_socket("slow-stream.sock");
+        spawn_service(&socket, |request| match request["kind"].as_str() {
+            Some("call") => Reply::Stream {
+                count: 1000,
+                delay: Duration::from_millis(20),
+            },
+            _ => {
+                Reply::Send(json!({"kind":"error","id":0,"code":"bad_request","message":"unknown"}))
+            }
+        });
+        let mut client = ServiceClient::connect(&socket).unwrap();
+        let started = Instant::now();
+        let error = match client.request_within("echo.ping", &json!({}), Duration::from_millis(150))
+        {
+            Err(error) => error.message(),
+            Ok(value) => panic!("expected a timeout, got {value}"),
+        };
+        assert!(error.contains("did not answer"), "{error}");
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "the deadline did not bound the request: {:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn listing_actions_does_not_wait_for_a_call() {
+        let socket = temp_socket("busy.sock");
+        let started = Arc::new(AtomicBool::new(false));
+        let handler_started = Arc::clone(&started);
+        spawn_fake_service(&socket, move |request| match request["kind"].as_str() {
+            Some("describe") => description(json!([{"name":"ping","description":"Ping"}])),
+            Some("call") => {
+                handler_started.store(true, Ordering::SeqCst);
+                thread::sleep(Duration::from_millis(500));
+                json!({"kind":"value","id":request["id"],"value":"done"})
+            }
+            _ => json!({"kind":"error","id":0,"code":"bad_request","message":"unknown"}),
+        });
+        let registry = Registry::new();
+        let mut manager = PluginManager::new(registry.shared_handle(), EventBus::new());
+        manager
+            .register_service(manifest("echo", &["echo.*"]), socket)
+            .unwrap();
+        manager.load("echo").unwrap();
+
+        let handle = registry.shared_handle();
+        let caller = thread::spawn(move || handle.call("echo", "ping", &json!({})));
+        for _ in 0..500 {
+            if started.load(Ordering::SeqCst) {
+                break;
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
+        assert!(
+            started.load(Ordering::SeqCst),
+            "the call never reached the service"
+        );
+
+        let listed_at = Instant::now();
+        let listed = registry.list();
+        let waited = listed_at.elapsed();
+        assert!(
+            waited < Duration::from_millis(200),
+            "list waited {waited:?} for the call"
+        );
+        assert_eq!(listed["echo"][0].name, "ping");
+        assert_eq!(caller.join().unwrap().unwrap(), json!("done"));
     }
 
     #[test]

@@ -441,11 +441,10 @@ impl Winit {
                 .unwrap()
         };
 
-        if let Some(damage) = res.damage {
-            if let Err(err) = self.backend.submit(Some(damage)) {
+        if let Some(damage) = res.damage
+            && let Err(err) = self.backend.submit(Some(damage)) {
                 warn!("error submitting cleared frame: {err:?}");
             }
-        }
     }
 
     pub fn import_dmabuf(&mut self, dmabuf: &Dmabuf) -> bool {

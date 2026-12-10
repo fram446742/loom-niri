@@ -1482,7 +1482,7 @@ impl<W: LayoutElement> Workspace<W> {
             GridItem::Floating { window_id } => self
                 .floating
                 .tiles_with_render_positions()
-                .find_map(|(tile, pos)| tile.has_window(&window_id).then_some(pos)),
+                .find_map(|(tile, pos)| tile.has_window(window_id).then_some(pos)),
         }
     }
 
@@ -1514,7 +1514,7 @@ impl<W: LayoutElement> Workspace<W> {
                 let active_idx = self.scrolling.column_active_tile_idx(*col_idx);
                 col.tiles()
                     .nth(active_idx)
-                    .is_some_and(|(tile, _)| tile.has_window(&window_id))
+                    .is_some_and(|(tile, _)| tile.has_window(window_id))
             }
             GridItem::Floating { .. } => false,
         }
@@ -4111,7 +4111,7 @@ impl<W: LayoutElement> Workspace<W> {
                     .columns()
                     .nth(col_idx)
                     .and_then(|col| col.tiles().nth(active_idx))
-                    .is_some_and(|(tile, _)| tile.has_window(&window_id))
+                    .is_some_and(|(tile, _)| tile.has_window(window_id))
             };
             let is_active_tab_item = |item: &GridItem<W>| match item {
                 GridItem::Tab {

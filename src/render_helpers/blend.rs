@@ -1036,10 +1036,10 @@ pub fn set_sdr_capture_blend_vulkan(renderer: &mut VulkanRenderer, reference_lum
 
 /// The ST 2084 PQ inverse EOTF over clamped linear light.
 fn pq_encode(lin: f32) -> f32 {
-    const M1: f32 = 0.1593017578125;
+    const M1: f32 = 0.159_301_76;
     const M2: f32 = 78.84375;
     const C1: f32 = 0.8359375;
-    const C2: f32 = 18.8515625;
+    const C2: f32 = 18.851_563;
     const C3: f32 = 18.6875;
     let y = lin.clamp(0., 1.).powf(M1);
     ((C1 + C2 * y) / (1. + C3 * y)).powf(M2)
@@ -1180,7 +1180,7 @@ impl SrgbToPqEncoder {
             let start = row * stride as usize;
             let row_data = &mut data[start..start + row_len];
             row_buf.copy_from_slice(row_data);
-            for px in row_buf.chunks_exact_mut(4) {
+            for px in row_buf.as_chunks_mut::<4>().0 {
                 let a = px[3];
                 if a == 0 {
                     // Premultiplied: fully transparent pixels encode to zero.
@@ -1505,18 +1505,16 @@ impl<'render> RenderElement<TtyRenderer<'render>>
             None
         };
         let res = RenderElement::draw(&self.inner, frame, src, dst, damage, opaque_regions, cache);
-        if let Some(saved) = saved {
-            if let Some(gles_frame) = frame.as_gles_frame() {
+        if let Some(saved) = saved
+            && let Some(gles_frame) = frame.as_gles_frame() {
                 gles_frame.set_tex_program_override(saved);
             }
-        }
         #[cfg(feature = "vulkan")]
-        if let Some(prev) = saved_vk {
-            if let crate::backend::tty::TtyFrame::Vulkan(multi) = &mut *frame {
+        if let Some(prev) = saved_vk
+            && let crate::backend::tty::TtyFrame::Vulkan(multi) = &mut *frame {
                 let vk_frame: &mut VulkanFrame = multi.as_mut();
                 vk_frame.set_color_params_override(prev);
             }
-        }
         res
     }
 

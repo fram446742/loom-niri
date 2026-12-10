@@ -1,15 +1,17 @@
-//! Plugin manager and compiled adapter for `loom-companion`.
+//! Plugin manager and adapters for `loom-companion`.
 //!
 //! The manager owns the plugin lifecycle (register, load, unload, reload,
-//! enable, disable) and bridges compiled [`Context`] implementations into the
-//! runtime-mutable [`RegistryHandle`]. Manifest permissions gate both the
-//! actions a plugin exposes and the events it receives, and every call into
-//! plugin code is guarded so a panic marks that plugin failed instead of
-//! unwinding through the daemon.
+//! enable, disable) and bridges plugin [`Context`] implementations into the
+//! runtime-mutable [`RegistryHandle`]: first-party modules compiled into the
+//! daemon and external services reached over a Unix socket. Manifest
+//! permissions gate both the actions a plugin exposes and the events it
+//! receives, and every call into plugin code is guarded so a panic marks that
+//! plugin failed instead of unwinding through the daemon.
 
 use std::any::Any;
 use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -22,23 +24,19 @@ use companion_core::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+mod service;
+
+pub use service::{ServiceClient, ServiceContext};
+
 /// Builds a fresh context for a plugin instance.
 pub type ContextFactory = Box<dyn Fn() -> Box<dyn Context> + Send + Sync>;
 
 /// Where a plugin's context comes from.
-///
-/// Task 4 extends this with the UDS service adapter.
 pub enum PluginSource {
     /// First-party module compiled into the daemon.
     Compiled(ContextFactory),
-}
-
-impl PluginSource {
-    fn into_factory(self) -> ContextFactory {
-        match self {
-            Self::Compiled(factory) => factory,
-        }
-    }
+    /// External process reached over a Unix socket.
+    Service(PathBuf),
 }
 
 /// One decision recorded by the manager for later inspection.
@@ -231,7 +229,7 @@ fn subscribe_events(
 /// One plugin known to the manager.
 struct LoadedPlugin {
     manifest: PluginManifest,
-    factory: ContextFactory,
+    source: PluginSource,
     context: Option<Arc<dyn Context>>,
     subscription: Option<PluginSubscription>,
     state: PluginState,
@@ -266,6 +264,19 @@ impl PluginManager {
         self.register(manifest, PluginSource::Compiled(factory))
     }
 
+    /// Registers a plugin served by an external process on `socket`.
+    ///
+    /// The service is connected and described when the plugin is loaded, not
+    /// here, so registration stays cheap and a missing service only fails its
+    /// own plugin.
+    pub fn register_service(
+        &mut self,
+        manifest: PluginManifest,
+        socket: PathBuf,
+    ) -> Result<(), String> {
+        self.register(manifest, PluginSource::Service(socket))
+    }
+
     fn register(&mut self, manifest: PluginManifest, source: PluginSource) -> Result<(), String> {
         let problems = manifest.validate();
         if !problems.is_empty() {
@@ -278,12 +289,11 @@ impl PluginManager {
         if self.plugins.contains_key(&manifest.id) {
             return Err(format!("plugin `{}` is already registered", manifest.id));
         }
-        let factory = source.into_factory();
         self.plugins.insert(
             manifest.id.clone(),
             LoadedPlugin {
                 manifest,
-                factory,
+                source,
                 context: None,
                 subscription: None,
                 state: PluginState::Disabled,
@@ -413,15 +423,30 @@ fn load_plugin(
     clear_failed(&plugin.failure);
     plugin.state = PluginState::Disabled;
 
-    let factory = &plugin.factory;
-    let boxed = match guarded(&plugin.failure, &id, "factory()", factory) {
-        Ok(context) => context,
-        Err(message) => {
-            plugin.state = PluginState::Failed(message.clone());
-            return Err(message);
+    let inner: Arc<dyn Context> = match &plugin.source {
+        PluginSource::Compiled(factory) => {
+            let boxed = match guarded(&plugin.failure, &id, "factory()", factory) {
+                Ok(context) => context,
+                Err(message) => {
+                    plugin.state = PluginState::Failed(message.clone());
+                    return Err(message);
+                }
+            };
+            Arc::from(boxed)
+        }
+        PluginSource::Service(socket) => {
+            let context =
+                match ServiceContext::new(plugin.manifest.clone(), socket.clone(), bus.clone()) {
+                    Ok(context) => context,
+                    Err(message) => {
+                        plugin.state = PluginState::Failed(message.clone());
+                        return Err(message);
+                    }
+                };
+            context.attach_failure(Arc::clone(&plugin.failure));
+            Arc::new(context)
         }
     };
-    let inner: Arc<dyn Context> = Arc::from(boxed);
 
     let namespace = match guarded(&plugin.failure, &id, "namespace()", || {
         inner.namespace().to_owned()

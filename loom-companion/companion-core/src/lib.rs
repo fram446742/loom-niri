@@ -780,31 +780,38 @@ impl<T: Context + ?Sized> Context for Arc<T> {
     }
 }
 
-/// The merged action registry.
-pub struct Registry {
-    contexts: Arc<RwLock<BTreeMap<String, Arc<dyn Context>>>>,
+/// State shared by a [`Registry`] and every [`RegistryHandle`] derived from it.
+#[derive(Default)]
+struct RegistryInner {
+    contexts: BTreeMap<String, Arc<dyn Context>>,
     observer: Option<Arc<dyn CallObserver>>,
     recorder: Option<Arc<dyn RunRecorder>>,
+}
+
+/// The merged action registry.
+pub struct Registry {
+    inner: Arc<RwLock<RegistryInner>>,
     started: Instant,
     socket: Option<PathBuf>,
 }
 
-/// Cloneable handle to the registry's shared context map.
+/// Cloneable handle to the registry's shared state.
 ///
 /// A handle can be moved into a plugin manager and used to load or unload
-/// contexts while the daemon keeps serving. It carries only the map: the call
-/// observer, run recorder and socket metadata stay on [`Registry`].
+/// contexts while the daemon keeps serving. Calls made through it follow the
+/// registry's dispatch path, including the `automation.run` and `rules.run`
+/// builtins and the call observer.
 #[derive(Clone)]
-pub struct RegistryHandle(Arc<RwLock<BTreeMap<String, Arc<dyn Context>>>>);
+pub struct RegistryHandle(Arc<RwLock<RegistryInner>>);
 
 impl RegistryHandle {
-    fn read(&self) -> std::sync::RwLockReadGuard<'_, BTreeMap<String, Arc<dyn Context>>> {
+    fn read(&self) -> std::sync::RwLockReadGuard<'_, RegistryInner> {
         self.0
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    fn write(&self) -> std::sync::RwLockWriteGuard<'_, BTreeMap<String, Arc<dyn Context>>> {
+    fn write(&self) -> std::sync::RwLockWriteGuard<'_, RegistryInner> {
         self.0
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -813,6 +820,7 @@ impl RegistryHandle {
     /// Every context, cloned out so callers never run context code under the lock.
     fn snapshot(&self) -> Vec<(String, Arc<dyn Context>)> {
         self.read()
+            .contexts
             .iter()
             .map(|(name, context)| (name.clone(), Arc::clone(context)))
             .collect()
@@ -820,52 +828,184 @@ impl RegistryHandle {
 
     /// One context, cloned out so callers never run context code under the lock.
     fn context(&self, namespace: &str) -> Option<Arc<dyn Context>> {
-        self.read().get(namespace).cloned()
+        self.read().contexts.get(namespace).cloned()
+    }
+
+    /// The observer, cloned out so it runs without the lock held.
+    fn observer(&self) -> Option<Arc<dyn CallObserver>> {
+        self.read().observer.clone()
+    }
+
+    /// The recorder, cloned out so it runs without the lock held.
+    fn recorder(&self) -> Option<Arc<dyn RunRecorder>> {
+        self.read().recorder.clone()
     }
 
     /// Registers `context`, replacing any context with the same namespace.
     pub fn register(&self, context: impl Context + 'static) {
         let namespace = context.namespace().to_owned();
-        self.write().insert(namespace, Arc::new(context));
+        self.write().contexts.insert(namespace, Arc::new(context));
     }
 
     /// Registers `context`, failing when its namespace is already taken.
     pub fn register_checked(&self, context: impl Context + 'static) -> Result<(), String> {
         let namespace = context.namespace().to_owned();
-        let mut contexts = self.write();
-        if contexts.contains_key(&namespace) {
+        let mut inner = self.write();
+        if inner.contexts.contains_key(&namespace) {
             return Err(format!("namespace `{namespace}` is already registered"));
         }
-        contexts.insert(namespace, Arc::new(context));
+        inner.contexts.insert(namespace, Arc::new(context));
         Ok(())
     }
 
     /// Removes the context under `namespace`; true when one was removed.
     pub fn unregister(&self, namespace: &str) -> bool {
-        self.write().remove(namespace).is_some()
+        self.write().contexts.remove(namespace).is_some()
     }
 
     /// True when a context is registered under `namespace`.
     pub fn contains(&self, namespace: &str) -> bool {
-        self.read().contains_key(namespace)
+        self.read().contexts.contains_key(namespace)
     }
 
     /// Every registered namespace, sorted.
     pub fn namespaces(&self) -> Vec<String> {
-        self.read().keys().cloned().collect()
+        self.read().contexts.keys().cloned().collect()
     }
 
-    /// Calls an action on a registered context.
-    ///
-    /// The registry builtins (`automation.run`, `rules.run`) and the call
-    /// observer belong to [`Registry`], not to this handle, so they are not
-    /// involved here.
+    /// Calls an action through the registry's dispatch path: the same dry-run
+    /// check, `automation.run`/`rules.run` builtins and observer notification.
     pub fn call(&self, namespace: &str, action: &str, params: &Value) -> ContextResult {
         refuse_unsupported_dry_run(namespace, action, params)?;
+        // Automation sequences dispatch other actions through the same registry,
+        // so `automation.run` is the one cross-context builtin.
+        if namespace == "automation" && action == "run" {
+            return self.run_automation(params);
+        }
+        if namespace == "rules" && action == "run" {
+            return self.run_rules(params);
+        }
+
         let context = self
             .context(namespace)
             .ok_or_else(|| format!("unknown namespace `{namespace}`"))?;
-        context.call(action, params)
+        let result = context.call(action, params);
+        if let Some(observer) = self.observer() {
+            observer.after_call(namespace, action, params, &result);
+        }
+        result
+    }
+
+    fn run_automation(&self, params: &Value) -> ContextResult {
+        let name = params
+            .get("name")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "automation.run needs a string `name`".to_owned())?;
+        let context = self
+            .context("automation")
+            .ok_or_else(|| "automation context is not registered".to_owned())?;
+        let steps = context
+            .sequence(name)
+            .ok_or_else(|| format!("unknown automation sequence `{name}`"))?;
+        if params.get("dry_run").and_then(Value::as_bool) == Some(true) {
+            return Ok(serde_json::json!({
+                "name": name,
+                "dry_run": true,
+                "steps": steps,
+            }));
+        }
+
+        let record_steps = steps.clone();
+        let outcome = self
+            .dispatch_steps(steps, "automation.run")
+            .map(|results| serde_json::json!({ "name": name, "results": results }));
+        self.record_run("automation.run", name, &record_steps, run_result(&outcome));
+        outcome
+    }
+
+    fn run_rules(&self, params: &Value) -> ContextResult {
+        let event = params
+            .get("event")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let window = params.get("window").and_then(Value::as_u64);
+        let workspace = params.get("workspace_state");
+        let context = self
+            .context("rules")
+            .ok_or_else(|| "rules context is not registered".to_owned())?;
+        let steps = match &event {
+            Some(event) => context
+                .event_steps(event, workspace)
+                .ok_or_else(|| "rules context did not provide workspace evaluation".to_owned())??,
+            None => context
+                .matched_steps(window)
+                .ok_or_else(|| "rules context did not provide rule evaluation".to_owned())??,
+        };
+        if params.get("dry_run").and_then(Value::as_bool) == Some(true) {
+            return Ok(match &event {
+                Some(event) => serde_json::json!({
+                    "event": event,
+                    "workspace": workspace,
+                    "dry_run": true,
+                    "steps": steps,
+                }),
+                None => serde_json::json!({
+                    "window": window,
+                    "dry_run": true,
+                    "steps": steps,
+                }),
+            });
+        }
+        let record_steps = steps.clone();
+        let name = match &event {
+            Some(event) => format!("rules:{event}"),
+            None => "rules".to_owned(),
+        };
+        let outcome = self
+            .dispatch_steps(steps, "rules.run")
+            .map(|results| match &event {
+                Some(event) => serde_json::json!({
+                    "event": event,
+                    "workspace": workspace,
+                    "results": results,
+                }),
+                None => serde_json::json!({
+                    "window": window,
+                    "results": results,
+                }),
+            });
+        self.record_run("rules.run", &name, &record_steps, run_result(&outcome));
+        outcome
+    }
+
+    fn dispatch_steps(&self, steps: Vec<Step>, caller: &str) -> Result<Vec<Value>, String> {
+        let mut results = Vec::with_capacity(steps.len());
+        for step in steps {
+            if (step.namespace == "automation" && step.action == "run")
+                || (step.namespace == "rules" && step.action == "run")
+            {
+                return Err(format!("{caller} cannot call itself"));
+            }
+            let value = self.call(&step.namespace, &step.action, &step.params)?;
+            results.push(serde_json::json!({
+                "namespace": step.namespace,
+                "action": step.action,
+                "value": value,
+            }));
+        }
+        Ok(results)
+    }
+
+    fn record_run(&self, source: &str, name: &str, steps: &[Step], result: Value) {
+        if let Some(recorder) = self.recorder() {
+            recorder.record(RunRecord {
+                timestamp_ms: now_millis(),
+                source: source.to_owned(),
+                name: name.to_owned(),
+                steps: steps.to_vec(),
+                result,
+            });
+        }
     }
 }
 
@@ -878,9 +1018,7 @@ impl Default for Registry {
 impl Registry {
     pub fn new() -> Self {
         Self {
-            contexts: Arc::new(RwLock::new(BTreeMap::new())),
-            observer: None,
-            recorder: None,
+            inner: Arc::new(RwLock::new(RegistryInner::default())),
             started: Instant::now(),
             socket: None,
         }
@@ -899,9 +1037,9 @@ impl Registry {
         self.shared_handle().register(context);
     }
 
-    /// Handle to the shared context map, for runtime load and unload.
+    /// Handle to the shared state, for runtime load and unload.
     pub fn shared_handle(&self) -> RegistryHandle {
-        RegistryHandle(Arc::clone(&self.contexts))
+        RegistryHandle(Arc::clone(&self.inner))
     }
 
     /// Observes completed action calls without changing the action protocol.
@@ -909,24 +1047,12 @@ impl Registry {
     /// The observer runs on the calling thread after the context returns. It is
     /// used to translate successful companion actions into adapter events.
     pub fn set_observer(&mut self, observer: Arc<dyn CallObserver>) {
-        self.observer = Some(observer);
+        self.shared_handle().write().observer = Some(observer);
     }
 
     /// Records completed rule/automation runs into a history log.
     pub fn set_recorder(&mut self, recorder: Arc<dyn RunRecorder>) {
-        self.recorder = Some(recorder);
-    }
-
-    fn record_run(&self, source: &str, name: &str, steps: &[Step], result: Value) {
-        if let Some(recorder) = &self.recorder {
-            recorder.record(RunRecord {
-                timestamp_ms: now_millis(),
-                source: source.to_owned(),
-                name: name.to_owned(),
-                steps: steps.to_vec(),
-                result,
-            });
-        }
+        self.shared_handle().write().recorder = Some(recorder);
     }
 
     pub fn namespaces(&self) -> Vec<String> {
@@ -999,127 +1125,7 @@ impl Registry {
     }
 
     fn call(&self, namespace: &str, action: &str, params: &Value) -> ContextResult {
-        refuse_unsupported_dry_run(namespace, action, params)?;
-        // Automation sequences dispatch other actions through the same registry,
-        // so `automation.run` is the one cross-context builtin.
-        if namespace == "automation" && action == "run" {
-            return self.run_automation(params);
-        }
-        if namespace == "rules" && action == "run" {
-            return self.run_rules(params);
-        }
-
-        let context = self
-            .shared_handle()
-            .context(namespace)
-            .ok_or_else(|| format!("unknown namespace `{namespace}`"))?;
-        let result = context.call(action, params);
-        if let Some(observer) = &self.observer {
-            observer.after_call(namespace, action, params, &result);
-        }
-        result
-    }
-
-    fn run_automation(&self, params: &Value) -> ContextResult {
-        let name = params
-            .get("name")
-            .and_then(Value::as_str)
-            .ok_or_else(|| "automation.run needs a string `name`".to_owned())?;
-        let context = self
-            .shared_handle()
-            .context("automation")
-            .ok_or_else(|| "automation context is not registered".to_owned())?;
-        let steps = context
-            .sequence(name)
-            .ok_or_else(|| format!("unknown automation sequence `{name}`"))?;
-        if params.get("dry_run").and_then(Value::as_bool) == Some(true) {
-            return Ok(serde_json::json!({
-                "name": name,
-                "dry_run": true,
-                "steps": steps,
-            }));
-        }
-
-        let record_steps = steps.clone();
-        let outcome = self
-            .dispatch_steps(steps, "automation.run")
-            .map(|results| serde_json::json!({ "name": name, "results": results }));
-        self.record_run("automation.run", name, &record_steps, run_result(&outcome));
-        outcome
-    }
-
-    fn run_rules(&self, params: &Value) -> ContextResult {
-        let event = params
-            .get("event")
-            .and_then(Value::as_str)
-            .map(str::to_owned);
-        let window = params.get("window").and_then(Value::as_u64);
-        let workspace = params.get("workspace_state");
-        let context = self
-            .shared_handle()
-            .context("rules")
-            .ok_or_else(|| "rules context is not registered".to_owned())?;
-        let steps = match &event {
-            Some(event) => context
-                .event_steps(event, workspace)
-                .ok_or_else(|| "rules context did not provide workspace evaluation".to_owned())??,
-            None => context
-                .matched_steps(window)
-                .ok_or_else(|| "rules context did not provide rule evaluation".to_owned())??,
-        };
-        if params.get("dry_run").and_then(Value::as_bool) == Some(true) {
-            return Ok(match &event {
-                Some(event) => serde_json::json!({
-                    "event": event,
-                    "workspace": workspace,
-                    "dry_run": true,
-                    "steps": steps,
-                }),
-                None => serde_json::json!({
-                    "window": window,
-                    "dry_run": true,
-                    "steps": steps,
-                }),
-            });
-        }
-        let record_steps = steps.clone();
-        let name = match &event {
-            Some(event) => format!("rules:{event}"),
-            None => "rules".to_owned(),
-        };
-        let outcome = self
-            .dispatch_steps(steps, "rules.run")
-            .map(|results| match &event {
-                Some(event) => serde_json::json!({
-                    "event": event,
-                    "workspace": workspace,
-                    "results": results,
-                }),
-                None => serde_json::json!({
-                    "window": window,
-                    "results": results,
-                }),
-            });
-        self.record_run("rules.run", &name, &record_steps, run_result(&outcome));
-        outcome
-    }
-
-    fn dispatch_steps(&self, steps: Vec<Step>, caller: &str) -> Result<Vec<Value>, String> {
-        let mut results = Vec::with_capacity(steps.len());
-        for step in steps {
-            if (step.namespace == "automation" && step.action == "run")
-                || (step.namespace == "rules" && step.action == "run")
-            {
-                return Err(format!("{caller} cannot call itself"));
-            }
-            let value = self.call(&step.namespace, &step.action, &step.params)?;
-            results.push(serde_json::json!({
-                "namespace": step.namespace,
-                "action": step.action,
-                "value": value,
-            }));
-        }
-        Ok(results)
+        self.shared_handle().call(namespace, action, params)
     }
 }
 
@@ -1328,6 +1334,65 @@ mod tests {
             serde_json::json!("runtime")
         );
         assert!(handle.call("missing", "anything", &Value::Null).is_err());
+    }
+
+    #[test]
+    fn registry_handle_call_matches_registry_builtins_and_observer() {
+        use std::sync::Mutex as StdMutex;
+
+        struct Observer(Arc<StdMutex<Vec<(String, String)>>>);
+        impl CallObserver for Observer {
+            fn after_call(
+                &self,
+                namespace: &str,
+                action: &str,
+                _params: &Value,
+                _result: &Result<Value, String>,
+            ) {
+                self.0
+                    .lock()
+                    .unwrap()
+                    .push((namespace.to_owned(), action.to_owned()));
+            }
+        }
+
+        struct Sequence;
+        impl Context for Sequence {
+            fn namespace(&self) -> &str {
+                "automation"
+            }
+            fn actions(&self) -> Vec<ActionInfo> {
+                vec![]
+            }
+            fn call(&self, _action: &str, _params: &Value) -> ContextResult {
+                panic!("automation.run must be handled by the registry builtin");
+            }
+            fn sequence(&self, name: &str) -> Option<Vec<Step>> {
+                (name == "greet").then(|| {
+                    vec![Step {
+                        namespace: "echo".into(),
+                        action: "say".into(),
+                        params: serde_json::json!({"text": "hi"}),
+                    }]
+                })
+            }
+        }
+
+        let observed = Arc::new(StdMutex::new(Vec::new()));
+        let mut registry = Registry::new();
+        registry.register(EchoContext);
+        registry.register(Sequence);
+        registry.set_observer(Arc::new(Observer(observed.clone())));
+        let handle = registry.shared_handle();
+
+        let value = handle
+            .call("automation", "run", &serde_json::json!({"name": "greet"}))
+            .unwrap();
+        assert_eq!(value["results"][0]["namespace"], "echo");
+        assert_eq!(
+            *observed.lock().unwrap(),
+            vec![("echo".to_owned(), "say".to_owned())]
+        );
     }
 
     #[test]

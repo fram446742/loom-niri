@@ -51,6 +51,7 @@ use smithay::desktop::{
     LayerMap, LayerSurface, PopupGrab, PopupManager, PopupUngrabStrategy, Space, Window,
     WindowSurfaceType, find_popup_root_surface, layer_map_for_output,
 };
+use smithay::input::keyboard::repeat::KeyRepeat;
 use smithay::input::keyboard::{KeymapFile, Layout as KeyboardLayout, LedState, XkbConfig};
 use smithay::input::pointer::{
     CursorIcon, CursorImageStatus, CursorImageSurfaceData, Focus,
@@ -243,7 +244,7 @@ use crate::ui::screenshot_ui::{
 };
 use crate::utils::commit_timing::next_wakeup_time;
 use crate::utils::scale::{closest_representable_scale, guess_monitor_scale};
-use crate::utils::spawning::{CHILD_DISPLAY, CHILD_ENV};
+use crate::utils::spawning::{self, CHILD_DISPLAY, CHILD_ENV};
 use crate::utils::transaction::SurfaceBarriers;
 use crate::utils::vblank_throttle::VBlankThrottle;
 use crate::utils::watcher::Watcher;
@@ -507,6 +508,7 @@ pub struct Niri {
     /// earliest pending commit-timer deadline falls on, so queued commit timers are signalled even
     /// when nothing else wakes the loop.
     pub commit_timing_wakeup_timer: Option<RegistrationToken>,
+    pub key_repeat: KeyRepeat<State>,
     pub keyboard_focus: KeyboardFocus,
     pub layer_shell_on_demand_focus: Option<LayerSurface>,
     pub grid_mouse_focus: GridMouseFocus,
@@ -1259,6 +1261,7 @@ impl KeyboardFocus {
 pub struct State {
     pub backend: Backend,
     pub niri: Niri,
+    pub spawner: spawning::Spawner,
 }
 
 #[cfg(feature = "kde")]
@@ -1342,6 +1345,8 @@ impl State {
             Backend::Tty(tty)
         };
 
+        let spawner = spawning::Spawner::new();
+
         let mut niri = Niri::new(
             config.clone(),
             event_loop,
@@ -1353,7 +1358,11 @@ impl State {
         );
         backend.init(&mut niri);
 
-        let mut state = Self { backend, niri };
+        let mut state = Self {
+            backend,
+            niri,
+            spawner,
+        };
 
         // Create any declaratively-configured virtual outputs early, so that options like
         // `focus-at-startup` can target them.
@@ -1728,6 +1737,8 @@ impl State {
     }
 
     pub fn move_cursor(&mut self, location: Point<f64, Logical>) {
+        let location = self.maybe_clamp_to_window_grabbing_mouse(location);
+
         // A programmatic warp is not shake input. Reset the sample so the jump does not
         // become shake energy on the next physical pointer event.
         #[cfg(feature = "cursor")]
@@ -1857,7 +1868,10 @@ impl State {
         drop(config);
 
         self.niri.layout.focus_output(&target);
-        self.move_cursor_to_output(&target);
+
+        // Always center: at startup, the cursor sits at the corner of the first output.
+        let geo = self.niri.global_space.output_geometry(&target).unwrap();
+        self.move_cursor(center(geo).to_f64());
     }
 
     /// Focus a specific window, taking care of a potential active output change and cursor
@@ -2046,7 +2060,12 @@ impl State {
         true
     }
 
+    /// Moves the cursor to the center of the output, unless it's already on that output.
     pub fn move_cursor_to_output(&mut self, output: &Output) {
+        if self.niri.output_under_cursor().as_ref() == Some(output) {
+            return;
+        }
+
         let geo = self.niri.global_space.output_geometry(output).unwrap();
         self.move_cursor(center(geo).to_f64());
     }
@@ -2562,6 +2581,14 @@ impl State {
                 default_keyboard.repeat_rate.into(),
                 default_keyboard.repeat_delay.into(),
             );
+
+            if default_keyboard.repeat_rate != old_default_keyboard.repeat_rate {
+                // Stop ongoing key repeat if any. The user may have disabled key repeat.
+                if let Some(token) = self.niri.bind_repeat_timer.take() {
+                    self.niri.event_loop.remove(token);
+                }
+                self.niri.key_repeat.stop();
+            }
         }
 
         // Per-device keyboard configs changed: drop the resolved-config cache (it was built
@@ -5266,6 +5293,10 @@ impl Niri {
             modifier_state.num_lock = true;
             keyboard.set_modifier_state(modifier_state);
         }
+
+        keyboard.set_compositor_side_repeat(true);
+        let key_repeat = KeyRepeat::new(event_loop.clone());
+
         seat.add_pointer();
 
         #[cfg(feature = "agent")]
@@ -5516,6 +5547,7 @@ impl Niri {
             bind_cooldown_timers: HashMap::new(),
             bind_repeat_timer: Option::default(),
             commit_timing_wakeup_timer: None,
+            key_repeat,
             presentation_state,
             tearing_control_state,
             content_type_state,
@@ -5662,7 +5694,6 @@ impl Niri {
 
     #[cfg(feature = "dbus")]
     pub fn inhibit_power_key(&mut self) -> anyhow::Result<()> {
-        use smithay::reexports::rustix::io::{FdFlags, fcntl_setfd};
 
         let conn = zbus::blocking::Connection::system()?;
 
@@ -5677,7 +5708,7 @@ impl Niri {
         let fd: zbus::zvariant::OwnedFd = message.body().deserialize()?;
 
         // Don't leak the fd to child processes.
-        if let Err(err) = fcntl_setfd(&fd, FdFlags::CLOEXEC) {
+        if let Err(err) = spawning::set_cloexec(&fd) {
             warn!("error setting CLOEXEC on inhibit fd: {err:?}");
         };
 
@@ -12971,6 +13002,7 @@ impl Niri {
         if let Some(token) = self.bind_repeat_timer.take() {
             self.event_loop.remove(token);
         }
+        self.key_repeat.stop();
     }
 
     pub fn should_ignore_power_key(&self) -> bool {

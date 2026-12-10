@@ -690,7 +690,18 @@ works exactly as before. Sections merge listed entries into live contexts:
   "automation": {
     "focus": [{ "namespace": "windows", "action": "focus-output", "params": { "output": "eDP-1" } }]
   },
-  "adapters": { "audio": { "enabled": false, "dedup_ms": 250 } }
+  "adapters": { "audio": { "enabled": false, "dedup_ms": 250 } },
+  "plugins": {
+    "echo": {
+      "enabled": true,
+      "socket": "/run/user/1000/echo.sock",
+      "permissions": {
+        "actions": ["echo.*"],
+        "events": ["window-focused"],
+        "notifications": true
+      }
+    }
+  }
 }
 ```
 
@@ -706,9 +717,51 @@ loom-companion config reload
 
 `show` reports the path, existence, parsed content and section counts;
 `validate` returns `{valid, errors, sections}` without applying anything;
-`reload` validates first, then merges rules, hooks, automation sequences and
-adapter defaults into the same live contexts. Nothing is written back to the
-config file, and unlisted stored entries are kept.
+`reload` validates first, then merges rules, hooks, automation sequences,
+adapter defaults and plugin entries into the same live contexts. Nothing is
+written back to the config file, and unlisted stored entries are kept.
+
+Each `plugins` entry is `enabled` (default `true`), an optional `socket` and
+`permissions`. A `socket` selects the UDS service runtime; without one the entry
+must name a compiled plugin the daemon already registered. On startup the
+section is applied best-effort (a broken plugin is logged and stays visible as
+`Failed`, the daemon still starts); `config reload` reports partial failures and
+reconciles only the ids the section owns. Removing an entry unloads and forgets
+its plugin. An owned service plugin is re-registered when its socket or
+permissions change; changing a compiled plugin's permissions, or swapping a
+plugin between the compiled and service runtimes, needs a restart.
+
+## Plugins (`plugins.*`)
+
+The daemon hosts a plugin manager that bridges plugin contexts into the
+runtime-mutable registry. v1 has two runtimes:
+
+- **compiled**: a first-party module registered by the daemon itself;
+- **service**: an external process speaking JSON lines over a Unix socket
+  (`loom-plugin` protocol v1: `describe`, `call`, and service-pushed events).
+
+A manifest declares `id`, `name`, `version`, `runtime` and `permissions`.
+Permissions gate the action patterns a plugin may expose or call (`echo.*`,
+`parking.list`), the event topics it may receive (`window-focused`, `*`), and
+the `spawn`, `input`, `filesystem` and `notifications` capabilities. Every call
+into plugin code is guarded: a panic marks that plugin `Failed` instead of
+unwinding through the daemon. Service calls time out after 2 s and responses are
+capped at 1 MiB, so a wedged service can only fail its own call.
+
+```sh
+loom-companion call plugins list
+loom-companion call plugins status '{"id":"echo"}'
+loom-companion call plugins enable '{"id":"echo"}'
+loom-companion call plugins disable '{"id":"echo"}'
+loom-companion call plugins reload '{"id":"echo"}'   # omit id to reload every loaded/failed plugin
+loom-companion call plugins explain '{"id":"echo"}'  # state plus audit history
+```
+
+`enable` loads the plugin into the registry and `disable` unloads it. `reload`
+rebuilds one plugin, or every loaded/failed plugin while leaving disabled ones
+alone. `explain` returns the status, the audit entries (loads, unloads, denied
+namespace/action attempts) and a summary with the entry/denied counts and the
+last decision.
 
 ## Terminal swallowing
 
@@ -946,6 +999,8 @@ deterministic order.
 - `rules.set|remove|list|explain|apply|run`: window rules and
   workspace-event rules (`trigger`, `event`/`workspace_state` for explain/run).
 - `config.show|validate|reload`: optional config file without writing it.
+- `plugins.list|status|enable|disable|reload|explain`: plugin manager control
+  and diagnostics for compiled and UDS service plugins.
 - `idle.status|explain|tick|configure|enable|disable|inhibit|uninhibit|reset`.
 - `rotate.status|explain|tick|configure|enable|disable|lock|unlock|set|reset`.
 - `session.*`, `monitor.*`, `audio.*`, `wallpaper.*`, `adapters.*`: optional

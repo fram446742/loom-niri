@@ -167,7 +167,7 @@ mod tests {
                 &[0, 0, 0, 0],
                 "outside padded geometry stays transparent"
             );
-            let outside = pixels.chunks_exact(4).enumerate().any(|(i, p)| {
+            let outside = pixels.as_chunks::<4>().0.iter().enumerate().any(|(i, p)| {
                 let x = (i % width) as f64 / scale;
                 let y = (i / width) as f64 / scale;
                 p[3] > 128 && !(40. ..200.).contains(&x) || p[3] > 128 && !(40. ..140.).contains(&y)

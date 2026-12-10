@@ -1025,11 +1025,10 @@ pub mod draw_audit {
 
     pub fn record_texture_program(name: &'static str) {
         TEXTURE_PROGRAMS.with(|programs| {
-            if let Some(programs) = &mut *programs.borrow_mut() {
-                if !programs.contains(&name) {
+            if let Some(programs) = &mut *programs.borrow_mut()
+                && !programs.contains(&name) {
                     programs.push(name);
                 }
-            }
         });
     }
 }

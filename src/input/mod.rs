@@ -946,8 +946,8 @@ impl State {
                 // output's currently-focused window, same as clicking the lens. This takes
                 // priority over the hardcoded Return -> ToggleOverview overview bind, which
                 // would otherwise close the overview back onto the host output.
-                if let ShouldInterceptResult::InterceptAndHandle(bind) = &res {
-                    if bind.key.trigger == Trigger::Keysym(Keysym::Return)
+                if let ShouldInterceptResult::InterceptAndHandle(bind) = &res
+                    && bind.key.trigger == Trigger::Keysym(Keysym::Return)
                         && hardcoded_overview_binds().any(|b| b == bind)
                         && this.niri.layout.in_carousel_lens()
                     {
@@ -956,7 +956,6 @@ impl State {
                         this.niri.queue_redraw_all();
                         return ShouldInterceptResult::InterceptOnly;
                     }
-                }
 
                 if res.should_forward() {
                     if pressed && this.handle_focus_on_type_in_overview(modified) {

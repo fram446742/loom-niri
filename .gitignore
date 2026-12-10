@@ -10,3 +10,6 @@
 
 .idea
 *.pending-snap
+
+# Generated code-map index (graft)
+graft/

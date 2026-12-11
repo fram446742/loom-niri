@@ -34,10 +34,11 @@ pub use configset::{ConfigFile, ConfigSet, FilePatch, paired_switch, switch_edit
 pub use diff::unified_diff;
 pub use model::{Model, SettingValue, export_model, import_model};
 pub use nodes::{
-    Bind, Node, RuleKind, RuleSpec, Validation, add_preset_column_width, add_rule, add_startup,
-    binds, default_column_width, environment, nodes, preset_column_widths, remove_bind,
-    remove_preset_column_width, remove_rule, remove_startup, rules, set_bind,
-    set_default_column_width, spawn_at_startup, validate,
+    Bind, Node, RuleKind, RuleSpec, Validation, add_preset_column_width, add_preset_window_height,
+    add_rule, add_startup, binds, default_column_width, environment, nodes, preset_column_widths,
+    preset_window_heights, remove_bind, remove_preset_column_width, remove_preset_window_height,
+    remove_rule, remove_startup, rules, set_bind, set_default_column_width, spawn_at_startup,
+    validate,
 };
 
 /// One segment of a KDL path: a node name plus optional arguments.
@@ -629,6 +630,8 @@ pub fn current(text: &str, path: &str) -> Result<Option<String>, PatchError> {
             "default-column-width" => nodes::default_column_width_at(text, parent),
             "preset-column-widths" => nodes::preset_column_widths_at(text, parent)
                 .map(|sizes| (!sizes.is_empty()).then(|| sizes.join(", "))),
+            "preset-window-heights" => nodes::preset_window_heights_at(text, parent)
+                .map(|sizes| (!sizes.is_empty()).then(|| sizes.join(", "))),
             _ => Ok(None),
         };
     }
@@ -652,6 +655,8 @@ pub fn current_last(text: &str, path: &str) -> Result<Option<String>, PatchError
             "default-column-width" => nodes::default_column_width_at(text, parent),
             "preset-column-widths" => nodes::preset_column_widths_at(text, parent)
                 .map(|sizes| (!sizes.is_empty()).then(|| sizes.join(", "))),
+            "preset-window-heights" => nodes::preset_window_heights_at(text, parent)
+                .map(|sizes| (!sizes.is_empty()).then(|| sizes.join(", "))),
             _ => Ok(None),
         };
     }
@@ -661,11 +666,15 @@ pub fn current_last(text: &str, path: &str) -> Result<Option<String>, PatchError
     Ok(scan(text)?.last_key(&path).map(|key| key.value.clone()))
 }
 
-/// Detects the two layout settings that are KDL blocks rather than key/value
-/// lines (`default-column-width` and `preset-column-widths`).
+/// Detects the layout settings that are KDL blocks rather than key/value
+/// lines (`default-column-width`, `preset-column-widths` and
+/// `preset-window-heights`).
 pub(crate) fn special_block(path: &[Segment]) -> Option<(&[Segment], &str)> {
     let last = path.last()?;
-    if last.name != "default-column-width" && last.name != "preset-column-widths" {
+    if last.name != "default-column-width"
+        && last.name != "preset-column-widths"
+        && last.name != "preset-window-heights"
+    {
         return None;
     }
     let parent = &path[..path.len() - 1];
@@ -1543,6 +1552,10 @@ pub fn patch(text: &str, edit: &Edit) -> Result<String, PatchError> {
                 let sizes = split_size_list(&edit.value)?;
                 nodes::set_preset_column_widths_at(text, parent, &sizes)
             }
+            "preset-window-heights" => {
+                let sizes = split_size_list(&edit.value)?;
+                nodes::set_preset_window_heights_at(text, parent, &sizes)
+            }
             _ => Ok(text.to_owned()),
         };
     }
@@ -1751,6 +1764,7 @@ pub fn remove_key(text: &str, path: &str) -> Result<String, PatchError> {
         return match kind {
             "default-column-width" => nodes::remove_block_at(text, parent, kind),
             "preset-column-widths" => nodes::remove_block_at(text, parent, kind),
+            "preset-window-heights" => nodes::remove_block_at(text, parent, kind),
             _ => Ok(text.to_owned()),
         };
     }

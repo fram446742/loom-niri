@@ -22,6 +22,9 @@ fn sample(kind: Kind, path: &str) -> String {
         Kind::Raw if path.ends_with("preset-column-widths") => {
             "proportion 0.5, fixed 640".to_owned()
         }
+        Kind::Raw if path.ends_with("preset-window-heights") => {
+            "proportion 0.5, fixed 720".to_owned()
+        }
         // Each raw row is a whole node header, and creation is validated by
         // the compositor parser, so the sample must fit the node it names.
         Kind::Raw if path.ends_with("geometry") => "x=0 y=0 width=100 height=100".to_owned(),

@@ -134,6 +134,13 @@ pub const CATALOG: &[SettingSpec] = &[
         section: "Layout",
     },
     SettingSpec {
+        path: "layout.preset-window-heights",
+        label: "Preset window heights",
+        help: "Comma-separated heights, for example proportion 0.5, fixed 720.",
+        kind: Kind::Raw,
+        section: "Layout",
+    },
+    SettingSpec {
         path: "layout.struts.left",
         label: "Strut left",
         help: "Reserved space at the left edge; negative emulates outer gaps.",
@@ -1993,27 +2000,45 @@ pub fn find(text: &str, path: &str) -> Option<OwnedSetting> {
         .find(|setting| setting.path == path)
 }
 
+/// Block-valued settings whose children are the value, not separate keys.
+const BLOCK_VALUED_SETTINGS: &[&str] = &[
+    "default-column-width",
+    "preset-column-widths",
+    "preset-window-heights",
+];
+
 /// Every key path in `text`, in file order.
 ///
 /// A key path is a leaf setting line, including a childless node whose header
 /// carries properties (`geometry x=0 y=0 width=100 height=100` resolves to
 /// `region-shader.geometry`). Pure container blocks are not included: their
 /// settings appear with the block prefix (`layout.gaps`), and named blocks keep
-/// their arguments (`output "eDP-1".scale`). Paths are dotted `Segment`
-/// strings, exactly as the catalog writes them; nothing is expanded.
+/// their arguments (`output "eDP-1".scale`). A block-valued setting is one key
+/// path: the children of `default-column-width`, `preset-column-widths` and
+/// `preset-window-heights` are its value, so they collapse into the block's own
+/// path. Paths are dotted `Segment` strings, exactly as the catalog writes
+/// them; nothing is expanded.
 pub fn config_paths(text: &str) -> Result<Vec<String>, PatchError> {
     let scan = scan(text)?;
-    Ok(scan
-        .keys
-        .iter()
-        .map(|key| {
-            key.path
-                .iter()
-                .map(Segment::to_string)
-                .collect::<Vec<_>>()
-                .join(".")
-        })
-        .collect())
+    let mut paths: Vec<String> = Vec::new();
+    for key in &scan.keys {
+        let mut segments = key.path.clone();
+        if let Some(index) = segments
+            .iter()
+            .position(|segment| BLOCK_VALUED_SETTINGS.contains(&segment.name.as_str()))
+        {
+            segments.truncate(index + 1);
+        }
+        let path = segments
+            .iter()
+            .map(Segment::to_string)
+            .collect::<Vec<_>>()
+            .join(".");
+        if paths.last() != Some(&path) {
+            paths.push(path);
+        }
+    }
+    Ok(paths)
 }
 
 /// The key paths of `text` that [`catalog_for`] does not resolve.
@@ -2047,7 +2072,10 @@ pub fn uncatalogued_paths(text: &str) -> Result<Vec<String>, PatchError> {
 pub fn kind_of(path: &str) -> Option<Kind> {
     let parsed = crate::parse_path(path).ok()?;
     let last = parsed.last()?.name.as_str();
-    if last == "default-column-width" || last == "preset-column-widths" {
+    if last == "default-column-width"
+        || last == "preset-column-widths"
+        || last == "preset-window-heights"
+    {
         return Some(Kind::Raw);
     }
     CATALOG

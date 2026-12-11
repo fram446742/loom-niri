@@ -42,20 +42,28 @@ impl Spawner {
             .name("Command Spawner".to_owned())
             .spawn(move || {
                 async_io::block_on(async {
-                    let mut spawnserver = prepare_spawnserver();
+                    // Prepared lazily: an idle Spawner holds no spawnserver process. Every
+                    // Spawner used to leave one waiting on its stdin forever (the pipe's write
+                    // end stays open in the process), so test fixtures with hundreds of
+                    // Spawners exhausted threads and left hundreds of blocked spawnservers.
+                    let mut spawnserver = None;
                     while let Ok((command, token, extra_env)) = receiver.recv().await {
                         let Some((command, args)) = command.split_first() else {
                             continue;
                         };
                         let spawnee = prepare_command(command, args, token, extra_env);
 
-                        let server = spawnserver.take();
+                        let server = spawnserver.take().or_else(prepare_spawnserver);
                         if let Some(server) = server {
                             spawn_in_spawnserver(server, spawnee).await
                         } else {
                             just_spawn(spawnee)
                         };
                         spawnserver = prepare_spawnserver();
+                    }
+                    // The Spawner is gone: do not leave its prepared spawnserver behind.
+                    if let Some(mut server) = spawnserver {
+                        let _ = server.kill();
                     }
                 });
             })

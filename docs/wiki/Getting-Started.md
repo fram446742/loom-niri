@@ -207,12 +207,12 @@ For example, you can replace systemd integration with dinit integration using `c
 
 ### NixOS/Nix
 
-We have a community-maintained flake which provides a devshell with required dependencies. Use `nix build` to build niri, and then run `./results/bin/niri`.
+We have a community-maintained flake which provides a devshell with required dependencies. Use `nix build` to build niri, and then run `./result/bin/niri`.
 
 If you're not on NixOS, you may need [NixGL](https://github.com/nix-community/nixGL) to run the resulting binary:
 
 ```sh
-nix run --impure github:guibou/nixGL -- ./results/bin/niri
+nix run --impure github:guibou/nixGL -- ./result/bin/niri
 ```
 
 ### Manual Installation

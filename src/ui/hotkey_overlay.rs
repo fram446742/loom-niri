@@ -151,6 +151,8 @@ impl HotkeyOverlay {
 }
 
 /// Returns the actions that a bind triggers.
+///
+/// A press or release with several actions has no single action to show, so it is skipped.
 fn bind_actions(bind: &Bind) -> impl Iterator<Item = &Action> {
     bind.press_actions().iter().chain(bind.release_actions())
 }
@@ -337,7 +339,8 @@ fn collect_actions(config: &Config) -> Vec<&Action> {
     }
 
     if config.hotkey_overlay.hide_not_bound {
-        // Only keep actions that have been bound
+        // Only keep actions that have been bound. A press or release with several actions is
+        // not shown in the hotkey overlay, so it doesn't count.
         actions.retain(|&action| binds.iter().any(|bind| bind_triggers(bind, action)))
     }
 

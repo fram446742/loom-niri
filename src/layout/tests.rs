@@ -50,7 +50,7 @@ struct TestWindowInner {
 }
 
 #[derive(Debug, Clone)]
-struct TestWindow(Rc<TestWindowInner>);
+pub(super) struct TestWindow(Rc<TestWindowInner>);
 
 #[derive(Debug, Clone, Arbitrary)]
 struct TestWindowParams {
@@ -15795,4 +15795,115 @@ fn sticky_center_actions_target_sticky_window() {
             "sticky window keeps focus while centering"
         );
     }
+}
+
+/// Options with the given grid-overview sticky strip (and the normal overview strip off).
+#[cfg(feature = "navigation")]
+fn grid_sticky_strip_options(strip: niri_config::StickyStrip) -> Options {
+    let mut options = sticky_strip_options(niri_config::StickyStrip {
+        enable: false,
+        ..Default::default()
+    });
+    options.grid_overview.sticky_strip = strip;
+    options
+}
+
+#[cfg(feature = "navigation")]
+#[test]
+fn sticky_window_is_a_grid_cell_when_the_grid_strip_is_disabled() {
+    let options = grid_sticky_strip_options(niri_config::StickyStrip {
+        enable: false,
+        ..Default::default()
+    });
+    let mut layout = check_ops_with_options(
+        options,
+        [
+            Op::AddOutput(1),
+            Op::AddWindow {
+                params: TestWindowParams::new(1),
+            },
+            Op::ToggleGridOverview,
+            Op::CompleteAnimations,
+        ],
+    );
+    layout.toggle_window_sticky(Some(&1));
+    layout.verify_invariants();
+
+    let mon = layout.monitors_mut().next().unwrap();
+    mon.update_sticky_strip_layout();
+    assert!(mon.sticky_strip_rect().is_none());
+    // The standard cell size: the window's own size, not its floating tile size.
+    let standard = mon
+        .sticky
+        .tiles()
+        .next()
+        .unwrap()
+        .tile_expected_or_current_size();
+
+    let ws = layout.active_workspace().unwrap();
+    let go = ws.grid_overview().unwrap();
+    assert!(go.open);
+    let (item, info) = go
+        .layout
+        .entries
+        .iter()
+        .find(|(item, _)| item.window_id() == &1)
+        .expect("the sticky window must have a grid cell");
+    assert!(matches!(
+        item,
+        super::grid_overview::GridItem::Sticky { .. }
+    ));
+    assert_eq!(info.target_size, standard.upscale(info.target_scale));
+
+    // The grid's own transform applies to the sticky window, not the sticky shortcut.
+    let (pos, scale) = ws
+        .grid_window_visual_transform(&1)
+        .expect("the sticky window must have a grid transform");
+    assert_eq!(pos, info.target_pos);
+    assert_eq!(scale, info.target_scale);
+
+    // The cell takes clicks: its center resolves to the sticky window.
+    let center = info.target_pos + Point::from((info.target_size.w / 2., info.target_size.h / 2.));
+    assert_eq!(ws.grid_window_at(center), Some(1));
+}
+
+#[cfg(feature = "navigation")]
+#[test]
+fn sticky_window_is_in_the_grid_strip_when_enabled() {
+    let options = grid_sticky_strip_options(niri_config::StickyStrip {
+        enable: true,
+        ..Default::default()
+    });
+    let mut layout = check_ops_with_options(
+        options,
+        [
+            Op::AddOutput(1),
+            Op::AddWindow {
+                params: TestWindowParams::new(1),
+            },
+            Op::ToggleGridOverview,
+            Op::CompleteAnimations,
+        ],
+    );
+    layout.toggle_window_sticky(Some(&1));
+    layout.verify_invariants();
+
+    let mon = layout.monitors_mut().next().unwrap();
+    mon.update_sticky_strip_layout();
+    assert!(
+        mon.sticky_strip_rect().is_some(),
+        "the grid strip must show"
+    );
+    let tiles = mon.sticky_strip_tiles().unwrap();
+    assert!(tiles.iter().any(|(id, _)| *id == 1));
+
+    let ws = layout.active_workspace().unwrap();
+    let go = ws.grid_overview().unwrap();
+    assert!(
+        go.layout
+            .entries
+            .iter()
+            .all(|(item, _)| item.window_id() != &1),
+        "the sticky window must not have a grid cell when the strip shows it"
+    );
 }

@@ -706,7 +706,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
             GridItem::Tab {
                 col_idx, window_id, ..
             } => (*col_idx, Some(window_id)),
-            GridItem::Floating { .. } => return None,
+            GridItem::Floating { .. } | GridItem::Sticky { .. } => return None,
         };
 
         let col = self.columns.get(col_idx)?;
@@ -807,7 +807,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
                 .get(*col_idx)
                 .and_then(|col| col.tiles.get(*tile_idx))
                 .is_none_or(|tile| !tile.window().is_minimized()),
-            GridItem::Floating { .. } => true,
+            GridItem::Floating { .. } | GridItem::Sticky { .. } => true,
         }
     }
 
@@ -842,7 +842,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
                 let is_active = focused_window == Some(tile.window().id());
                 tile.update_render_elements(is_active, true, view_rect);
             }
-            GridItem::Floating { .. } => (),
+            GridItem::Floating { .. } | GridItem::Sticky { .. } => (),
         }
     }
 

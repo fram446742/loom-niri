@@ -43,6 +43,10 @@ fn sample(kind: Kind, path: &str) -> String {
         }
         Kind::Raw if path.ends_with("scroll-factor") => "vertical=1.0 horizontal=-2.0".to_owned(),
         Kind::Raw if path.ends_with("calibration-matrix") => "1.0 0.0 0.0 0.0 1.0 0.0".to_owned(),
+        Kind::Raw if path.ends_with("modeline") => {
+            "173.00 1920 2048 2248 2576 1080 1083 1088 1120 \"-hsync\" \"+vsync\"".to_owned()
+        }
+        Kind::Raw if path.ends_with(".mode") => "\"1920x1080@60.000\"".to_owned(),
         Kind::Raw if path.rsplit('.').next() == Some("preset") => {
             "\"saturation\" amount=0.5".to_owned()
         }

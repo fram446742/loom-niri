@@ -4,9 +4,9 @@ use keyframe::EasingFunction;
 use keyframe::functions::{EaseOutCubic, EaseOutQuad};
 
 mod bezier;
+pub mod drag_physics;
 use bezier::CubicBezier;
 
-pub(crate) mod drag_physics;
 mod spring;
 pub use spring::{Spring, SpringParams};
 

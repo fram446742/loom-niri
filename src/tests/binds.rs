@@ -2182,7 +2182,10 @@ fn mru_close_forwards_key_release_without_bind() {
 }
 
 #[test]
-fn mru_ignores_generic_modifier_binds() {
+fn egl_mru_ignores_generic_modifier_binds() {
+    // The normal-trigger snapshots below require the screenshot UI to open, which
+    // needs an EGL renderer. Keep this test with the other EGL-dependent tests so
+    // sandboxed Nix builds can exclude it with --skip=::egl.
     let c = "
     binds {
         Alt+Ctrl { screenshot; }
@@ -2286,6 +2289,9 @@ fn mru_ignores_generic_modifier_binds() {
         surface modifiers: depressed=0, latched=0, locked=0, group=0
     ");
 
+    // The headless test backend has a renderer, so the screenshot UI opens and keeps the
+    // keyboard focus. The surface getting no enter on the final Alt release shows that the
+    // MRU was closed by the bind rather than confirmed.
     assert_snapshot!(run(c, "+LALT +TAB -TAB +LCTL -LCTL -LALT"), @"
     +LALT  64 XK_Alt_L
         surface key pressed: 56
@@ -2294,13 +2300,8 @@ fn mru_ignores_generic_modifier_binds() {
         surface leave
     -TAB  23 XK_Tab
     +LCTL  37 XK_Control_L
-        surface enter: [56]
-        surface modifiers: depressed=12, latched=0, locked=0, group=0
     -LCTL  37 XK_Control_L
-        surface modifiers: depressed=8, latched=0, locked=0, group=0
     -LALT  64 XK_Alt_L
-        surface key released: 56
-        surface modifiers: depressed=0, latched=0, locked=0, group=0
     ");
 
     let c = "
@@ -2317,13 +2318,8 @@ fn mru_ignores_generic_modifier_binds() {
         surface leave
     -TAB  23 XK_Tab
     +LFSH  50 XK_Shift_L
-        surface enter: [56]
-        surface modifiers: depressed=9, latched=0, locked=0, group=0
     -LFSH  50 XK_Shift_L
-        surface modifiers: depressed=8, latched=0, locked=0, group=0
     -LALT  64 XK_Alt_L
-        surface key released: 56
-        surface modifiers: depressed=0, latched=0, locked=0, group=0
     ");
 
     assert_snapshot!(run(c, "+LALT +TAB -TAB +LCTL +LFSH -LFSH -LCTL -LALT"), @"
@@ -2335,16 +2331,9 @@ fn mru_ignores_generic_modifier_binds() {
     -TAB  23 XK_Tab
     +LCTL  37 XK_Control_L
     +LFSH  50 XK_Shift_L
-        surface enter: [29, 56]
-        surface modifiers: depressed=13, latched=0, locked=0, group=0
     -LFSH  50 XK_Shift_L
-        surface modifiers: depressed=12, latched=0, locked=0, group=0
     -LCTL  37 XK_Control_L
-        surface key released: 29
-        surface modifiers: depressed=8, latched=0, locked=0, group=0
     -LALT  64 XK_Alt_L
-        surface key released: 56
-        surface modifiers: depressed=0, latched=0, locked=0, group=0
     ");
 }
 

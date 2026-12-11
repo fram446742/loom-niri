@@ -343,6 +343,8 @@ Override this with `redraw`:
 | `"on-damage"` | Never force idle redraws — animate only when other on-screen activity triggers a frame. |
 | `"continuous"` | Always redraw every frame, even for a static shader. |
 
+The same `auto` scan drives region and per-window shaders, which have no `redraw` setting of their own. To limit how fast any of them animate, see [`shader-animation-max-fps`](#shader-animation-max-fps).
+
 The scan is a literal text match, so it errs on the side of *more* redraws (e.g. an identifier like `lifetime` in a `hyprland`-mode shader counts as using `time`). Use `redraw "on-damage"` to opt out if that happens.
 
 ```kdl
@@ -353,6 +355,20 @@ global-shader {
     redraw "auto"
 }
 ```
+
+---
+
+### shader-animation-max-fps
+
+A top-level setting that caps how often shader-driven redraws happen, across **all** shader scopes (global, region, and per-window):
+
+```kdl
+shader-animation-max-fps 30
+```
+
+Without it (or with `0`) an animated shader recomposites at the output's native refresh rate — 144 recomposites/sec on a 144 Hz panel, even when the desktop is otherwise idle. With a cap set, biri renders one shader frame and then schedules the next from a one-shot timer instead of the vblank loop, so an idle animated shader runs at roughly the configured rate.
+
+The cap applies only when shaders are the *sole* reason to redraw. Shaders riding along with a real animation — a window drag, a workspace switch, the overview — are never throttled, so nothing else gets choppy.
 
 ---
 
@@ -645,6 +661,8 @@ When more than one shader effect is active on the same output, they compose in a
 
 The global shader (if any) is applied over everything, including the output shader. The output shader is applied over any region shaders on that output, which are themselves applied over the windows underneath. In practice this means a grayscale (or otherwise colour-filtered) output shader will also gray out any region shader effects on that same output — the output shader operates on the fully composited scene below it, region shaders included.
 
+The order cuts the other way for the global shader, which is worth stating plainly because it surprises people: **an output shader does not filter the global shader.** The global shader draws on top of the output shader's result, so its output keeps its own colours. A cursor-local global shader is the case where this is most visible — set `preset "grayscale"` on an output while a rainbow cursor-tunnel global shader is enabled, and everything greys except the rainbow around the pointer.
+
 ### Toggling and cycling at runtime
 
 Two bindable actions control the output shader (both also available as `niri msg action …`):
@@ -686,7 +704,7 @@ To opt in, add the bare `shaders-in-capture` flag at the top level of your confi
 shaders-in-capture
 ```
 
-When the flag is present, the global shader, all region shaders, and all per-window shaders appear in portal screencast and screencopy captures (`grim`, `wl-screenrec`). The live display is unaffected either way.
+When the flag is present, the global shader, all region shaders, and all per-window shaders appear in portal screencast, screencopy, and ext-image-copy-capture captures (`grim`, `wl-screenrec`, `wayvnc`, `wl-mirror`). The live display is unaffected either way.
 
 **KMS capture is always independent of this flag.** Direct KMS capture tools such as `gpu-screen-recorder -w <connector>` read the raw scanout buffer after all post-processing has been applied, so they always show shader output regardless of whether `shaders-in-capture` is set.
 

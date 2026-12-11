@@ -119,8 +119,8 @@ impl Default for Output {
     fn default() -> Self {
         Self {
             off: false,
-            drm_lease: false,
             create_virtual: false,
+            drm_lease: false,
             focus_at_startup: false,
             isolated: false,
             name: String::new(),

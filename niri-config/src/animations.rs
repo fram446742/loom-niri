@@ -1264,3 +1264,34 @@ where
         })
     }
 }
+
+#[cfg(test)]
+mod focus_ring_tests {
+    use super::*;
+
+    #[test]
+    fn focus_fade_is_opt_in_and_accepts_easing_and_off() {
+        assert!(crate::Config::default().animations.focus_ring.0.off);
+        let config = crate::Config::parse_mem(
+            r#"animations { focus-ring { duration-ms 300; curve "ease-out-quad"; }; }"#,
+        )
+        .unwrap();
+        assert_eq!(
+            config.animations.focus_ring.0,
+            Animation {
+                off: false,
+                kind: Kind::Easing(EasingParams {
+                    duration_ms: 300,
+                    curve: Curve::EaseOutQuad
+                })
+            }
+        );
+        let default = crate::Config::parse_mem("animations { focus-ring {}; }").unwrap();
+        assert_eq!(
+            default.animations.focus_ring.0,
+            config.animations.focus_ring.0
+        );
+        let config = crate::Config::parse_mem("animations { focus-ring { off; }; }").unwrap();
+        assert!(config.animations.focus_ring.0.off);
+    }
+}

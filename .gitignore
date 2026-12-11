@@ -1,3 +1,4 @@
+# Build artifacts
 /target
 /result
 /packaging/arch/pkg
@@ -13,3 +14,27 @@
 
 # Generated code-map index (graft)
 graft/
+/result-*
+__pycache__/
+
+# Editors / IDEs
+.idea
+.vscode/
+
+# direnv
+/.direnv/
+/.envrc
+
+# Superpowers plugin scratch directories
+.superpowers/
+
+# insta pending inline snapshots
+*.pending-snap
+
+# Local VM images
+*.qcow2
+
+# Profiling output
+perf.data
+perf.data.old
+flamegraph.svg

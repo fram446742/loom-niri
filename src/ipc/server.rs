@@ -464,7 +464,9 @@ async fn process(ctx: &ClientCtx, request: Request) -> Reply {
             ctx.event_loop.insert_idle(move |state| {
                 // Make sure some logic like workspace clean-up has a chance to run before doing
                 // actions.
-                state.niri.advance_animations();
+                if state.niri.advance_animations() {
+                    state.update_keyboard_focus();
+                }
                 // This action didn't come from an input, so just use the current time.
                 let time = InputTime::now();
                 state.do_action(action, false, time);

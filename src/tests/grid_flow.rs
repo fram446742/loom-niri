@@ -14,6 +14,7 @@ use smithay::utils::{Logical, Rectangle};
 use wayland_client::protocol::wl_surface::WlSurface;
 
 use super::*;
+use smithay::backend::input::InputTime;
 use crate::utils::with_toplevel_role;
 
 fn title(window: &Window) -> Option<String> {

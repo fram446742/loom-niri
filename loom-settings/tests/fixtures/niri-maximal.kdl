@@ -7,9 +7,10 @@
 //   opaque to the scanner, so its children would silently escape coverage; the
 //   test asserts there are none.
 // - Block names carry no arguments except the named-template blocks (`output`,
-//   `workspace`, `preset`) that the catalog expands by name. Other blocks
-//   (`input`, `layout`, …) stay arg-less so their settings line up with the
-//   canonical catalog paths.
+//   `workspace`, `preset`) that the catalog expands by name and the named
+//   `keyboard "Device Name"` block, which exercises an arg-bearing input block.
+//   Other blocks (`input`, `layout`, …) stay arg-less so their settings line up
+//   with the canonical catalog paths.
 //
 // Keep it minimal until a task owns a domain: it starts with only settings the
 // catalog already covers, so the harness is green from the first commit.
@@ -103,6 +104,142 @@ layout {
         right 64
         top 64
         bottom 64
+    }
+}
+
+input {
+    keyboard "Device Name" {
+        xkb {
+            rules "evdev"
+            model "pc105"
+            layout "us,de"
+            variant "colemak_dh_ortho"
+            options "compose:ralt,ctrl:nocaps"
+            file "/dev/null"
+        }
+        repeat-delay 600
+        repeat-rate 25
+        track-layout "window"
+        numlock
+    }
+
+    touchpad {
+        off
+        tap
+        dwt
+        dwtp
+        drag true
+        drag-lock
+        natural-scroll
+        click-method "clickfinger"
+        accel-speed 0.2
+        accel-profile "flat"
+        scroll-method "two-finger"
+        scroll-button 273
+        scroll-button-lock
+        tap-button-map "left-middle-right"
+        left-handed
+        disabled-on-external-mouse
+        middle-emulation
+        scroll-factor vertical=1.0 horizontal=-2.0
+        pinch-sensitivity 1.0
+    }
+
+    mouse {
+        off
+        natural-scroll
+        accel-speed 0.2
+        accel-profile "adaptive"
+        scroll-method "edge"
+        scroll-button 274
+        scroll-button-lock
+        left-handed
+        middle-emulation
+        scroll-factor 1.5
+    }
+
+    trackpoint {
+        off
+        natural-scroll
+        accel-speed -0.2
+        accel-profile "flat"
+        scroll-method "on-button-down"
+        scroll-button 275
+        scroll-button-lock
+        left-handed
+        middle-emulation
+    }
+
+    trackball {
+        off
+        natural-scroll
+        accel-speed 0.1
+        accel-profile "adaptive"
+        scroll-method "no-scroll"
+        scroll-button 276
+        scroll-button-lock
+        left-handed
+        middle-emulation
+    }
+
+    tablet {
+        off
+        calibration-matrix 1.0 0.0 0.0 0.0 1.0 0.0
+        map-to-output "eDP-1"
+        map-to-focused-output
+        map-to-focused-window
+        left-handed
+    }
+
+    touch {
+        off
+        calibration-matrix 1.0 0.0 0.0 0.0 1.0 0.0
+        map-to-output "eDP-1"
+    }
+
+    disable-power-key-handling
+    warp-mouse-to-focus mode="center-xy"
+    focus-follows-mouse outputs-only=true max-scroll-amount="50%"
+    confine-mouse-to-fullscreen
+    workspace-auto-back-and-forth
+    mod-key "Super"
+    mod-key-nested "Alt"
+}
+
+gestures {
+    dnd-edge-view-scroll {
+        trigger-width 30
+        delay-ms 100
+        max-speed 1500
+    }
+    dnd-edge-workspace-switch {
+        trigger-height 50
+        delay-ms 150
+        max-speed 2000
+    }
+    hot-corners {
+        off
+        top-left "overview"
+        top-right "grid-overview"
+        bottom-left "overview"
+        bottom-right "grid-overview"
+    }
+}
+
+animations {
+    window-movement {
+        drag-physics {
+            enable true
+            stiffness 36
+            coupling 100
+            damping 6.5
+            pointer-response 2
+            stiffness-gradient 0
+            lag-gradient 0
+            downward-pull 0
+            motion-gain 8
+            decay 2.8
+        }
     }
 }
 

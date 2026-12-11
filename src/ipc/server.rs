@@ -598,9 +598,32 @@ async fn process(ctx: &ClientCtx, request: Request) -> Reply {
         }
         Request::EventStream => Response::Handled,
         Request::OverviewState => {
-            let state = ctx.event_stream_state.borrow();
-            let is_open = state.overview.is_open;
-            Response::OverviewState(Overview { is_open })
+            let (tx, rx) = async_channel::bounded(1);
+            ctx.event_loop.insert_idle(move |state| {
+                let layout = &state.niri.layout;
+                let sticky_strip_order = match layout.sticky_strip_effective_order() {
+                    niri_config::StickyStripOrder::Recent => niri_ipc::StickyStripOrder::Recent,
+                    niri_config::StickyStripOrder::NewestFirst => {
+                        niri_ipc::StickyStripOrder::NewestFirst
+                    }
+                    niri_config::StickyStripOrder::OldestFirst => {
+                        niri_ipc::StickyStripOrder::OldestFirst
+                    }
+                    niri_config::StickyStripOrder::Custom => niri_ipc::StickyStripOrder::Custom,
+                };
+                let overview = Overview {
+                    is_open: layout.is_overview_open(),
+                    sticky_strip: layout.sticky_strip_enabled(),
+                    grid_sticky_strip: layout.grid_sticky_strip_enabled(),
+                    sticky_strip_order,
+                };
+                let _ = tx.send_blocking(overview);
+            });
+            let overview = rx
+                .recv()
+                .await
+                .map_err(|_| String::from("error getting overview state"))?;
+            Response::OverviewState(overview)
         }
         Request::Casts => {
             let state = ctx.event_stream_state.borrow();

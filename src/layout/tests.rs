@@ -15559,6 +15559,135 @@ fn sticky_strip_overlay_keeps_the_workspace_area() {
 }
 
 #[test]
+fn sticky_strip_actions_toggle_and_cycle() {
+    let options = sticky_strip_options(niri_config::StickyStrip {
+        enable: true,
+        order: niri_config::StickyStripOrder::Recent,
+        ..Default::default()
+    });
+    let mut layout = check_ops_with_options(
+        options,
+        [
+            Op::AddOutput(1),
+            Op::AddWindow {
+                params: TestWindowParams::new(1),
+            },
+            Op::AddWindow {
+                params: TestWindowParams::new(2),
+            },
+            Op::ToggleOverview,
+            Op::CompleteAnimations,
+        ],
+    );
+    layout.toggle_window_sticky(Some(&1));
+    layout.toggle_window_sticky(Some(&2));
+    layout.verify_invariants();
+
+    let mon = layout.active_monitor_ref().unwrap();
+    assert!(mon.sticky_strip_enabled());
+    assert_eq!(
+        mon.sticky_strip_effective_order(),
+        niri_config::StickyStripOrder::Recent
+    );
+
+    layout.toggle_sticky_strip();
+    let mon = layout.active_monitor_ref().unwrap();
+    assert!(!mon.sticky_strip_enabled());
+    assert!(mon.sticky_strip_rect().is_none());
+
+    layout.toggle_sticky_strip();
+    assert!(layout.active_monitor_ref().unwrap().sticky_strip_enabled());
+
+    for expected in [
+        niri_config::StickyStripOrder::NewestFirst,
+        niri_config::StickyStripOrder::OldestFirst,
+        niri_config::StickyStripOrder::Custom,
+        niri_config::StickyStripOrder::Recent,
+    ] {
+        layout.cycle_sticky_strip_order();
+        assert_eq!(
+            layout
+                .active_monitor_ref()
+                .unwrap()
+                .sticky_strip_effective_order(),
+            expected
+        );
+    }
+
+    // The overrides are transient: a config reload clears them.
+    layout.cycle_sticky_strip_order();
+    layout.toggle_sticky_strip();
+    let mon = layout.active_monitor_ref().unwrap();
+    assert_eq!(
+        mon.sticky_strip_effective_order(),
+        niri_config::StickyStripOrder::NewestFirst
+    );
+    assert!(!mon.sticky_strip_enabled());
+
+    layout.monitors_mut().next().unwrap().reset_runtime_order();
+    let mon = layout.active_monitor_ref().unwrap();
+    assert_eq!(
+        mon.sticky_strip_effective_order(),
+        niri_config::StickyStripOrder::Recent
+    );
+    assert!(mon.sticky_strip_enabled());
+}
+
+#[cfg(feature = "navigation")]
+#[test]
+fn grid_sticky_strip_action_switches_between_cells_and_strip() {
+    let options = grid_sticky_strip_options(niri_config::StickyStrip {
+        enable: false,
+        ..Default::default()
+    });
+    let mut layout = check_ops_with_options(
+        options,
+        [
+            Op::AddOutput(1),
+            Op::AddWindow {
+                params: TestWindowParams::new(1),
+            },
+            Op::ToggleGridOverview,
+            Op::CompleteAnimations,
+        ],
+    );
+    layout.toggle_window_sticky(Some(&1));
+    layout.verify_invariants();
+
+    let mon = layout.active_monitor_ref().unwrap();
+    assert!(!mon.grid_sticky_strip_enabled());
+    assert!(mon.sticky_strip_rect().is_none());
+
+    layout.toggle_grid_sticky_strip();
+    let mon = layout.active_monitor_ref().unwrap();
+    assert!(mon.grid_sticky_strip_enabled());
+    assert!(mon.sticky_strip_rect().is_some());
+    let ws = layout.active_workspace().unwrap();
+    let go = ws.grid_overview().unwrap();
+    assert!(
+        go.layout
+            .entries
+            .iter()
+            .all(|(item, _)| item.window_id() != &1),
+        "the sticky window must leave the grid cells when the strip is toggled on"
+    );
+
+    layout.toggle_grid_sticky_strip();
+    let mon = layout.active_monitor_ref().unwrap();
+    assert!(!mon.grid_sticky_strip_enabled());
+    assert!(mon.sticky_strip_rect().is_none());
+    let ws = layout.active_workspace().unwrap();
+    let go = ws.grid_overview().unwrap();
+    assert!(
+        go.layout
+            .entries
+            .iter()
+            .any(|(item, _)| item.window_id() == &1),
+        "the sticky window must return to the grid cells when the strip is toggled off"
+    );
+}
+
+#[test]
 fn sticky_strip_wheel_scrolls_within_bounds() {
     let options = sticky_strip_options(niri_config::StickyStrip {
         enable: true,

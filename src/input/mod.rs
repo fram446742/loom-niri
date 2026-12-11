@@ -3438,6 +3438,18 @@ impl State {
             }
             #[cfg(not(feature = "navigation"))]
             Action::ToggleGridOverview => {}
+            Action::ToggleStickyStrip => {
+                self.niri.layout.toggle_sticky_strip();
+                self.niri.queue_redraw_all();
+            }
+            Action::ToggleGridStickyStrip => {
+                self.niri.layout.toggle_grid_sticky_strip();
+                self.niri.queue_redraw_all();
+            }
+            Action::CycleStickyStripOrder => {
+                self.niri.layout.cycle_sticky_strip_order();
+                self.niri.queue_redraw_all();
+            }
             #[cfg(feature = "navigation")]
             Action::OpenGridOverview => {
                 if self.niri.layout.open_grid_overview() {

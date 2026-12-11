@@ -228,6 +228,31 @@ pub enum Response {
 pub struct Overview {
     /// Whether the overview is currently open.
     pub is_open: bool,
+    /// Whether the sticky strip is enabled in the overview on the focused monitor.
+    #[serde(default)]
+    pub sticky_strip: bool,
+    /// Whether the sticky strip is enabled in the grid overview on the focused monitor.
+    #[serde(default)]
+    pub grid_sticky_strip: bool,
+    /// The order the sticky strip is using on the focused monitor.
+    #[serde(default)]
+    pub sticky_strip_order: StickyStripOrder,
+}
+
+/// Order of the sticky windows in the strip.
+#[derive(Serialize, Deserialize, Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "kebab-case")]
+pub enum StickyStripOrder {
+    /// Last used first.
+    #[default]
+    Recent,
+    /// Most recently made sticky first.
+    NewestFirst,
+    /// Least recently made sticky first.
+    OldestFirst,
+    /// The configured `custom-order`, then manual moves.
+    Custom,
 }
 
 /// Features the running compositor build supports.
@@ -1430,6 +1455,12 @@ pub enum Action {
     ToggleOverview {},
     /// Toggle (open/close) the Grid Overview.
     ToggleGridOverview {},
+    /// Toggle the sticky strip in the Overview on the focused monitor.
+    ToggleStickyStrip {},
+    /// Toggle the sticky strip in the Grid Overview on the focused monitor.
+    ToggleGridStickyStrip {},
+    /// Cycle the sticky strip order on the focused monitor.
+    CycleStickyStripOrder {},
     /// Open the Grid Overview.
     OpenGridOverview {},
     /// Close the Grid Overview.
@@ -2863,6 +2894,42 @@ mod tests {
         assert_eq!(actions.len(), 2);
         assert!(matches!(actions[0], Action::FocusColumnRight {}));
         assert!(matches!(actions[1], Action::CloseWindow { id: None }));
+    }
+
+    #[test]
+    fn sticky_strip_actions_round_trip() {
+        for action in [
+            Action::ToggleStickyStrip {},
+            Action::ToggleGridStickyStrip {},
+            Action::CycleStickyStripOrder {},
+        ] {
+            let json = serde_json::to_string(&action).unwrap();
+            let back: Action = serde_json::from_str(&json).unwrap();
+            assert_eq!(serde_json::to_string(&back).unwrap(), json);
+        }
+    }
+
+    #[test]
+    fn overview_state_round_trips_sticky_strip_fields() {
+        let overview = Overview {
+            is_open: true,
+            sticky_strip: false,
+            grid_sticky_strip: true,
+            sticky_strip_order: StickyStripOrder::OldestFirst,
+        };
+        let json = serde_json::to_string(&overview).unwrap();
+        let back: Overview = serde_json::from_str(&json).unwrap();
+        assert!(back.is_open);
+        assert!(!back.sticky_strip);
+        assert!(back.grid_sticky_strip);
+        assert_eq!(back.sticky_strip_order, StickyStripOrder::OldestFirst);
+
+        // Older compositors send only `is_open`; the new fields fill from defaults.
+        let back: Overview = serde_json::from_str("{\"is_open\":false}").unwrap();
+        assert!(!back.is_open);
+        assert!(!back.sticky_strip);
+        assert!(!back.grid_sticky_strip);
+        assert_eq!(back.sticky_strip_order, StickyStripOrder::Recent);
     }
 
     #[test]

@@ -41,6 +41,7 @@ debug {
     deactivate-unfocused-windows
     disable-10bit-output
     force-tearing
+    nested-show-host-cursor
 }
 
 binds {

@@ -2,6 +2,11 @@
 //!
 //! The strip is one row at the top of the working area. Every tile is as tall as the row, keeps
 //! the window's aspect ratio, and the row scrolls horizontally when the tiles do not fit.
+//!
+//! The layout exposes two sets of rectangles: [`StripLayout::tiles`] are the full tile rects (draw
+//! them clipped to [`StripLayout::strip`]), and [`StripLayout::visible`] are the same rects
+//! intersected with the strip (hit-test those). A tile that is scrolled fully outside the strip
+//! has no entry in `visible`.
 
 use niri_config::StickyStripHeight;
 use smithay::utils::{Logical, Point, Rectangle, Size};
@@ -19,7 +24,13 @@ pub struct StripLayout {
     /// The strip row, spanning the whole area width.
     pub strip: Rectangle<f64, Logical>,
     /// Tile rectangles by window id, in the given order.
+    ///
+    /// These are the full layout rects: render them clipped to [`Self::strip`].
     pub tiles: Vec<(u64, Rectangle<f64, Logical>)>,
+    /// Tile rectangles by window id, clipped to [`Self::strip`], for hit-testing.
+    ///
+    /// Tiles that are fully outside the strip are omitted.
+    pub visible: Vec<(u64, Rectangle<f64, Logical>)>,
     /// Width taken by all the tiles, including the padding and gaps.
     pub content_width: f64,
     /// Largest useful scroll offset; scrolling past it shows nothing new.
@@ -68,7 +79,7 @@ pub fn layout_strip(
     let scroll = scroll.clamp(0., max_scroll);
 
     let mut x = area.loc.x + PADDING - scroll;
-    let tiles = sizes
+    let tiles: Vec<(u64, Rectangle<f64, Logical>)> = sizes
         .iter()
         .zip(widths)
         .map(|(&(id, _), width)| {
@@ -78,9 +89,15 @@ pub fn layout_strip(
         })
         .collect();
 
+    let visible = tiles
+        .iter()
+        .filter_map(|(id, tile)| strip.intersection(*tile).map(|tile| (*id, tile)))
+        .collect();
+
     StripLayout {
         strip,
         tiles,
+        visible,
         content_width,
         max_scroll,
     }
@@ -94,7 +111,7 @@ pub fn scroll_step() -> f64 {
 #[cfg(test)]
 mod tests {
     use niri_config::StickyStripHeight;
-    use smithay::utils::{Rectangle, Size};
+    use smithay::utils::{Point, Rectangle, Size};
 
     use super::*;
 
@@ -156,9 +173,64 @@ mod tests {
         let area = Rectangle::from_size(Size::new(1000., 600.));
         let layout = layout_strip(area, StickyStripHeight::Percent(15.), &[], 10.);
         assert!(layout.tiles.is_empty());
+        assert!(layout.visible.is_empty());
         assert_eq!(layout.content_width, 0.);
         assert_eq!(layout.max_scroll, 0.);
         assert_eq!(layout.strip.size, Size::new(1000., 90.));
+    }
+
+    #[test]
+    fn visible_tiles_are_clipped_to_the_strip() {
+        let area = Rectangle::from_size(Size::new(100., 100.));
+        let layout = layout_strip(area, StickyStripHeight::Px(100.), &[(1, 1.), (2, 1.)], 50.);
+        // The full rects scroll out of the strip, the visible ones are cut to it.
+        assert_eq!(
+            layout.tiles[0].1,
+            Rectangle::new(Point::new(-42., 0.), Size::new(84., 100.))
+        );
+        assert_eq!(
+            layout.tiles[1].1,
+            Rectangle::new(Point::new(50., 0.), Size::new(84., 100.))
+        );
+        assert_eq!(
+            layout.visible[0].1,
+            Rectangle::new(Point::new(0., 0.), Size::new(42., 100.))
+        );
+        assert_eq!(
+            layout.visible[1].1,
+            Rectangle::new(Point::new(50., 0.), Size::new(50., 100.))
+        );
+    }
+
+    #[test]
+    fn fully_offscreen_tile_has_no_visible_rect() {
+        let area = Rectangle::from_size(Size::new(100., 100.));
+        let layout = layout_strip(
+            area,
+            StickyStripHeight::Px(100.),
+            &[(1, 1.), (2, 1.)],
+            1000.,
+        );
+        // At max scroll the first tile ends exactly at the strip's left edge.
+        let first = layout.tiles[0].1;
+        assert!(first.loc.x + first.size.w <= layout.strip.loc.x);
+        assert_eq!(layout.visible.len(), 1);
+        assert_eq!(layout.visible[0].0, 2);
+    }
+
+    #[test]
+    fn no_visible_rect_escapes_the_strip() {
+        let area = Rectangle::from_size(Size::new(100., 100.));
+        let sizes = [(1, 3.), (2, 1.), (3, 0.5)];
+        for scroll in [0., 10., 50., 92., 1000.] {
+            let layout = layout_strip(area, StickyStripHeight::Px(100.), &sizes, scroll);
+            for (_, rect) in &layout.visible {
+                assert!(rect.loc.x >= layout.strip.loc.x);
+                assert!(rect.loc.y >= layout.strip.loc.y);
+                assert!(rect.loc.x + rect.size.w <= layout.strip.loc.x + layout.strip.size.w);
+                assert!(rect.loc.y + rect.size.h <= layout.strip.loc.y + layout.strip.size.h);
+            }
+        }
     }
 
     #[test]

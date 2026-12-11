@@ -1,0 +1,312 @@
+//! Ordering of sticky windows in the overview strip.
+
+use std::str::FromStr;
+
+use niri_config::utils::RegexEq;
+use niri_config::{StickyOrderMatch, StickyStripOrder};
+
+/// Everything the ordering needs to know about one sticky window.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StickyFacts {
+    pub app_id: String,
+    pub title: String,
+    pub floating: bool,
+    pub output: String,
+}
+
+/// Orders sticky windows for the strip.
+///
+/// `entries` is `(key, facts, sticky_since, last_focused)` in the default workspace order.
+///
+/// Every mode is a stable sort over that default order, so windows with equal keys keep their
+/// workspace order. `custom` first groups windows by the configured matches (earlier groups win),
+/// then lets the runtime order reorder the windows it names.
+pub fn order_sticky<K: Copy + Eq + Ord>(
+    entries: &[(K, StickyFacts, u64, u64)],
+    order: StickyStripOrder,
+    custom: &[K],
+    matches: &[StickyOrderMatch],
+) -> Vec<K> {
+    let mut keys: Vec<K> = entries.iter().map(|entry| entry.0).collect();
+
+    match order {
+        StickyStripOrder::Recent => {
+            // Last focused first. A never-focused window has last_focused 0, so it sorts after
+            // focused ones and is then ordered by how recently it became sticky.
+            keys.sort_by(|a, b| {
+                let (_, _, since_a, focused_a) = entry(entries, a);
+                let (_, _, since_b, focused_b) = entry(entries, b);
+                focused_b.cmp(focused_a).then_with(|| since_b.cmp(since_a))
+            });
+        }
+        StickyStripOrder::NewestFirst => {
+            keys.sort_by_key(|a| std::cmp::Reverse(entry(entries, a).2));
+        }
+        StickyStripOrder::OldestFirst => {
+            keys.sort_by_key(|a| entry(entries, a).2);
+        }
+        StickyStripOrder::Custom => {
+            keys = custom_order(entries, custom, matches);
+        }
+    }
+
+    keys
+}
+
+fn entry<'a, K: Copy + Eq>(
+    entries: &'a [(K, StickyFacts, u64, u64)],
+    key: &K,
+) -> &'a (K, StickyFacts, u64, u64) {
+    entries
+        .iter()
+        .find(|entry| entry.0 == *key)
+        .expect("order key comes from the entries")
+}
+
+/// Config order first, then the runtime order among the windows it names.
+fn custom_order<K: Copy + Eq + Ord>(
+    entries: &[(K, StickyFacts, u64, u64)],
+    custom: &[K],
+    matches: &[StickyOrderMatch],
+) -> Vec<K> {
+    let compiled: Vec<Option<CompiledMatch<'_>>> = matches.iter().map(CompiledMatch::new).collect();
+
+    // Group order: each match group in config order, then the unmatched windows in default order.
+    // A window placed by an earlier group is consumed, so it can never move to a later one.
+    let mut placed = vec![false; entries.len()];
+    let mut result = Vec::with_capacity(entries.len());
+    for compiled in compiled.iter().flatten() {
+        for (idx, entry) in entries.iter().enumerate() {
+            if !placed[idx] && compiled.matches(&entry.1) {
+                placed[idx] = true;
+                result.push(entry.0);
+            }
+        }
+    }
+    for (idx, entry) in entries.iter().enumerate() {
+        if !placed[idx] {
+            result.push(entry.0);
+        }
+    }
+
+    // The runtime order is a snapshot of the displayed order. Enforce it only among the windows
+    // it names: they keep the slots they occupy, so a partial list can't move a window past a
+    // window it doesn't name, and a full snapshot reproduces the runtime order exactly.
+    let mut runtime: Vec<K> = Vec::new();
+    for &key in custom {
+        if !runtime.contains(&key) && result.contains(&key) {
+            runtime.push(key);
+        }
+    }
+    if !runtime.is_empty() {
+        let slots: Vec<usize> = result
+            .iter()
+            .enumerate()
+            .filter(|(_, key)| runtime.contains(key))
+            .map(|(idx, _)| idx)
+            .collect();
+        for (slot, key) in slots.into_iter().zip(runtime) {
+            result[slot] = key;
+        }
+    }
+
+    result
+}
+
+/// A `StickyOrderMatch` with its regexes compiled.
+struct CompiledMatch<'a> {
+    app_id: &'a [String],
+    title: Option<RegexEq>,
+    exclude_title: Option<RegexEq>,
+    floating: Option<bool>,
+    output: Option<&'a str>,
+}
+
+impl<'a> CompiledMatch<'a> {
+    /// Returns `None` when a regex fails to compile, so the group never matches.
+    ///
+    /// The config parser rejects invalid patterns, so this only guards programmatic callers.
+    fn new(m: &'a StickyOrderMatch) -> Option<Self> {
+        let title = match &m.title {
+            Some(pattern) => Some(compile_regex(pattern)?),
+            None => None,
+        };
+        let exclude_title = match &m.exclude_title {
+            Some(pattern) => Some(compile_regex(pattern)?),
+            None => None,
+        };
+        Some(Self {
+            app_id: &m.app_id,
+            title,
+            exclude_title,
+            floating: m.floating,
+            output: m.output.as_deref(),
+        })
+    }
+
+    fn matches(&self, facts: &StickyFacts) -> bool {
+        if !self.app_id.is_empty() && !self.app_id.contains(&facts.app_id) {
+            return false;
+        }
+        if let Some(title) = &self.title
+            && !title.0.is_match(&facts.title)
+        {
+            return false;
+        }
+        if let Some(exclude_title) = &self.exclude_title
+            && exclude_title.0.is_match(&facts.title)
+        {
+            return false;
+        }
+        if let Some(floating) = self.floating
+            && floating != facts.floating
+        {
+            return false;
+        }
+        if let Some(output) = self.output
+            && output != facts.output
+        {
+            return false;
+        }
+        true
+    }
+}
+
+fn compile_regex(pattern: &str) -> Option<RegexEq> {
+    match RegexEq::from_str(pattern) {
+        Ok(regex) => Some(regex),
+        Err(err) => {
+            tracing::error!(pattern, %err, "invalid regex in the sticky strip order");
+            None
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use niri_config::StickyOrderMatch;
+
+    use super::*;
+
+    fn facts(app_id: &str, title: &str) -> StickyFacts {
+        StickyFacts {
+            app_id: app_id.to_owned(),
+            title: title.to_owned(),
+            floating: true,
+            output: "DP-1".to_owned(),
+        }
+    }
+
+    #[test]
+    fn order_modes_sort_by_the_right_key() {
+        let entries = vec![
+            (1, facts("zen", "Picture-in-Picture"), 10, 30),
+            (2, facts("mpv", "video"), 20, 10),
+            (3, facts("foot", "term"), 30, 20),
+        ];
+        assert_eq!(
+            order_sticky(&entries, StickyStripOrder::Recent, &[], &[]),
+            vec![1, 3, 2]
+        );
+        assert_eq!(
+            order_sticky(&entries, StickyStripOrder::NewestFirst, &[], &[]),
+            vec![3, 2, 1]
+        );
+        assert_eq!(
+            order_sticky(&entries, StickyStripOrder::OldestFirst, &[], &[]),
+            vec![1, 2, 3]
+        );
+    }
+
+    #[test]
+    fn custom_order_uses_match_entries_then_runtime_order() {
+        let entries = vec![
+            (1, facts("zen", "Picture-in-Picture"), 10, 30),
+            (2, facts("mpv", "video"), 20, 10),
+        ];
+        let matches = vec![StickyOrderMatch {
+            title: Some("(?i)picture".into()),
+            ..Default::default()
+        }];
+        assert_eq!(
+            order_sticky(&entries, StickyStripOrder::Custom, &[2], &matches),
+            vec![1, 2]
+        );
+        assert_eq!(
+            order_sticky(&entries, StickyStripOrder::Custom, &[2, 1], &matches),
+            vec![2, 1]
+        );
+    }
+
+    #[test]
+    fn match_fields_are_all_constraints() {
+        let entries = vec![
+            (
+                1,
+                StickyFacts {
+                    app_id: "zen".into(),
+                    title: "Picture".into(),
+                    floating: false,
+                    output: "eDP-1".into(),
+                },
+                10,
+                0,
+            ),
+            (
+                2,
+                StickyFacts {
+                    app_id: "mpv".into(),
+                    title: "video".into(),
+                    floating: true,
+                    output: "DP-1".into(),
+                },
+                20,
+                0,
+            ),
+            (
+                3,
+                StickyFacts {
+                    app_id: "foot".into(),
+                    title: "term".into(),
+                    floating: true,
+                    output: "DP-1".into(),
+                },
+                30,
+                0,
+            ),
+        ];
+        let matches = vec![StickyOrderMatch {
+            app_id: vec!["mpv".into(), "foot".into()],
+            title: Some(".*".into()),
+            exclude_title: Some("term".into()),
+            floating: Some(true),
+            output: Some("DP-1".into()),
+        }];
+        assert_eq!(
+            order_sticky(&entries, StickyStripOrder::Custom, &[], &matches),
+            vec![2, 1, 3]
+        );
+    }
+
+    #[test]
+    fn earlier_match_group_wins() {
+        let entries = vec![
+            (1, facts("zen", "shared"), 10, 0),
+            (2, facts("mpv", "shared"), 20, 0),
+        ];
+        let matches = vec![
+            StickyOrderMatch {
+                app_id: vec!["mpv".into()],
+                ..Default::default()
+            },
+            StickyOrderMatch {
+                app_id: vec!["zen".into()],
+                ..Default::default()
+            },
+        ];
+        assert_eq!(
+            order_sticky(&entries, StickyStripOrder::Custom, &[], &matches),
+            vec![2, 1]
+        );
+    }
+}

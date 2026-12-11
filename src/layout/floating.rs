@@ -49,6 +49,12 @@ pub struct FloatingSpace<W: LayoutElement> {
     /// This is always set to `Some()` when `tiles` isn't empty.
     active_window_id: Option<W::Id>,
 
+    /// Next stamp for [`Data::sticky_since`].
+    next_sticky_since: u64,
+
+    /// Next stamp for [`Data::last_focused`].
+    next_focus: u64,
+
     /// Ongoing interactive resize.
     interactive_resize: Option<InteractiveResize<W>>,
 
@@ -94,6 +100,12 @@ struct Data {
 
     /// Working area used for conversions.
     working_area: Rectangle<f64, Logical>,
+
+    /// Monotonic stamp of when the tile was added to this space.
+    sticky_since: u64,
+
+    /// Monotonic stamp of the last focus; 0 means never focused.
+    last_focused: u64,
 }
 
 impl Data {
@@ -107,6 +119,8 @@ impl Data {
             logical_pos: Point::default(),
             size: Size::default(),
             working_area,
+            sticky_since: 0,
+            last_focused: 0,
         };
         rv.update(tile);
         rv.set_logical_pos(logical_pos);
@@ -213,6 +227,8 @@ impl<W: LayoutElement> FloatingSpace<W> {
             tiles: Vec::new(),
             data: Vec::new(),
             active_window_id: None,
+            next_sticky_since: 1,
+            next_focus: 1,
             interactive_resize: None,
             closing_windows: Vec::new(),
             view_size,
@@ -517,7 +533,8 @@ impl<W: LayoutElement> FloatingSpace<W> {
 
         win.request_size_once(size, true);
 
-        if activate || self.active_window_id.is_none() {
+        let becomes_active = activate || self.active_window_id.is_none();
+        if becomes_active {
             self.active_window_id = Some(win.id().clone());
         }
 
@@ -535,7 +552,12 @@ impl<W: LayoutElement> FloatingSpace<W> {
                 center_preferring_top_left_in_area(self.working_area, tile.tile_size())
             });
 
-        let data = Data::new(self.working_area, &tile, pos);
+        let mut data = Data::new(self.working_area, &tile, pos);
+        data.sticky_since = self.next_sticky_since;
+        self.next_sticky_since = self.next_sticky_since.wrapping_add(1);
+        if becomes_active {
+            data.last_focused = self.next_focus_stamp();
+        }
         self.data.insert(idx, data);
         self.tiles.insert(idx, tile);
 
@@ -638,11 +660,15 @@ impl<W: LayoutElement> FloatingSpace<W> {
             self.active_window_id = None;
         } else if Some(tile.window().id()) == self.active_window_id.as_ref() {
             // The active tile was removed, make the topmost visible tile active.
-            self.active_window_id = self
+            let idx = self
                 .tiles
                 .iter()
-                .find(|tile| !tile.window().is_minimized())
-                .map(|tile| tile.window().id().clone());
+                .position(|tile| !tile.window().is_minimized());
+            self.active_window_id = idx.map(|idx| self.tiles[idx].window().id().clone());
+            if let Some(idx) = idx {
+                let stamp = self.next_focus_stamp();
+                self.data[idx].last_focused = stamp;
+            }
         }
 
         // Stop interactive resize.
@@ -722,6 +748,8 @@ impl<W: LayoutElement> FloatingSpace<W> {
         self.tiles[idx].focus_window(id);
 
         self.active_window_id = Some(id.clone());
+        let stamp = self.next_focus_stamp();
+        self.data[idx].last_focused = stamp;
         true
     }
 
@@ -733,9 +761,41 @@ impl<W: LayoutElement> FloatingSpace<W> {
 
         self.raise_window(idx, 0);
         self.active_window_id = Some(id.clone());
+        let stamp = self.next_focus_stamp();
+        self.data[0].last_focused = stamp;
         self.bring_up_descendants_of(0);
 
         true
+    }
+
+    /// Returns the next focus stamp.
+    fn next_focus_stamp(&mut self) -> u64 {
+        let stamp = self.next_focus;
+        self.next_focus = self.next_focus.wrapping_add(1);
+        stamp
+    }
+
+    /// Returns the sticky ordering stamps of a tile: `(sticky_since, last_focused)`.
+    pub fn sticky_order_stamps(&self, id: &W::Id) -> Option<(u64, u64)> {
+        let idx = self.idx_of(id)?;
+        let data = &self.data[idx];
+        Some((data.sticky_since, data.last_focused))
+    }
+
+    /// Returns the monotonic stamp of when the tile became sticky.
+    pub fn sticky_since(&self, id: &W::Id) -> Option<u64> {
+        self.sticky_order_stamps(id).map(|(since, _)| since)
+    }
+
+    /// Returns the monotonic stamp of the tile's last focus; 0 means never focused.
+    pub fn last_focused(&self, id: &W::Id) -> Option<u64> {
+        self.sticky_order_stamps(id).map(|(_, focused)| focused)
+    }
+
+    /// Returns every tile with its sticky ordering stamps.
+    pub fn tiles_with_sticky_order(&self) -> impl Iterator<Item = (&Tile<W>, u64, u64)> + '_ {
+        zip(&self.tiles, &self.data)
+            .map(|(tile, data)| (tile, data.sticky_since, data.last_focused))
     }
 
     fn raise_window(&mut self, from_idx: usize, to_idx: usize) {

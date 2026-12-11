@@ -254,7 +254,7 @@ animations {
         off
         duration-ms 150
         curve "ease-out-expo"
-        custom-shader "vec4(0.5)"
+        custom-shader path="/dev/null"
     }
     horizontal-view-movement {
         off

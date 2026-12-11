@@ -635,6 +635,16 @@ pub fn current(text: &str, path: &str) -> Result<Option<String>, PatchError> {
             _ => Ok(None),
         };
     }
+    if let Some((block, row)) = custom_shader_row(&path) {
+        let mut node = block.to_vec();
+        node.push(Segment::new("custom-shader"));
+        let file = header_property_at(text, &node, "path")?;
+        match row {
+            CustomShaderRow::Inline if file.is_some() => return Ok(None),
+            CustomShaderRow::Path => return Ok(file),
+            _ => {}
+        }
+    }
     if let Some(parent) = hdr_mode_parent(&path) {
         return hdr_mode_at(text, parent);
     }
@@ -662,6 +672,16 @@ pub fn current_last(text: &str, path: &str) -> Result<Option<String>, PatchError
                 .map(|sizes| (!sizes.is_empty()).then(|| sizes.join(", "))),
             _ => Ok(None),
         };
+    }
+    if let Some((block, row)) = custom_shader_row(&path) {
+        let mut node = block.to_vec();
+        node.push(Segment::new("custom-shader"));
+        let file = header_property_at(text, &node, "path")?;
+        match row {
+            CustomShaderRow::Inline if file.is_some() => return Ok(None),
+            CustomShaderRow::Path => return Ok(file),
+            _ => {}
+        }
     }
     if let Some(parent) = hdr_mode_parent(&path) {
         return hdr_mode_at(text, parent);
@@ -710,6 +730,151 @@ pub(crate) fn vrr_on_demand_parent(path: &[Segment]) -> Option<&[Segment]> {
     }
     let parent = &path[..path.len() - 1];
     (parent.last()?.name == "variable-refresh-rate").then_some(parent)
+}
+
+/// The two forms an animation row can write.
+#[derive(Clone, Copy, PartialEq)]
+enum AnimationForm {
+    Spring,
+    Easing,
+}
+
+/// The animation block and form of `animations.<block>.{spring,duration-ms,curve}`.
+fn animation_form(path: &[Segment]) -> Option<(&[Segment], AnimationForm)> {
+    if path.len() != 3 || path[0].name != "animations" {
+        return None;
+    }
+    let form = match path[2].name.as_str() {
+        "spring" => AnimationForm::Spring,
+        "duration-ms" | "curve" => AnimationForm::Easing,
+        _ => return None,
+    };
+    Some((&path[..2], form))
+}
+
+/// True for an `animations.<block>.curve` row.
+fn animation_curve(path: &[Segment]) -> bool {
+    path.len() == 3 && path[0].name == "animations" && path[2].name == "curve"
+}
+
+/// Removes the animation parameters that cannot coexist with `form`.
+///
+/// niri rejects `spring` together with `duration-ms`/`curve`, so writing one
+/// form replaces the other instead of leaving both in the block.
+fn remove_other_animation_form(
+    text: &str,
+    block: &[Segment],
+    form: AnimationForm,
+) -> Result<String, PatchError> {
+    let prefix = block
+        .iter()
+        .map(Segment::to_string)
+        .collect::<Vec<_>>()
+        .join(".");
+    let others: &[&str] = match form {
+        AnimationForm::Spring => &["duration-ms", "curve"],
+        AnimationForm::Easing => &["spring"],
+    };
+    let mut text = text.to_owned();
+    for other in others {
+        text = remove_key(&text, &format!("{prefix}.{other}"))?;
+    }
+    Ok(text)
+}
+
+/// The KDL tail a curve edit writes.
+///
+/// Named curves stay quoted strings. A multi-token value keeps its arguments,
+/// so `cubic-bezier` coordinates survive an edit; a bare `cubic-bezier` is
+/// quoted like the parser's own examples.
+fn animation_curve_value(edit: &Edit) -> String {
+    let tail = unquote_single(edit.value.trim()).unwrap_or_else(|| edit.value.trim().to_owned());
+    let mut tokens = tail.split_whitespace();
+    let first = tokens.next().unwrap_or_default();
+    if first == "cubic-bezier" {
+        let rest: Vec<&str> = tokens.collect();
+        if rest.is_empty() {
+            // The GUI offers cubic-bezier as a bare choice; give it a valid
+            // default curve instead of writing a value niri rejects.
+            return format!("{} 0.4 0.0 0.2 1.0", nodes::quote_always(first));
+        }
+        return format!("\"{first}\" {}", rest.join(" "));
+    }
+    if tail.split_whitespace().count() > 1 {
+        return tail;
+    }
+    nodes::quote_always(&tail)
+}
+
+/// The two catalog rows of an animation `custom-shader`: inline GLSL source or
+/// a `path="…"` file reference.
+#[derive(Clone, Copy)]
+enum CustomShaderRow {
+    Inline,
+    Path,
+}
+
+/// The parent block and row of a `custom-shader` catalog path.
+fn custom_shader_row(path: &[Segment]) -> Option<(&[Segment], CustomShaderRow)> {
+    let last = path.last()?;
+    if last.name == "custom-shader" {
+        return Some((&path[..path.len() - 1], CustomShaderRow::Inline));
+    }
+    if last.name == "path" && path.len() >= 2 && path[path.len() - 2].name == "custom-shader" {
+        return Some((&path[..path.len() - 2], CustomShaderRow::Path));
+    }
+    None
+}
+
+/// Reads `name=value` from the header of the node at `path`, if present.
+fn header_property_at(
+    text: &str,
+    path: &[Segment],
+    name: &str,
+) -> Result<Option<String>, PatchError> {
+    let scan = scan(text)?;
+    let line = scan
+        .block(path)
+        .map(|block| block.header_line)
+        .or_else(|| scan.key(path).map(|key| key.line));
+    let Some(line) = line else {
+        return Ok(None);
+    };
+    let text_line = text.lines().nth(line).unwrap_or("");
+    let (prefix, _) = header_parts(text_line);
+    Ok(property_at(prefix, name).map(|(_, _, value)| value))
+}
+
+/// Sets the `path="…"` reference of an animation `custom-shader`, creating the
+/// node when it does not exist yet.
+fn set_custom_shader_path(
+    text: &str,
+    block: &[Segment],
+    value: &str,
+) -> Result<String, PatchError> {
+    let quoted = nodes::quote_always(value);
+    let mut node = block.to_vec();
+    node.push(Segment::new("custom-shader"));
+    let scan = scan(text)?;
+    if let Some(key) = scan.key(&node) {
+        let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+        lines[key.line] = set_header_property(&lines[key.line], "path", &quoted);
+        return Ok(join_lines_with(
+            lines,
+            text.ends_with('\n'),
+            line_ending(text),
+        ));
+    }
+    patch(
+        text,
+        &Edit::raw(
+            node.iter()
+                .map(Segment::to_string)
+                .collect::<Vec<_>>()
+                .join("."),
+            format!("path={quoted}"),
+        ),
+    )
 }
 
 /// True for the child keys of `hdr` that are valid KDL children.
@@ -1638,6 +1803,54 @@ impl Edit {
 pub fn patch(text: &str, edit: &Edit) -> Result<String, PatchError> {
     let path = parse_path(&edit.path)?;
     check_preset_target(text, &path)?;
+    // Writing one animation form replaces the other: niri rejects a spring
+    // together with easing parameters in the same block.
+    let cleaned = if let Some((block, form)) = animation_form(&path) {
+        if edit.flag {
+            return Err(PatchError::Syntax(format!(
+                "`{}` is an animation parameter, not a flag",
+                edit.path
+            )));
+        }
+        Some(remove_other_animation_form(text, block, form)?)
+    } else {
+        None
+    };
+    let text = cleaned.as_deref().unwrap_or(text);
+    let curve = animation_curve(&path).then(|| animation_curve_value(edit));
+    if let Some((block, row)) = custom_shader_row(&path) {
+        let mut node = block.to_vec();
+        node.push(Segment::new("custom-shader"));
+        let file = header_property_at(text, &node, "path")?;
+        match row {
+            CustomShaderRow::Inline => {
+                if file.is_some() {
+                    return Err(PatchError::Syntax(format!(
+                        "`{}` is a path reference; edit `{}.path` instead",
+                        edit.path, edit.path
+                    )));
+                }
+            }
+            CustomShaderRow::Path => {
+                let inline = scan(text)?
+                    .key(&node)
+                    .is_some_and(|key| !is_property_list(&key.value) && !key.value.is_empty());
+                if inline {
+                    return Err(PatchError::Syntax(format!(
+                        "`{}` is inline shader source; edit `{}` instead",
+                        edit.path,
+                        node.iter()
+                            .map(Segment::to_string)
+                            .collect::<Vec<_>>()
+                            .join(".")
+                    )));
+                }
+                let value = unquote_single(edit.value.trim())
+                    .unwrap_or_else(|| edit.value.trim().to_owned());
+                return set_custom_shader_path(text, block, &value);
+            }
+        }
+    }
     if let Some(parent) = pass_chain_parent(&path) {
         if edit.flag {
             return Err(PatchError::Syntax(format!(
@@ -1702,7 +1915,9 @@ pub fn patch(text: &str, edit: &Edit) -> Result<String, PatchError> {
             patched
         });
     }
-    let value = if edit.flag {
+    let value = if let Some(curve) = &curve {
+        curve.clone()
+    } else if edit.flag {
         normalize(Kind::Flag, &edit.value).map_err(PatchError::Syntax)?
     } else if edit.raw {
         edit.value.trim().to_owned()
@@ -1734,6 +1949,18 @@ pub fn patch(text: &str, edit: &Edit) -> Result<String, PatchError> {
         }
     }
 
+    if let Some(curve) = &curve
+        && let Some(key) = scan.key(&path)
+    {
+        let unchanged =
+            key.value == *curve || unquote_single(curve).is_some_and(|plain| plain == key.value);
+        if unchanged {
+            return Ok(text.to_owned());
+        }
+        let key_name = &path.last().unwrap().name;
+        lines[key.line] = format!("{}{} {curve}{}", " ".repeat(key.indent), key_name, key.tail);
+        return Ok(join_lines_with(lines, trailing_newline, line_ending(text)));
+    }
     if let Some(key) = scan.key(&path) {
         if edit.flag {
             // A present flag is already enabled; keep any properties it has

@@ -513,3 +513,10 @@ fn the_reference_config_parses_and_is_fully_catalogued() {
     let missing = loom_settings::catalog::uncatalogued_paths(text).unwrap();
     assert!(missing.is_empty(), "uncatalogued paths: {missing:#?}");
 }
+
+#[test]
+fn the_reference_config_round_trips_through_the_catalog() {
+    let text = include_str!("fixtures/niri-maximal.kdl");
+    let report = loom_settings::validate(text);
+    assert!(report.ok(), "{report}");
+}

@@ -174,6 +174,13 @@ pub const CATALOG: &[SettingSpec] = &[
         section: "Layout / Struts",
     },
     SettingSpec {
+        path: "layout.focus-ring.off",
+        label: "Focus ring disabled",
+        help: "Draw no focus ring; the legacy counterpart of `on`.",
+        kind: Kind::Flag,
+        section: "Layout / Focus ring",
+    },
+    SettingSpec {
         path: "layout.focus-ring.on",
         label: "Focus ring enabled",
         help: "Draw the focus ring.",
@@ -209,6 +216,41 @@ pub const CATALOG: &[SettingSpec] = &[
         section: "Layout / Focus ring",
     },
     SettingSpec {
+        path: "layout.focus-ring.active-gradient",
+        label: "Focus ring active gradient",
+        help: "Gradient properties, for example from=\"#80c8ff\" to=\"#bbddff\" angle=45.",
+        kind: Kind::Raw,
+        section: "Layout / Focus ring",
+    },
+    SettingSpec {
+        path: "layout.focus-ring.inactive-gradient",
+        label: "Focus ring inactive gradient",
+        help: "Gradient for unfocused windows' rings; takes precedence over the color.",
+        kind: Kind::Raw,
+        section: "Layout / Focus ring",
+    },
+    SettingSpec {
+        path: "layout.focus-ring.urgent-gradient",
+        label: "Focus ring urgent gradient",
+        help: "Gradient for urgent windows' rings; takes precedence over the color.",
+        kind: Kind::Raw,
+        section: "Layout / Focus ring",
+    },
+    SettingSpec {
+        path: "layout.focus-ring.rainbow-ripple",
+        label: "Focus ring rainbow ripple",
+        help: "Rainbow ripple properties, for example enable=true speed=1.0 strength=0.75 brightness=1.0.",
+        kind: Kind::Raw,
+        section: "Layout / Focus ring",
+    },
+    SettingSpec {
+        path: "layout.border.off",
+        label: "Border disabled",
+        help: "Draw no border; the legacy counterpart of `on`.",
+        kind: Kind::Flag,
+        section: "Layout / Border",
+    },
+    SettingSpec {
         path: "layout.border.on",
         label: "Border enabled",
         help: "Draw borders around windows.",
@@ -242,6 +284,41 @@ pub const CATALOG: &[SettingSpec] = &[
         help: "Color of urgent windows' borders.",
         kind: Kind::Text,
         section: "Layout / Border",
+    },
+    SettingSpec {
+        path: "layout.border.active-gradient",
+        label: "Border active gradient",
+        help: "Gradient properties, for example from=\"#ffbb66\" to=\"#ffc880\" angle=45.",
+        kind: Kind::Raw,
+        section: "Layout / Border",
+    },
+    SettingSpec {
+        path: "layout.border.inactive-gradient",
+        label: "Border inactive gradient",
+        help: "Gradient for unfocused windows' borders; takes precedence over the color.",
+        kind: Kind::Raw,
+        section: "Layout / Border",
+    },
+    SettingSpec {
+        path: "layout.border.urgent-gradient",
+        label: "Border urgent gradient",
+        help: "Gradient for urgent windows' borders; takes precedence over the color.",
+        kind: Kind::Raw,
+        section: "Layout / Border",
+    },
+    SettingSpec {
+        path: "layout.border.rainbow-ripple",
+        label: "Border rainbow ripple",
+        help: "Rainbow ripple properties, for example enable=true speed=1.0 strength=0.75 brightness=1.0.",
+        kind: Kind::Raw,
+        section: "Layout / Border",
+    },
+    SettingSpec {
+        path: "layout.shadow.off",
+        label: "Shadow disabled",
+        help: "Draw no window shadows; the legacy counterpart of `on`.",
+        kind: Kind::Flag,
+        section: "Layout / Shadow",
     },
     SettingSpec {
         path: "layout.shadow.on",
@@ -285,11 +362,25 @@ pub const CATALOG: &[SettingSpec] = &[
         section: "Layout / Shadow",
     },
     SettingSpec {
+        path: "layout.shadow.inactive-color",
+        label: "Shadow inactive color",
+        help: "Shadow color for inactive windows; defaults to a more transparent `color`.",
+        kind: Kind::Text,
+        section: "Layout / Shadow",
+    },
+    SettingSpec {
         path: "layout.shadow.draw-behind-window",
         label: "Shadow behind window",
         help: "Draw the shadow behind translucent windows.",
         kind: Kind::Bool,
         section: "Layout / Shadow",
+    },
+    SettingSpec {
+        path: "layout.insert-hint.off",
+        label: "Insert hint disabled",
+        help: "Draw no column insert hint; the legacy counterpart of `on`.",
+        kind: Kind::Flag,
+        section: "Layout / Insert hint",
     },
     SettingSpec {
         path: "layout.insert-hint.on",
@@ -304,6 +395,154 @@ pub const CATALOG: &[SettingSpec] = &[
         help: "Color of the insert hint, for example #ffc87f80.",
         kind: Kind::Text,
         section: "Layout / Insert hint",
+    },
+    SettingSpec {
+        path: "layout.insert-hint.gradient",
+        label: "Insert hint gradient",
+        help: "Gradient properties, for example from=\"#ffbb6680\" to=\"#ffc88080\" angle=45.",
+        kind: Kind::Raw,
+        section: "Layout / Insert hint",
+    },
+    SettingSpec {
+        path: "layout.tab-indicator.off",
+        label: "Tab indicator disabled",
+        help: "Hide the tab indicator; the legacy counterpart of `on`.",
+        kind: Kind::Flag,
+        section: "Layout / Tab indicator",
+    },
+    SettingSpec {
+        path: "layout.tab-indicator.on",
+        label: "Tab indicator enabled",
+        help: "Show the tab indicator next to tabbed columns.",
+        kind: Kind::Flag,
+        section: "Layout / Tab indicator",
+    },
+    SettingSpec {
+        path: "layout.tab-indicator.hide-when-single-tab",
+        label: "Hide with a single tab",
+        help: "Hide the indicator for tabbed columns with only one window.",
+        kind: Kind::Flag,
+        section: "Layout / Tab indicator",
+    },
+    SettingSpec {
+        path: "layout.tab-indicator.place-within-column",
+        label: "Place within column",
+        help: "Include the indicator in column sizing instead of overlaying neighbours.",
+        kind: Kind::Flag,
+        section: "Layout / Tab indicator",
+    },
+    SettingSpec {
+        path: "layout.tab-indicator.hide-titles",
+        label: "Hide tab titles",
+        help: "Hide the window titles drawn on grouped tabs.",
+        kind: Kind::Flag,
+        section: "Layout / Tab indicator",
+    },
+    SettingSpec {
+        path: "layout.tab-indicator.title-font-size",
+        label: "Tab title font size",
+        help: "Window title font size in logical pixels.",
+        kind: Kind::Float {
+            min: 1.0,
+            max: 512.0,
+        },
+        section: "Layout / Tab indicator",
+    },
+    SettingSpec {
+        path: "layout.tab-indicator.gap",
+        label: "Tab indicator gap",
+        help: "Gap between the indicator and the window; may be negative.",
+        kind: Kind::Float {
+            min: -65535.0,
+            max: 65535.0,
+        },
+        section: "Layout / Tab indicator",
+    },
+    SettingSpec {
+        path: "layout.tab-indicator.width",
+        label: "Tab indicator width",
+        help: "Thickness of the indicator in logical pixels.",
+        kind: Kind::Float {
+            min: 0.0,
+            max: 65535.0,
+        },
+        section: "Layout / Tab indicator",
+    },
+    SettingSpec {
+        path: "layout.tab-indicator.length",
+        label: "Tab indicator length",
+        help: "Length properties, for example total-proportion=0.5.",
+        kind: Kind::Raw,
+        section: "Layout / Tab indicator",
+    },
+    SettingSpec {
+        path: "layout.tab-indicator.position",
+        label: "Tab indicator position",
+        help: "Position of the indicator relative to the window.",
+        kind: Kind::Choice(&["left", "right", "top", "bottom"]),
+        section: "Layout / Tab indicator",
+    },
+    SettingSpec {
+        path: "layout.tab-indicator.gaps-between-tabs",
+        label: "Gaps between tabs",
+        help: "Gap between individual tabs in logical pixels.",
+        kind: Kind::Float {
+            min: 0.0,
+            max: 65535.0,
+        },
+        section: "Layout / Tab indicator",
+    },
+    SettingSpec {
+        path: "layout.tab-indicator.corner-radius",
+        label: "Tab corner radius",
+        help: "Rounded corner radius for tabs in the indicator.",
+        kind: Kind::Float {
+            min: 0.0,
+            max: 65535.0,
+        },
+        section: "Layout / Tab indicator",
+    },
+    SettingSpec {
+        path: "layout.tab-indicator.active-color",
+        label: "Tab active color",
+        help: "Color override for the active tab.",
+        kind: Kind::Text,
+        section: "Layout / Tab indicator",
+    },
+    SettingSpec {
+        path: "layout.tab-indicator.inactive-color",
+        label: "Tab inactive color",
+        help: "Color override for inactive tabs.",
+        kind: Kind::Text,
+        section: "Layout / Tab indicator",
+    },
+    SettingSpec {
+        path: "layout.tab-indicator.urgent-color",
+        label: "Tab urgent color",
+        help: "Color override for urgent tabs.",
+        kind: Kind::Text,
+        section: "Layout / Tab indicator",
+    },
+    SettingSpec {
+        path: "layout.tab-indicator.active-gradient",
+        label: "Tab active gradient",
+        help: "Gradient properties for the active tab, for example from=\"#80c8ff\" to=\"#bbddff\".",
+        kind: Kind::Raw,
+        section: "Layout / Tab indicator",
+    },
+    SettingSpec {
+        path: "layout.tab-indicator.inactive-gradient",
+        label: "Tab inactive gradient",
+        help: "Gradient properties for inactive tabs.",
+        kind: Kind::Raw,
+        section: "Layout / Tab indicator",
+    },
+    SettingSpec {
+        path: "layout.tab-indicator.urgent-gradient",
+        label: "Tab urgent gradient",
+        help: "Gradient properties for urgent tabs.",
+        kind: Kind::Raw,
+        section: "Layout / Tab indicator",
     },
     // ----------------------------------------------------------------- input
     SettingSpec {
@@ -1687,6 +1926,27 @@ pub fn catalog_for(text: &str) -> Vec<OwnedSetting> {
                 section: template.section,
             });
         }
+        // A workspace's `layout` block accepts the same settings as the global
+        // one, except `insert-hint` and `empty-workspace-above-first` (niri
+        // rejects those per workspace). Reuse the layout catalog instead of
+        // repeating every entry in WORKSPACE_TEMPLATES.
+        for spec in CATALOG.iter().filter(|spec| {
+            spec.path.starts_with("layout.")
+                && !spec.path.starts_with("layout.insert-hint.")
+                && spec.path != "layout.empty-workspace-above-first"
+        }) {
+            let path = format!("{prefix}.{}", spec.path);
+            if settings.iter().any(|setting| setting.path == path) {
+                continue;
+            }
+            settings.push(OwnedSetting {
+                path,
+                label: format!("{name}: {}", spec.label),
+                help: spec.help,
+                kind: spec.kind,
+                section: "Workspaces / Layout",
+            });
+        }
     }
 
     for &(parent, templates) in PRESET_TEMPLATES {
@@ -1920,6 +2180,35 @@ window-shaders {
         assert!(paths.contains(&r#"workspace "chat".hidden"#.to_owned()));
         assert!(paths.contains(&r#"workspace "media".hidden"#.to_owned()));
         assert!(paths.contains(&r#"window-shaders.preset "video".path"#.to_owned()));
+    }
+
+    #[test]
+    fn workspace_layout_expands_but_skips_what_niri_rejects() {
+        let settings = catalog_for("workspace \"chat\" {\n}\n");
+        assert!(
+            settings
+                .iter()
+                .any(|setting| setting.path == r#"workspace "chat".layout.gaps"#)
+        );
+        assert!(
+            settings
+                .iter()
+                .any(|setting| setting.path == r#"workspace "chat".layout.focus-ring.width"#)
+        );
+        // `insert-hint` and `empty-workspace-above-first` are not allowed in a
+        // workspace's layout block, so they must not be offered for one.
+        assert!(!settings.iter().any(|setting| {
+            setting
+                .path
+                .starts_with(r#"workspace "chat".layout.insert-hint"#)
+                || setting.path == r#"workspace "chat".layout.empty-workspace-above-first"#
+        }));
+        assert!(
+            settings
+                .iter()
+                .filter(|setting| setting.path.starts_with(r#"workspace "chat".layout."#))
+                .all(|setting| setting.section == "Workspaces / Layout")
+        );
     }
 
     #[test]

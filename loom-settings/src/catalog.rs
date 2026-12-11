@@ -1758,17 +1758,28 @@ pub fn config_paths(text: &str) -> Result<Vec<String>, PatchError> {
 
 /// The key paths of `text` that [`catalog_for`] does not resolve.
 ///
-/// Template paths count only when their block exists, because `catalog_for`
-/// expands output/workspace/preset settings from the text itself.
+/// Matching is argument-tolerant, exactly like the editor's own path lookup
+/// ([`crate::path_matches`]): a block named `keyboard "logitech"` still
+/// resolves the canonical `input.keyboard.repeat-delay` row. Template paths
+/// count only when their block exists, because `catalog_for` expands
+/// output/workspace/preset settings from the text itself.
 pub fn uncatalogued_paths(text: &str) -> Result<Vec<String>, PatchError> {
-    let catalogued: std::collections::BTreeSet<String> = catalog_for(text)
+    let catalogued: Vec<Vec<Segment>> = catalog_for(text)
         .into_iter()
-        .map(|setting| setting.path)
+        .filter_map(|setting| crate::parse_path(&setting.path).ok())
         .collect();
-    Ok(config_paths(text)?
-        .into_iter()
-        .filter(|path| !catalogued.contains(path))
-        .collect())
+    let mut missing = Vec::new();
+    for path in config_paths(text)? {
+        let resolved = crate::parse_path(&path).is_ok_and(|config_path| {
+            catalogued
+                .iter()
+                .any(|catalog_path| crate::path_matches(catalog_path, &config_path))
+        });
+        if !resolved {
+            missing.push(path);
+        }
+    }
+    Ok(missing)
 }
 
 /// The catalog kind for a path even before the path exists in the text (for
@@ -2295,5 +2306,17 @@ layout {
             uncatalogued_paths(text).unwrap(),
             vec!["layout.made-up-option"]
         );
+    }
+
+    #[test]
+    fn uncatalogued_paths_matches_arg_bearing_blocks() {
+        // A named device block keeps its argument in the path, while the static
+        // catalog path is canonical and arg-less; matching must tolerate that.
+        let text = "input {\n    keyboard \"logitech\" {\n        repeat-delay 200\n    }\n}\n";
+        assert_eq!(
+            config_paths(text).unwrap(),
+            vec![r#"input.keyboard "logitech".repeat-delay"#]
+        );
+        assert_eq!(uncatalogued_paths(text).unwrap(), Vec::<String>::new());
     }
 }

@@ -19,6 +19,7 @@ const EXPECTED_PATHS: &[&str] = &[
     "layout.background-color",
     "layout.fullscreen-backdrop-color",
     "layout.default-column-width",
+    "layout.preset-window-heights",
     "layout.focus-ring.off",
     "layout.focus-ring.on",
     "layout.focus-ring.width",

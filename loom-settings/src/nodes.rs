@@ -1,7 +1,7 @@
 //! Node-level editing for constructs that are not a single `key value` line:
 //! `binds`, `window-rule`/`layer-rule`, `spawn-at-startup`, `environment`, and
-//! the two layout settings written as blocks (`default-column-width` and
-//! `preset-column-widths`).
+//! the layout settings written as blocks (`default-column-width`,
+//! `preset-column-widths` and `preset-window-heights`).
 //!
 //! Everything here is line-oriented and text-preserving: helpers only replace
 //! the span of the node they own, leaving comments, ordering and unrelated
@@ -1250,13 +1250,32 @@ pub(crate) fn preset_column_widths_at(
     text: &str,
     parent: &[Segment],
 ) -> Result<Vec<String>, PatchError> {
+    preset_sizes_at(text, parent, "preset-column-widths")
+}
+
+/// The global `layout.preset-window-heights` list.
+pub fn preset_window_heights(text: &str) -> Vec<String> {
+    preset_window_heights_at(text, &[Segment::new("layout")]).unwrap_or_default()
+}
+
+pub(crate) fn preset_window_heights_at(
+    text: &str,
+    parent: &[Segment],
+) -> Result<Vec<String>, PatchError> {
+    preset_sizes_at(text, parent, "preset-window-heights")
+}
+
+/// Reads one `preset-*` size block under `parent` as `"kind amount"` strings.
+fn preset_sizes_at(text: &str, parent: &[Segment], name: &str) -> Result<Vec<String>, PatchError> {
     let found = nodes(text);
     let Some(parent_index) = layout_node(&found, parent) else {
         return Ok(Vec::new());
     };
-    let Some(index) = found.iter().enumerate().position(|(_, node)| {
-        node.parent == Some(parent_index) && node.name == "preset-column-widths"
-    }) else {
+    let Some(index) = found
+        .iter()
+        .enumerate()
+        .position(|(_, node)| node.parent == Some(parent_index) && node.name == name)
+    else {
         return Ok(Vec::new());
     };
     Ok(found
@@ -1304,6 +1323,42 @@ pub(crate) fn set_preset_column_widths_at(
     sizes: &[String],
 ) -> Result<String, PatchError> {
     set_block(text, parent, "preset-column-widths", sizes, true)
+}
+
+/// Adds one preset window height to the global layout.
+pub fn add_preset_window_height(text: &str, value: &str) -> Result<String, PatchError> {
+    let mut sizes = preset_window_heights(text);
+    let normalized = crate::split_size_list(value)?;
+    if normalized.is_empty() {
+        return Err(PatchError::Syntax("empty preset size".to_owned()));
+    }
+    sizes.extend(normalized);
+    set_preset_window_heights_at(text, &[Segment::new("layout")], &sizes)
+}
+
+/// Removes the `index`-th preset window height from the global layout.
+pub fn remove_preset_window_height(text: &str, index: usize) -> Result<String, PatchError> {
+    let mut sizes = preset_window_heights(text);
+    if index >= sizes.len() {
+        return Err(PatchError::Syntax(format!(
+            "no preset window height at index {index}"
+        )));
+    }
+    sizes.remove(index);
+    set_preset_window_heights_at(text, &[Segment::new("layout")], &sizes)
+}
+
+/// Replaces the global `layout.preset-window-heights` block.
+pub fn set_preset_window_heights(text: &str, sizes: &[String]) -> Result<String, PatchError> {
+    set_preset_window_heights_at(text, &[Segment::new("layout")], sizes)
+}
+
+pub(crate) fn set_preset_window_heights_at(
+    text: &str,
+    parent: &[Segment],
+    sizes: &[String],
+) -> Result<String, PatchError> {
+    set_block(text, parent, "preset-window-heights", sizes, true)
 }
 
 // ---------------------------------------------------------------- validate
@@ -1422,7 +1477,9 @@ pub fn validate(text: &str) -> Validation {
     if errors.is_empty() {
         for spec in catalog_for(text) {
             if let Some(segment) = spec.path.rsplit('.').next()
-                && (segment == "default-column-width" || segment == "preset-column-widths")
+                && (segment == "default-column-width"
+                    || segment == "preset-column-widths"
+                    || segment == "preset-window-heights")
             {
                 continue;
             }
@@ -1604,6 +1661,21 @@ environment {
         assert!(added.contains("fixed 800"));
         let removed = remove_preset_column_width(&added, 2).unwrap();
         assert_eq!(removed, CONFIG);
+    }
+
+    #[test]
+    fn preset_window_heights_are_editable() {
+        let text = "layout {\n    preset-window-heights {\n        proportion 0.5\n    }\n}\n";
+        assert_eq!(preset_window_heights(text), vec!["proportion 0.5"]);
+        let added = add_preset_window_height(text, "fixed 720").unwrap();
+        assert_eq!(
+            preset_window_heights(&added),
+            vec!["proportion 0.5", "fixed 720"]
+        );
+        let removed = remove_preset_window_height(&added, 0).unwrap();
+        assert_eq!(preset_window_heights(&removed), vec!["fixed 720"]);
+        let cleared = set_preset_window_heights(&added, &[]).unwrap();
+        assert_eq!(preset_window_heights(&cleared), Vec::<String>::new());
     }
 
     #[test]

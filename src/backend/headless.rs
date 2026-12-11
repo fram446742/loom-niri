@@ -492,7 +492,6 @@ impl Headless {
     }
 }
 
-
 #[cfg(feature = "xdp-gnome-screencast")]
 fn try_init_headless_gbm_device(render_node: DrmNode) -> anyhow::Result<GbmDevice<DeviceFd>> {
     use std::fs::OpenOptions;

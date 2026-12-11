@@ -442,9 +442,10 @@ impl Winit {
         };
 
         if let Some(damage) = res.damage
-            && let Err(err) = self.backend.submit(Some(damage)) {
-                warn!("error submitting cleared frame: {err:?}");
-            }
+            && let Err(err) = self.backend.submit(Some(damage))
+        {
+            warn!("error submitting cleared frame: {err:?}");
+        }
     }
 
     pub fn import_dmabuf(&mut self, dmabuf: &Dmabuf) -> bool {

@@ -5458,6 +5458,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
     }
 
     pub fn refresh(&mut self, is_active: bool, is_focused: bool) {
+        let axis = self.axis();
         for (col_idx, col) in self.columns.iter_mut().enumerate() {
             let mut col_resize_data = None;
             if let Some(resize) = &self.interactive_resize
@@ -5527,7 +5528,9 @@ impl<W: LayoutElement> ScrollingSpace<W> {
                     extra_size,
                     self.options.layout.gaps,
                 );
-                win.set_bounds(bounds);
+                // Bounds are computed in scrolling space; the window's pending state is in
+                // physical space.
+                win.set_bounds(axis.size_out(bounds));
 
                 let intent = if individual_throttling {
                     win.configure_intent()

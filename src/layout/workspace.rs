@@ -2784,7 +2784,12 @@ impl<W: LayoutElement> Workspace<W> {
         let mut size = if is_floating {
             self.floating.new_window_size(width, height, rules)
         } else {
-            self.scrolling.new_window_size(width, height, rules)
+            // Scrolling sizes are in scrolling space (X = main axis, Y = cross axis); the
+            // configure we send is in physical space. For a horizontal main axis they coincide,
+            // but with a vertical main axis the two are transposed. Convert before applying the
+            // physical min/max size constraints below.
+            self.axis()
+                .size_out(self.scrolling.new_window_size(width, height, rules))
         };
 
         // If the window has a fixed size, or we're picking some fixed size, apply min and max
@@ -2846,7 +2851,12 @@ impl<W: LayoutElement> Workspace<W> {
             if is_floating {
                 state.bounds = Some(self.floating.new_window_toplevel_bounds(rules));
             } else {
-                state.bounds = Some(self.scrolling.new_window_toplevel_bounds(rules));
+                // The scrolling bounds are in scrolling space; the xdg-toplevel bounds we send
+                // must be in physical space.
+                state.bounds = Some(
+                    self.axis()
+                        .size_out(self.scrolling.new_window_toplevel_bounds(rules)),
+                );
             }
         });
     }

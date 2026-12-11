@@ -5651,7 +5651,17 @@ impl<W: LayoutElement> Workspace<W> {
 }
 
 pub(super) fn compute_working_area(output: &Output) -> Rectangle<f64, Logical> {
-    layer_map_for_output(output).non_exclusive_zone().to_f64()
+    // Layer-shell geometry is integer logical pixels, so at a fractional scale the
+    // zone can miss the output's pixel grid (a 1280 px wide output at scale 1.5 is
+    // 853.33 logical, truncated to 853). Snap both edges back onto the physical
+    // pixel grid so tiles sized from the working area stay pixel-aligned.
+    let scale = output.current_scale().fractional_scale();
+    let area = layer_map_for_output(output).non_exclusive_zone().to_f64();
+    let loc = area.loc.to_physical_precise_round(scale).to_logical(scale);
+    let end = (area.loc + area.size)
+        .to_physical_precise_round(scale)
+        .to_logical(scale);
+    Rectangle::new(loc, (end - loc).to_size())
 }
 
 fn compute_workspace_shadow_config(

@@ -36,6 +36,7 @@ mod pick_color;
 mod pointer_warping;
 mod remove_output;
 mod renderer_cleanup;
+mod sticky_input;
 mod suspended;
 #[cfg(feature = "agent")]
 mod takeover;

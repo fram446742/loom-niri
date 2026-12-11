@@ -15736,6 +15736,54 @@ fn sticky_strip_wheel_scrolls_within_bounds() {
 }
 
 #[test]
+fn sticky_strip_click_below_the_strip_does_not_hit_a_tile() {
+    let options = sticky_strip_options(niri_config::StickyStrip {
+        enable: true,
+        height: niri_config::StickyStripHeight::Px(200.),
+        placement: niri_config::StickyStripPlacement::Overlay,
+        order: niri_config::StickyStripOrder::Recent,
+        custom_order: vec![],
+    });
+    let mut layout = check_ops_with_options(
+        options,
+        [
+            Op::AddOutput(1),
+            Op::AddWindow {
+                params: TestWindowParams::new(1),
+            },
+            Op::ToggleOverview,
+            Op::CompleteAnimations,
+        ],
+    );
+    layout.toggle_window_sticky(Some(&1));
+    layout.verify_invariants();
+
+    let mon = layout.monitors_mut().next().unwrap();
+    mon.update_sticky_strip_layout();
+    let strip = mon.sticky_strip_rect().unwrap();
+    let tile = mon.sticky_strip_tiles().unwrap()[0].1;
+    let geo = mon.focused_workspace_render_rect();
+    let zoom = mon.overview_zoom();
+
+    // A point just below the strip that the workspace-space conversion maps into the tile.
+    let pos = Point::from((
+        geo.loc.x + zoom * (tile.loc.x + tile.size.w / 2.),
+        strip.loc.y + strip.size.h + 1.,
+    ));
+    let pos_within_workspace =
+        Point::from(((pos.x - geo.loc.x) / zoom, (pos.y - geo.loc.y) / zoom));
+    assert!(
+        tile.contains(pos_within_workspace),
+        "the test point must be one the workspace-space comparison would hit: {pos_within_workspace:?}"
+    );
+
+    assert!(
+        mon.window_under(pos).is_none(),
+        "a click below the strip must not activate a strip tile"
+    );
+}
+
+#[test]
 fn sticky_drag_without_strip_clamps_to_focused_workspace() {
     let options = sticky_strip_options(niri_config::StickyStrip {
         enable: false,
@@ -16225,4 +16273,71 @@ fn sticky_window_is_in_the_grid_strip_when_enabled() {
             .all(|(item, _)| item.window_id() != &1),
         "the sticky window must not have a grid cell when the strip shows it"
     );
+}
+
+#[cfg(feature = "navigation")]
+#[test]
+fn ignore_grid_overview_sticky_window_stays_over_the_grid() {
+    let options = grid_sticky_strip_options(niri_config::StickyStrip {
+        enable: false,
+        ..Default::default()
+    });
+    let mut ignored = TestWindowParams::new(2);
+    ignored.rules = Some(ResolvedWindowRules {
+        ignore_grid_overview: Some(true),
+        ..ResolvedWindowRules::default()
+    });
+    let mut layout = check_ops_with_options(
+        options,
+        [
+            Op::AddOutput(1),
+            Op::AddWindow {
+                params: TestWindowParams::new(1),
+            },
+            Op::AddWindow { params: ignored },
+            Op::ToggleGridOverview,
+            Op::CompleteAnimations,
+        ],
+    );
+    layout.toggle_window_sticky(Some(&1));
+    layout.toggle_window_sticky(Some(&2));
+    layout.verify_invariants();
+
+    let (cell, ignored_rect) = {
+        let mon = layout.monitors_mut().next().unwrap();
+        mon.update_sticky_strip_layout();
+        assert!(mon.sticky_strip_rect().is_none());
+        let overview = mon.sticky.overview_layout().unwrap();
+        let cell = overview
+            .iter()
+            .find(|(id, _)| *id == 1)
+            .expect("the ordinary sticky window must have a grid cell")
+            .1;
+        let ignored_rect = overview
+            .iter()
+            .find(|(id, _)| *id == 2)
+            .expect("the ignored sticky window must stay in the layout")
+            .1;
+        (cell, ignored_rect)
+    };
+    assert_ne!(cell, ignored_rect);
+
+    // The ignored window is not a grid cell...
+    let ws = layout.active_workspace().unwrap();
+    assert!(
+        ws.grid_overview()
+            .unwrap()
+            .layout
+            .entries
+            .iter()
+            .all(|(item, _)| item.window_id() != &2)
+    );
+
+    // ...but it is still hit at its floating position over the grid.
+    let center = ignored_rect.loc + ignored_rect.size.to_point().downscale(2.);
+    let mon = layout.monitors_mut().next().unwrap();
+    let (win, _) = mon
+        .window_under(center)
+        .expect("the ignored sticky window must be hit over the grid");
+    assert_eq!(win.id(), &2);
 }

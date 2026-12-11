@@ -4996,6 +4996,8 @@ impl State {
                 .layout
                 .scroll_sticky_strip(&output, pos, strip_delta)
         {
+            // The strip moved, but nothing else damages it with a stationary pointer.
+            self.niri.queue_redraw_all();
             return;
         }
 

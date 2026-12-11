@@ -1017,6 +1017,16 @@ impl<W: LayoutElement> Monitor<W> {
         true
     }
 
+    /// Whether a sticky tile is kept out of the grid's cells by `ignore-grid-overview`.
+    ///
+    /// Such windows still stay drawn over the grid at their floating position, like ordinary
+    /// floating windows with the rule. A minimized window gets a cell like any other minimized
+    /// window, since the grid is where it can be restored from.
+    fn sticky_ignores_grid_cell(tile: &Tile<W>) -> bool {
+        let win = tile.window();
+        win.rules().ignore_grid_overview == Some(true) && !win.is_minimized()
+    }
+
     /// The sticky windows shown as extra grid cells, when the grid's sticky strip is off.
     fn grid_sticky_items(&self) -> Vec<(W::Id, Size<f64, Logical>)> {
         if !self.grid_overview_open || self.grid_sticky_strip_enabled() {
@@ -1024,7 +1034,7 @@ impl<W: LayoutElement> Monitor<W> {
         }
         self.sticky
             .tiles()
-            .filter(|tile| tile.window().rules().ignore_grid_overview != Some(true))
+            .filter(|tile| !Self::sticky_ignores_grid_cell(tile))
             .map(|tile| {
                 (
                     tile.window().id().clone(),
@@ -1049,7 +1059,28 @@ impl<W: LayoutElement> Monitor<W> {
         }
     }
 
-    /// The grid cells of the sticky windows, in output coordinates.
+    /// The sticky windows that stay over the grid despite `ignore-grid-overview`, in output
+    /// coordinates.
+    fn grid_ignored_sticky_tiles(
+        &self,
+        geo: Rectangle<f64, Logical>,
+        zoom: f64,
+    ) -> impl Iterator<Item = (&Tile<W>, Rectangle<f64, Logical>)> + '_ {
+        self.sticky
+            .tiles_with_offsets()
+            .filter_map(move |(tile, pos)| {
+                Self::sticky_ignores_grid_cell(tile).then(|| {
+                    let rect =
+                        Rectangle::new(geo.loc + pos.upscale(zoom), tile.tile_size().upscale(zoom));
+                    (tile, rect)
+                })
+            })
+    }
+
+    /// The rectangles the sticky windows are shown at in the grid, in output coordinates.
+    ///
+    /// Grid cells for the windows that belong in the grid, plus the floating positions of the
+    /// ones `ignore-grid-overview` keeps out of the cells but still shows over it.
     fn grid_sticky_cell_layout(&self) -> Option<OverviewTileLayout<W::Id>> {
         if !self.grid_overview_open || self.grid_sticky_strip_enabled() {
             return None;
@@ -1059,22 +1090,49 @@ impl<W: LayoutElement> Monitor<W> {
             .workspaces_render_geo()
             .nth(self.active_workspace_idx)?;
         let zoom = self.overview_zoom();
-        let cells = self.active_workspace_ref().grid_sticky_cell_rects();
-        if cells.is_empty() {
+        let mut layout: OverviewTileLayout<W::Id> = self
+            .active_workspace_ref()
+            .grid_sticky_cell_rects()
+            .into_iter()
+            .map(|(id, rect)| {
+                (
+                    id,
+                    Rectangle::new(geo.loc + rect.loc.upscale(zoom), rect.size.upscale(zoom)),
+                )
+            })
+            .collect();
+        layout.extend(
+            self.grid_ignored_sticky_tiles(geo, zoom)
+                .map(|(tile, rect)| (tile.window().id().clone(), rect)),
+        );
+
+        (!layout.is_empty()).then_some(layout)
+    }
+
+    /// Hit-tests the sticky windows that stay over the grid despite `ignore-grid-overview`.
+    fn grid_ignored_sticky_window_under(
+        &self,
+        pos_within_output: Point<f64, Logical>,
+    ) -> Option<(&W, HitType)> {
+        if !self.grid_overview_open || self.grid_sticky_strip_enabled() {
             return None;
         }
 
-        Some(
-            cells
-                .into_iter()
-                .map(|(id, rect)| {
+        let geo = self
+            .workspaces_render_geo()
+            .nth(self.active_workspace_idx)?;
+        let zoom = self.overview_zoom();
+        self.grid_ignored_sticky_tiles(geo, zoom)
+            .find_map(|(tile, rect)| {
+                rect.contains(pos_within_output).then(|| {
                     (
-                        id,
-                        Rectangle::new(geo.loc + rect.loc.upscale(zoom), rect.size.upscale(zoom)),
+                        tile.window(),
+                        HitType::Activate {
+                            is_tab_indicator: false,
+                        },
                     )
                 })
-                .collect(),
-        )
+            })
     }
 
     /// Recomputes the rectangles the sticky tiles are shown at: the strip's, or the grid cells'
@@ -2962,6 +3020,11 @@ impl<W: LayoutElement> Monitor<W> {
             } else {
                 pos_within_output - geo.loc
             };
+            // Sticky windows with `ignore-grid-overview` stay above the grid at their floating
+            // position, and the sticky space renders above the workspace's own floating windows.
+            if let Some((win, hit)) = self.grid_ignored_sticky_window_under(pos_within_output) {
+                return Some((win, hit));
+            }
             if let Some((win, hit)) = ws.ignored_floating_window_under(pos_within_workspace) {
                 let hit = if self.overview_progress.is_some() {
                     hit.to_activate()
@@ -2995,7 +3058,15 @@ impl<W: LayoutElement> Monitor<W> {
             pos_within_output - geo.loc
         };
 
-        if let Some((win, hit)) = self.sticky.window_under(pos_within_workspace) {
+        // The strip and grid cell rects of the sticky space are in output coordinates, like the
+        // strip's own hit test above. Only a sticky space without an overview layout falls back
+        // to the tiles' stored positions, which are in workspace coordinates.
+        let sticky_pos = if self.sticky.has_overview_layout() {
+            pos_within_output
+        } else {
+            pos_within_workspace
+        };
+        if let Some((win, hit)) = self.sticky.window_under(sticky_pos) {
             let hit = if in_overview {
                 hit.to_activate()
             } else {

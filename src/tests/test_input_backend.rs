@@ -1,6 +1,6 @@
 use smithay::backend::input::{
-    Device, DeviceCapability, Event, InputBackend, InputTime, KeyState, KeyboardKeyEvent, Keycode,
-    UnusedEvent,
+    Axis, AxisRelativeDirection, AxisSource, Device, DeviceCapability, Event, InputBackend,
+    InputTime, KeyState, KeyboardKeyEvent, Keycode, PointerAxisEvent, UnusedEvent,
 };
 use smithay::output::Output;
 
@@ -18,11 +18,18 @@ pub struct TestKeyboardKeyEvent {
     pub count: u32,
 }
 
+pub struct TestPointerAxisEvent {
+    pub time: InputTime,
+    pub source: AxisSource,
+    pub amount: Option<f64>,
+    pub amount_v120: Option<f64>,
+}
+
 impl InputBackend for TestInputBackend {
     type Device = TestInputDevice;
 
     type KeyboardKeyEvent = TestKeyboardKeyEvent;
-    type PointerAxisEvent = UnusedEvent;
+    type PointerAxisEvent = TestPointerAxisEvent;
     type PointerButtonEvent = UnusedEvent;
     type PointerMotionEvent = UnusedEvent;
     type PointerMotionAbsoluteEvent = UnusedEvent;
@@ -100,5 +107,37 @@ impl KeyboardKeyEvent<TestInputBackend> for TestKeyboardKeyEvent {
 
     fn count(&self) -> u32 {
         self.count
+    }
+}
+
+impl Event<TestInputBackend> for TestPointerAxisEvent {
+    fn time(&self) -> InputTime {
+        self.time
+    }
+
+    fn device(&self) -> <TestInputBackend as InputBackend>::Device {
+        TestInputDevice
+    }
+}
+
+impl PointerAxisEvent<TestInputBackend> for TestPointerAxisEvent {
+    fn amount(&self, axis: Axis) -> Option<f64> {
+        matches!(axis, Axis::Vertical)
+            .then_some(self.amount)
+            .flatten()
+    }
+
+    fn amount_v120(&self, axis: Axis) -> Option<f64> {
+        matches!(axis, Axis::Vertical)
+            .then_some(self.amount_v120)
+            .flatten()
+    }
+
+    fn source(&self) -> AxisSource {
+        self.source
+    }
+
+    fn relative_direction(&self, _axis: Axis) -> AxisRelativeDirection {
+        AxisRelativeDirection::Identical
     }
 }

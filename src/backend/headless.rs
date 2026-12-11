@@ -33,7 +33,7 @@ use smithay::utils::Size;
 use smithay::wayland::dmabuf::{DmabufFeedbackBuilder, DmabufGlobal};
 use smithay::wayland::presentation::Refresh;
 
-use super::{IpcOutputMap, OutputId, RenderResult, virtual_output};
+use super::{IpcOutputMap, OutputId, RenderResult, VirtualOutputMarker, virtual_output};
 use crate::niri::{Niri, State};
 use crate::render_helpers::{resources, shaders};
 use crate::utils::{get_monotonic_time, logical_output};
@@ -280,6 +280,10 @@ impl Headless {
             serial: Some(serial),
         });
 
+        output
+            .user_data()
+            .insert_if_missing(VirtualOutputMarker::default);
+
         let physical_properties = output.physical_properties();
         self.ipc_outputs.lock().unwrap().insert(
             OutputId::next(),
@@ -414,7 +418,7 @@ impl Headless {
     }
 
     pub fn primary_render_node(&mut self) -> Option<DrmNode> {
-        None
+        self.render_node
     }
 
     pub fn render(

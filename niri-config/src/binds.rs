@@ -40,6 +40,7 @@ pub struct Bind {
     pub hotkey_overlay_title: Option<Option<String>>,
 }
 
+/// The actions a bind runs. Each list is non-empty and runs in order.
 #[derive(Debug, Clone, PartialEq)]
 pub enum BoundAction {
     Press(Vec<Action>),
@@ -48,6 +49,18 @@ pub enum BoundAction {
         press: Vec<Action>,
         release: Vec<Action>,
     },
+}
+
+impl BoundAction {
+    /// Iterates over all press actions, then all release actions.
+    pub fn iter(&self) -> impl Iterator<Item = &Action> {
+        let (press, release): (&[Action], &[Action]) = match self {
+            BoundAction::Press(press) => (press, &[]),
+            BoundAction::Release(release) => (&[], release),
+            BoundAction::Both { press, release } => (press, release),
+        };
+        press.iter().chain(release)
+    }
 }
 
 impl Bind {
@@ -823,6 +836,15 @@ impl From<niri_ipc::Action> for Action {
                 Self::FocusWorkspace(WorkspaceReference::from(reference))
             }
             niri_ipc::Action::FocusWorkspacePrevious {} => Self::FocusWorkspacePrevious,
+            niri_ipc::Action::ToggleWorkspaceVisibility { name, focus: _ } => {
+                Self::ToggleWorkspaceVisibility(name)
+            }
+            // The config action set only has the toggle; hide/unhide over IPC degrade to it
+            // until the layout-level hide/unhide actions are ported.
+            niri_ipc::Action::HideWorkspace { name } => Self::ToggleWorkspaceVisibility(name),
+            niri_ipc::Action::UnhideWorkspace { name, focus: _ } => {
+                Self::ToggleWorkspaceVisibility(name)
+            }
             niri_ipc::Action::MoveWindowToWorkspaceDown { focus } => {
                 Self::MoveWindowToWorkspaceDown(focus)
             }
@@ -1707,6 +1729,21 @@ mod tests {
     }
 
     #[test]
+    fn allow_when_locked_checks_release_actions() {
+        assert!(crate::Config::parse_mem(
+            r#"
+            binds {
+                Mod+X allow-when-locked=true {
+                    press { spawn "foo"; }
+                    release { spawn "bar"; quit; }
+                }
+            }
+            "#,
+        )
+        .is_err());
+    }
+
+    #[test]
     fn parse_bind_with_no_actions_still_errors() {
         assert!(
             crate::Config::parse_mem(
@@ -1722,12 +1759,16 @@ mod tests {
 
     #[test]
     fn parse_bad_action_among_several_keeps_the_others() {
-        // A bad action in the middle is reported and skipped, so later actions still decode.
+        // Two bad actions in the middle must not swallow each other's, or the good
+        // action's, decoding: both bad names must be reported as separate errors,
+        // which is what actually exercises the continue-on-error loop. knuffel's
+        // generic "expected one of N others" message text doesn't embed the bad
+        // node's name, so we recover it from each diagnostic's label span instead.
         use miette::Diagnostic;
 
         let config_text = r#"
             binds {
-                Mod+G { focus-column-right; not-a-real-action; close-window; }
+                Mod+G { focus-column-right; not-a-real-action; also-not-real; close-window; }
             }
             "#;
 
@@ -1744,6 +1785,10 @@ mod tests {
         assert!(
             bad_snippets.contains(&"not-a-real-action"),
             "expected a label pointing at `not-a-real-action`, got: {bad_snippets:?}"
+        );
+        assert!(
+            bad_snippets.contains(&"also-not-real"),
+            "expected a label pointing at `also-not-real`, got: {bad_snippets:?}"
         );
     }
 
@@ -1774,6 +1819,28 @@ mod tests {
 
         assert!(config.binds.0[0].allow_when_locked);
         assert_eq!(config.binds.0[0].press_actions().len(), 2);
+    }
+
+    #[test]
+    fn output_shader_actions_compose_with_multi_action_binds() {
+        // The output-shader actions landed alongside multi-action binds; this is the seam
+        // between them, so check both spellings survive in one bind's action list.
+        let config = crate::Config::parse_mem(
+            r##"
+            binds {
+                Mod+X { toggle-output-shader; cycle-output-shader "DP-2"; }
+            }
+            "##,
+        )
+        .unwrap();
+
+        assert_eq!(
+            config.binds.0[0].press_actions(),
+            [
+                Action::ToggleOutputShader(None),
+                Action::CycleOutputShader(Some(String::from("DP-2"))),
+            ]
+        );
     }
 
     #[test]
@@ -1817,6 +1884,58 @@ mod tests {
         assert_eq!(
             Action::from(niri_ipc::Action::CycleWindowShader { id: None }),
             Action::CycleWindowShader,
+        );
+    }
+
+    #[test]
+    fn output_shader_binds_parse() {
+        let binds = crate::Config::parse_mem(
+            r##"
+            binds {
+                Mod+Shift+G { toggle-output-shader; }
+                Mod+Shift+H { toggle-output-shader "eDP-1"; }
+                Mod+Shift+C { cycle-output-shader; }
+                Mod+Shift+V { cycle-output-shader "DP-2"; }
+            }
+            "##,
+        )
+        .unwrap()
+        .binds;
+
+        let actions: Vec<_> = binds
+            .0
+            .iter()
+            .map(|b| b.press_actions()[0].clone())
+            .collect();
+        assert_eq!(
+            actions,
+            [
+                Action::ToggleOutputShader(None),
+                Action::ToggleOutputShader(Some(String::from("eDP-1"))),
+                Action::CycleOutputShader(None),
+                Action::CycleOutputShader(Some(String::from("DP-2"))),
+            ]
+        );
+
+        assert_eq!(
+            Action::from(niri_ipc::Action::ToggleOutputShader { output: None }),
+            Action::ToggleOutputShader(None)
+        );
+        assert_eq!(
+            Action::from(niri_ipc::Action::ToggleOutputShader {
+                output: Some(String::from("DP-2"))
+            }),
+            Action::ToggleOutputShader(Some(String::from("DP-2")))
+        );
+        assert_eq!(
+            Action::from(niri_ipc::Action::CycleOutputShader { output: None }),
+            Action::CycleOutputShader(None)
+        );
+        assert_eq!(
+            Action::from(niri_ipc::Action::CycleOutputShader {
+                output: Some(String::from("eDP-1"))
+            }),
+            Action::CycleOutputShader(Some(String::from("eDP-1")))
         );
     }
 

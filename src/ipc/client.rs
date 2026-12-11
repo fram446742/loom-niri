@@ -795,12 +795,22 @@ pub fn handle_msg(mut msg: Msg, json: bool, print_request: bool) -> anyhow::Resu
                 return Ok(());
             }
 
-            let Overview { is_open } = response;
+            let Overview {
+                is_open,
+                sticky_strip,
+                grid_sticky_strip,
+                sticky_strip_order,
+            } = response;
             if is_open {
                 println!("Overview is open.");
             } else {
                 println!("Overview is closed.");
             }
+            println!(
+                "Sticky strip: {} (grid: {}), order: {sticky_strip_order:?}",
+                if sticky_strip { "on" } else { "off" },
+                if grid_sticky_strip { "on" } else { "off" },
+            );
         }
         Msg::Casts => {
             let Response::Casts(mut casts) = response else {

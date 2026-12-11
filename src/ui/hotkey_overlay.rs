@@ -532,6 +532,9 @@ fn action_name(action: &Action) -> String {
         }
         Action::ToggleOverview => String::from("Open the Overview"),
         Action::ToggleGridOverview => String::from("Toggle Grid Overview"),
+        Action::ToggleStickyStrip => String::from("Toggle Sticky Strip"),
+        Action::ToggleGridStickyStrip => String::from("Toggle Grid Sticky Strip"),
+        Action::CycleStickyStripOrder => String::from("Cycle Sticky Strip Order"),
         Action::Screenshot(_, _) => String::from("Take a Screenshot"),
         Action::Spawn(args) => format!(
             "Spawn <span face='monospace' bgcolor='#000000'>{}</span>",

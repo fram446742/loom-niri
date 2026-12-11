@@ -123,6 +123,18 @@ pub struct Monitor<W: LayoutElement> {
     ///
     /// Never written to config; a config reload resets it.
     sticky_strip_runtime_order: Vec<W::Id>,
+    /// Runtime override of the normal overview strip's enable flag.
+    ///
+    /// Never written to config; a config reload resets it.
+    sticky_strip_enable_override: Option<bool>,
+    /// Runtime override of the grid overview strip's enable flag.
+    ///
+    /// Never written to config; a config reload resets it.
+    grid_sticky_strip_enable_override: Option<bool>,
+    /// Runtime override of the strip order, applying to whichever strip is active.
+    ///
+    /// Never written to config; a config reload resets it.
+    sticky_strip_order_override: Option<StickyStripOrder>,
     /// Layout config overrides for this monitor.
     layout_config: Option<niri_config::LayoutPart>,
 }
@@ -437,6 +449,9 @@ impl<W: LayoutElement> Monitor<W> {
             sticky_strip_scroll: 0.,
             sticky_strip_custom: false,
             sticky_strip_runtime_order: Vec::new(),
+            sticky_strip_enable_override: None,
+            grid_sticky_strip_enable_override: None,
+            sticky_strip_order_override: None,
             layout_config,
         }
     }
@@ -790,12 +805,24 @@ impl<W: LayoutElement> Monitor<W> {
         Some(removed)
     }
 
+    /// Whether the normal overview sticky strip is enabled, including runtime overrides.
+    pub(super) fn sticky_strip_enabled(&self) -> bool {
+        self.sticky_strip_enable_override
+            .unwrap_or(self.options.overview.sticky_strip.enable)
+    }
+
+    /// Whether the grid overview sticky strip is enabled, including runtime overrides.
+    pub(super) fn grid_sticky_strip_enabled(&self) -> bool {
+        self.grid_sticky_strip_enable_override
+            .unwrap_or(self.options.grid_overview.sticky_strip.enable)
+    }
+
     /// Whether the overview shows the sticky strip on this monitor.
     fn sticky_strip_active(&self) -> bool {
         let enabled = if self.grid_overview_open {
-            self.options.grid_overview.sticky_strip.enable
+            self.grid_sticky_strip_enabled()
         } else {
-            self.overview_progress.is_some() && self.options.overview.sticky_strip.enable
+            self.overview_progress.is_some() && self.sticky_strip_enabled()
         };
         enabled && !self.sticky.is_empty()
     }
@@ -903,13 +930,41 @@ impl<W: LayoutElement> Monitor<W> {
         )
     }
 
-    /// The order the strip is actually using: a drag overrides the config with `custom`.
+    /// The order the strip is actually using: a drag or an IPC action overrides the config.
     pub(super) fn sticky_strip_effective_order(&self) -> StickyStripOrder {
         if self.sticky_strip_custom {
             StickyStripOrder::Custom
         } else {
-            self.active_sticky_strip_config().order
+            self.sticky_strip_order_override
+                .unwrap_or(self.active_sticky_strip_config().order)
         }
+    }
+
+    /// Toggles the normal overview strip at runtime.
+    pub(super) fn toggle_sticky_strip(&mut self) {
+        self.sticky_strip_enable_override = Some(!self.sticky_strip_enabled());
+        self.update_sticky_strip_layout();
+    }
+
+    /// Toggles the grid overview strip at runtime.
+    pub(super) fn toggle_grid_sticky_strip(&mut self) {
+        self.grid_sticky_strip_enable_override = Some(!self.grid_sticky_strip_enabled());
+        self.update_sticky_strip_layout();
+    }
+
+    /// Cycles the strip order at runtime: recent, newest-first, oldest-first, custom.
+    pub(super) fn cycle_sticky_strip_order(&mut self) {
+        let next = match self.sticky_strip_effective_order() {
+            StickyStripOrder::Recent => StickyStripOrder::NewestFirst,
+            StickyStripOrder::NewestFirst => StickyStripOrder::OldestFirst,
+            StickyStripOrder::OldestFirst => StickyStripOrder::Custom,
+            StickyStripOrder::Custom => StickyStripOrder::Recent,
+        };
+        // Cycling replaces a drag's runtime order with the configured modes.
+        self.sticky_strip_custom = false;
+        self.sticky_strip_runtime_order.clear();
+        self.sticky_strip_order_override = Some(next);
+        self.update_sticky_strip_layout();
     }
 
     /// The runtime custom order of the strip.
@@ -921,6 +976,8 @@ impl<W: LayoutElement> Monitor<W> {
     pub(super) fn set_sticky_strip_runtime_order(&mut self, order: Vec<W::Id>) {
         self.sticky_strip_custom = true;
         self.sticky_strip_runtime_order = order;
+        // The drag is the latest word on the order.
+        self.sticky_strip_order_override = None;
         self.update_sticky_strip_layout();
     }
 
@@ -935,10 +992,15 @@ impl<W: LayoutElement> Monitor<W> {
         self.set_sticky_strip_runtime_order(order);
     }
 
-    /// Drops the runtime order, restoring the configured one. A config reload calls it.
+    /// Drops every runtime strip override, restoring the configured values.
+    ///
+    /// A config reload calls it; none of these values are ever written to config.
     pub(super) fn reset_runtime_order(&mut self) {
         self.sticky_strip_custom = false;
         self.sticky_strip_runtime_order.clear();
+        self.sticky_strip_enable_override = None;
+        self.grid_sticky_strip_enable_override = None;
+        self.sticky_strip_order_override = None;
     }
 
     /// Scrolls the sticky strip if `pos` is over it. Returns whether the event was consumed.
@@ -957,7 +1019,7 @@ impl<W: LayoutElement> Monitor<W> {
 
     /// The sticky windows shown as extra grid cells, when the grid's sticky strip is off.
     fn grid_sticky_items(&self) -> Vec<(W::Id, Size<f64, Logical>)> {
-        if !self.grid_overview_open || self.options.grid_overview.sticky_strip.enable {
+        if !self.grid_overview_open || self.grid_sticky_strip_enabled() {
             return Vec::new();
         }
         self.sticky
@@ -989,7 +1051,7 @@ impl<W: LayoutElement> Monitor<W> {
 
     /// The grid cells of the sticky windows, in output coordinates.
     fn grid_sticky_cell_layout(&self) -> Option<OverviewTileLayout<W::Id>> {
-        if !self.grid_overview_open || self.options.grid_overview.sticky_strip.enable {
+        if !self.grid_overview_open || self.grid_sticky_strip_enabled() {
             return None;
         }
 

@@ -2862,6 +2862,46 @@ impl<W: LayoutElement> Layout<W> {
         mon.reorder_sticky_strip(order, from, to);
     }
 
+    /// Toggles the normal overview sticky strip on the focused monitor at runtime.
+    pub fn toggle_sticky_strip(&mut self) {
+        if let Some(mon) = self.active_monitor() {
+            mon.toggle_sticky_strip();
+        }
+    }
+
+    /// Toggles the grid overview sticky strip on the focused monitor at runtime.
+    pub fn toggle_grid_sticky_strip(&mut self) {
+        if let Some(mon) = self.active_monitor() {
+            mon.toggle_grid_sticky_strip();
+        }
+    }
+
+    /// Cycles the sticky strip order on the focused monitor at runtime.
+    pub fn cycle_sticky_strip_order(&mut self) {
+        if let Some(mon) = self.active_monitor() {
+            mon.cycle_sticky_strip_order();
+        }
+    }
+
+    /// Whether the normal overview sticky strip is enabled on the focused monitor.
+    pub fn sticky_strip_enabled(&self) -> bool {
+        self.active_monitor_ref()
+            .is_some_and(Monitor::sticky_strip_enabled)
+    }
+
+    /// Whether the grid overview sticky strip is enabled on the focused monitor.
+    pub fn grid_sticky_strip_enabled(&self) -> bool {
+        self.active_monitor_ref()
+            .is_some_and(Monitor::grid_sticky_strip_enabled)
+    }
+
+    /// The order the sticky strip is using on the focused monitor.
+    pub fn sticky_strip_effective_order(&self) -> niri_config::StickyStripOrder {
+        self.active_monitor_ref()
+            .map(Monitor::sticky_strip_effective_order)
+            .unwrap_or_default()
+    }
+
     pub fn monitor_for_workspace(&self, workspace_name: &str) -> Option<&Monitor<W>> {
         self.monitors().find(|monitor| {
             monitor.workspaces.iter().any(|ws| {

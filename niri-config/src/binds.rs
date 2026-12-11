@@ -611,6 +611,9 @@ pub enum Action {
     ToggleDwt,
     ToggleOverview,
     ToggleGridOverview,
+    ToggleStickyStrip,
+    ToggleGridStickyStrip,
+    CycleStickyStripOrder,
     OpenGridOverview,
     CloseGridOverview,
     ToggleMagnifier,
@@ -1057,6 +1060,9 @@ impl From<niri_ipc::Action> for Action {
             niri_ipc::Action::ToggleDwt {} => Self::ToggleDwt,
             niri_ipc::Action::ToggleOverview {} => Self::ToggleOverview,
             niri_ipc::Action::ToggleGridOverview {} => Self::ToggleGridOverview,
+            niri_ipc::Action::ToggleStickyStrip {} => Self::ToggleStickyStrip,
+            niri_ipc::Action::ToggleGridStickyStrip {} => Self::ToggleGridStickyStrip,
+            niri_ipc::Action::CycleStickyStripOrder {} => Self::CycleStickyStripOrder,
             niri_ipc::Action::OpenGridOverview {} => Self::OpenGridOverview,
             niri_ipc::Action::CloseGridOverview {} => Self::CloseGridOverview,
             niri_ipc::Action::ToggleMagnifier {} => Self::ToggleMagnifier,
@@ -1676,6 +1682,27 @@ mod tests {
             BoundAction::Press(vec![
                 Action::FocusColumnRight,
                 Action::ConsumeOrExpelWindowLeft,
+            ]),
+        );
+    }
+
+    #[test]
+    fn parse_sticky_strip_actions() {
+        let config = crate::Config::parse_mem(
+            r#"
+            binds {
+                Mod+G { toggle-sticky-strip; toggle-grid-sticky-strip; cycle-sticky-strip-order; }
+            }
+            "#,
+        )
+        .unwrap();
+
+        assert_eq!(
+            config.binds.0[0].action,
+            BoundAction::Press(vec![
+                Action::ToggleStickyStrip,
+                Action::ToggleGridStickyStrip,
+                Action::CycleStickyStripOrder,
             ]),
         );
     }

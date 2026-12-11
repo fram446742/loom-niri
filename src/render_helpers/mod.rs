@@ -28,6 +28,7 @@ use crate::render_helpers::blend::{DEFAULT_REFERENCE_LUMINANCE, set_sdr_capture_
 use crate::render_helpers::renderer::{AsGlesRenderer, NiriRenderer};
 use crate::render_helpers::xray::Xray;
 
+pub mod aux_texture;
 pub mod background_effect;
 pub mod blend;
 pub mod blur;

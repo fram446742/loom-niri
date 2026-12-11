@@ -2482,12 +2482,8 @@ window-shaders {
         application.activate();
         let path = std::env::temp_dir().join("loom-settings-headless-config.kdl");
         let text = "layout {\n    gaps 12\n}\noutput \"eDP-1\" {\n    scale 1.5\n}\n".to_owned();
-        let app = build_application(
-            &application,
-            path,
-            text,
-            Arc::new(runner) as Arc<dyn CommandRunner>,
-        );
+        let runner = Arc::new(runner) as Arc<dyn CommandRunner>;
+        let app = build_application(&application, path, text, runner.clone());
 
         assert_eq!(page_count(&app), Page::ALL.len());
         assert_eq!(sidebar_count(&app), Page::ALL.len());
@@ -2655,6 +2651,28 @@ window-shaders {
         app.rebuild();
         assert_eq!(page_count(&app), Page::ALL.len());
         assert_eq!(app.rows.borrow().len(), rows_before);
+
+        // First run: the GUI falls back to an empty config when the file is
+        // missing, so every page must build from nothing and nothing may look
+        // dirty (Save must write nothing).
+        let empty = build_application(
+            &application,
+            std::env::temp_dir().join("loom-settings-headless-empty.kdl"),
+            String::new(),
+            runner,
+        );
+        assert_eq!(page_count(&empty), Page::ALL.len());
+        for page in Page::ALL {
+            assert!(
+                empty.stack.child_by_name(page.name()).is_some(),
+                "missing page {} from an empty config",
+                page.name()
+            );
+        }
+        let pending = settings::pending_edits(&empty.rows.borrow());
+        assert_eq!(pending.changed, 0, "an empty config marked rows dirty");
+        assert!(pending.edits.is_empty());
+        assert!(pending.errors.is_empty());
     }
 
     fn async_work_shows_the_busy_state_and_returns_on_the_main_loop() {

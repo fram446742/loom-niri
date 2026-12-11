@@ -11,6 +11,7 @@ installed nor a compositor.
 | `session-list.json`, `session-show.json` | `loom-session list`, `... show work` against a temporary context store |
 | `session-explain.json`, `session-restore.json` | the `RestoreReport` shape printed by `loom-session explain/restore` |
 | `wallpaper-status.json`, `wallpaper-scene-list.json`, `wallpaper-use.json` | `loom-wallpaper status`, `scene list`, `scene use` against a temporary scene store |
+| `wallpaper-scene-show.json` | `loom-wallpaper scene show night` against a temporary scene store with per-target images and playlists |
 | `wallpaper-apply*.json` | the native/command dry-run and command apply JSON |
 | `audio-*.json` | the JSON printed by `loom-audio status/sinks/rules/default/apply` |
 | `sidepanels-config.json` | a v2 `loom-sidepanels/config.json`, accepted by `--validate` |

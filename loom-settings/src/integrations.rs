@@ -14,7 +14,7 @@
 //! explicit (`--apply` on the CLI, a button in the GTK window) and default to
 //! the tool's own `--dry-run` preview where one exists.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -1721,6 +1721,23 @@ pub struct WallpaperPlan {
     pub template: Option<String>,
 }
 
+/// One rotation stored under a target key (`workspace:<name>`,
+/// `output:<connector>`, `output:<connector>/workspace:<name>` or `default`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct WallpaperPlaylist {
+    pub images: Vec<String>,
+    pub interval_secs: u64,
+    pub shuffle: bool,
+}
+
+/// Everything assigned to one target key: its image and its playlist.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct WallpaperTarget {
+    pub key: String,
+    pub image: Option<String>,
+    pub playlist: Option<WallpaperPlaylist>,
+}
+
 pub fn wallpaper_status(runner: &dyn CommandRunner) -> Result<WallpaperStatus, IntegrationError> {
     let value = tool_json(runner, Tool::Wallpaper, &["status"])?;
     let scenes = value
@@ -1822,6 +1839,117 @@ pub fn wallpaper_set(
 /// Prints one scene's images, rotation and metadata.
 pub fn wallpaper_show(runner: &dyn CommandRunner, scene: &str) -> Result<Value, IntegrationError> {
     tool_json(runner, Tool::Wallpaper, &["scene", "show", scene])
+}
+
+/// Every target configured on a scene, plus `default` (the shared target),
+/// with the image and playlist stored for each key.
+///
+/// Keys come from the `wallpapers` and `playlists` maps of `scene show`;
+/// `default` also carries the scene-level `default` image because that is the
+/// field `scene set <scene> default` writes.
+pub fn wallpaper_targets(
+    runner: &dyn CommandRunner,
+    scene: &str,
+) -> Result<Vec<WallpaperTarget>, IntegrationError> {
+    let value = wallpaper_show(runner, scene)?;
+    let wallpapers = value
+        .get("wallpapers")
+        .map(|wallpapers| as_object(wallpapers, Tool::Wallpaper, "wallpapers"))
+        .transpose()?;
+    let playlists = value
+        .get("playlists")
+        .map(|playlists| as_object(playlists, Tool::Wallpaper, "playlists"))
+        .transpose()?;
+    let mut keys = BTreeSet::from(["default".to_owned()]);
+    keys.extend(
+        wallpapers
+            .into_iter()
+            .flat_map(|wallpapers| wallpapers.keys())
+            .chain(playlists.into_iter().flat_map(|playlists| playlists.keys()))
+            .cloned(),
+    );
+    keys.into_iter()
+        .map(|key| {
+            let image = wallpapers
+                .and_then(|wallpapers| wallpapers.get(&key))
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .or_else(|| {
+                    if key == "default" {
+                        option_string(value.get("default"))
+                    } else {
+                        None
+                    }
+                });
+            let playlist = playlists
+                .and_then(|playlists| playlists.get(&key))
+                .map(parse_wallpaper_playlist)
+                .transpose()?;
+            Ok(WallpaperTarget {
+                key,
+                image,
+                playlist,
+            })
+        })
+        .collect()
+}
+
+fn parse_wallpaper_playlist(value: &Value) -> Result<WallpaperPlaylist, IntegrationError> {
+    let images = match value.get("images") {
+        Some(images) => string_list(images, Tool::Wallpaper, "playlist images")?,
+        None => Vec::new(),
+    };
+    Ok(WallpaperPlaylist {
+        images,
+        interval_secs: value
+            .get("interval_secs")
+            .and_then(Value::as_u64)
+            .unwrap_or(1),
+        shuffle: value
+            .get("shuffle")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+    })
+}
+
+/// Sets the image for one target key (`default`, `workspace:<name>`,
+/// `output:<connector>` or `output:<connector>/workspace:<name>`).
+pub fn wallpaper_set_target_image(
+    runner: &dyn CommandRunner,
+    scene: &str,
+    target: &str,
+    image: &str,
+) -> Result<Value, IntegrationError> {
+    tool_json(
+        runner,
+        Tool::Wallpaper,
+        &["scene", "set", scene, target, image],
+    )
+}
+
+/// Removes the image for one target key.
+pub fn wallpaper_clear_target(
+    runner: &dyn CommandRunner,
+    scene: &str,
+    target: &str,
+) -> Result<Value, IntegrationError> {
+    tool_json(runner, Tool::Wallpaper, &["scene", "unset", scene, target])
+}
+
+/// Edits the playlist stored under one target key: `add`, `remove`, `list`,
+/// `interval` or `shuffle`, with the verb's argument when it needs one.
+pub fn wallpaper_playlist(
+    runner: &dyn CommandRunner,
+    scene: &str,
+    target: &str,
+    verb: &str,
+    arg: Option<&str>,
+) -> Result<Value, IntegrationError> {
+    let mut args = vec!["scene", "playlist", scene, "--for", target, verb];
+    if let Some(arg) = arg {
+        args.push(arg);
+    }
+    tool_json(runner, Tool::Wallpaper, &args)
 }
 
 /// Deletes a scene and clears it from the active selection.
@@ -5563,6 +5691,209 @@ mod tests {
                 "loom-wallpaper scene session game none",
             ]
         );
+    }
+
+    #[test]
+    fn wallpaper_targets_read_images_and_playlists_per_key() {
+        let runner = ScriptedRunner::new().on(
+            "loom-wallpaper",
+            &["scene", "show", "night"],
+            result(
+                "loom-wallpaper",
+                &["scene", "show", "night"],
+                &fixture("wallpaper-scene-show.json"),
+            ),
+        );
+
+        let targets = wallpaper_targets(&runner, "night").unwrap();
+        let keys: Vec<&str> = targets.iter().map(|target| target.key.as_str()).collect();
+        assert_eq!(
+            keys,
+            [
+                "default",
+                "output:DP-1",
+                "output:DP-1/workspace:2",
+                "workspace:1"
+            ]
+        );
+        let target = |key: &str| targets.iter().find(|target| target.key == key).unwrap();
+        assert_eq!(
+            target("default").image.as_deref(),
+            Some("/home/user/Pictures/default.png")
+        );
+        assert_eq!(target("default").playlist, None);
+        assert_eq!(
+            target("workspace:1").image.as_deref(),
+            Some("/home/user/Pictures/one.png")
+        );
+        assert_eq!(
+            target("workspace:1").playlist,
+            Some(WallpaperPlaylist {
+                images: vec![
+                    "/home/user/Pictures/a.png".to_owned(),
+                    "/home/user/Pictures/b.png".to_owned(),
+                ],
+                interval_secs: 30,
+                shuffle: true,
+            })
+        );
+        assert_eq!(
+            target("output:DP-1").playlist,
+            Some(WallpaperPlaylist {
+                images: vec!["/home/user/Pictures/c.png".to_owned()],
+                interval_secs: 1,
+                shuffle: false,
+            })
+        );
+        assert_eq!(target("output:DP-1/workspace:2").playlist, None);
+    }
+
+    #[test]
+    fn wallpaper_target_editors_reach_the_cli() {
+        let playlist = serde_json::json!({
+            "scene": "night",
+            "target": "workspace:1",
+            "playlist": { "images": ["/p.png"], "interval_secs": 60, "shuffle": false },
+        });
+        let runner = ScriptedRunner::new()
+            .on(
+                "loom-wallpaper",
+                &["scene", "set", "night", "workspace:1", "/p.png"],
+                result(
+                    "loom-wallpaper",
+                    &["scene", "set", "night", "workspace:1", "/p.png"],
+                    &serde_json::json!({
+                        "scene": "night",
+                        "workspace": "workspace:1",
+                        "image": "/p.png",
+                    }),
+                ),
+            )
+            .on(
+                "loom-wallpaper",
+                &["scene", "unset", "night", "workspace:1"],
+                result(
+                    "loom-wallpaper",
+                    &["scene", "unset", "night", "workspace:1"],
+                    &serde_json::json!({
+                        "scene": "night",
+                        "workspace": "workspace:1",
+                        "removed": true,
+                    }),
+                ),
+            )
+            .on(
+                "loom-wallpaper",
+                &[
+                    "scene",
+                    "playlist",
+                    "night",
+                    "--for",
+                    "workspace:1",
+                    "add",
+                    "/p.png",
+                ],
+                result(
+                    "loom-wallpaper",
+                    &[
+                        "scene",
+                        "playlist",
+                        "night",
+                        "--for",
+                        "workspace:1",
+                        "add",
+                        "/p.png",
+                    ],
+                    &playlist,
+                ),
+            )
+            .on(
+                "loom-wallpaper",
+                &[
+                    "scene",
+                    "playlist",
+                    "night",
+                    "--for",
+                    "workspace:1",
+                    "interval",
+                    "60",
+                ],
+                result(
+                    "loom-wallpaper",
+                    &[
+                        "scene",
+                        "playlist",
+                        "night",
+                        "--for",
+                        "workspace:1",
+                        "interval",
+                        "60",
+                    ],
+                    &playlist,
+                ),
+            )
+            .on(
+                "loom-wallpaper",
+                &["scene", "playlist", "night", "--for", "workspace:1", "list"],
+                result(
+                    "loom-wallpaper",
+                    &["scene", "playlist", "night", "--for", "workspace:1", "list"],
+                    &serde_json::json!({
+                        "scene": "night",
+                        "target": "workspace:1",
+                        "playlist": null,
+                    }),
+                ),
+            );
+
+        assert_eq!(
+            wallpaper_set_target_image(&runner, "night", "workspace:1", "/p.png").unwrap()["image"],
+            "/p.png"
+        );
+        assert_eq!(
+            wallpaper_clear_target(&runner, "night", "workspace:1").unwrap()["removed"],
+            true
+        );
+        assert_eq!(
+            wallpaper_playlist(&runner, "night", "workspace:1", "add", Some("/p.png")).unwrap()["target"],
+            "workspace:1"
+        );
+        assert_eq!(
+            wallpaper_playlist(&runner, "night", "workspace:1", "interval", Some("60")).unwrap()["playlist"]
+                ["interval_secs"],
+            60
+        );
+        assert!(
+            wallpaper_playlist(&runner, "night", "workspace:1", "list", None)
+                .unwrap()
+                .get("playlist")
+                .unwrap()
+                .is_null()
+        );
+        assert_eq!(
+            runner.calls(),
+            vec![
+                "loom-wallpaper scene set night workspace:1 /p.png",
+                "loom-wallpaper scene unset night workspace:1",
+                "loom-wallpaper scene playlist night --for workspace:1 add /p.png",
+                "loom-wallpaper scene playlist night --for workspace:1 interval 60",
+                "loom-wallpaper scene playlist night --for workspace:1 list",
+            ]
+        );
+    }
+
+    #[test]
+    fn wallpaper_target_editors_report_cli_errors() {
+        let args = ["scene", "set", "night", "workspace:1", "/p.png"];
+        let runner = ScriptedRunner::new().on(
+            "loom-wallpaper",
+            &args,
+            CommandResult::output("loom-wallpaper", args, 1, "", "scene `night` is invalid"),
+        );
+        let err =
+            wallpaper_set_target_image(&runner, "night", "workspace:1", "/p.png").unwrap_err();
+        assert_eq!(err.tool, "loom-wallpaper");
+        assert!(err.message.contains("scene `night` is invalid"));
     }
 
     #[test]

@@ -1,0 +1,32 @@
+{
+  "default": "/home/user/Pictures/default.png",
+  "wallpapers": {
+    "output:DP-1": "/home/user/Pictures/dp1.png",
+    "output:DP-1/workspace:2": "/home/user/Pictures/dp1-2.png",
+    "workspace:1": "/home/user/Pictures/one.png"
+  },
+  "playlist": {
+    "images": [
+      "/home/user/Pictures/legacy.png"
+    ],
+    "interval_secs": 1,
+    "shuffle": false
+  },
+  "playlists": {
+    "output:DP-1": {
+      "images": [
+        "/home/user/Pictures/c.png"
+      ],
+      "interval_secs": 1,
+      "shuffle": false
+    },
+    "workspace:1": {
+      "images": [
+        "/home/user/Pictures/a.png",
+        "/home/user/Pictures/b.png"
+      ],
+      "interval_secs": 30,
+      "shuffle": true
+    }
+  }
+}

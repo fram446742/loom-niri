@@ -66,18 +66,18 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
     root.append(&search_clamp);
 
-    let appearance_page = widgets::preferences_page();
-    let appearance_index = Rc::new(settings::SearchIndex::new());
+    // One page per catalog group, like the Wallpaper page. Every group gets a
+    // page even when the config has no rows for it, so the tabs stay stable.
+    let layout_page = widgets::preferences_page();
+    let layout_index = Rc::new(settings::SearchIndex::new());
     let input_page = widgets::preferences_page();
     let input_index = Rc::new(settings::SearchIndex::new());
     let outputs_page = widgets::preferences_page();
     let outputs_index = Rc::new(settings::SearchIndex::new());
-    let rules_page = widgets::preferences_page();
-    let rules_index = Rc::new(settings::SearchIndex::new());
-    let theme_page = widgets::preferences_page();
-    let theme_index = Rc::new(settings::SearchIndex::new());
-    let advanced_page = widgets::preferences_page();
-    let advanced_index = Rc::new(settings::SearchIndex::new());
+    let animations_page = widgets::preferences_page();
+    let animations_index = Rc::new(settings::SearchIndex::new());
+    let misc_page = widgets::preferences_page();
+    let misc_index = Rc::new(settings::SearchIndex::new());
 
     let mut grouped: BTreeMap<&'static str, Vec<loom_settings::OwnedSetting>> = BTreeMap::new();
     let mut legacy = Vec::new();
@@ -99,17 +99,10 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             .push(spec);
     }
 
-    add_catalog_groups(
-        app,
-        &appearance_page,
-        &appearance_index,
-        &mut grouped,
-        &["Layout", "Animations", "Cursor"],
-    );
-    theme_page.add(&crate::gui::theme::group(app, &theme_index));
+    add_catalog_groups(app, &layout_page, &layout_index, &mut grouped, &["Layout"]);
     add_read_only(
-        &appearance_page,
-        &appearance_index,
+        &layout_page,
+        &layout_index,
         "Column widths",
         "Default and preset column widths.",
         vec![
@@ -127,6 +120,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     );
 
     add_catalog_groups(app, &input_page, &input_index, &mut grouped, &["Input"]);
+    add_binds(app, &input_page, &input_index);
     add_catalog_groups(
         app,
         &outputs_page,
@@ -134,26 +128,42 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         &mut grouped,
         &["Outputs"],
     );
+    add_catalog_groups(
+        app,
+        &animations_page,
+        &animations_index,
+        &mut grouped,
+        &["Animations"],
+    );
 
-    add_binds(app, &rules_page, &rules_index);
+    // Cursor settings and everything that is not layout/input/outputs or an
+    // animation share the Misc tab, together with the non-catalog editors.
+    add_catalog_groups(
+        app,
+        &misc_page,
+        &misc_index,
+        &mut grouped,
+        &["Cursor", "Misc"],
+    );
+    misc_page.add(&crate::gui::theme::group(app, &misc_index));
     add_rule_group(
         app,
-        &rules_page,
-        &rules_index,
+        &misc_page,
+        &misc_index,
         RuleKind::Window,
         "Window rules",
         "Window matching rules. Add a rule below; later rules win.",
     );
     add_rule_group(
         app,
-        &rules_page,
-        &rules_index,
+        &misc_page,
+        &misc_index,
         RuleKind::Layer,
         "Layer rules",
         "Layer-shell matching rules. Add a rule below; later rules win.",
     );
 
-    add_startup_group(app, &advanced_page, &advanced_index);
+    add_startup_group(app, &misc_page, &misc_index);
     let env = app
         .config
         .borrow()
@@ -164,8 +174,8 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             merged
         });
     add_read_only(
-        &advanced_page,
-        &advanced_index,
+        &misc_page,
+        &misc_index,
         &format!("Environment ({})", env.len()),
         "Environment variables passed to niri and spawned apps.",
         env.into_iter()
@@ -180,19 +190,12 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         Some("Pick a file to inspect. Settings save to the file that defines them."),
     );
     file_group.add(&app.view_file_selector("View file"));
-    advanced_page.add(&file_group);
-    advanced_page.add(&app.config_viewer());
-    add_catalog_groups(
-        app,
-        &advanced_page,
-        &advanced_index,
-        &mut grouped,
-        &["Misc"],
-    );
+    misc_page.add(&file_group);
+    misc_page.add(&app.config_viewer());
     add_spec_group(
         app,
-        &advanced_page,
-        &advanced_index,
+        &misc_page,
+        &misc_index,
         "Legacy switches",
         Some("Older alternatives to the enabled switches. Set only one of each pair."),
         legacy,
@@ -200,10 +203,10 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
 
     let (tabs, stack) = widgets::tabs_with_stack(vec![
         (
-            "appearance",
-            "Appearance",
-            "applications-graphics-symbolic",
-            appearance_page.upcast(),
+            "layout",
+            "Layout",
+            "preferences-desktop-display-symbolic",
+            layout_page.upcast(),
         ),
         (
             "input",
@@ -217,30 +220,28 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             "video-display-symbolic",
             outputs_page.upcast(),
         ),
-        ("rules", "Rules", "view-list-symbolic", rules_page.upcast()),
         (
-            "theme",
-            "Theme",
-            "applications-graphics-symbolic",
-            theme_page.upcast(),
+            "animations",
+            "Animations",
+            "media-playlist-shuffle-symbolic",
+            animations_page.upcast(),
         ),
         (
-            "advanced",
-            "Advanced",
+            "misc",
+            "Misc",
             "applications-engineering-symbolic",
-            advanced_page.upcast(),
+            misc_page.upcast(),
         ),
     ]);
     root.append(&tabs);
 
     {
         let indices: Vec<(&'static str, Rc<settings::SearchIndex>)> = vec![
-            ("appearance", appearance_index.clone()),
+            ("layout", layout_index.clone()),
             ("input", input_index.clone()),
             ("outputs", outputs_index.clone()),
-            ("rules", rules_index.clone()),
-            ("theme", theme_index.clone()),
-            ("advanced", advanced_index.clone()),
+            ("animations", animations_index.clone()),
+            ("misc", misc_index.clone()),
         ];
         let stack = stack.clone();
         search.connect_search_changed(move |search| {

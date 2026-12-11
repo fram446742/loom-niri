@@ -15,44 +15,75 @@ identical, so the config remains reviewable and versionable.
 
 ## Coverage
 
-The catalog covers the settings a full niri config most often edits. Paths are
-shown relative to the config root; output, workspace and shader-preset settings
-are generated once per `output "<name>"`, `workspace "<name>"` or
-`preset "<name>"` block found in the file.
+The catalog covers every configuration field the niri parser accepts, not a
+hand-picked subset. Paths are shown relative to the config root; output,
+workspace and shader-preset settings are generated once per
+`output "<name>"`, `workspace "<name>"` or `preset "<name>"` block found in the
+file. The checked-in reference config (`tests/fixtures/niri-maximal.kdl`)
+exercises each module, and `tests/reference_coverage.rs` fails when any path in
+it does not resolve to a catalog entry or does not round-trip.
+
+The catalog pages are split into tabs (see [Pages](#pages)):
+
+| Page | Tabs |
+| --- | --- |
+| Compositor | Layout, Input, Outputs, Animations, Misc |
+| Shaders | Global, Region, Decoration, Outputs, Presets |
+| Workspaces | Appearance, Bindings |
 
 | Section | Keys |
 | --- | --- |
-| Layout | `gaps`, `main-axis`, `center-focused-column`, `always-center-single-column`, `empty-workspace-above-first`, `focused-window-above-floating`, `default-column-display`, `background-color`, `fullscreen-backdrop-color`, `default-column-width`, `preset-column-widths` |
+| Layout | `gaps`, `main-axis`, `center-focused-column`, `always-center-single-column`, `empty-workspace-above-first`, `focused-window-above-floating`, `default-column-display`, `background-color`, `fullscreen-backdrop-color`, `default-column-width`, `preset-column-widths`, `preset-window-heights` |
 | Layout / Struts | `struts.left/right/top/bottom` |
-| Layout / Focus ring | `focus-ring.on/off/width/active-color/inactive-color/urgent-color` |
-| Layout / Border | `border.on/off/width/active-color/inactive-color/urgent-color` |
-| Layout / Shadow | `shadow.on/off/softness/spread/offset/color/draw-behind-window` |
-| Layout / Insert hint | `insert-hint.on/off/color` |
-| Input / Keyboard | `repeat-delay`, `repeat-rate`, `track-layout`, `numlock`, `xkb.layout/variant/options/model/rules/file` |
-| Input / Touchpad | `tap`, `dwt`, `dwtp`, `drag`, `drag-lock`, `natural-scroll`, `accel-speed`, `accel-profile`, `scroll-method`, `scroll-button`, `scroll-button-lock`, `tap-button-map`, `click-method`, `left-handed`, `disabled-on-external-mouse`, `middle-emulation`, `pinch-sensitivity`, `scroll-factor` |
-| Input / Mouse | `off`, `natural-scroll`, `accel-speed`, `accel-profile`, `scroll-method`, `scroll-button`, `scroll-button-lock`, `left-handed`, `middle-emulation` |
-| Input / Trackpoint | `off`, `natural-scroll`, `accel-speed`, `accel-profile`, `scroll-method`, `scroll-button`, `left-handed`, `middle-emulation` |
-| Input / Touch | `off`, `map-to-output` |
-| Input / Tablet | `off`, `map-to-output`, `map-to-focused-output`, `left-handed`, `calibration-matrix` |
+| Layout / Focus ring | `off`, `on`, `width`, `active-color`, `inactive-color`, `urgent-color`, `active-gradient`, `inactive-gradient`, `urgent-gradient`, `rainbow-ripple` |
+| Layout / Border | `off`, `on`, `width`, `active-color`, `inactive-color`, `urgent-color`, `active-gradient`, `inactive-gradient`, `urgent-gradient`, `rainbow-ripple` |
+| Layout / Shadow | `off`, `on`, `softness`, `spread`, `offset`, `color`, `inactive-color`, `draw-behind-window` |
+| Layout / Insert hint | `off`, `on`, `color`, `gradient` |
+| Layout / Tab indicator | `off`, `on`, `hide-when-single-tab`, `place-within-column`, `hide-titles`, `title-font-size`, `gap`, `width`, `length`, `position`, `gaps-between-tabs`, `corner-radius`, `active-color`, `inactive-color`, `urgent-color`, `active-gradient`, `inactive-gradient`, `urgent-gradient` |
+| Input / Keyboard | `repeat-delay`, `repeat-rate`, `track-layout`, `numlock`, `xkb.layout/variant/options/model/rules/file`; also named `keyboard "<device>"` blocks |
+| Input / Touchpad | `off`, `tap`, `dwt`, `dwtp`, `drag`, `drag-lock`, `natural-scroll`, `accel-speed`, `accel-profile`, `scroll-method`, `scroll-button`, `scroll-button-lock`, `tap-button-map`, `click-method`, `left-handed`, `disabled-on-external-mouse`, `middle-emulation`, `pinch-sensitivity`, `scroll-factor` |
+| Input / Mouse | `off`, `natural-scroll`, `accel-speed`, `accel-profile`, `scroll-method`, `scroll-button`, `scroll-button-lock`, `left-handed`, `middle-emulation`, `scroll-factor` |
+| Input / Trackpoint | `off`, `natural-scroll`, `accel-speed`, `accel-profile`, `scroll-method`, `scroll-button`, `scroll-button-lock`, `left-handed`, `middle-emulation` |
+| Input / Trackball | `off`, `natural-scroll`, `accel-speed`, `accel-profile`, `scroll-method`, `scroll-button`, `scroll-button-lock`, `left-handed`, `middle-emulation` |
+| Input / Touch | `off`, `calibration-matrix`, `map-to-output` |
+| Input / Tablet | `off`, `map-to-output`, `map-to-focused-output`, `map-to-focused-window`, `left-handed`, `calibration-matrix` |
 | Input / Global | `disable-power-key-handling`, `warp-mouse-to-focus`, `focus-follows-mouse`, `confine-mouse-to-fullscreen`, `workspace-auto-back-and-forth`, `mod-key`, `mod-key-nested` |
-| Outputs | `off`, `create-virtual`, `mode`, `scale`, `transform`, `position`, `variable-refresh-rate`, `focus-at-startup`, `isolated`, `drm-lease`, `backdrop-color`, `background-color`, `max-bpc`, `hdr.mode`, `hdr.reference-luminance`, `hdr.peak-luminance`, `hot-corners.off`, `layout.gaps`, `layout.center-focused-column`, `layout.always-center-single-column`, `layout.default-column-width` |
-| Shaders / Global | `global-shader.enable`, `source`, `path`, `mode`, `reads-cursor`, `cursor-radius`, `redraw`, pass chain |
-| Shaders / Region | `region-shader.geometry`, `output`, `source`, `path`, `mode`, pass chain |
-| Shaders / Decoration | `layout.focus-ring.shader.source/path/enable/animated/speed/padding/draw-inside/light` and the same keys for `layout.border.shader` |
-| Shaders / Output | per-output `shader.source`, `path`, `mode`, `preset`, pass chain |
-| Shaders / Presets | `window-shaders.preset "<name>".source/path/mode` and `output-shaders.preset "<name>".source/path/mode/preset` |
-| Workspaces | named `workspace "<name>"` blocks: `hidden`, plus add/remove of the block |
+| Animations | `off`, `slowdown`, and for `window-open`, `window-close`, `window-resize`, `window-movement`, `workspace-switch`, `layer-open`, `layer-close`, `horizontal-view-movement`, `config-notification-open-close`, `exit-confirmation-open-close`, `screenshot-ui-open`, `screen-cast-picker-open-close`, `overview-open-close`, `overview-window-resize`, `grid-overview-open-close`, `focus-ring`, `magnifier`, `overview-zoom`, `recent-windows-close`, `cursor-enlarge`: `off`, `spring`, `duration-ms`, `curve`; `window-open`, `window-close` and `window-resize` also have `custom-shader.path` |
+| Animations / Drag physics | `window-movement.drag-physics.enable/stiffness/coupling/damping/pointer-response/stiffness-gradient/lag-gradient/downward-pull/motion-gain/decay` |
+| Gestures | `dnd-edge-view-scroll.trigger-width/delay-ms/max-speed`, `dnd-edge-workspace-switch.trigger-height/delay-ms/max-speed` |
+| Gestures / Hot corners | `hot-corners.off/top-left/top-right/bottom-left/bottom-right` |
+| Overview | `zoom`, `backdrop-color`, `workspace-shadow.*`, `focus-ring.*` (the same shape as the global focus ring), `shadow.*`, `zoom-presets`, `consolidated-carousel.reveal-zoom/assembled-zoom` |
+| Grid overview | `gap`, `padding`, `min-scale`, `focus-ring-width`, `focus-ring-transition`, `focus-follows-mouse`, `grid-all-monitors`, `default-mod-action`, `minimized-highlight.off/on/color/urgent-color/padding/corner-radius/dim` |
+| Cursor | `xcursor-theme`, `xcursor-size`, `hide-when-typing`, `hide-after-inactive-ms`, `shake-to-enlarge.off/on/zoom-factor/hold-duration-ms/threshold/grow/grow-speed` |
+| Magnifier | `off`, `on`, `zoom-factor`, `track-cursor`, `scale-cursor`, `move-step` |
+| Recent windows | `on`, `off`, `debounce-ms`, `open-delay-ms`, `highlight.active-color/urgent-color/padding/corner-radius`, `previews.max-height/max-scale` |
+| Screen cast picker | `background-color`, `accent-color`, `text-color`, `accent-text-color`, `corner-radius` |
+| Debug | `renderer`, `preview-render`, `dbus-interfaces-in-non-session-instances`, `wait-for-frame-completion-before-queueing`, `enable-overlay-planes`, `disable-cursor-plane`, `disable-cursor-plane-on-hdr`, `scanout-post-blend-encode`, `disable-direct-scanout`, `restrict-primary-scanout-to-matching-format`, `force-disable-connectors-on-resume`, `render-drm-device`, `ignore-drm-device`, `force-pipewire-invalid-modifier`, `disable-pipewire-dmabuf`, `emulate-zero-presentation-time`, `disable-resize-throttling`, `disable-transactions`, `keep-laptop-panel-on-when-lid-is-closed`, `disable-monitor-names`, `strict-new-window-focus-policy`, `honor-xdg-activation-with-invalid-serial`, `deactivate-unfocused-windows`, `skip-cursor-only-updates-during-vrr`, `disable-10bit-output`, `nested-show-host-cursor`, `force-tearing` |
+| Xwayland satellite | `off`, `on`, `path` |
+| Agent | `off`, `on`, `hide-seat-from` |
+| Global shader | `global-shader.enable`, `source`, `path`, `mode`, `reads-cursor`, `cursor-radius`, `redraw`, pass chain |
+| Region shader | `region-shader.geometry`, `output`, `source`, `path`, `mode`, pass chain |
+| Decoration shader | `layout.focus-ring.shader.source/path/enable/animated/speed/padding/draw-inside/light` and the same keys for `layout.border.shader` |
+| Outputs | `off`, `create-virtual`, `mode`, `modeline`, `scale`, `transform`, `position`, `variable-refresh-rate` (and `on-demand`), `allow-tearing`, `focus-at-startup`, `isolated`, `drm-lease`, `backdrop-color`, `background-color`, `max-bpc`, `hdr.mode`, `hdr.reference-luminance`, `hdr.peak-luminance` |
+| Outputs / Hot corners | `hot-corners.off/top-left/top-right/bottom-left/bottom-right` |
+| Outputs / Shader | per-output `shader.source`, `path`, `mode`, `preset`, pass chain |
+| Outputs / Layout | every `Layout` key above under `output "<name>".layout.*`, including the focus-ring, border and shader settings |
+| Workspaces | named `workspace "<name>"` blocks: `open-on-output`, `hidden`, plus add/remove of the block |
+| Workspaces / Layout | every `Layout` key above except `insert-hint.*` and `empty-workspace-above-first`, under `workspace "<name>".layout.*` |
+| Window shader presets | `window-shaders.preset "<name>".source/path/mode`, pass chain |
+| Output shader presets | `output-shaders.preset "<name>".source/path/mode/preset`, pass chain |
+| Clipboard | `disable-primary` |
+| Miscellaneous | `prefer-no-csd`, `screenshot-path`, `hotkey-overlay.skip-at-startup`, `hotkey-overlay.hide-not-bound`, `config-notification.disable-failed` |
+
+Lists and free-form blocks are edited outside the catalog:
+
+| Editor | What it handles |
+| --- | --- |
 | Binds | list, add/replace, remove; multi-action binds and `repeat`, `cooldown-ms`, `allow-when-locked`, `allow-inhibiting`, `hotkey-overlay-title` |
 | Window rules | list, add, remove (matches, excludes and raw property/nested-block lines) |
 | Layer rules | list, add, remove |
 | Startup | `spawn-at-startup` list (add/remove) |
 | Environment | arbitrary `environment` variables, including `null` to unset |
-| Animations | `off`, `slowdown`, `window-open`, `window-close`, `focus-ring` timings/curves |
-| Gestures | `dnd-edge-view-scroll`, `dnd-edge-workspace-switch`, `hot-corners` |
-| Overview | `zoom`, `backdrop-color`, `workspace-shadow` |
-| Cursor | `xcursor-theme`, `xcursor-size`, `hide-when-typing`, `hide-after-inactive-ms` |
-| Clipboard | `disable-primary` |
-| Miscellaneous | `prefer-no-csd`, `screenshot-path`, `hotkey-overlay`, `config-notification` |
 
 Settings not modeled by the catalog can still be written with the CLI using
 `--raw` (for a KDL fragment) or the default quoting rules.
@@ -106,17 +137,28 @@ catalog, so a bitmap would go stale). The layout is:
 | Page | What it controls |
 | --- | --- |
 | Overview | compositor version and renderer capability, output/HDR counts, validation result, saved profile/context/scene counts, portal and companion status, config path; quick actions to validate, open and reload the config |
-| Compositor | the complete catalog in Layout, Input, Outputs, Animations, Cursor and Misc groups, plus searchable read-only Binds, window/layer rules, Startup, Environment and column-width groups; Preview shows the unified diff, Save patches only changed lines |
-| Shaders | catalog shader groups for Global, Region, Decoration, per-output and Presets, with search; Preview shows the unified diff, Save patches only changed lines |
+| Compositor | the complete catalog in five tabs: Layout (including column widths), Input (including Binds), Outputs, Animations and Misc (Cursor, gestures, overview, grid overview, magnifier, recent windows, screen cast picker, debug, Xwayland satellite, agent, clipboard and miscellaneous, plus window/layer rules, Startup, Environment, the config viewer and legacy switches); every tab is searchable and Preview shows the unified diff, Save patches only changed lines |
+| Shaders | catalog shader groups in five tabs: Global, Region, Decoration, Outputs and Presets (named window/output presets with add/remove, and the built-in preset list with copy-to-config), with search; Preview shows the unified diff, Save patches only changed lines |
 | Displays | loom-monitor profile selection with preview/apply/restore/confirm/cancel, the drag-and-snap arrangement editor, per-output mirroring through `loom-monitor mirror set|clear`, Auto HDR per-app rules with pick/remove (`loomctl auto-hdr-pick --remove APP_ID`), runtime HDR through `niri msg`, and permanent HDR mode/reference luminance in the catalog |
 | Sessions | context list with Explain/Activate (preview first), capture-current-as-context with confirmation, and loom-session history |
-| Workspaces | named `workspace` blocks with their `hidden` setting plus add/remove, and a read-only runtime workspace list from `niri msg --json workspaces` |
+| Workspaces | Appearance tab: named `workspace` blocks with their `hidden` and `open-on-output` settings and layout overrides, plus add/remove; Bindings tab: a read-only runtime workspace list from `niri msg --json workspaces` |
 | Wallpaper | active scene and backend, scene selection/use, preview/apply, and workspace/session bindings from the scene map |
 | Audio | backend status, per-sink/source volume and mute with preview/apply, default sink, routing rules and stream apply/restore |
 | Side panels | config summary, validation, config path and open action, named layouts with a read-only `--check` preview, and panel details |
 | Automation | companion daemon/status and registry, rules explain/apply, idle and rotation policy status plus enable/disable, window marks, run history, and a custom dry-run/apply action |
 | Services | installed companion CLIs and versions, loom-portal unit and `portals.conf` selection hint, Noctalia plugin source status, and a copyable diagnostics report |
 | About | versions, docs links, the editing/safety model, F1 and colour-scheme notes |
+
+Tabs remember their last selection. For screenshots and integration runs,
+`LOOM_SETTINGS_PAGE` selects a sidebar page by name (`overview`, `compositor`,
+`shaders`, `displays`, `sessions`, `workspaces`, `wallpaper`, `audio`,
+`sidepanels`, `automation`, `services`, `about`) and `LOOM_SETTINGS_TAB`
+selects a tab by name: `layout`, `input`, `outputs`, `animations` or `misc` on
+Compositor; `global`, `region`, `decoration`, `outputs` or `presets` on
+Shaders; `appearance` or `bindings` on Workspaces. Each stack applies the name
+only when it has a tab with that name and ignores it otherwise. The old
+Compositor tab names (`appearance`, `rules`, `theme`, `advanced`) are gone;
+`appearance` now names the Workspaces tab.
 
 ### Dependencies
 
@@ -376,7 +418,7 @@ note and no controls.
 ## Test
 
 ```sh
-cargo test                     # model, CLI, integrations and widget tests
+cargo test                     # model, CLI, integrations, widget and reference-coverage tests
 cargo test --no-default-features   # CLI only, no GTK/libadwaita
 cargo fmt --check
 cargo clippy --all-targets

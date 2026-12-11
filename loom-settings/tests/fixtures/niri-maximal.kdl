@@ -45,6 +45,15 @@ layout {
         inactive-gradient from="#505050" to="#808080" angle=45 relative-to="workspace-view"
         urgent-gradient from="#800" to="#a33" angle=45
         rainbow-ripple enable=true speed=1.0 strength=0.75 brightness=1.0
+        shader {
+            path "/tmp/focus-ring.frag"
+            enable true
+            animated false
+            speed 2
+            padding 8
+            draw-inside true
+            light enable=true spread=120 intensity=1 threshold=0.5
+        }
     }
 
     border {
@@ -58,6 +67,15 @@ layout {
         inactive-gradient from="#505050" to="#808080" angle=45 relative-to="workspace-view" in="srgb-linear"
         urgent-gradient from="#800" to="#a33" angle=45
         rainbow-ripple enable=false
+        shader {
+            source "tex2D_screen(c.xy).rgba"
+            enable false
+            animated true
+            speed 3
+            padding 4
+            draw-inside false
+            light enable=false
+        }
     }
 
     shadow {
@@ -623,6 +641,13 @@ output "eDP-1" {
         path "/tmp/output.frag"
         mode "niri"
         preset "grayscale"
+        pass {
+            source "tex2D_screen(c.xy).gbra"
+            mode "niri"
+        }
+        pass {
+            preset "grayscale"
+        }
     }
 }
 
@@ -669,6 +694,53 @@ workspace "chat" {
 
 window-shaders {
     preset "video" {
+        source "tex2D_screen(c.xy).bgra"
         path "/tmp/video.frag"
+        mode "niri"
+        pass {
+            path "/tmp/video-pass.frag"
+            mode "niri"
+        }
+    }
+}
+
+output-shaders {
+    preset "cinema" {
+        source "tex2D_screen(c.xy).rgba"
+        path "/tmp/cinema.frag"
+        mode "niri"
+        preset "saturation" amount=0.5
+        pass {
+            preset "temperature" kelvin=3200
+        }
+    }
+}
+
+global-shader {
+    enable
+    source "tex2D_screen(c.xy)"
+    path "/tmp/global.frag"
+    mode "niri"
+    reads-cursor
+    cursor-radius 200
+    redraw "auto"
+    pass {
+        source "tex2D_screen(c.xy).bgra"
+        mode "niri"
+    }
+    pass {
+        path "/tmp/global-pass.frag"
+        mode "hyprland"
+    }
+}
+
+region-shader {
+    geometry x=0 y=0 width=100 height=100
+    output "eDP-1"
+    source "tex2D_screen(c.xy).bgra"
+    path "/tmp/region.frag"
+    mode "niri"
+    pass {
+        source "tex2D_screen(c.xy).gbra"
     }
 }

@@ -39,18 +39,50 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
     root.append(&search_clamp);
 
-    let page = widgets::preferences_page();
-    let index = Rc::new(settings::SearchIndex::new());
+    // Like the Wallpaper page: the editable workspace settings and the live
+    // workspace list are separate tabs in one view stack.
+    let appearance_page = widgets::preferences_page();
+    let appearance_index = Rc::new(settings::SearchIndex::new());
+    let bindings_page = widgets::preferences_page();
+    let bindings_index = Rc::new(settings::SearchIndex::new());
 
-    add_catalog_group(app, &page, &index, &text);
-    add_workspace_blocks(app, &page, &index);
-    add_runtime_group(app, &page, &index);
+    add_catalog_group(app, &appearance_page, &appearance_index, &text);
+    add_workspace_blocks(app, &appearance_page, &appearance_index);
+    add_runtime_group(app, &bindings_page, &bindings_index);
 
-    root.append(&page);
+    let (tabs, stack) = widgets::tabs_with_stack(vec![
+        (
+            "appearance",
+            "Appearance",
+            "view-grid-symbolic",
+            appearance_page.upcast(),
+        ),
+        (
+            "bindings",
+            "Bindings",
+            "view-restore-symbolic",
+            bindings_page.upcast(),
+        ),
+    ]);
+    root.append(&tabs);
     {
-        let index = index.clone();
+        let indices: Vec<(&'static str, Rc<settings::SearchIndex>)> = vec![
+            ("appearance", appearance_index.clone()),
+            ("bindings", bindings_index.clone()),
+        ];
+        let stack = stack.clone();
         search.connect_search_changed(move |search| {
-            index.apply(&search.text());
+            let query = search.text();
+            let mut target = None;
+            for (name, index) in &indices {
+                let matches = index.apply(&query);
+                if target.is_none() && !query.trim().is_empty() && matches > 0 {
+                    target = Some(*name);
+                }
+            }
+            if let Some(name) = target {
+                stack.set_visible_child_name(name);
+            }
         });
     }
     root.upcast()

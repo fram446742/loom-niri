@@ -12217,6 +12217,34 @@ prop_compose! {
     }
 }
 
+#[test]
+fn fractional_scale_change_after_fullscreen_keeps_tile_size_snapped() {
+    // From a CI proptest failure: a 1x1 window, output at scale 2, fullscreen,
+    // then the scale changes to 1.5 while the overview opens.
+    let ops = [
+        Op::AddWindowWithDefaultWidth {
+            params: TestWindowParams {
+                id: 1,
+                parent_id: None,
+                is_floating: false,
+                bbox: Rectangle::new(Point::new(0, 0), Size::new(1, 1)),
+                min_max_size: (Size::new(0, 0), Size::new(0, 0)),
+                rules: None,
+            },
+        },
+        Op::AddScaledOutput {
+            id: 4,
+            scale: 2.0,
+            layout_config: None,
+        },
+        Op::FullscreenWindow(1),
+        Op::Communicate(1),
+        Op::SetOutputScale { id: 4, scale: 1.5 },
+        Op::ToggleOverview,
+    ];
+    check_ops_with_options(Options::default(), ops);
+}
+
 proptest! {
     #![proptest_config(ProptestConfig {
         cases: if std::env::var_os("RUN_SLOW_TESTS").is_none() {

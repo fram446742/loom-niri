@@ -11,6 +11,10 @@ To change a window between floating and tiling, you can use the `toggle-window-f
 You can also use the `open-floating true/false` window rule to either force a window to open as floating, or to disable the automatic floating logic.
 To keep a window visible across all workspaces on the current output, use `open-sticky true` or the
 `toggle-window-sticky` action; sticky windows are floating windows.
+They belong to the monitor rather than to a workspace.
+The overviews present them deliberately: the overview shows a reorderable strip at the top, and the grid overview adds them as cells (or shows its own strip); see
+[Overview](./Overview.md#sticky-windows) and [Grid Overview](./Grid-Overview.md#sticky-windows).
+With the overview strip disabled, they keep their floating presentation and can only be dragged inside the focused workspace.
 
 Use `switch-focus-between-floating-and-tiling` to switch the focus between the two layouts.
 When focused on the floating layout, binds (like `focus-column-right`) will operate on the floating window.

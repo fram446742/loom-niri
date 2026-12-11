@@ -28,6 +28,13 @@ fn sample(kind: Kind, path: &str) -> String {
         Kind::Raw if path.ends_with("light") => {
             "enable=true spread=80 intensity=1 threshold=0.5".to_owned()
         }
+        Kind::Raw if path.ends_with("gradient") => {
+            "from=\"#101010\" to=\"#202020\" angle=45".to_owned()
+        }
+        Kind::Raw if path.ends_with("rainbow-ripple") => {
+            "enable=true speed=1.0 strength=0.75 brightness=1.0".to_owned()
+        }
+        Kind::Raw if path.ends_with("length") => "total-proportion=0.5".to_owned(),
         Kind::Raw if path.ends_with("spring") => {
             "damping-ratio=1.0 stiffness=800 epsilon=0.0001".to_owned()
         }

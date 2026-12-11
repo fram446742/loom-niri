@@ -1,8 +1,8 @@
 use niri_config::{Config, Xkb};
 use smithay::backend::input::{InputEvent, InputTime, KeyState, Keycode};
 
-use super::test_input_backend::{TestInputBackend, TestKeyboardKeyEvent};
 use super::Fixture;
+use super::test_input_backend::{TestInputBackend, TestKeyboardKeyEvent};
 
 fn config(text: &str) -> Config {
     Config::parse_mem(text).unwrap()

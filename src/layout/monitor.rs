@@ -811,7 +811,7 @@ impl<W: LayoutElement> Monitor<W> {
     }
 
     /// The strip layout and the window IDs in display order, when the strip is shown.
-    fn sticky_strip_state(&self) -> Option<(StripLayout, Vec<W::Id>)> {
+    pub(super) fn sticky_strip_state(&self) -> Option<(StripLayout, Vec<W::Id>)> {
         if !self.sticky_strip_active() {
             return None;
         }
@@ -924,11 +924,8 @@ impl<W: LayoutElement> Monitor<W> {
         self.update_sticky_strip_layout();
     }
 
-    /// Reorders the displayed strip, switching to the runtime `custom` order.
-    pub(super) fn reorder_sticky_strip(&mut self, from: usize, to: usize) {
-        let Some((_, mut order)) = self.sticky_strip_state() else {
-            return;
-        };
+    /// Makes `order` the runtime `custom` order with the item at `from` moved to `to`.
+    pub(super) fn reorder_sticky_strip(&mut self, mut order: Vec<W::Id>, from: usize, to: usize) {
         if from >= order.len() {
             return;
         }
@@ -936,18 +933,6 @@ impl<W: LayoutElement> Monitor<W> {
         let to = to.min(order.len());
         order.insert(to, id);
         self.set_sticky_strip_runtime_order(order);
-    }
-
-    /// The insertion index in the displayed strip for a pointer at `pointer_x`.
-    pub(super) fn sticky_strip_insert_index(&self, pointer_x: f64) -> usize {
-        let Some((layout, _)) = self.sticky_strip_state() else {
-            return 0;
-        };
-        layout
-            .tiles
-            .iter()
-            .take_while(|(_, rect)| pointer_x >= rect.loc.x + rect.size.w / 2.)
-            .count()
     }
 
     /// Drops the runtime order, restoring the configured one. A config reload calls it.

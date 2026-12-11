@@ -15831,7 +15831,8 @@ fn sticky_strip_drag_reorders_and_switches_to_custom() {
         ],
     );
 
-    assert_eq!(layout.sticky_strip_runtime_order(&output), &vec![3, 1, 2]);
+    let runtime = layout.sticky_strip_runtime_order_mut(&output).unwrap();
+    assert_eq!(runtime, &vec![3, 1, 2]);
 
     let mon = layout.monitors_mut().next().unwrap();
     mon.update_sticky_strip_layout();
@@ -15862,8 +15863,8 @@ fn sticky_strip_drag_reorders_and_switches_to_custom() {
         niri_config::StickyStripOrder::OldestFirst
     );
 
-    // The public helper reorders the active monitor's displayed order.
-    layout.reorder_sticky_strip(0, 2);
+    // The public helper reorders the given monitor's displayed order.
+    layout.reorder_sticky_strip(&output, 0, 2);
     let mon = layout.monitors_mut().next().unwrap();
     let ids: Vec<usize> = mon
         .sticky_strip_tiles()
@@ -15872,6 +15873,86 @@ fn sticky_strip_drag_reorders_and_switches_to_custom() {
         .map(|(id, _)| *id)
         .collect();
     assert_eq!(ids, vec![2, 3, 1]);
+}
+
+#[test]
+fn sticky_strip_short_drag_keeps_the_order() {
+    let options = sticky_strip_options(niri_config::StickyStrip {
+        enable: true,
+        order: niri_config::StickyStripOrder::OldestFirst,
+        ..Default::default()
+    });
+    let mut layout = check_ops_with_options(
+        options,
+        [
+            Op::AddOutput(1),
+            Op::AddWindow {
+                params: TestWindowParams::new(1),
+            },
+            Op::AddWindow {
+                params: TestWindowParams::new(2),
+            },
+            Op::AddWindow {
+                params: TestWindowParams::new(3),
+            },
+            Op::ToggleOverview,
+            Op::CompleteAnimations,
+        ],
+    );
+    layout.toggle_window_sticky(Some(&1));
+    layout.toggle_window_sticky(Some(&2));
+    layout.toggle_window_sticky(Some(&3));
+    layout.verify_invariants();
+
+    let (start, a_few_px_right) = {
+        let mon = layout.monitors_mut().next().unwrap();
+        mon.update_sticky_strip_layout();
+        let tiles = mon.sticky_strip_tiles().unwrap();
+        let ids: Vec<usize> = tiles.iter().map(|(id, _)| *id).collect();
+        assert_eq!(ids, vec![1, 2, 3]);
+        let second = tiles[1].1;
+        let center = second.loc + Point::from((second.size.w / 2., second.size.h / 2.));
+        (center, center + Point::from((3., 0.)))
+    };
+
+    check_ops_on_layout(
+        &mut layout,
+        [
+            Op::InteractiveMoveBegin {
+                window: 2,
+                output_idx: 1,
+                px: start.x,
+                py: start.y,
+            },
+            // Cross the move-start threshold, then come back next to the grabbed spot.
+            Op::InteractiveMoveUpdate {
+                window: 2,
+                dx: -600.,
+                dy: 0.,
+                output_idx: 1,
+                px: start.x - 300.,
+                py: start.y,
+            },
+            Op::InteractiveMoveUpdate {
+                window: 2,
+                dx: 600.,
+                dy: 0.,
+                output_idx: 1,
+                px: a_few_px_right.x,
+                py: a_few_px_right.y,
+            },
+            Op::InteractiveMoveEnd { window: 2 },
+        ],
+    );
+
+    let mon = layout.monitors_mut().next().unwrap();
+    let ids: Vec<usize> = mon
+        .sticky_strip_tiles()
+        .unwrap()
+        .iter()
+        .map(|(id, _)| *id)
+        .collect();
+    assert_eq!(ids, vec![1, 2, 3], "a short drag must keep the order");
 }
 
 #[test]

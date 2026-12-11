@@ -16,6 +16,7 @@ fn sample(kind: Kind, path: &str) -> String {
         Kind::Float { min, .. } => format!("{}", min.max(0.5)),
         Kind::Int { min, .. } => format!("{}", min.max(10)),
         Kind::Bool | Kind::Flag => "true".to_owned(),
+        Kind::Text if path.ends_with("custom-shader.path") => "/dev/null".to_owned(),
         Kind::Text => "sample value".to_owned(),
         Kind::Choice(choices) => choices[0].to_owned(),
         Kind::Raw if path.ends_with("default-column-width") => "proportion 0.5".to_owned(),
@@ -672,5 +673,119 @@ fn patched_choice_text_and_hdr_config_parses_with_the_compositor() {
         output.status.success(),
         "{binary} rejected the patched config:\n{text}\n{}",
         String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn animation_forms_replace_each_other() {
+    let text = "animations {\n    workspace-switch {\n        spring damping-ratio=1.0 stiffness=1000 epsilon=0.0001\n    }\n}\n";
+    let eased = patch(
+        text,
+        &Edit::new("animations.workspace-switch.duration-ms", "200"),
+    )
+    .unwrap();
+    assert!(!eased.contains("spring"), "{eased}");
+    assert!(eased.contains("duration-ms 200"), "{eased}");
+
+    let back = patch(
+        &eased,
+        &Edit::raw(
+            "animations.workspace-switch.spring",
+            "damping-ratio=1.0 stiffness=900 epsilon=0.0001",
+        ),
+    )
+    .unwrap();
+    assert!(!back.contains("duration-ms"), "{back}");
+    assert!(
+        back.contains("spring damping-ratio=1.0 stiffness=900 epsilon=0.0001"),
+        "{back}"
+    );
+}
+
+#[test]
+fn cubic_bezier_curves_round_trip() {
+    let text = "animations {\n    window-resize {\n        curve \"cubic-bezier\" 0.4 0.0 0.2 1.0\n    }\n}\n";
+    let shown = current(text, "animations.window-resize.curve")
+        .unwrap()
+        .expect("the fixture sets it");
+    assert_eq!(shown, "\"cubic-bezier\" 0.4 0.0 0.2 1.0");
+
+    // Writing the displayed value back is byte-identical, coordinates included.
+    let edit = Edit::string("animations.window-resize.curve", &shown);
+    assert_eq!(patch(text, &edit).unwrap(), text);
+
+    // A named curve still becomes one quoted string.
+    let linear = patch(
+        text,
+        &Edit::string("animations.window-resize.curve", "linear"),
+    )
+    .unwrap();
+    assert!(linear.contains("curve \"linear\""), "{linear}");
+
+    // Choosing bare cubic-bezier writes a valid default curve, not a value
+    // niri rejects for missing coordinates.
+    let defaulted = patch(
+        text,
+        &Edit::string("animations.window-resize.curve", "cubic-bezier"),
+    )
+    .unwrap();
+    assert!(
+        defaulted.contains("curve \"cubic-bezier\" 0.4 0.0 0.2 1.0"),
+        "{defaulted}"
+    );
+}
+
+#[test]
+fn custom_shader_path_and_inline_stay_distinct() {
+    let path_form =
+        "animations {\n    window-open {\n        custom-shader path=\"/dev/null\"\n    }\n}\n";
+    assert_eq!(
+        current(path_form, "animations.window-open.custom-shader").unwrap(),
+        None
+    );
+    assert_eq!(
+        current(path_form, "animations.window-open.custom-shader.path")
+            .unwrap()
+            .as_deref(),
+        Some("/dev/null")
+    );
+    assert!(
+        patch(
+            path_form,
+            &Edit::string("animations.window-open.custom-shader", "vec4(1.0)")
+        )
+        .is_err(),
+        "an inline edit must not rewrite a path reference"
+    );
+
+    let inline = "animations {\n    window-open {\n        custom-shader \"vec4(1.0)\"\n    }\n}\n";
+    assert_eq!(
+        current(inline, "animations.window-open.custom-shader.path").unwrap(),
+        None
+    );
+    assert_eq!(
+        current(inline, "animations.window-open.custom-shader")
+            .unwrap()
+            .as_deref(),
+        Some("vec4(1.0)")
+    );
+    assert!(
+        patch(
+            inline,
+            &Edit::string("animations.window-open.custom-shader.path", "/dev/null")
+        )
+        .is_err(),
+        "a path edit must not rewrite inline source"
+    );
+
+    // With no node yet, either row creates its own form.
+    let created = patch(
+        "",
+        &Edit::string("animations.window-open.custom-shader.path", "/dev/null"),
+    )
+    .unwrap();
+    assert!(
+        created.contains("custom-shader path=\"/dev/null\""),
+        "{created}"
     );
 }

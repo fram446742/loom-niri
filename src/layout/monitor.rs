@@ -3,7 +3,7 @@ use std::iter::zip;
 use std::rc::Rc;
 use std::time::Duration;
 
-use niri_config::{CornerRadius, LayoutPart, StickyStripPlacement};
+use niri_config::{CornerRadius, LayoutPart, StickyStripOrder, StickyStripPlacement};
 use smithay::backend::renderer::element::utils::{
     CropRenderElement, Relocate, RelocateRenderElement,
 };
@@ -117,6 +117,12 @@ pub struct Monitor<W: LayoutElement> {
     active_space: ActiveSpace,
     /// Horizontal scroll of the sticky strip in the overview.
     pub(super) sticky_strip_scroll: f64,
+    /// Whether a drag switched the strip to the runtime `custom` order.
+    sticky_strip_custom: bool,
+    /// Runtime custom order of the strip, seeded from the displayed order by a drag.
+    ///
+    /// Never written to config; a config reload resets it.
+    sticky_strip_runtime_order: Vec<W::Id>,
     /// Layout config overrides for this monitor.
     layout_config: Option<niri_config::LayoutPart>,
 }
@@ -429,6 +435,8 @@ impl<W: LayoutElement> Monitor<W> {
             sticky,
             active_space: ActiveSpace::Workspace,
             sticky_strip_scroll: 0.,
+            sticky_strip_custom: false,
+            sticky_strip_runtime_order: Vec::new(),
             layout_config,
         }
     }
@@ -832,15 +840,36 @@ impl<W: LayoutElement> Monitor<W> {
             ));
         }
 
-        // The runtime order is seeded by dragging a tile; Task 6 adds it.
-        let runtime_order: Vec<u64> = Vec::new();
-        let order = order_sticky(&entries, config.order, &runtime_order, &config.custom_order);
-
         let ids: Vec<W::Id> = self
             .sticky
             .tiles()
             .map(|tile| tile.window().id().clone())
             .collect();
+
+        // A drag switches to the runtime `custom` order, seeded with the displayed order. New
+        // windows append in the default order and closed ids are dropped.
+        let order_mode = self.sticky_strip_effective_order();
+        let runtime_order: Vec<u64> = if self.sticky_strip_custom {
+            let mut order: Vec<u64> = Vec::new();
+            for id in &self.sticky_strip_runtime_order {
+                if let Some(idx) = ids.iter().position(|other| other == id) {
+                    let key = idx as u64;
+                    if !order.contains(&key) {
+                        order.push(key);
+                    }
+                }
+            }
+            for key in 0..entries.len() as u64 {
+                if !order.contains(&key) {
+                    order.push(key);
+                }
+            }
+            order
+        } else {
+            Vec::new()
+        };
+        let order = order_sticky(&entries, order_mode, &runtime_order, &config.custom_order);
+
         let ordered_ids: Vec<W::Id> = order
             .iter()
             .filter_map(|key| ids.get(*key as usize).cloned())
@@ -872,6 +901,59 @@ impl<W: LayoutElement> Monitor<W> {
                 .zip(layout.tiles.into_iter().map(|(_, rect)| rect))
                 .collect(),
         )
+    }
+
+    /// The order the strip is actually using: a drag overrides the config with `custom`.
+    pub(super) fn sticky_strip_effective_order(&self) -> StickyStripOrder {
+        if self.sticky_strip_custom {
+            StickyStripOrder::Custom
+        } else {
+            self.active_sticky_strip_config().order
+        }
+    }
+
+    /// The runtime custom order of the strip.
+    pub(super) fn sticky_strip_runtime_order_mut(&mut self) -> &mut Vec<W::Id> {
+        &mut self.sticky_strip_runtime_order
+    }
+
+    /// Switches the strip to the runtime `custom` order with `order` as the displayed order.
+    pub(super) fn set_sticky_strip_runtime_order(&mut self, order: Vec<W::Id>) {
+        self.sticky_strip_custom = true;
+        self.sticky_strip_runtime_order = order;
+        self.update_sticky_strip_layout();
+    }
+
+    /// Reorders the displayed strip, switching to the runtime `custom` order.
+    pub(super) fn reorder_sticky_strip(&mut self, from: usize, to: usize) {
+        let Some((_, mut order)) = self.sticky_strip_state() else {
+            return;
+        };
+        if from >= order.len() {
+            return;
+        }
+        let id = order.remove(from);
+        let to = to.min(order.len());
+        order.insert(to, id);
+        self.set_sticky_strip_runtime_order(order);
+    }
+
+    /// The insertion index in the displayed strip for a pointer at `pointer_x`.
+    pub(super) fn sticky_strip_insert_index(&self, pointer_x: f64) -> usize {
+        let Some((layout, _)) = self.sticky_strip_state() else {
+            return 0;
+        };
+        layout
+            .tiles
+            .iter()
+            .take_while(|(_, rect)| pointer_x >= rect.loc.x + rect.size.w / 2.)
+            .count()
+    }
+
+    /// Drops the runtime order, restoring the configured one. A config reload calls it.
+    pub(super) fn reset_runtime_order(&mut self) {
+        self.sticky_strip_custom = false;
+        self.sticky_strip_runtime_order.clear();
     }
 
     /// Scrolls the sticky strip if `pos` is over it. Returns whether the event was consumed.
@@ -2062,6 +2144,8 @@ impl<W: LayoutElement> Monitor<W> {
         self.base_options = base_options;
         self.options = options;
 
+        // The runtime drag order is session-only: a config reload returns to the configured one.
+        self.reset_runtime_order();
         self.update_sticky_strip_layout();
     }
 

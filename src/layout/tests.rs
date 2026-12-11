@@ -15766,6 +15766,115 @@ fn sticky_strip_drag_of_the_only_tile_keeps_its_position() {
 }
 
 #[test]
+fn sticky_strip_drag_reorders_and_switches_to_custom() {
+    let options = sticky_strip_options(niri_config::StickyStrip {
+        enable: true,
+        order: niri_config::StickyStripOrder::OldestFirst,
+        ..Default::default()
+    });
+    let mut layout = check_ops_with_options(
+        options,
+        [
+            Op::AddOutput(1),
+            Op::AddWindow {
+                params: TestWindowParams::new(1),
+            },
+            Op::AddWindow {
+                params: TestWindowParams::new(2),
+            },
+            Op::AddWindow {
+                params: TestWindowParams::new(3),
+            },
+            Op::ToggleOverview,
+            Op::CompleteAnimations,
+        ],
+    );
+    layout.toggle_window_sticky(Some(&1));
+    layout.toggle_window_sticky(Some(&2));
+    layout.toggle_window_sticky(Some(&3));
+    layout.verify_invariants();
+
+    let output = layout.monitors().next().unwrap().output().clone();
+    let (start, target_x) = {
+        let mon = layout.monitors_mut().next().unwrap();
+        mon.update_sticky_strip_layout();
+        let tiles = mon.sticky_strip_tiles().unwrap();
+        let ids: Vec<usize> = tiles.iter().map(|(id, _)| *id).collect();
+        assert_eq!(ids, vec![1, 2, 3], "oldest-first shows 1, 2, 3");
+        let third = tiles[2].1;
+        let first = tiles[0].1;
+        (
+            third.loc + Point::from((third.size.w / 2., third.size.h / 2.)),
+            first.loc.x + 1.,
+        )
+    };
+
+    // Drag the third tile to the left of the first tile's center.
+    check_ops_on_layout(
+        &mut layout,
+        [
+            Op::InteractiveMoveBegin {
+                window: 3,
+                output_idx: 1,
+                px: start.x,
+                py: start.y,
+            },
+            Op::InteractiveMoveUpdate {
+                window: 3,
+                dx: -600.,
+                dy: 0.,
+                output_idx: 1,
+                px: target_x,
+                py: start.y,
+            },
+            Op::InteractiveMoveEnd { window: 3 },
+        ],
+    );
+
+    assert_eq!(layout.sticky_strip_runtime_order(&output), &vec![3, 1, 2]);
+
+    let mon = layout.monitors_mut().next().unwrap();
+    mon.update_sticky_strip_layout();
+    let ids: Vec<usize> = mon
+        .sticky_strip_tiles()
+        .unwrap()
+        .iter()
+        .map(|(id, _)| *id)
+        .collect();
+    assert_eq!(ids, vec![3, 1, 2]);
+    assert_eq!(
+        mon.sticky_strip_effective_order(),
+        niri_config::StickyStripOrder::Custom
+    );
+
+    // A config reload resets the runtime order and brings the configured one back.
+    mon.reset_runtime_order();
+    mon.update_sticky_strip_layout();
+    let ids: Vec<usize> = mon
+        .sticky_strip_tiles()
+        .unwrap()
+        .iter()
+        .map(|(id, _)| *id)
+        .collect();
+    assert_eq!(ids, vec![1, 2, 3]);
+    assert_eq!(
+        mon.sticky_strip_effective_order(),
+        niri_config::StickyStripOrder::OldestFirst
+    );
+
+    // The public helper reorders the active monitor's displayed order.
+    layout.reorder_sticky_strip(0, 2);
+    let mon = layout.monitors_mut().next().unwrap();
+    let ids: Vec<usize> = mon
+        .sticky_strip_tiles()
+        .unwrap()
+        .iter()
+        .map(|(id, _)| *id)
+        .collect();
+    assert_eq!(ids, vec![2, 3, 1]);
+}
+
+#[test]
 fn sticky_center_actions_target_sticky_window() {
     let mut layout = check_ops([
         Op::AddOutput(1),

@@ -594,6 +594,8 @@ struct InteractiveMoveData<W: LayoutElement> {
     /// Saved because the grabbed tile leaves the sticky space, which can make the strip
     /// disappear for the rest of the drag.
     pub(self) strip_rect: Option<Rectangle<f64, Logical>>,
+    /// The strip's display order when a strip grab started, used to reorder on drop.
+    pub(self) sticky_order_before: Option<Vec<W::Id>>,
 }
 
 #[derive(Debug)]
@@ -2836,6 +2838,22 @@ impl<W: LayoutElement> Layout<W> {
             return false;
         };
         mon.scroll_sticky_strip(pos_within_output, delta)
+    }
+
+    /// The runtime custom order of the sticky strip on `output`.
+    ///
+    /// It is seeded by a drag and never written to config; a config reload resets it.
+    pub fn sticky_strip_runtime_order(&mut self, output: &Output) -> &mut Vec<W::Id> {
+        self.monitor_for_output_mut(output)
+            .expect("the sticky strip runtime order belongs to an existing monitor")
+            .sticky_strip_runtime_order_mut()
+    }
+
+    /// Reorders the active monitor's sticky strip, switching it to the runtime `custom` order.
+    pub fn reorder_sticky_strip(&mut self, from: usize, to: usize) {
+        if let Some(mon) = self.active_monitor() {
+            mon.reorder_sticky_strip(from, to);
+        }
     }
 
     pub fn monitor_for_workspace(&self, workspace_name: &str) -> Option<&Monitor<W>> {
@@ -7023,10 +7041,13 @@ impl<W: LayoutElement> Layout<W> {
                     let strip_rect = mon.sticky_strip_rect();
                     let clamp = strip_rect.unwrap_or_else(|| mon.focused_workspace_render_rect());
                     let stamps = mon.sticky.sticky_order_stamps(&window_id);
-                    (output, clamp, stamps, strip_rect)
+                    let order_before = mon
+                        .sticky_strip_tiles()
+                        .map(|tiles| tiles.into_iter().map(|(id, _)| id).collect());
+                    (output, clamp, stamps, strip_rect, order_before)
                 });
                 let mut pointer_pos_within_output = pointer_pos_within_output;
-                if let Some((_, clamp, _, _)) = &sticky_info {
+                if let Some((_, clamp, ..)) = &sticky_info {
                     pointer_pos_within_output.x = pointer_pos_within_output
                         .x
                         .clamp(clamp.loc.x, clamp.loc.x + clamp.size.w);
@@ -7036,10 +7057,13 @@ impl<W: LayoutElement> Layout<W> {
                 }
                 let output = sticky_info
                     .as_ref()
-                    .map(|(output, _, _, _)| output.clone())
+                    .map(|(output, ..)| output.clone())
                     .unwrap_or(output);
-                let sticky_stamps = sticky_info.as_ref().and_then(|(_, _, stamps, _)| *stamps);
-                let strip_rect = sticky_info.as_ref().and_then(|(_, _, _, strip)| *strip);
+                let sticky_stamps = sticky_info.as_ref().and_then(|(_, _, stamps, ..)| *stamps);
+                let strip_rect = sticky_info.as_ref().and_then(|(_, _, _, strip, _)| *strip);
+                let sticky_order_before = sticky_info
+                    .as_ref()
+                    .and_then(|(_, _, _, _, order)| order.clone());
 
                 let (is_floating, tile, workspace_config) = if let Some(mon_idx) = sticky_mon_idx {
                     is_sticky = true;
@@ -7232,6 +7256,7 @@ impl<W: LayoutElement> Layout<W> {
                     workspace_config,
                     sticky_stamps,
                     strip_rect,
+                    sticky_order_before,
                 };
 
                 if let Some((tile_pos, zoom)) = tile_pos {
@@ -7459,11 +7484,25 @@ impl<W: LayoutElement> Layout<W> {
                     let win_id = tile.window().id().clone();
 
                     if move_.strip_rect.is_some() {
-                        // Dropping in the strip keeps the tile's ordering stamps; rearranging it
-                        // is the drag-reorder job.
+                        // Reorder the strip to where the pointer is, then put the tile back with
+                        // its ordering stamps. The dragged tile is out of the sticky space, so
+                        // the insertion index is computed against the remaining tiles.
+                        let reorder = move_.sticky_order_before.and_then(|order_before| {
+                            let to =
+                                mon.sticky_strip_insert_index(move_.pointer_pos_within_output.x);
+                            let from = order_before.iter().position(|id| id == &win_id)?;
+                            let mut order = order_before;
+                            let id = order.remove(from);
+                            let to = to.min(order.len());
+                            order.insert(to, id);
+                            Some(order)
+                        });
                         mon.add_sticky_tile(tile, true);
                         if let Some((since, focused)) = move_.sticky_stamps {
                             mon.sticky.set_sticky_order_stamps(&win_id, since, focused);
+                        }
+                        if let Some(order) = reorder {
+                            mon.set_sticky_strip_runtime_order(order);
                         }
                         return;
                     }

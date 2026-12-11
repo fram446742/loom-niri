@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 type Lot = BTreeMap<String, Value>;
 type Lots = BTreeMap<String, Lot>;
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 struct State {
     lots: Lots,
 }
@@ -26,6 +26,11 @@ struct State {
 pub struct Parking {
     path: Arc<PathBuf>,
     state: Arc<Mutex<State>>,
+    /// Serialises writers so an older snapshot cannot overwrite a newer one.
+    ///
+    /// Held across the disk write, but never while `state` is held: readers
+    /// (`lot`) keep working while a slow filesystem is saving.
+    write: Arc<Mutex<()>>,
 }
 
 impl Parking {
@@ -36,6 +41,7 @@ impl Parking {
         Ok(Self {
             path: Arc::new(path),
             state: Arc::new(Mutex::new(state)),
+            write: Arc::new(Mutex::new(())),
         })
     }
 
@@ -49,18 +55,39 @@ impl Parking {
             .map_err(|err| format!("cannot save parking state: {err}"))
     }
 
+    /// Applies a mutation under the state lock, then saves a snapshot after
+    /// releasing it.
+    ///
+    /// Writers are serialised by the separate `write` lock so the disk still
+    /// sees mutations in order; readers only ever wait for the short
+    /// in-memory mutation, never for the filesystem.
+    fn update<R>(&self, mutate: impl FnOnce(&mut State) -> Result<R, String>) -> Result<R, String> {
+        let _write = self
+            .write
+            .lock()
+            .map_err(|_| "parking write lock poisoned".to_owned())?;
+        let (result, snapshot) = {
+            let mut state = self
+                .state
+                .lock()
+                .map_err(|_| "parking state lock poisoned".to_owned())?;
+            let result = mutate(&mut state)?;
+            (result, state.clone())
+        };
+        self.save(&snapshot)?;
+        Ok(result)
+    }
+
     /// Replaces one lot with `entries`, removing the lot when empty.
     pub fn replace_lot(&self, lot: &str, entries: Lot) -> Result<(), String> {
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| "parking state lock poisoned".to_owned())?;
-        if entries.is_empty() {
-            state.lots.remove(lot);
-        } else {
-            state.lots.insert(lot.to_owned(), entries);
-        }
-        self.save(&state)
+        self.update(|state| {
+            if entries.is_empty() {
+                state.lots.remove(lot);
+            } else {
+                state.lots.insert(lot.to_owned(), entries);
+            }
+            Ok(())
+        })
     }
 
     /// Returns a copy of one lot.
@@ -77,22 +104,19 @@ impl Parking {
     /// Unlike `unpark`, a missing entry is `Ok(None)`, which lets callers make
     /// restore operations idempotent under concurrent requests.
     pub fn take(&self, lot: &str, id: &str) -> Result<Option<Value>, String> {
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| "parking state lock poisoned".to_owned())?;
-        let Some(value) = state
-            .lots
-            .get_mut(lot)
-            .and_then(|entries| entries.remove(id))
-        else {
-            return Ok(None);
-        };
-        if state.lots.get(lot).is_some_and(Lot::is_empty) {
-            state.lots.remove(lot);
-        }
-        self.save(&state)?;
-        Ok(Some(value))
+        self.update(|state| {
+            let Some(value) = state
+                .lots
+                .get_mut(lot)
+                .and_then(|entries| entries.remove(id))
+            else {
+                return Ok(None);
+            };
+            if state.lots.get(lot).is_some_and(Lot::is_empty) {
+                state.lots.remove(lot);
+            }
+            Ok(Some(value))
+        })
     }
 
     fn lot_name(params: &Value) -> String {
@@ -130,11 +154,6 @@ impl Context for Parking {
     }
 
     fn call(&self, action: &str, params: &Value) -> Result<Value, String> {
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| "parking state lock poisoned".to_owned())?;
-
         match action {
             "park" => {
                 let lot_name = Self::lot_name(params);
@@ -144,13 +163,14 @@ impl Context for Parking {
                     .ok_or_else(|| "parking.park needs a string `id`".to_owned())?
                     .to_owned();
                 let value = params.get("value").cloned().unwrap_or(Value::Null);
-                state
-                    .lots
-                    .entry(lot_name.clone())
-                    .or_default()
-                    .insert(id.clone(), value);
-                self.save(&state)?;
-                Ok(json!({ "lot": lot_name, "id": id, "parked": true }))
+                self.update(|state| {
+                    state
+                        .lots
+                        .entry(lot_name.clone())
+                        .or_default()
+                        .insert(id.clone(), value);
+                    Ok(json!({ "lot": lot_name, "id": id, "parked": true }))
+                })
             }
             "unpark" => {
                 let lot_name = Self::lot_name(params);
@@ -158,18 +178,23 @@ impl Context for Parking {
                     .get("id")
                     .and_then(Value::as_str)
                     .ok_or_else(|| "parking.unpark needs a string `id`".to_owned())?;
-                let value = state
-                    .lots
-                    .get_mut(&lot_name)
-                    .and_then(|lot| lot.remove(id))
-                    .ok_or_else(|| format!("`{id}` is not parked in `{lot_name}`"))?;
-                if state.lots.get(&lot_name).is_some_and(Lot::is_empty) {
-                    state.lots.remove(&lot_name);
-                }
-                self.save(&state)?;
-                Ok(json!({ "lot": lot_name, "id": id, "value": value }))
+                self.update(|state| {
+                    let value = state
+                        .lots
+                        .get_mut(&lot_name)
+                        .and_then(|lot| lot.remove(id))
+                        .ok_or_else(|| format!("`{id}` is not parked in `{lot_name}`"))?;
+                    if state.lots.get(&lot_name).is_some_and(Lot::is_empty) {
+                        state.lots.remove(&lot_name);
+                    }
+                    Ok(json!({ "lot": lot_name, "id": id, "value": value }))
+                })
             }
             "list" => {
+                let state = self
+                    .state
+                    .lock()
+                    .map_err(|_| "parking state lock poisoned".to_owned())?;
                 let filtered: Lots = match params.get("lot").and_then(Value::as_str) {
                     Some(lot) => state
                         .lots
@@ -180,8 +205,14 @@ impl Context for Parking {
                 };
                 Ok(json!({ "entries": filtered }))
             }
-            "lots" => Ok(json!({ "lots": state.lots.keys().collect::<Vec<_>>() })),
-            "clear" => {
+            "lots" => {
+                let state = self
+                    .state
+                    .lock()
+                    .map_err(|_| "parking state lock poisoned".to_owned())?;
+                Ok(json!({ "lots": state.lots.keys().collect::<Vec<_>>() }))
+            }
+            "clear" => self.update(|state| {
                 let cleared = match params.get("lot").and_then(Value::as_str) {
                     Some(lot) => usize::from(state.lots.remove(lot).is_some()),
                     None => {
@@ -190,9 +221,8 @@ impl Context for Parking {
                         count
                     }
                 };
-                self.save(&state)?;
                 Ok(json!({ "cleared": cleared }))
-            }
+            }),
             other => Err(format!("unknown action `parking.{other}`")),
         }
     }
@@ -257,6 +287,67 @@ mod tests {
         assert_eq!(parking.take("main", "a").unwrap(), Some(json!(1)));
         assert_eq!(parking.take("main", "a").unwrap(), None);
         assert!(parking.lot("main").is_empty());
+    }
+
+    /// A save to a FIFO blocks until a reader opens it. Reads of the lot must
+    /// still succeed while that write is in progress, which only holds when the
+    /// state mutex is released before `save_json`.
+    #[test]
+    fn reads_are_not_blocked_by_a_slow_save() {
+        use std::process::Command;
+        use std::sync::mpsc;
+        use std::time::{Duration, Instant};
+        use std::{io, thread};
+
+        let path = temp_path("write-outside-lock");
+        let parking = Parking::load(&path).unwrap();
+        let tmp = path.with_extension("json.tmp");
+        assert!(
+            Command::new("mkfifo").arg(&tmp).status().unwrap().success(),
+            "mkfifo is required for this test"
+        );
+
+        let writer = {
+            let parking = parking.clone();
+            thread::spawn(move || {
+                parking.call(
+                    "park",
+                    &json!({ "lot": "main", "id": "slow", "value": { "ok": true } }),
+                )
+            })
+        };
+
+        let (seen_tx, seen_rx) = mpsc::channel();
+        let reader = {
+            let parking = parking.clone();
+            thread::spawn(move || {
+                let deadline = Instant::now() + Duration::from_secs(5);
+                let mut seen = false;
+                while Instant::now() < deadline {
+                    if parking.lot("main").contains_key("slow") {
+                        seen = true;
+                        break;
+                    }
+                    thread::sleep(Duration::from_millis(5));
+                }
+                seen_tx.send(seen).unwrap();
+            })
+        };
+
+        let seen = seen_rx
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap_or(false);
+        // Unblock the FIFO write whether or not the read was blocked.
+        let unblock = thread::spawn(move || {
+            let mut fifo = std::fs::File::open(&tmp).unwrap();
+            let mut sink = io::sink();
+            io::copy(&mut fifo, &mut sink).unwrap();
+        });
+        assert!(seen, "a parking read blocked while a save was in progress");
+
+        writer.join().unwrap().unwrap();
+        unblock.join().unwrap();
+        reader.join().unwrap();
     }
 
     #[test]

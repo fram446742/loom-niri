@@ -22,6 +22,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, BufRead, BufReader, Write};
 use std::net::Shutdown;
+use std::os::unix::fs::FileTypeExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::thread::sleep;
@@ -445,6 +446,61 @@ pub fn socket_from_env() -> Option<PathBuf> {
     std::env::var_os(SOCKET_PATH_ENV).map(PathBuf::from)
 }
 
+/// Whether `name` looks like a compositor IPC socket:
+/// `loom-niri.wayland-1.123.sock` or `niri.wayland-1.123.sock`.
+fn is_compositor_socket_name(name: &str) -> bool {
+    let Some(rest) = name.strip_suffix(".sock") else {
+        return false;
+    };
+    let Some(rest) = rest
+        .strip_prefix("loom-niri.")
+        .or_else(|| rest.strip_prefix("niri."))
+    else {
+        return false;
+    };
+    let Some((display, pid)) = rest.rsplit_once('.') else {
+        return false;
+    };
+    !display.is_empty() && pid.parse::<u32>().is_ok()
+}
+
+/// Newest live compositor socket in `dir`.
+///
+/// A compositor restart creates a new pid-specific socket and removes the old
+/// one. The daemon's `NIRI_SOCKET` is captured at startup and cannot change, so
+/// after a failed connection it re-resolves the live socket from the same
+/// directory instead of retrying a dead path forever.
+fn newest_live_socket(dir: &Path) -> Option<PathBuf> {
+    let mut newest: Option<(std::time::SystemTime, PathBuf)> = None;
+    for entry in std::fs::read_dir(dir).ok()?.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        if !is_compositor_socket_name(name) {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if !meta.file_type().is_socket() {
+            continue;
+        }
+        let Ok(modified) = meta.modified() else {
+            continue;
+        };
+        let path = entry.path();
+        // A leftover socket file from a crashed compositor is not live.
+        if UnixStream::connect(&path).is_err() {
+            continue;
+        }
+        if newest.as_ref().is_none_or(|(time, _)| modified > *time) {
+            newest = Some((modified, path));
+        }
+    }
+    newest.map(|(_, path)| path)
+}
+
 /// Subscribes to the event stream and applies events until the socket closes.
 ///
 /// The tracker is kept across calls, so a daemon reconnecting after a niri
@@ -469,12 +525,38 @@ pub fn track_stream_with<F>(
     path: &Path,
     parking: &Parking,
     tracker: &mut Tracker,
+    on_event: F,
+) -> io::Result<usize>
+where
+    F: FnMut(&Event),
+{
+    track_stream_with_timeout(path, parking, tracker, TRACKER_READ_TIMEOUT, on_event)
+}
+
+/// Default bound on one event-stream read.
+///
+/// niri's stream is legitimately silent while the session is idle, so this is
+/// generous: it only turns an indefinite hang into a reconnect.
+pub const TRACKER_READ_TIMEOUT: Duration = Duration::from_secs(300);
+
+/// [`track_stream_with`] with an explicit socket timeout.
+///
+/// A read that times out is reported as `TimedOut`, which the reconnecting
+/// loops treat like a closed stream. The same bound covers the handshake, so a
+/// compositor that accepts but never answers cannot wedge the tracker.
+pub fn track_stream_with_timeout<F>(
+    path: &Path,
+    parking: &Parking,
+    tracker: &mut Tracker,
+    timeout: Duration,
     mut on_event: F,
 ) -> io::Result<usize>
 where
     F: FnMut(&Event),
 {
     let stream = UnixStream::connect(path)?;
+    stream.set_read_timeout(Some(timeout))?;
+    stream.set_write_timeout(Some(timeout))?;
     let mut writer = stream.try_clone()?;
     let mut reader = BufReader::new(stream);
 
@@ -485,11 +567,16 @@ where
     writer.flush()?;
 
     let mut line = String::new();
-    if reader.read_line(&mut line)? == 0 {
-        return Err(io::Error::new(
-            io::ErrorKind::UnexpectedEof,
-            "event-stream handshake closed",
-        ));
+    match reader.read_line(&mut line) {
+        Ok(0) => {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "event-stream handshake closed",
+            ));
+        }
+        Ok(_) => {}
+        Err(err) if is_timeout(&err) => return Err(silent_error(timeout)),
+        Err(err) => return Err(err),
     }
     let reply: Reply = serde_json::from_str(line.trim())
         .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
@@ -513,6 +600,7 @@ where
             Ok(0) => return Ok(applied),
             Ok(_) => {}
             Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
+            Err(err) if is_timeout(&err) => return Err(silent_error(timeout)),
             Err(err)
                 if err.kind() == io::ErrorKind::UnexpectedEof
                     || err.kind() == io::ErrorKind::ConnectionReset =>
@@ -540,15 +628,23 @@ where
     }
 }
 
+fn is_timeout(err: &io::Error) -> bool {
+    matches!(
+        err.kind(),
+        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+    )
+}
+
+fn silent_error(timeout: Duration) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::TimedOut,
+        format!("niri IPC was silent for {}s", timeout.as_secs_f64()),
+    )
+}
+
 /// Reconnecting loop used by the daemon.
 pub fn run_tracker(path: PathBuf, parking: Parking, swallow: Swallow) {
-    let mut tracker = Tracker::with_swallow(swallow);
-    loop {
-        if let Err(err) = track_stream(&path, &parking, &mut tracker) {
-            eprintln!("loom-companion: event stream {}: {err}", path.display());
-        }
-        sleep(Duration::from_secs(1));
-    }
+    run_tracker_with(path, parking, swallow, || {}, |_| {});
 }
 
 /// Reconnecting loop with per-connection reset and event observation.
@@ -560,19 +656,72 @@ pub fn run_tracker_with<F, C>(
     path: PathBuf,
     parking: Parking,
     swallow: Swallow,
+    on_connect: C,
+    on_event: F,
+) where
+    F: FnMut(&Event),
+    C: FnMut(),
+{
+    run_tracker_loop(
+        path,
+        parking,
+        swallow,
+        on_connect,
+        on_event,
+        TRACKER_READ_TIMEOUT,
+        Duration::from_secs(1),
+        None,
+    );
+}
+
+/// Testable body of [`run_tracker_with`].
+///
+/// `max_connections` bounds the loop in tests; the daemon passes `None` and
+/// reconnects forever.
+#[allow(clippy::too_many_arguments)]
+fn run_tracker_loop<F, C>(
+    path: PathBuf,
+    parking: Parking,
+    swallow: Swallow,
     mut on_connect: C,
     mut on_event: F,
+    read_timeout: Duration,
+    reconnect_delay: Duration,
+    max_connections: Option<usize>,
 ) where
     F: FnMut(&Event),
     C: FnMut(),
 {
     let mut tracker = Tracker::with_swallow(swallow);
+    let mut current = path;
+    let mut connections = 0;
     loop {
-        on_connect();
-        if let Err(err) = track_stream_with(&path, &parking, &mut tracker, &mut on_event) {
-            eprintln!("loom-companion: event stream {}: {err}", path.display());
+        if max_connections.is_some_and(|max| connections >= max) {
+            return;
         }
-        sleep(Duration::from_secs(1));
+        connections += 1;
+        on_connect();
+        if let Err(err) = track_stream_with_timeout(
+            &current,
+            &parking,
+            &mut tracker,
+            read_timeout,
+            &mut on_event,
+        ) {
+            eprintln!("loom-companion: event stream {}: {err}", current.display());
+            // A restart replaces the pid-specific socket. Follow the newest
+            // live one in the same directory instead of retrying a dead path.
+            if let Some(next) = current.parent().and_then(newest_live_socket)
+                && next != current
+            {
+                eprintln!(
+                    "loom-companion: following compositor socket {}",
+                    next.display()
+                );
+                current = next;
+            }
+        }
+        sleep(reconnect_delay);
     }
 }
 
@@ -1306,6 +1455,176 @@ mod tests {
         assert_eq!(applied, 1);
         server.join().unwrap();
         assert!(parking.lot(AUTO_WINDOWS).contains_key("70"));
+    }
+
+    #[test]
+    fn a_silent_event_stream_times_out() {
+        let dir = temp_path("stream-silent");
+        let socket_path = dir.join("niri.sock");
+        let listener = UnixListener::bind(&socket_path).unwrap();
+        let (done_tx, done_rx) = mpsc::channel();
+        let server = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            let mut stream = stream;
+            stream.write_all(b"{\"Ok\":\"Handled\"}\n").unwrap();
+            stream.flush().unwrap();
+            // Keep the connection open but silent until the client gives up.
+            let _ = done_rx.recv_timeout(Duration::from_secs(5));
+        });
+
+        let parking = parking("stream-silent-parking");
+        let mut tracker = Tracker::new();
+        let err = track_stream_with_timeout(
+            &socket_path,
+            &parking,
+            &mut tracker,
+            Duration::from_millis(100),
+            |_| {},
+        )
+        .unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+
+        done_tx.send(()).unwrap();
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn a_silent_handshake_times_out() {
+        let dir = temp_path("handshake-silent");
+        let socket_path = dir.join("niri.sock");
+        let listener = UnixListener::bind(&socket_path).unwrap();
+        let (done_tx, done_rx) = mpsc::channel();
+        let server = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            let _ = done_rx.recv_timeout(Duration::from_secs(5));
+            drop(stream);
+        });
+
+        let parking = parking("handshake-silent-parking");
+        let mut tracker = Tracker::new();
+        let err = track_stream_with_timeout(
+            &socket_path,
+            &parking,
+            &mut tracker,
+            Duration::from_millis(100),
+            |_| {},
+        )
+        .unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+
+        done_tx.send(()).unwrap();
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn a_silent_compositor_triggers_reconnects() {
+        let dir = temp_path("stream-reconnect");
+        let socket_path = dir.join("niri.sock");
+        let listener = UnixListener::bind(&socket_path).unwrap();
+        let server = std::thread::spawn(move || {
+            let mut held = Vec::new();
+            for _ in 0..2 {
+                let (stream, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                let mut stream = stream;
+                stream.write_all(b"{\"Ok\":\"Handled\"}\n").unwrap();
+                stream.flush().unwrap();
+                held.push(stream);
+            }
+            std::thread::sleep(Duration::from_millis(200));
+            drop(held);
+        });
+
+        let parking = parking("stream-reconnect-parking");
+        let swallow = Swallow::load(
+            dir.join("swallow.json"),
+            parking.clone(),
+            Compositor::at(dir.join("unused.sock")),
+        )
+        .unwrap();
+        let mut connects = 0;
+        run_tracker_loop(
+            socket_path,
+            parking,
+            swallow,
+            || connects += 1,
+            |_| {},
+            Duration::from_millis(50),
+            Duration::from_millis(1),
+            Some(2),
+        );
+        assert_eq!(connects, 2);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn discovers_the_newest_live_compositor_socket() {
+        let dir = temp_path("discover-socket");
+        // A stale socket file from a crashed compositor is ignored.
+        let stale = dir.join("loom-niri.wayland-1.111.sock");
+        drop(UnixListener::bind(&stale).unwrap());
+        // Unrelated sockets are ignored by name.
+        let _other = UnixListener::bind(dir.join("loom-companion.sock")).unwrap();
+        let live = dir.join("niri.wayland-1.222.sock");
+        let _live = UnixListener::bind(&live).unwrap();
+
+        assert_eq!(newest_live_socket(&dir), Some(live));
+        assert!(newest_live_socket(&dir.join("missing")).is_none());
+    }
+
+    #[test]
+    fn tracker_follows_a_replacement_socket_after_a_restart() {
+        let dir = temp_path("follow-replacement");
+        // The daemon was started against a socket that no longer exists.
+        let stale_path = dir.join("loom-niri.wayland-1.100.sock");
+        let live_path = dir.join("loom-niri.wayland-1.200.sock");
+        let listener = UnixListener::bind(&live_path).unwrap();
+        let server = std::thread::spawn(move || {
+            loop {
+                let (stream, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap() == 0 {
+                    // Liveness probe from the socket scan; it sends no request.
+                    continue;
+                }
+                let request: Request = serde_json::from_str(line.trim()).unwrap();
+                assert!(matches!(request, Request::EventStream));
+                let mut stream = stream;
+                stream.write_all(b"{\"Ok\":\"Handled\"}\n").unwrap();
+                stream.flush().unwrap();
+                return;
+            }
+        });
+
+        let parking = parking("follow-replacement-parking");
+        let swallow = Swallow::load(
+            dir.join("swallow.json"),
+            parking.clone(),
+            Compositor::at(dir.join("unused.sock")),
+        )
+        .unwrap();
+        let mut connects = 0;
+        run_tracker_loop(
+            stale_path,
+            parking,
+            swallow,
+            || connects += 1,
+            |_| {},
+            Duration::from_millis(50),
+            Duration::from_millis(1),
+            Some(2),
+        );
+        assert_eq!(connects, 2);
+        server.join().unwrap();
     }
 
     #[test]

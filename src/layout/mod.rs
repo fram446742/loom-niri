@@ -820,7 +820,7 @@ impl Options {
             animations: config.animations.clone(),
             gestures: config.gestures,
             overview: config.overview.clone(),
-            grid_overview: config.grid_overview,
+            grid_overview: config.grid_overview.clone(),
             blur: config.blur,
             disable_resize_throttling: config.debug.disable_resize_throttling,
             disable_transactions: config.debug.disable_transactions,

@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use loom_wallpaper::backend::{Backend, Selection, select};
 use loom_wallpaper::geom::{Color, Fit};
 use loom_wallpaper::native::{self, Mode};
-use loom_wallpaper::schedule::{Easing, TransitionSpec};
+use loom_wallpaper::schedule::{Easing, Playlist, TransitionSpec};
 use loom_wallpaper::{
     Scene, Store, apply_once, command_template, session_name, state_path, watch, workspace_plan,
 };
@@ -25,10 +25,10 @@ fn usage() -> &'static str {
        scene backdrop <scene> <#RRGGBB[AA]|none>\n\
        scene color <scene> <space|transfer|depth|alpha> <value>\n\
        scene icc <scene> <path|none>  ICC source profile for native image pixels\n\
-       scene playlist <scene> add|remove <image>\n\
-       scene playlist <scene> list\n\
-       scene playlist <scene> interval <seconds>\n\
-       scene playlist <scene> shuffle <on|off>\n\
+       scene playlist <scene> [--for <target>] add|remove <image>\n\
+       scene playlist <scene> [--for <target>] list\n\
+       scene playlist <scene> [--for <target>] interval <seconds>\n\
+       scene playlist <scene> [--for <target>] shuffle <on|off>\n\
        scene rule <scene> add <HH:MM> <HH:MM> <image>\n\
        scene rule <scene> remove <index>   1-based index from `list`\n\
        scene rule <scene> list\n\
@@ -57,6 +57,8 @@ fn usage() -> &'static str {
      applies replace it and `stop` ends it. `watch` stays in the foreground.\n\
      --session overrides $LOOM_WALLPAPER_SESSION / $LOOM_SESSION_CONTEXT for\n\
      per-session scene selection.\n\
+     --for targets one playlist key: workspace:<name>, output:<connector>,\n\
+     output:<connector>/workspace:<name> or default (a bare key is a workspace).\n\
      fit, backdrop, color and icc are native-backend settings; playlist, rule\n\
      and random resolve for both backends; transitions belong to the native\n\
      renderer."
@@ -114,6 +116,15 @@ fn run_cli() -> Result<(), String> {
             other if other.starts_with("--backend=") => {
                 backend = Some(Backend::parse(&other["--backend=".len()..])?);
             }
+            // Command-specific flag: keep it (and its value) in the positional
+            // arguments for the `scene playlist` handler.
+            "--for" => {
+                let value = iter
+                    .next()
+                    .ok_or_else(|| "--for needs a target".to_owned())?;
+                args.push("--for".to_owned());
+                args.push(value);
+            }
             other if other.starts_with('-') => {
                 return Err(format!("unknown option `{other}`\n\n{}", usage()));
             }
@@ -123,6 +134,14 @@ fn run_cli() -> Result<(), String> {
     let Some(command) = args.first().cloned() else {
         return Err(format!("missing command\n\n{}", usage()));
     };
+    if args.iter().any(|arg| arg == "--for")
+        && !(command == "scene" && args.get(1).map(String::as_str) == Some("playlist"))
+    {
+        return Err(format!(
+            "`--for` is only valid for `scene playlist`\n\n{}",
+            usage()
+        ));
+    }
 
     let state = std::env::var_os("LOOM_WALLPAPER_STATE")
         .map(PathBuf::from)
@@ -309,98 +328,32 @@ fn run_cli() -> Result<(), String> {
                     let name = args
                         .get(2)
                         .ok_or_else(|| "scene playlist needs a scene name".to_owned())?;
-                    let action = args.get(3).ok_or_else(|| {
+                    // `--for <target>` comes before the verb and selects a
+                    // per-target playlist instead of the legacy scene one.
+                    let mut index = 3;
+                    let mut target = None;
+                    if args.get(index).map(String::as_str) == Some("--for") {
+                        let value = args
+                            .get(index + 1)
+                            .ok_or_else(|| "scene playlist --for needs a target key".to_owned())?;
+                        target = Some(value.as_str());
+                        index += 2;
+                    }
+                    let action = args.get(index).ok_or_else(|| {
                         "scene playlist needs add/remove/list/interval/shuffle".to_owned()
                     })?;
-                    match action.as_str() {
-                        "add" => {
-                            let image = args.get(4).ok_or_else(|| {
-                                "scene playlist add needs an image path".to_owned()
-                            })?;
-                            if image.trim().is_empty() {
-                                return Err("playlist image must not be empty".to_owned());
-                            }
-                            let scene = edit_scene(&mut store, name)?;
-                            let playlist = scene.playlist.get_or_insert_default();
-                            if !playlist.images.iter().any(|existing| existing == image) {
-                                playlist.images.push(image.clone());
-                            }
-                            let playlist = playlist.clone();
-                            save_store(&store, &state)?;
-                            println!(
-                                "{}",
-                                serde_json::json!({ "scene": name, "playlist": playlist })
-                            );
-                        }
-                        "remove" => {
-                            let image = args.get(4).ok_or_else(|| {
-                                "scene playlist remove needs an image path".to_owned()
-                            })?;
-                            let scene = edit_scene(&mut store, name)?;
-                            let Some(playlist) = scene.playlist.as_mut() else {
-                                return Err(format!("scene `{name}` has no playlist"));
-                            };
-                            let before = playlist.images.len();
-                            playlist.images.retain(|existing| existing != image);
-                            if playlist.images.len() == before {
-                                return Err(format!("`{image}` is not in the playlist"));
-                            }
-                            let playlist = playlist.clone();
-                            save_store(&store, &state)?;
-                            println!(
-                                "{}",
-                                serde_json::json!({ "scene": name, "playlist": playlist })
-                            );
-                        }
-                        "list" => {
-                            let scene = store
-                                .scenes
-                                .get(name)
-                                .ok_or_else(|| format!("unknown scene `{name}`"))?;
-                            println!(
-                                "{}",
-                                serde_json::json!({ "scene": name, "playlist": scene.playlist })
-                            );
-                        }
-                        "interval" => {
-                            let text = args.get(4).ok_or_else(|| {
-                                "scene playlist interval needs seconds".to_owned()
-                            })?;
-                            let interval_secs: u64 = text.parse().map_err(|_| {
-                                format!("playlist interval must be seconds, not `{text}`")
-                            })?;
-                            if interval_secs == 0 {
-                                return Err(
-                                    "playlist interval must be at least 1 second".to_owned()
-                                );
-                            }
-                            let scene = edit_scene(&mut store, name)?;
-                            let playlist = scene.playlist.get_or_insert_default();
-                            playlist.interval_secs = interval_secs;
-                            let playlist = playlist.clone();
-                            save_store(&store, &state)?;
-                            println!(
-                                "{}",
-                                serde_json::json!({ "scene": name, "playlist": playlist })
-                            );
-                        }
-                        "shuffle" => {
-                            let text = args.get(4).ok_or_else(|| {
-                                "scene playlist shuffle needs on or off".to_owned()
-                            })?;
-                            let shuffle = parse_toggle(text)?;
-                            let scene = edit_scene(&mut store, name)?;
-                            let playlist = scene.playlist.get_or_insert_default();
-                            playlist.shuffle = shuffle;
-                            let playlist = playlist.clone();
-                            save_store(&store, &state)?;
-                            println!(
-                                "{}",
-                                serde_json::json!({ "scene": name, "playlist": playlist })
-                            );
-                        }
-                        other => return Err(format!("unknown playlist command `{other}`")),
+                    let value = edit_playlist(
+                        &mut store,
+                        name,
+                        target,
+                        action,
+                        args.get(index + 1).map(String::as_str),
+                    )?;
+                    // `list` only reads, like it always did.
+                    if action.as_str() != "list" {
+                        save_store(&store, &state)?;
                     }
+                    println!("{value}");
                 }
                 "rule" => {
                     let name = args
@@ -759,6 +712,106 @@ fn edit_scene<'a>(store: &'a mut Store, name: &str) -> Result<&'a mut Scene, Str
         .ok_or_else(|| format!("unknown scene `{name}`"))
 }
 
+/// Edits the legacy scene playlist (`target` = None) or the playlist stored
+/// under one target key. Returns the JSON the CLI prints; the caller saves the
+/// store, so the behaviour is testable without touching a file.
+fn edit_playlist(
+    store: &mut Store,
+    scene: &str,
+    target: Option<&str>,
+    verb: &str,
+    arg: Option<&str>,
+) -> Result<serde_json::Value, String> {
+    if target.is_some_and(|target| target.trim().is_empty()) {
+        return Err("playlist target must not be empty".to_owned());
+    }
+    match verb {
+        "add" => {
+            let image = arg.ok_or_else(|| "scene playlist add needs an image path".to_owned())?;
+            if image.trim().is_empty() {
+                return Err("playlist image must not be empty".to_owned());
+            }
+            let playlist = playlist_mut(edit_scene(store, scene)?, scene, target, true)?;
+            if !playlist.images.iter().any(|existing| existing == image) {
+                playlist.images.push(image.to_owned());
+            }
+            Ok(playlist_json(scene, target, playlist))
+        }
+        "remove" => {
+            let image =
+                arg.ok_or_else(|| "scene playlist remove needs an image path".to_owned())?;
+            let playlist = playlist_mut(edit_scene(store, scene)?, scene, target, false)?;
+            let before = playlist.images.len();
+            playlist.images.retain(|existing| existing != image);
+            if playlist.images.len() == before {
+                return Err(format!("`{image}` is not in the playlist"));
+            }
+            Ok(playlist_json(scene, target, playlist))
+        }
+        "list" => {
+            let stored = store
+                .scenes
+                .get(scene)
+                .ok_or_else(|| format!("unknown scene `{scene}`"))?;
+            let playlist = match target {
+                Some(target) => stored.playlists.get(target),
+                None => stored.playlist.as_ref(),
+            };
+            Ok(serde_json::json!({
+                "scene": scene,
+                "target": target,
+                "playlist": playlist,
+            }))
+        }
+        "interval" => {
+            let text = arg.ok_or_else(|| "scene playlist interval needs seconds".to_owned())?;
+            let interval_secs: u64 = text
+                .parse()
+                .map_err(|_| format!("playlist interval must be seconds, not `{text}`"))?;
+            if interval_secs == 0 {
+                return Err("playlist interval must be at least 1 second".to_owned());
+            }
+            let playlist = playlist_mut(edit_scene(store, scene)?, scene, target, true)?;
+            playlist.interval_secs = interval_secs;
+            Ok(playlist_json(scene, target, playlist))
+        }
+        "shuffle" => {
+            let text = arg.ok_or_else(|| "scene playlist shuffle needs on or off".to_owned())?;
+            let shuffle = parse_toggle(text)?;
+            let playlist = playlist_mut(edit_scene(store, scene)?, scene, target, true)?;
+            playlist.shuffle = shuffle;
+            Ok(playlist_json(scene, target, playlist))
+        }
+        other => Err(format!("unknown playlist command `{other}`")),
+    }
+}
+
+/// Mutable playlist for `target` (or the legacy scene playlist), creating it
+/// only when the verb needs one (`remove` must not invent an empty playlist).
+fn playlist_mut<'a>(
+    scene: &'a mut Scene,
+    name: &str,
+    target: Option<&str>,
+    create: bool,
+) -> Result<&'a mut Playlist, String> {
+    match target {
+        Some(target) if create => Ok(scene.playlists.entry(target.to_owned()).or_default()),
+        Some(target) => scene
+            .playlists
+            .get_mut(target)
+            .ok_or_else(|| format!("scene `{name}` has no playlist for `{target}`")),
+        None if create => Ok(scene.playlist.get_or_insert_default()),
+        None => scene
+            .playlist
+            .as_mut()
+            .ok_or_else(|| format!("scene `{name}` has no playlist")),
+    }
+}
+
+fn playlist_json(scene: &str, target: Option<&str>, playlist: &Playlist) -> serde_json::Value {
+    serde_json::json!({ "scene": scene, "target": target, "playlist": playlist })
+}
+
 fn save_store(store: &Store, state: &std::path::Path) -> Result<(), String> {
     store
         .save(state)
@@ -1113,6 +1166,8 @@ fn stop_all_applies() -> Vec<u32> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::*;
 
     #[test]
@@ -1170,6 +1225,57 @@ mod tests {
         assert!(parse_transition("slow", None, None).is_err());
         assert!(parse_transition("10", Some("bounce"), None).is_err());
         assert_eq!(parse_easing("in-out").unwrap(), Easing::InOut);
+    }
+
+    #[test]
+    fn playlist_for_a_target_edits_that_target() {
+        let mut store = Store {
+            enabled: true,
+            active: Some("desk".into()),
+            scenes: BTreeMap::from([("desk".into(), Scene::default())]),
+            ..Default::default()
+        };
+        let out = edit_playlist(
+            &mut store,
+            "desk",
+            Some("output:DP-1"),
+            "add",
+            Some("/a.png"),
+        )
+        .unwrap();
+        assert_eq!(out["target"], "output:DP-1");
+        assert!(store.scenes["desk"].playlists.contains_key("output:DP-1"));
+        assert!(store.scenes["desk"].playlist.is_none());
+    }
+
+    #[test]
+    fn playlist_without_a_target_keeps_editing_the_legacy_playlist() {
+        let mut store = Store {
+            scenes: BTreeMap::from([("desk".into(), Scene::default())]),
+            ..Default::default()
+        };
+        let out = edit_playlist(&mut store, "desk", None, "add", Some("/a.png")).unwrap();
+        assert!(out["target"].is_null());
+        assert!(store.scenes["desk"].playlists.is_empty());
+        assert_eq!(
+            store.scenes["desk"].playlist.as_ref().unwrap().images,
+            ["/a.png"]
+        );
+        // The remaining verbs reach the same legacy playlist.
+        edit_playlist(&mut store, "desk", None, "interval", Some("30")).unwrap();
+        edit_playlist(&mut store, "desk", None, "shuffle", Some("on")).unwrap();
+        let out = edit_playlist(&mut store, "desk", None, "list", None).unwrap();
+        assert_eq!(out["playlist"]["interval_secs"], 30);
+        assert_eq!(out["playlist"]["shuffle"], true);
+        edit_playlist(&mut store, "desk", None, "remove", Some("/a.png")).unwrap();
+        assert!(
+            store.scenes["desk"]
+                .playlist
+                .as_ref()
+                .unwrap()
+                .images
+                .is_empty()
+        );
     }
 
     #[test]

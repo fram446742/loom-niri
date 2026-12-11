@@ -759,6 +759,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
+name = "loom-niri-connection"
+version = "26.4.0+loom.1"
+dependencies = [
+ "niri-ipc",
+]
+
+[[package]]
 name = "loom-settings"
 version = "0.1.0"
 dependencies = [
@@ -776,6 +783,7 @@ dependencies = [
 name = "loom-state"
 version = "26.4.0+loom.1"
 dependencies = [
+ "loom-niri-connection",
  "niri-ipc",
 ]
 
@@ -1240,7 +1248,7 @@ checksum = "e8e2fb0f499abb4d162f2bedad68f5ef91a1682b5a03596ddb67efd37768d100"
 [[package]]
 name = "smithay"
 version = "0.7.0"
-source = "git+https://github.com/fram446742/loom-smithay.git?rev=f57c8bf9d3ab1e088fa4991ef0021f79d357190b#f57c8bf9d3ab1e088fa4991ef0021f79d357190b"
+source = "git+https://github.com/fram446742/loom-smithay.git?rev=c845a96c7d7a238d33652f1e3af43b1a2d00c866#c845a96c7d7a238d33652f1e3af43b1a2d00c866"
 dependencies = [
  "appendlist",
  "bitflags",

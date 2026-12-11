@@ -2,6 +2,15 @@
 // loom-settings can edit. Each domain task adds its module's fields here, and
 // tests/reference_coverage.rs requires every path to resolve in the catalog.
 //
+// Fixture constraints (the harness reads this file with loom-settings' scanner):
+// - Every block is multi-line. A `name { ... }` block on a single line is
+//   opaque to the scanner, so its children would silently escape coverage; the
+//   test asserts there are none.
+// - Block names carry no arguments except the named-template blocks (`output`,
+//   `workspace`, `preset`) that the catalog expands by name. Other blocks
+//   (`input`, `layout`, …) stay arg-less so their settings line up with the
+//   canonical catalog paths.
+//
 // Keep it minimal until a task owns a domain: it starts with only settings the
 // catalog already covers, so the harness is green from the first commit.
 

@@ -4957,6 +4957,32 @@ impl State {
         let is_overview_open = self.niri.layout.is_overview_open();
         let is_mru_open = self.niri.window_mru_ui.is_open();
 
+        // Scrolling over the sticky strip scrolls it instead of the workspaces.
+        let strip_delta = if source == AxisSource::Wheel {
+            vertical_amount_v120
+                .map(|amount| amount / 120.)
+                .or_else(|| event.amount(Axis::Vertical).map(|amount| amount / 15.))
+                .unwrap_or(0.)
+        } else {
+            event
+                .amount(Axis::Vertical)
+                .map(|amount| amount / 60.)
+                .unwrap_or(0.)
+        };
+        if strip_delta != 0.
+            && is_overview_open
+            && let Some((output, pos)) = self
+                .niri
+                .output_under(pointer.current_location())
+                .map(|(output, pos)| (output.clone(), pos))
+            && self
+                .niri
+                .layout
+                .scroll_sticky_strip(&output, pos, strip_delta)
+        {
+            return;
+        }
+
         // Handle wheel scroll bindings.
         if source == AxisSource::Wheel {
             // If we have a scroll bind with current modifiers, then accumulate and don't pass to

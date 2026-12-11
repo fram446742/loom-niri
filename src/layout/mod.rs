@@ -86,8 +86,8 @@ use crate::render_helpers::{BakedBuffer, RenderCtx};
 use crate::rubber_band::RubberBand;
 use crate::utils::transaction::{Transaction, TransactionBlocker};
 use crate::utils::{
-    ResizeEdge, ensure_min_max_size_maybe_zero, output_matches_name, output_size,
-    round_logical_in_physical_max1,
+    ResizeEdge, clamp_preferring_top_left_in_area, ensure_min_max_size_maybe_zero,
+    output_matches_name, output_size, round_logical_in_physical_max1,
 };
 use crate::window::ResolvedWindowRules;
 
@@ -164,6 +164,11 @@ pub trait LayoutElement {
 
     /// Title shown on the window's tab when it is in a group, if it has one.
     fn title(&self) -> Option<String> {
+        None
+    }
+
+    /// App ID of the window, for matching in the sticky strip order.
+    fn app_id(&self) -> Option<String> {
         None
     }
 
@@ -582,6 +587,8 @@ struct InteractiveMoveData<W: LayoutElement> {
     /// config overrides for the workspace where the move originated from. As soon as the window
     /// moves over some different workspace though, this override will reset.
     pub(self) workspace_config: Option<(WorkspaceId, niri_config::LayoutPart)>,
+    /// Sticky ordering stamps to restore when a strip grab puts the tile back.
+    pub(self) sticky_stamps: Option<(u64, u64)>,
 }
 
 #[derive(Debug)]
@@ -2809,6 +2816,21 @@ impl<W: LayoutElement> Layout<W> {
 
     pub fn monitor_for_output_mut(&mut self, output: &Output) -> Option<&mut Monitor<W>> {
         self.monitors_mut().find(|mon| &mon.output == output)
+    }
+
+    /// Scrolls the overview sticky strip on `output` when `pos_within_output` is over it.
+    ///
+    /// Returns whether the scroll was consumed by the strip.
+    pub fn scroll_sticky_strip(
+        &mut self,
+        output: &Output,
+        pos_within_output: Point<f64, Logical>,
+        delta: f64,
+    ) -> bool {
+        let Some(mon) = self.monitor_for_output_mut(output) else {
+            return false;
+        };
+        mon.scroll_sticky_strip(pos_within_output, delta)
     }
 
     pub fn monitor_for_workspace(&self, workspace_name: &str) -> Option<&Monitor<W>> {
@@ -6771,32 +6793,75 @@ impl<W: LayoutElement> Layout<W> {
         }
 
         let mut is_sticky = false;
-        let (_mon, ws_geo, tile_offset, window_offset, zoom, is_floating) =
-            if let Some((mon, ws_geo, tile_offset, window_offset, zoom)) =
-                self.monitors().find_map(|mon| {
-                    if !mon.sticky_has_window(&window_id) {
-                        return None;
-                    }
-                    if mon.output() != output {
-                        return None;
-                    }
+        let (_mon, ws_geo, tile_offset, window_offset, zoom, is_floating, base_visual_scale) =
+            if let Some((
+                mon,
+                ws_geo,
+                tile_offset,
+                window_offset,
+                zoom,
+                _is_floating,
+                base_visual_scale,
+            )) = self.monitors().find_map(|mon| {
+                if !mon.sticky_has_window(&window_id) {
+                    return None;
+                }
+                if mon.output() != output {
+                    return None;
+                }
 
-                    let zoom = mon.overview_zoom();
-                    let ws_geo = mon
-                        .workspace_under(start_pos_within_output)
-                        .map(|(_, geo)| geo)
-                        .unwrap_or_else(|| Rectangle::from_size(mon.view_size()));
-                    let (tile, tile_offset) = mon
+                let zoom = mon.overview_zoom();
+
+                // A tile in the strip is shown at its final position, not at its floating
+                // position scaled by the overview zoom.
+                if let Some((_, strip_rect)) = mon
+                    .sticky_strip_tiles()
+                    .and_then(|tiles| tiles.into_iter().find(|(id, _)| id == &window_id))
+                {
+                    let (tile, _) = mon
                         .sticky
                         .tiles_with_render_positions()
                         .find(|(tile, _)| tile.has_window(&window_id))?;
                     let window_offset = tile.window_loc();
+                    let tile_size = tile.tile_size();
+                    let visual_scale = if tile_size.h > 0. {
+                        strip_rect.size.h / tile_size.h
+                    } else {
+                        1.
+                    };
+                    return Some((
+                        mon,
+                        Rectangle::new(strip_rect.loc, strip_rect.size),
+                        Point::from((0., 0.)),
+                        window_offset,
+                        1.,
+                        true,
+                        visual_scale,
+                    ));
+                }
 
-                    Some((mon, ws_geo, tile_offset, window_offset, zoom))
-                })
-            {
+                let ws_geo = mon
+                    .workspace_under(start_pos_within_output)
+                    .map(|(_, geo)| geo)
+                    .unwrap_or_else(|| Rectangle::from_size(mon.view_size()));
+                let (tile, tile_offset) = mon
+                    .sticky
+                    .tiles_with_render_positions()
+                    .find(|(tile, _)| tile.has_window(&window_id))?;
+                let window_offset = tile.window_loc();
+
+                Some((mon, ws_geo, tile_offset, window_offset, zoom, false, 1.))
+            }) {
                 is_sticky = true;
-                (mon, ws_geo, tile_offset, window_offset, zoom, true)
+                (
+                    mon,
+                    ws_geo,
+                    tile_offset,
+                    window_offset,
+                    zoom,
+                    true,
+                    base_visual_scale,
+                )
             } else {
                 let Some((mon, (ws, ws_geo))) = self.monitors().find_map(|mon| {
                     mon.workspaces_with_render_geo()
@@ -6818,7 +6883,15 @@ impl<W: LayoutElement> Layout<W> {
                     .unwrap();
                 let window_offset = tile.window_loc();
 
-                (mon, ws_geo, tile_offset, window_offset, zoom, is_floating)
+                (
+                    mon,
+                    ws_geo,
+                    tile_offset,
+                    window_offset,
+                    zoom,
+                    is_floating,
+                    1.,
+                )
             };
 
         let grid_visual_transform = if is_sticky {
@@ -6827,7 +6900,7 @@ impl<W: LayoutElement> Layout<W> {
             self.workspaces()
                 .find_map(|(_, _, ws)| ws.grid_window_visual_transform(&window_id))
         };
-        let visual_scale = grid_visual_transform.map_or(1., |(_, scale)| scale);
+        let visual_scale = grid_visual_transform.map_or(base_visual_scale, |(_, scale)| scale);
 
         let tile_pos = if let Some((grid_tile_pos, _)) = grid_visual_transform {
             ws_geo.loc + grid_tile_pos.upscale(zoom)
@@ -6846,7 +6919,7 @@ impl<W: LayoutElement> Layout<W> {
                         .map(|tile| tile.window_size())
                 })
                 .unwrap()
-                .upscale(zoom)
+                .upscale(zoom * visual_scale)
         } else {
             self.monitors()
                 .find_map(|mon| {
@@ -6938,6 +7011,32 @@ impl<W: LayoutElement> Layout<W> {
                 let sticky_mon_idx = self
                     .monitors()
                     .position(|mon| mon.sticky_has_window(&window_id));
+                // A sticky window stays on its own monitor, clamped to the strip or the focused
+                // workspace, no matter where the pointer goes.
+                let sticky_info = sticky_mon_idx.map(|mon_idx| {
+                    let mon = self.monitors().nth(mon_idx).unwrap();
+                    let output = mon.output().clone();
+                    let clamp = mon
+                        .sticky_strip_rect()
+                        .unwrap_or_else(|| mon.focused_workspace_render_rect());
+                    let stamps = mon.sticky.sticky_order_stamps(&window_id);
+                    (output, clamp, stamps)
+                });
+                let mut pointer_pos_within_output = pointer_pos_within_output;
+                if let Some((_, clamp, _)) = &sticky_info {
+                    pointer_pos_within_output.x = pointer_pos_within_output
+                        .x
+                        .clamp(clamp.loc.x, clamp.loc.x + clamp.size.w);
+                    pointer_pos_within_output.y = pointer_pos_within_output
+                        .y
+                        .clamp(clamp.loc.y, clamp.loc.y + clamp.size.h);
+                }
+                let output = sticky_info
+                    .as_ref()
+                    .map(|(output, _, _)| output.clone())
+                    .unwrap_or(output);
+                let sticky_stamps = sticky_info.as_ref().and_then(|(_, _, stamps)| *stamps);
+
                 let (is_floating, tile, workspace_config) = if let Some(mon_idx) = sticky_mon_idx {
                     is_sticky = true;
                     let mon = self.monitors_mut().nth(mon_idx).unwrap();
@@ -6998,11 +7097,16 @@ impl<W: LayoutElement> Layout<W> {
                             .tiles_with_render_positions()
                             .find(|(tile, _)| tile.has_window(window))
                         {
-                            let ws_geo = mon
-                                .workspace_under(pointer_pos_within_output)
-                                .map(|(_, geo)| geo)
-                                .unwrap_or_else(|| Rectangle::from_size(mon.view_size()));
-                            tile_pos = Some((ws_geo.loc + tile_offset.upscale(zoom), zoom));
+                            if mon.sticky_strip_rect().is_some() {
+                                // Strip tiles are already at their final position.
+                                tile_pos = Some((tile_offset, 1.));
+                            } else {
+                                let ws_geo = mon
+                                    .workspace_under(pointer_pos_within_output)
+                                    .map(|(_, geo)| geo)
+                                    .unwrap_or_else(|| Rectangle::from_size(mon.view_size()));
+                                tile_pos = Some((ws_geo.loc + tile_offset.upscale(zoom), zoom));
+                            }
                         }
                     } else if let Some((ws, ws_geo)) = mon
                         .workspaces_with_render_geo()
@@ -7122,6 +7226,7 @@ impl<W: LayoutElement> Layout<W> {
                     visual_scale,
                     output_config,
                     workspace_config,
+                    sticky_stamps,
                 };
 
                 if let Some((tile_pos, zoom)) = tile_pos {
@@ -7140,6 +7245,31 @@ impl<W: LayoutElement> Layout<W> {
                 }
 
                 let mut update_config = false;
+
+                // A sticky tile stays on its monitor: in the strip it is reordered
+                // horizontally, otherwise it is clamped to the focused workspace.
+                let strip_active = move_.is_sticky
+                    && self
+                        .monitor_for_output(&move_.output)
+                        .is_some_and(|mon| mon.sticky_strip_rect().is_some());
+                let sticky_clamp = if move_.is_sticky {
+                    self.monitor_for_output(&move_.output).map(|mon| {
+                        mon.sticky_strip_rect()
+                            .unwrap_or_else(|| mon.focused_workspace_render_rect())
+                    })
+                } else {
+                    None
+                };
+                let mut pointer_pos_within_output = pointer_pos_within_output;
+                if let Some(area) = sticky_clamp {
+                    pointer_pos_within_output.x = pointer_pos_within_output
+                        .x
+                        .clamp(area.loc.x, area.loc.x + area.size.w);
+                    pointer_pos_within_output.y = pointer_pos_within_output
+                        .y
+                        .clamp(area.loc.y, area.loc.y + area.size.h);
+                }
+
                 if !move_.is_sticky {
                     let mut ws_id = None;
                     if let Some(mon) = self.monitor_for_output(&output) {
@@ -7158,7 +7288,7 @@ impl<W: LayoutElement> Layout<W> {
                     }
                 }
 
-                if output != move_.output {
+                if output != move_.output && !move_.is_sticky {
                     move_.tile.window().output_leave(&move_.output);
                     move_.tile.window().output_enter(&output);
                     move_.tile.window().set_preferred_scale_transform(
@@ -7176,8 +7306,8 @@ impl<W: LayoutElement> Layout<W> {
                 }
 
                 if update_config {
-                    let view_size = output_size(&output);
-                    let scale = output.current_scale().fractional_scale();
+                    let view_size = output_size(&move_.output);
+                    let scale = move_.output.current_scale().fractional_scale();
                     let options = Options::clone(&self.options)
                         .with_merged_layout(move_.output_config.as_ref())
                         .with_merged_layout(move_.workspace_config.as_ref().map(|(_, c)| c))
@@ -7185,9 +7315,12 @@ impl<W: LayoutElement> Layout<W> {
                     move_.tile.update_config(view_size, scale, Rc::new(options));
                 }
 
-                move_
-                    .tile
-                    .move_drag_physics(delta.downscale(self.overview_zoom()));
+                let drag_scale = if strip_active {
+                    1.
+                } else {
+                    self.overview_zoom()
+                };
+                move_.tile.move_drag_physics(delta.downscale(drag_scale));
                 move_.pointer_pos_within_output = pointer_pos_within_output;
 
                 self.interactive_move = Some(InteractiveMoveState::Moving(move_));
@@ -7318,23 +7451,38 @@ impl<W: LayoutElement> Layout<W> {
                         (mon, zoom)
                     };
 
-                    let ws_geo = mon
-                        .workspace_under(move_.pointer_pos_within_output)
-                        .map(|(_, geo)| geo)
-                        .unwrap_or_else(|| Rectangle::from_size(mon.view_size()));
-
                     let tile_render_loc = move_.tile_render_location(zoom);
                     let mut tile = move_.tile;
+                    let win_id = tile.window().id().clone();
 
-                    let pos = (tile_render_loc - ws_geo.loc).downscale(zoom);
-                    tile.floating_pos = Some(mon.sticky.logical_to_size_frac(pos));
+                    if mon.sticky_strip_rect().is_some() {
+                        // Dropping in the strip keeps the tile's ordering stamps; rearranging it
+                        // is the drag-reorder job.
+                        mon.add_sticky_tile(tile, true);
+                        if let Some((since, focused)) = move_.sticky_stamps {
+                            mon.sticky.set_sticky_order_stamps(&win_id, since, focused);
+                        }
+                        return;
+                    }
+
+                    // Outside the strip, a sticky tile stays within the focused workspace.
+                    let ws_geo = mon.focused_workspace_render_rect();
+
+                    // Sticky tiles are drawn at their logical position scaled by the
+                    // overview zoom, so clamp the visual rectangle to the workspace.
+                    let mut rect = Rectangle::new(tile_render_loc, tile.tile_size().upscale(zoom));
+                    clamp_preferring_top_left_in_area(ws_geo, &mut rect);
+                    tile.floating_pos =
+                        Some(mon.sticky.logical_to_size_frac(rect.loc.downscale(zoom)));
 
                     if let Some(size) = tile.window().expected_size() {
                         tile.floating_window_size = Some(size);
                     }
 
-                    let win_id = tile.window().id().clone();
                     mon.add_sticky_tile(tile, true);
+                    if let Some((since, focused)) = move_.sticky_stamps {
+                        mon.sticky.set_sticky_order_stamps(&win_id, since, focused);
+                    }
 
                     if let Some((tile, tile_offset)) = mon
                         .sticky
@@ -8336,6 +8484,7 @@ impl<W: LayoutElement> Layout<W> {
                     }
 
                     let sticky_is_active = is_active && mon.sticky_is_active();
+                    mon.update_sticky_strip_layout();
                     mon.sticky.refresh(sticky_is_active, sticky_is_active, true);
                 }
             }

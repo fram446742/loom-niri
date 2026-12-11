@@ -19,6 +19,7 @@ use crate::animation::{Animation, Clock};
 use crate::layout::{LayoutElementRenderElement, RenderLayer};
 use crate::niri_render_elements;
 use crate::render_helpers::RenderCtx;
+use crate::render_helpers::overview_rescale::OverviewRescaleRenderElement;
 use crate::render_helpers::primary_gpu_texture::PrimaryGpuTextureRenderElement;
 use crate::render_helpers::renderer::NiriRenderer;
 use crate::render_helpers::xray::{Xray, XrayPos};
@@ -31,6 +32,9 @@ use crate::window::ResolvedWindowRules;
 
 /// By how many logical pixels the directional move commands move floating windows.
 pub const DIRECTIONAL_MOVE_PX: f64 = 50.;
+
+/// Tiles shown by an overview strip: window ID and the rectangle it is shown at, in order.
+pub type OverviewTileLayout<WindowId> = Vec<(WindowId, Rectangle<f64, Logical>)>;
 
 /// Space for floating windows.
 #[derive(Debug)]
@@ -75,12 +79,19 @@ pub struct FloatingSpace<W: LayoutElement> {
 
     /// Configurable properties of the layout.
     options: Rc<Options>,
+
+    /// When set, tiles are shown at these rectangles, in this order.
+    ///
+    /// Used by the overview sticky strip. It only affects rendering and hit-testing; the stored
+    /// floating positions are untouched.
+    overview_layout: Option<OverviewTileLayout<W::Id>>,
 }
 
 niri_render_elements! {
     FloatingSpaceRenderElement<R> => {
         Tile = TileRenderElement<R>,
         ClosingWindow = ClosingWindowRenderElement,
+        OverviewRescaled = OverviewRescaleRenderElement<TileRenderElement<R>>,
     }
 }
 
@@ -236,6 +247,7 @@ impl<W: LayoutElement> FloatingSpace<W> {
             scale,
             clock,
             options,
+            overview_layout: None,
         }
     }
 
@@ -295,7 +307,7 @@ impl<W: LayoutElement> FloatingSpace<W> {
         layer: RenderLayer,
     ) {
         let active = self.active_window_id.clone();
-        for (tile, offset) in self.tiles_with_offsets_mut() {
+        for (tile, offset) in self.tiles_with_display_offsets_mut() {
             // Skip tiles belonging to a different render layer.
             if layer.is_normal() == tile.is_moving_between_workspaces() {
                 continue;
@@ -334,11 +346,53 @@ impl<W: LayoutElement> FloatingSpace<W> {
         zip(&mut self.tiles, offsets)
     }
 
+    /// Sets the rectangles the tiles are shown at in the overview strip, in display order.
+    ///
+    /// Pass `None` to show the tiles at their stored floating positions again.
+    pub fn set_overview_layout(&mut self, layout: Option<OverviewTileLayout<W::Id>>) {
+        self.overview_layout = layout;
+    }
+
+    /// The overview strip layout, if one is set.
+    #[cfg(test)]
+    pub fn overview_layout(&self) -> Option<&OverviewTileLayout<W::Id>> {
+        self.overview_layout.as_ref()
+    }
+
+    fn tiles_with_display_offsets_mut(
+        &mut self,
+    ) -> impl Iterator<Item = (&mut Tile<W>, Point<f64, Logical>)> + '_ {
+        let overview = self.overview_layout.as_deref();
+        self.tiles
+            .iter_mut()
+            .zip(&self.data)
+            .map(move |(tile, data)| {
+                let pos = overview
+                    .and_then(|layout| {
+                        layout
+                            .iter()
+                            .find(|(id, _)| id == tile.window().id())
+                            .map(|(_, rect)| rect.loc)
+                    })
+                    .unwrap_or(data.logical_pos);
+                (tile, pos)
+            })
+    }
+
     pub fn tiles_with_render_positions(
         &self,
     ) -> impl Iterator<Item = (&Tile<W>, Point<f64, Logical>)> {
         let scale = self.scale;
-        self.tiles_with_offsets().map(move |(tile, offset)| {
+        let overview = self.overview_layout.as_deref();
+        self.tiles.iter().zip(&self.data).map(move |(tile, data)| {
+            let offset = overview
+                .and_then(|layout| {
+                    layout
+                        .iter()
+                        .find(|(id, _)| id == tile.window().id())
+                        .map(|(_, rect)| rect.loc)
+                })
+                .unwrap_or(data.logical_pos);
             let pos = offset + tile.render_offset();
             // Round to physical pixels.
             let pos = pos.to_physical_precise_round(scale).to_logical(scale);
@@ -347,11 +401,35 @@ impl<W: LayoutElement> FloatingSpace<W> {
     }
 
     pub fn window_under(&self, pos: Point<f64, Logical>) -> Option<(&W, HitType)> {
+        if let Some(layout) = &self.overview_layout {
+            for (id, rect) in layout {
+                let Some(tile) = self.tiles.iter().find(|tile| tile.window().id() == id) else {
+                    continue;
+                };
+                if tile.window().is_minimized() {
+                    continue;
+                }
+                if rect.contains(pos) {
+                    return Some((
+                        tile.window(),
+                        HitType::Activate {
+                            is_tab_indicator: false,
+                        },
+                    ));
+                }
+            }
+            return None;
+        }
+
         self.tiles_with_render_positions()
             .find_map(|(tile, tile_pos)| HitType::hit_tile(tile, tile_pos, pos))
     }
 
     pub fn resize_edges_under(&self, pos: Point<f64, Logical>) -> Option<ResizeEdge> {
+        if self.overview_layout.is_some() {
+            return None;
+        }
+
         self.tiles_with_render_positions()
             .find_map(|(tile, tile_pos)| {
                 let pos_within_tile = pos - tile_pos;
@@ -382,14 +460,26 @@ impl<W: LayoutElement> FloatingSpace<W> {
         round: bool,
     ) -> impl Iterator<Item = (&mut Tile<W>, Point<f64, Logical>)> {
         let scale = self.scale;
-        self.tiles_with_offsets_mut().map(move |(tile, offset)| {
-            let mut pos = offset + tile.render_offset();
-            // Round to physical pixels.
-            if round {
-                pos = pos.to_physical_precise_round(scale).to_logical(scale);
-            }
-            (tile, pos)
-        })
+        let overview = self.overview_layout.as_deref();
+        self.tiles
+            .iter_mut()
+            .zip(&self.data)
+            .map(move |(tile, data)| {
+                let offset = overview
+                    .and_then(|layout| {
+                        layout
+                            .iter()
+                            .find(|(id, _)| id == tile.window().id())
+                            .map(|(_, rect)| rect.loc)
+                    })
+                    .unwrap_or(data.logical_pos);
+                let mut pos = offset + tile.render_offset();
+                // Round to physical pixels.
+                if round {
+                    pos = pos.to_physical_precise_round(scale).to_logical(scale);
+                }
+                (tile, pos)
+            })
     }
 
     pub fn tiles_with_ipc_layouts(&self) -> impl Iterator<Item = (&Tile<W>, WindowLayout)> {
@@ -780,6 +870,14 @@ impl<W: LayoutElement> FloatingSpace<W> {
         let idx = self.idx_of(id)?;
         let data = &self.data[idx];
         Some((data.sticky_since, data.last_focused))
+    }
+
+    /// Restores the sticky ordering stamps of a tile, for a grab that puts it back.
+    pub fn set_sticky_order_stamps(&mut self, id: &W::Id, sticky_since: u64, last_focused: u64) {
+        if let Some(idx) = self.idx_of(id) {
+            self.data[idx].sticky_since = sticky_since;
+            self.data[idx].last_focused = last_focused;
+        }
     }
 
     /// Returns the monotonic stamp of when the tile became sticky.
@@ -1330,6 +1428,48 @@ impl<W: LayoutElement> FloatingSpace<W> {
                     push(elem.into());
                 }
             }
+        }
+
+        if let Some(layout) = &self.overview_layout {
+            for (id, rect) in layout {
+                let Some(tile) = self.tiles.iter().find(|tile| tile.window().id() == id) else {
+                    continue;
+                };
+
+                // Skip tiles belonging to a different render layer, and minimized tiles.
+                if layer.is_normal() == tile.is_moving_between_workspaces()
+                    || tile.window().is_minimized()
+                {
+                    continue;
+                }
+
+                if !base_visible && tile.window().rules().float_above_fullscreen != Some(true) {
+                    continue;
+                }
+
+                let focus_ring = focus_ring && tile.focus_ring_visible();
+                let tile_size = tile.tile_size();
+                let scale = Scale::from((
+                    if tile_size.w > 0. {
+                        rect.size.w / tile_size.w
+                    } else {
+                        1.
+                    },
+                    if tile_size.h > 0. {
+                        rect.size.h / tile_size.h
+                    } else {
+                        1.
+                    },
+                ));
+                let origin = rect.loc.to_physical_precise_round(self.scale);
+                let xray_pos = xray_pos.offset(rect.loc);
+                tile.render(ctx.r(), rect.loc, xray_pos, focus_ring, &mut |elem| {
+                    push(FloatingSpaceRenderElement::OverviewRescaled(
+                        OverviewRescaleRenderElement::from_element(elem, origin, scale),
+                    ))
+                });
+            }
+            return;
         }
 
         for (tile, tile_pos) in self.tiles_with_render_positions() {

@@ -15446,6 +15446,256 @@ fn sticky_focus_switches_between_tiling_and_sticky() {
     layout.verify_invariants();
 }
 
+/// Options with the given normal-overview sticky strip.
+fn sticky_strip_options(strip: niri_config::StickyStrip) -> Options {
+    Options {
+        overview: niri_config::Overview {
+            sticky_strip: strip,
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+#[test]
+fn sticky_strip_lays_out_sticky_tiles_in_order_and_reserves_space() {
+    let options = sticky_strip_options(niri_config::StickyStrip {
+        enable: true,
+        height: niri_config::StickyStripHeight::Percent(15.),
+        placement: niri_config::StickyStripPlacement::Reserve,
+        order: niri_config::StickyStripOrder::NewestFirst,
+        custom_order: vec![],
+    });
+    let mut layout = check_ops_with_options(
+        options,
+        [
+            Op::AddOutput(1),
+            Op::AddWindow {
+                params: TestWindowParams::new(1),
+            },
+            Op::AddWindow {
+                params: TestWindowParams::new(2),
+            },
+            Op::AddWindow {
+                params: TestWindowParams::new(3),
+            },
+            Op::ToggleOverview,
+            Op::CompleteAnimations,
+        ],
+    );
+
+    // Newest sticky window first.
+    layout.toggle_window_sticky(Some(&1));
+    layout.toggle_window_sticky(Some(&2));
+    layout.toggle_window_sticky(Some(&3));
+    layout.verify_invariants();
+
+    layout
+        .monitors_mut()
+        .next()
+        .unwrap()
+        .update_sticky_strip_layout();
+    let mon = layout.active_monitor_ref().unwrap();
+    let area = mon.working_area();
+    let strip = mon.sticky_strip_rect().unwrap();
+    assert_eq!(strip.loc, area.loc);
+    assert_eq!(strip.size, Size::from((1280., 108.)));
+
+    let tiles = mon.sticky_strip_tiles().unwrap();
+    let ids: Vec<usize> = tiles.iter().map(|(id, _)| *id).collect();
+    assert_eq!(ids, vec![3, 2, 1]);
+
+    // The tile rects are the pure strip geometry for the same aspects (100x200 windows).
+    let expected = super::sticky_strip::layout_strip(
+        area,
+        niri_config::StickyStripHeight::Percent(15.),
+        &[(0, 0.5), (1, 0.5), (2, 0.5)],
+        0.,
+    );
+    let rects: Vec<_> = tiles.iter().map(|(_, rect)| *rect).collect();
+    let expected_rects: Vec<_> = expected.tiles.iter().map(|(_, rect)| *rect).collect();
+    assert_eq!(rects, expected_rects);
+
+    // The rectangles the sticky space renders the tiles at are the same ones.
+    let display = mon.sticky.overview_layout().unwrap().clone();
+    assert_eq!(display, tiles);
+
+    // Reserve shrinks the workspace area below the strip.
+    let view = mon.effective_view_rect();
+    assert_eq!(
+        view.loc,
+        Point::from((area.loc.x, area.loc.y + strip.size.h))
+    );
+    assert_eq!(
+        view.size,
+        Size::from((area.size.w, area.size.h - strip.size.h))
+    );
+}
+
+#[test]
+fn sticky_strip_overlay_keeps_the_workspace_area() {
+    let options = sticky_strip_options(niri_config::StickyStrip {
+        enable: true,
+        placement: niri_config::StickyStripPlacement::Overlay,
+        ..Default::default()
+    });
+    let mut layout = check_ops_with_options(
+        options,
+        [
+            Op::AddOutput(1),
+            Op::AddWindow {
+                params: TestWindowParams::new(1),
+            },
+            Op::ToggleOverview,
+            Op::CompleteAnimations,
+        ],
+    );
+    layout.toggle_window_sticky(Some(&1));
+    layout.verify_invariants();
+
+    let mon = layout.active_monitor().unwrap();
+    assert!(mon.sticky_strip_rect().is_some());
+    assert_eq!(mon.effective_view_rect(), mon.working_area());
+}
+
+#[test]
+fn sticky_strip_wheel_scrolls_within_bounds() {
+    let options = sticky_strip_options(niri_config::StickyStrip {
+        enable: true,
+        height: niri_config::StickyStripHeight::Px(200.),
+        placement: niri_config::StickyStripPlacement::Reserve,
+        order: niri_config::StickyStripOrder::Recent,
+        custom_order: vec![],
+    });
+
+    // Wide windows so two of them already overflow the output.
+    let mut first = TestWindowParams::new(1);
+    first.bbox = Rectangle::from_size(Size::from((400, 100)));
+    let mut second = TestWindowParams::new(2);
+    second.bbox = Rectangle::from_size(Size::from((400, 100)));
+
+    let mut layout = check_ops_with_options(
+        options,
+        [
+            Op::AddOutput(1),
+            Op::AddWindow { params: first },
+            Op::AddWindow { params: second },
+            Op::ToggleOverview,
+            Op::CompleteAnimations,
+        ],
+    );
+    layout.toggle_window_sticky(Some(&1));
+    layout.toggle_window_sticky(Some(&2));
+    layout.verify_invariants();
+
+    let mon = layout.monitors_mut().next().unwrap();
+    let strip = mon.sticky_strip_rect().unwrap();
+    // Two 800 px tiles, padding and a gap: 1624 px of content in a 1280 px strip.
+    let max_scroll = 1624. - 1280.;
+    assert_eq!(max_scroll, 344.);
+
+    let pos = strip.loc + Point::from((1., 1.));
+    assert!(mon.scroll_sticky_strip(pos, 100.));
+    assert_eq!(mon.sticky_strip_scroll(), max_scroll);
+
+    assert!(mon.scroll_sticky_strip(pos, -100.));
+    assert_eq!(mon.sticky_strip_scroll(), 0.);
+
+    // Outside the strip the wheel is not consumed by the strip.
+    assert!(!mon.scroll_sticky_strip(Point::from((10., 700.)), 1.));
+    assert_eq!(mon.sticky_strip_scroll(), 0.);
+}
+
+#[test]
+fn sticky_drag_without_strip_clamps_to_focused_workspace() {
+    let options = sticky_strip_options(niri_config::StickyStrip {
+        enable: false,
+        ..Default::default()
+    });
+    let mut layout = check_ops_with_options(
+        options,
+        [
+            Op::AddOutput(1),
+            Op::AddWindow {
+                params: TestWindowParams::new(1),
+            },
+            Op::AddOutput(2),
+            Op::ToggleOverview,
+            Op::CompleteAnimations,
+        ],
+    );
+    layout.toggle_window_sticky(Some(&1));
+    layout.verify_invariants();
+
+    let active_ws_before = layout
+        .monitors()
+        .find(|mon| mon.output_name() == "output1")
+        .unwrap()
+        .active_workspace_idx();
+
+    check_ops_on_layout(
+        &mut layout,
+        [
+            Op::InteractiveMoveBegin {
+                window: 1,
+                output_idx: 1,
+                px: 600.,
+                py: 300.,
+            },
+            // Drag far outside the focused workspace and onto the other output.
+            Op::InteractiveMoveUpdate {
+                window: 1,
+                dx: 10000.,
+                dy: 10000.,
+                output_idx: 2,
+                px: 1200.,
+                py: 700.,
+            },
+            Op::InteractiveMoveEnd { window: 1 },
+        ],
+    );
+
+    let mon = layout
+        .monitors()
+        .find(|mon| mon.output_name() == "output1")
+        .unwrap();
+    assert!(
+        mon.sticky_has_window(&1),
+        "the tile must stay on its monitor"
+    );
+    assert_eq!(
+        mon.active_workspace_idx(),
+        active_ws_before,
+        "the drag must not switch workspaces"
+    );
+    assert_eq!(mon.sticky_strip_rect(), None);
+
+    let ws_rect = mon.focused_workspace_render_rect();
+    let zoom = mon.overview_zoom();
+    let (tile, pos) = mon.sticky.tiles_with_offsets().next().unwrap();
+    let size = tile.tile_size();
+    // Sticky tiles render at their logical position scaled by the overview zoom.
+    let pos = pos.upscale(zoom);
+    let size = size.upscale(zoom);
+    assert!(
+        ws_rect.contains(pos),
+        "tile at {pos:?} must be inside {ws_rect:?}"
+    );
+    if size.w <= ws_rect.size.w {
+        assert!(pos.x + size.w <= ws_rect.loc.x + ws_rect.size.w + 0.01);
+    }
+    if size.h <= ws_rect.size.h {
+        assert!(pos.y + size.h <= ws_rect.loc.y + ws_rect.size.h + 0.01);
+    }
+
+    // The other monitor must not have gained the sticky window.
+    let other = layout
+        .monitors()
+        .find(|mon| mon.output_name() == "output2")
+        .unwrap();
+    assert!(!other.sticky_has_window(&1));
+}
+
 #[test]
 fn sticky_center_actions_target_sticky_window() {
     let mut layout = check_ops([

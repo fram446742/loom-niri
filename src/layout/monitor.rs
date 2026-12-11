@@ -3,7 +3,7 @@ use std::iter::zip;
 use std::rc::Rc;
 use std::time::Duration;
 
-use niri_config::{CornerRadius, LayoutPart};
+use niri_config::{CornerRadius, LayoutPart, StickyStripPlacement};
 use smithay::backend::renderer::element::utils::{
     CropRenderElement, Relocate, RelocateRenderElement,
 };
@@ -14,11 +14,13 @@ use smithay::utils::{Logical, Point, Rectangle, Size};
 #[cfg(not(feature = "navigation"))]
 use super::GridDirection;
 use super::axis::AxisMap;
-use super::floating::{FloatingSpace, FloatingSpaceRenderElement};
+use super::floating::{FloatingSpace, FloatingSpaceRenderElement, OverviewTileLayout};
 #[cfg(feature = "navigation")]
 use super::grid_overview::GridDirection;
 use super::insert_hint_element::{InsertHintElement, InsertHintRenderElement};
 use super::scrolling::{Column, ColumnWidth};
+use super::sticky_order::{StickyFacts, order_sticky};
+use super::sticky_strip::{StripLayout, layout_strip, scroll_step};
 use super::tile::{Tile, TileRenderElement};
 use super::workspace::{
     GridRenderPass, OutputId, Workspace, WorkspaceAddWindowTarget, WorkspaceId,
@@ -113,6 +115,8 @@ pub struct Monitor<W: LayoutElement> {
     pub(super) options: Rc<Options>,
     /// Whether focus is on sticky windows or the active workspace.
     active_space: ActiveSpace,
+    /// Horizontal scroll of the sticky strip in the overview.
+    pub(super) sticky_strip_scroll: f64,
     /// Layout config overrides for this monitor.
     layout_config: Option<niri_config::LayoutPart>,
 }
@@ -424,6 +428,7 @@ impl<W: LayoutElement> Monitor<W> {
             options,
             sticky,
             active_space: ActiveSpace::Workspace,
+            sticky_strip_scroll: 0.,
             layout_config,
         }
     }
@@ -773,6 +778,120 @@ impl<W: LayoutElement> Monitor<W> {
         }
 
         Some(removed)
+    }
+
+    /// Whether the overview shows the sticky strip on this monitor.
+    fn sticky_strip_active(&self) -> bool {
+        self.overview_progress.is_some()
+            && !self.grid_overview_open
+            && self.options.overview.sticky_strip.enable
+            && !self.sticky.is_empty()
+    }
+
+    /// The strip layout and the window IDs in display order, when the strip is shown.
+    fn sticky_strip_state(&self) -> Option<(StripLayout, Vec<W::Id>)> {
+        if !self.sticky_strip_active() {
+            return None;
+        }
+        let config = &self.options.overview.sticky_strip;
+
+        let mut aspects = Vec::new();
+        let mut entries = Vec::new();
+        for (idx, (tile, sticky_since, last_focused)) in
+            self.sticky.tiles_with_sticky_order().enumerate()
+        {
+            // The strip keys windows by their index in the sticky space.
+            let key = idx as u64;
+            let size = tile.tile_size();
+            let aspect = if size.h > 0. { size.w / size.h } else { 1. };
+            aspects.push((key, aspect));
+            entries.push((
+                key,
+                StickyFacts {
+                    app_id: tile.window().app_id().unwrap_or_default(),
+                    title: tile.window().title().unwrap_or_default(),
+                    floating: true,
+                    output: self.output_name.clone(),
+                },
+                sticky_since,
+                last_focused,
+            ));
+        }
+
+        // The runtime order is seeded by dragging a tile; Task 6 adds it.
+        let runtime_order: Vec<u64> = Vec::new();
+        let order = order_sticky(&entries, config.order, &runtime_order, &config.custom_order);
+
+        let ids: Vec<W::Id> = self
+            .sticky
+            .tiles()
+            .map(|tile| tile.window().id().clone())
+            .collect();
+        let ordered_ids: Vec<W::Id> = order
+            .iter()
+            .filter_map(|key| ids.get(*key as usize).cloned())
+            .collect();
+        let sizes: Vec<(u64, f64)> = order
+            .iter()
+            .filter_map(|key| aspects.get(*key as usize).copied())
+            .collect();
+
+        let layout = layout_strip(
+            self.working_area,
+            config.height,
+            &sizes,
+            self.sticky_strip_scroll,
+        );
+        Some((layout, ordered_ids))
+    }
+
+    /// The sticky strip row shown in the overview, if any.
+    pub fn sticky_strip_rect(&self) -> Option<Rectangle<f64, Logical>> {
+        self.sticky_strip_state().map(|(layout, _)| layout.strip)
+    }
+
+    /// The strip tiles in display order: window ID and the rectangle it is shown at.
+    pub(super) fn sticky_strip_tiles(&self) -> Option<OverviewTileLayout<W::Id>> {
+        let (layout, ids) = self.sticky_strip_state()?;
+        Some(
+            ids.into_iter()
+                .zip(layout.tiles.into_iter().map(|(_, rect)| rect))
+                .collect(),
+        )
+    }
+
+    /// Scrolls the sticky strip if `pos` is over it. Returns whether the event was consumed.
+    pub(super) fn scroll_sticky_strip(&mut self, pos: Point<f64, Logical>, delta: f64) -> bool {
+        let Some((layout, _)) = self.sticky_strip_state() else {
+            return false;
+        };
+        if !layout.strip.contains(pos) {
+            return false;
+        }
+        self.sticky_strip_scroll =
+            (self.sticky_strip_scroll + delta * scroll_step()).clamp(0., layout.max_scroll);
+        self.update_sticky_strip_layout();
+        true
+    }
+
+    /// Recomputes the rectangles the sticky tiles are shown at in the strip.
+    pub(super) fn update_sticky_strip_layout(&mut self) {
+        let state = self.sticky_strip_state();
+        if let Some((layout, _)) = &state {
+            // Windows can disappear while the strip is scrolled.
+            self.sticky_strip_scroll = self.sticky_strip_scroll.clamp(0., layout.max_scroll);
+        }
+        let tiles = state.map(|(layout, ids)| {
+            ids.into_iter()
+                .zip(layout.tiles.into_iter().map(|(_, rect)| rect))
+                .collect()
+        });
+        self.sticky.set_overview_layout(tiles);
+    }
+
+    #[cfg(test)]
+    pub(super) fn sticky_strip_scroll(&self) -> f64 {
+        self.sticky_strip_scroll
     }
 
     pub fn add_column(
@@ -1730,6 +1849,7 @@ impl<W: LayoutElement> Monitor<W> {
         }
 
         let sticky_active = is_active && self.active_space == ActiveSpace::Sticky;
+        self.update_sticky_strip_layout();
         let view_rect = Rectangle::from_size(self.view_size);
         self.sticky.update_render_elements(
             sticky_active,
@@ -1862,6 +1982,8 @@ impl<W: LayoutElement> Monitor<W> {
 
         self.base_options = base_options;
         self.options = options;
+
+        self.update_sticky_strip_layout();
     }
 
     pub fn update_layout_config(&mut self, layout_config: Option<niri_config::LayoutPart>) -> bool {
@@ -1900,6 +2022,8 @@ impl<W: LayoutElement> Monitor<W> {
         for ws in &mut self.workspaces {
             ws.update_output_size();
         }
+
+        self.update_sticky_strip_layout();
     }
 
     /// Simulates a layer-shell working-area change in layout tests.
@@ -2054,12 +2178,29 @@ impl<W: LayoutElement> Monitor<W> {
 
     /// The rect workspaces are laid out in: the working area while the overview is shown, the
     /// full output otherwise.
+    ///
+    /// With the sticky strip placed as `reserve`, the strip's height is taken off the top of the
+    /// overview area; with `overlay` the workspaces keep the whole working area.
     pub(super) fn effective_view_rect(&self) -> Rectangle<f64, Logical> {
         if self.overview_progress.is_some() {
-            self.working_area
+            let mut area = self.working_area;
+            if self.options.overview.sticky_strip.placement == StickyStripPlacement::Reserve
+                && let Some(strip) = self.sticky_strip_rect()
+            {
+                area.loc.y += strip.size.h;
+                area.size.h = (area.size.h - strip.size.h).max(0.);
+            }
+            area
         } else {
             Rectangle::from_size(self.view_size)
         }
+    }
+
+    /// Render rectangle of the focused workspace on this monitor.
+    pub(super) fn focused_workspace_render_rect(&self) -> Rectangle<f64, Logical> {
+        self.workspaces_render_geo()
+            .nth(self.active_workspace_idx)
+            .unwrap_or_else(|| Rectangle::from_size(self.view_size))
     }
 
     fn workspace_size(&self, zoom: f64) -> Size<f64, Logical> {
@@ -2247,6 +2388,12 @@ impl<W: LayoutElement> Monitor<W> {
         let prev_render_idx = self.workspace_render_idx();
         let was_overview = self.overview_progress.is_some();
         self.overview_progress = progress.map(OverviewProgress::from);
+
+        // The strip scroll belongs to one overview session.
+        if self.overview_progress.is_none() {
+            self.sticky_strip_scroll = 0.;
+        }
+        self.update_sticky_strip_layout();
 
         // Rebase the workspace layouts on the same frame the overview starts or finishes, so the
         // tile uses the working area while it is shown and the desktop layout comes back with
@@ -2560,6 +2707,30 @@ impl<W: LayoutElement> Monitor<W> {
     }
 
     pub fn window_under(&self, pos_within_output: Point<f64, Logical>) -> Option<(&W, HitType)> {
+        // The strip sits above the workspaces and hit-tests in output coordinates.
+        if let Some((layout, ids)) = self.sticky_strip_state() {
+            for (key, rect) in layout.visible {
+                if !rect.contains(pos_within_output) {
+                    continue;
+                }
+                let Some(id) = ids.get(key as usize) else {
+                    continue;
+                };
+                let Some(tile) = self.sticky.tiles().find(|tile| tile.window().id() == id) else {
+                    continue;
+                };
+                if tile.window().is_minimized() {
+                    continue;
+                }
+                return Some((
+                    tile.window(),
+                    HitType::Activate {
+                        is_tab_indicator: false,
+                    },
+                ));
+            }
+        }
+
         let (ws, geo) = self.workspace_under(pos_within_output)?;
 
         if ws.is_grid_overview_open() {
@@ -2912,21 +3083,29 @@ impl<W: LayoutElement> Monitor<W> {
         // Monitor elements are pushed in top-to-bottom order, so pushing sticky first keeps it
         // above fullscreen/tiling windows and above workspace-switch transitions.
         if !self.sticky.is_empty() {
-            let sticky_crop_bounds =
-                if self.workspace_switch.is_some() || self.overview_progress.is_some() {
-                    Rectangle::new(
-                        Point::from((-i32::MAX / 2, 0)),
-                        Size::from((i32::MAX, height)),
-                    )
-                } else {
-                    Rectangle::new(
-                        Point::from((-i32::MAX / 2, -i32::MAX / 2)),
-                        Size::from((i32::MAX, i32::MAX)),
-                    )
-                };
+            let strip = self.sticky_strip_rect();
+            let sticky_crop_bounds = if let Some(strip) = strip {
+                strip.to_physical_precise_round(scale)
+            } else if self.workspace_switch.is_some() || self.overview_progress.is_some() {
+                Rectangle::new(
+                    Point::from((-i32::MAX / 2, 0)),
+                    Size::from((i32::MAX, height)),
+                )
+            } else {
+                Rectangle::new(
+                    Point::from((-i32::MAX / 2, -i32::MAX / 2)),
+                    Size::from((i32::MAX, i32::MAX)),
+                )
+            };
             let sticky_geo = Rectangle::new(Point::from((0., 0.)), self.view_size);
             let sticky_focus_ring = focus_ring && self.active_space == ActiveSpace::Sticky;
-            let xray_pos = XrayPos::new(sticky_geo.loc, zoom);
+            // Strip tiles are laid out in output coordinates already, so they must not go
+            // through the overview zoom again.
+            let xray_pos = if strip.is_some() {
+                XrayPos::new(Point::from((0., 0.)), 1.)
+            } else {
+                XrayPos::new(sticky_geo.loc, zoom)
+            };
 
             self.sticky.render(
                 ctx.r(),
@@ -2938,7 +3117,21 @@ impl<W: LayoutElement> Monitor<W> {
                     let elem = CropRenderElement::from_element(elem, scale, sticky_crop_bounds);
                     if let Some(elem) = elem {
                         let elem = MonitorInnerRenderElement::from(elem);
-                        push(scale_relocate(sticky_geo, elem));
+                        if strip.is_some() {
+                            let elem = OverviewRescaleRenderElement::from_element(
+                                elem,
+                                Point::from((0, 0)),
+                                1.,
+                            );
+                            let elem = RelocateRenderElement::from_element(
+                                elem,
+                                Point::from((0, 0)),
+                                Relocate::Relative,
+                            );
+                            push(elem);
+                        } else {
+                            push(scale_relocate(sticky_geo, elem));
+                        }
                     }
                 },
             );

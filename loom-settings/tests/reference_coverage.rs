@@ -4,6 +4,12 @@
 //! domain task extends it with that module's fields and fills the catalog until
 //! this test is green again, so a setting the parser accepts cannot silently
 //! stay unreachable from `loom-settings`.
+//!
+//! Coverage runs in both directions: every reference path must resolve in the
+//! catalog, and every catalog row the reference does not exercise must be
+//! documented and probed against niri's own parser (see [`REFERENCE_EXCEPTIONS`]).
+
+use loom_settings::{Edit, Kind, catalog_for, current, patch};
 
 /// Every key path the reference config contains, in file order. The exact list
 /// keeps the coverage assertion from passing vacuously when the scanner stops
@@ -556,4 +562,310 @@ fn the_reference_config_round_trips_through_the_catalog() {
     let text = include_str!("fixtures/niri-maximal.kdl");
     let report = loom_settings::validate(text);
     assert!(report.ok(), "{report}");
+}
+
+/// One group of catalog rows the reference config does not exercise.
+struct ReferenceException {
+    reason: &'static str,
+    paths: &'static [&'static str],
+}
+
+/// Catalog rows the maximal reference does not exercise, with the reason the
+/// reference cannot carry them. Every path here is still parser-probed by
+/// [`every_catalog_row_is_exercised_or_probed`], so an entry cannot hide a
+/// bogus row: a wrong parent or a typo fails `niri_config::Config::parse_mem`.
+///
+/// The list is exact: a row that becomes exercised must be removed, and a new
+/// unexercised row fails the test until it is either added to the reference or
+/// documented here.
+const REFERENCE_EXCEPTIONS: &[ReferenceException] = &[
+    ReferenceException {
+        reason: "block-valued row: current() reads the block's children, so an empty or absent block never reads back as a key",
+        paths: &[
+            "layout.default-column-width",
+            "layout.preset-column-widths",
+            r#"output "eDP-1".layout.default-column-width"#,
+            r#"workspace "chat".layout.default-column-width"#,
+            r#"workspace "chat".layout.preset-column-widths"#,
+            r#"workspace "chat".layout.preset-window-heights"#,
+        ],
+    },
+    ReferenceException {
+        reason: "alternate custom-shader form: a block holds either inline source or a path reference, and the reference sets the other one",
+        paths: &[
+            "animations.window-close.custom-shader",
+            "animations.window-open.custom-shader.path",
+            "animations.window-resize.custom-shader.path",
+        ],
+    },
+    ReferenceException {
+        reason: "alternate animation form: the reference configures a different member of the same animation block (spring vs duration-ms/curve)",
+        paths: &[
+            "animations.workspace-switch.duration-ms",
+            "animations.workspace-switch.curve",
+            "animations.layer-open.spring",
+            "animations.layer-close.spring",
+            "animations.window-open.spring",
+            "animations.window-close.spring",
+            "animations.horizontal-view-movement.duration-ms",
+            "animations.horizontal-view-movement.curve",
+            "animations.window-movement.duration-ms",
+            "animations.window-movement.curve",
+            "animations.window-resize.spring",
+            "animations.config-notification-open-close.duration-ms",
+            "animations.config-notification-open-close.curve",
+            "animations.exit-confirmation-open-close.duration-ms",
+            "animations.exit-confirmation-open-close.curve",
+            "animations.screenshot-ui-open.spring",
+            "animations.screen-cast-picker-open-close.spring",
+            "animations.overview-open-close.duration-ms",
+            "animations.overview-open-close.curve",
+            "animations.overview-window-resize.duration-ms",
+            "animations.overview-window-resize.curve",
+            "animations.grid-overview-open-close.duration-ms",
+            "animations.grid-overview-open-close.curve",
+            "animations.focus-ring.spring",
+            "animations.magnifier.duration-ms",
+            "animations.magnifier.curve",
+            "animations.overview-zoom.duration-ms",
+            "animations.overview-zoom.curve",
+            "animations.recent-windows-close.duration-ms",
+            "animations.recent-windows-close.curve",
+            "animations.cursor-enlarge.duration-ms",
+            "animations.cursor-enlarge.curve",
+        ],
+    },
+    ReferenceException {
+        reason: "shader row: a shader needs a source or path and niri rejects both, so the reference sets one; the probe seeds a path for the other children",
+        paths: &[
+            "layout.focus-ring.shader.source",
+            "layout.border.shader.path",
+            r#"output "eDP-1".layout.focus-ring.shader.source"#,
+            r#"output "eDP-1".layout.focus-ring.shader.path"#,
+            r#"output "eDP-1".layout.focus-ring.shader.enable"#,
+            r#"output "eDP-1".layout.focus-ring.shader.animated"#,
+            r#"output "eDP-1".layout.focus-ring.shader.speed"#,
+            r#"output "eDP-1".layout.focus-ring.shader.padding"#,
+            r#"output "eDP-1".layout.focus-ring.shader.draw-inside"#,
+            r#"output "eDP-1".layout.focus-ring.shader.light"#,
+            r#"output "eDP-1".layout.border.shader.source"#,
+            r#"output "eDP-1".layout.border.shader.path"#,
+            r#"output "eDP-1".layout.border.shader.enable"#,
+            r#"output "eDP-1".layout.border.shader.animated"#,
+            r#"output "eDP-1".layout.border.shader.speed"#,
+            r#"output "eDP-1".layout.border.shader.padding"#,
+            r#"output "eDP-1".layout.border.shader.draw-inside"#,
+            r#"output "eDP-1".layout.border.shader.light"#,
+            r#"workspace "chat".layout.focus-ring.shader.source"#,
+            r#"workspace "chat".layout.focus-ring.shader.path"#,
+            r#"workspace "chat".layout.focus-ring.shader.enable"#,
+            r#"workspace "chat".layout.focus-ring.shader.animated"#,
+            r#"workspace "chat".layout.focus-ring.shader.speed"#,
+            r#"workspace "chat".layout.focus-ring.shader.padding"#,
+            r#"workspace "chat".layout.focus-ring.shader.draw-inside"#,
+            r#"workspace "chat".layout.focus-ring.shader.light"#,
+            r#"workspace "chat".layout.border.shader.source"#,
+            r#"workspace "chat".layout.border.shader.path"#,
+            r#"workspace "chat".layout.border.shader.enable"#,
+            r#"workspace "chat".layout.border.shader.animated"#,
+            r#"workspace "chat".layout.border.shader.speed"#,
+            r#"workspace "chat".layout.border.shader.padding"#,
+            r#"workspace "chat".layout.border.shader.draw-inside"#,
+            r#"workspace "chat".layout.border.shader.light"#,
+        ],
+    },
+    ReferenceException {
+        reason: "header property row: hdr.mode lives on the block header, and the reference's hdr block carries only luminance children",
+        paths: &[r#"output "eDP-1".hdr.mode"#],
+    },
+    ReferenceException {
+        reason: "derived workspace layout row: the reference workspace exercises only part of the LayoutPart it accepts",
+        paths: &[
+            r#"workspace "chat".layout.fullscreen-backdrop-color"#,
+            r#"workspace "chat".layout.struts.top"#,
+            r#"workspace "chat".layout.struts.bottom"#,
+            r#"workspace "chat".layout.focus-ring.off"#,
+            r#"workspace "chat".layout.focus-ring.active-color"#,
+            r#"workspace "chat".layout.focus-ring.inactive-color"#,
+            r#"workspace "chat".layout.focus-ring.urgent-color"#,
+            r#"workspace "chat".layout.focus-ring.inactive-gradient"#,
+            r#"workspace "chat".layout.focus-ring.urgent-gradient"#,
+            r#"workspace "chat".layout.border.active-color"#,
+            r#"workspace "chat".layout.border.inactive-color"#,
+            r#"workspace "chat".layout.border.urgent-color"#,
+            r#"workspace "chat".layout.border.active-gradient"#,
+            r#"workspace "chat".layout.border.inactive-gradient"#,
+            r#"workspace "chat".layout.border.urgent-gradient"#,
+            r#"workspace "chat".layout.border.rainbow-ripple"#,
+            r#"workspace "chat".layout.shadow.off"#,
+            r#"workspace "chat".layout.shadow.spread"#,
+            r#"workspace "chat".layout.shadow.offset"#,
+            r#"workspace "chat".layout.shadow.color"#,
+            r#"workspace "chat".layout.shadow.draw-behind-window"#,
+            r#"workspace "chat".layout.tab-indicator.off"#,
+            r#"workspace "chat".layout.tab-indicator.place-within-column"#,
+            r#"workspace "chat".layout.tab-indicator.hide-titles"#,
+            r#"workspace "chat".layout.tab-indicator.title-font-size"#,
+            r#"workspace "chat".layout.tab-indicator.gap"#,
+            r#"workspace "chat".layout.tab-indicator.width"#,
+            r#"workspace "chat".layout.tab-indicator.gaps-between-tabs"#,
+            r#"workspace "chat".layout.tab-indicator.corner-radius"#,
+            r#"workspace "chat".layout.tab-indicator.active-color"#,
+            r#"workspace "chat".layout.tab-indicator.inactive-color"#,
+            r#"workspace "chat".layout.tab-indicator.urgent-color"#,
+            r#"workspace "chat".layout.tab-indicator.active-gradient"#,
+            r#"workspace "chat".layout.tab-indicator.inactive-gradient"#,
+            r#"workspace "chat".layout.tab-indicator.urgent-gradient"#,
+        ],
+    },
+];
+
+/// A sample value that a real niri config can carry for this row.
+fn sample(kind: Kind, path: &str) -> String {
+    match kind {
+        Kind::Float { min, .. } => format!("{}", min.max(0.5)),
+        Kind::Int { min, .. } => format!("{}", min.max(10)),
+        Kind::Bool | Kind::Flag => "true".to_owned(),
+        // Colors are strings to the catalog but typed by niri's parser.
+        Kind::Text if path.ends_with("color") => "#123456".to_owned(),
+        Kind::Text if path.ends_with("custom-shader.path") => "/dev/null".to_owned(),
+        Kind::Text => "sample value".to_owned(),
+        Kind::Choice(choices) => choices[0].to_owned(),
+        Kind::Raw if path.ends_with("default-column-width") => "proportion 0.5".to_owned(),
+        Kind::Raw if path.ends_with("preset-column-widths") => {
+            "proportion 0.5, fixed 640".to_owned()
+        }
+        Kind::Raw if path.ends_with("preset-window-heights") => {
+            "proportion 0.5, fixed 720".to_owned()
+        }
+        Kind::Raw if path.ends_with("geometry") => "x=0 y=0 width=100 height=100".to_owned(),
+        Kind::Raw if path.ends_with("light") => {
+            "enable=true spread=80 intensity=1 threshold=0.5".to_owned()
+        }
+        Kind::Raw if path.ends_with("gradient") => {
+            "from=\"#101010\" to=\"#202020\" angle=45".to_owned()
+        }
+        Kind::Raw if path.ends_with("rainbow-ripple") => {
+            "enable=true speed=1.0 strength=0.75 brightness=1.0".to_owned()
+        }
+        Kind::Raw if path.ends_with("length") => "total-proportion=0.5".to_owned(),
+        Kind::Raw if path.ends_with("spring") => {
+            "damping-ratio=1.0 stiffness=800 epsilon=0.0001".to_owned()
+        }
+        Kind::Raw if path.ends_with("scroll-factor") => "vertical=1.0 horizontal=-2.0".to_owned(),
+        Kind::Raw if path.ends_with("calibration-matrix") => "1.0 0.0 0.0 0.0 1.0 0.0".to_owned(),
+        Kind::Raw if path.ends_with("modeline") => {
+            "173.00 1920 2048 2248 2576 1080 1083 1088 1120 \"-hsync\" \"+vsync\"".to_owned()
+        }
+        Kind::Raw if path.ends_with(".mode") => "\"1920x1080@60.000\"".to_owned(),
+        Kind::Raw if path.rsplit('.').next() == Some("preset") => {
+            "\"saturation\" amount=0.5".to_owned()
+        }
+        Kind::Raw if path.ends_with("warp-mouse-to-focus") => "mode=\"center-xy\"".to_owned(),
+        Kind::Raw if path == "input.focus-follows-mouse" => {
+            "outputs-only=true max-scroll-amount=\"50%\"".to_owned()
+        }
+        Kind::Raw if path == "grid-overview.focus-follows-mouse" => "min-distance=8".to_owned(),
+        Kind::Raw if path == "overview.zoom-presets" => "0.5 0.25 0.1".to_owned(),
+        Kind::Raw if path == "grid-overview.padding" => "80".to_owned(),
+        Kind::Raw if path == "agent.hide-seat-from" => "\"seat0\" \"seat1\"".to_owned(),
+        Kind::Raw => "x=0 y=5".to_owned(),
+        Kind::Multiline => "pass {\n    path \"/tmp/pass.frag\"\n}".to_owned(),
+    }
+}
+
+fn edit_for(kind: Kind, path: &str, value: &str) -> Edit {
+    match kind {
+        Kind::Flag => Edit::flag(path, value != "false"),
+        Kind::Raw => Edit::raw(path, value),
+        Kind::Multiline => Edit::raw(path, value),
+        Kind::Text | Kind::Choice(_) => Edit::string(path, value),
+        _ => Edit::new(path, value),
+    }
+}
+
+/// Applies one catalog row to the smallest config that can carry it, then asks
+/// niri's own parser to accept the result.
+fn probe(path: &str, kind: Kind) -> Result<(), String> {
+    let mut base = String::new();
+    // A decoration shader needs a source or path before its other children
+    // parse, so seed one when the probed row is a sibling.
+    if path.contains(".shader.") {
+        let leaf = path.rsplit('.').next().unwrap_or_default();
+        if !matches!(leaf, "source" | "path" | "pass-chain") {
+            let parent = path
+                .rsplit_once('.')
+                .map(|(parent, _)| parent)
+                .unwrap_or_default();
+            base = patch(&base, &Edit::string(format!("{parent}.path"), "/tmp/probe.frag"))
+                .map_err(|err| format!("seeding the shader path failed: {err}"))?;
+        }
+    }
+    // `hdr.mode` is a property on the block header; the patcher cannot invent
+    // the block from nothing, so start from a header that already carries it.
+    if let Some(output) = path.strip_suffix(".hdr.mode") {
+        base = format!("{output} {{\n    hdr mode=\"on\"\n}}\n");
+    }
+    let value = sample(kind, path);
+    let edit = edit_for(kind, path, &value);
+    let patched = patch(&base, &edit).map_err(|err| format!("patch failed: {err}"))?;
+    niri_config::Config::parse_mem(&patched)
+        .map(|_| ())
+        .map_err(|err| format!("niri rejected the result: {err}\n{patched}"))
+}
+
+/// The reverse of `uncatalogued_paths`: no catalog row may be unaccounted for.
+///
+/// A row is either read back from the reference config, or it is listed in
+/// [`REFERENCE_EXCEPTIONS`] and probed against niri's parser. Without the
+/// probe, a row with a wrong parent or a typo beside the correct entry would
+/// pass every other test, because the reference only proves reference ⊆
+/// catalog.
+#[test]
+fn every_catalog_row_is_exercised_or_probed() {
+    let text = include_str!("fixtures/niri-maximal.kdl");
+
+    let mut exceptions = std::collections::BTreeMap::new();
+    for exception in REFERENCE_EXCEPTIONS {
+        for path in exception.paths {
+            let previous = exceptions.insert(*path, exception.reason);
+            assert!(previous.is_none(), "{path} is listed twice");
+        }
+    }
+
+    let catalog = catalog_for(text);
+    let unexercised: Vec<_> = catalog
+        .iter()
+        .filter(|spec| current(text, &spec.path).unwrap().is_none())
+        .collect();
+
+    let undocumented: Vec<_> = unexercised
+        .iter()
+        .filter(|spec| !exceptions.contains_key(spec.path.as_str()))
+        .map(|spec| spec.path.as_str())
+        .collect();
+    assert!(
+        undocumented.is_empty(),
+        "catalog rows the reference does not exercise and no exception documents: {undocumented:#?}"
+    );
+
+    let stale: Vec<_> = exceptions
+        .keys()
+        .filter(|path| !unexercised.iter().any(|spec| spec.path == **path))
+        .collect();
+    assert!(
+        stale.is_empty(),
+        "exceptions the reference now exercises (remove them): {stale:#?}"
+    );
+
+    for spec in &unexercised {
+        let reason = exceptions[spec.path.as_str()];
+        probe(&spec.path, spec.kind).unwrap_or_else(|err| {
+            panic!(
+                "{} is not present in the reference and failed its parser probe \
+                 (exception reason: {reason}):\n{err}",
+                spec.path
+            )
+        });
+    }
 }

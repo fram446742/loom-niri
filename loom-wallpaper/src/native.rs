@@ -1069,7 +1069,14 @@ impl Wallpaper {
             .and_then(|name| self.active.get(name))
             .map(String::as_str);
         let (now, minute) = crate::local_now();
-        let path = resolve_at(&self.scene, workspace, minute, now as u64).map(PathBuf::from);
+        let path = resolve_at(
+            &self.scene,
+            workspace,
+            output_name.as_deref(),
+            minute,
+            now as u64,
+        )
+        .map(PathBuf::from);
         Some((surface.logical, self.scale_of(&surface.output), path))
     }
 

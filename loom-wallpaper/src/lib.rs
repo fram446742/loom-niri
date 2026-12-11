@@ -55,6 +55,10 @@ pub struct Scene {
     /// Ordered/shuffled rotation used when the workspace has no exact image.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub playlist: Option<Playlist>,
+    /// Rotations per target key (`workspace:<name>`, `output:<connector>`,
+    /// `output:<connector>/workspace:<name>` or `default`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub playlists: BTreeMap<String, Playlist>,
     /// Day/night ranges; the first matching range wins.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub time_rules: Vec<TimeRule>,
@@ -287,15 +291,58 @@ pub fn local_now() -> (i64, u32) {
     (unix, local_minute_of_day(unix))
 }
 
+/// The most specific target key for a workspace/output pair.
+///
+/// `default` means everything; `workspace:<name>` and `output:<connector>`
+/// narrow it to one workspace or monitor, and
+/// `output:<connector>/workspace:<name>` to one workspace on one monitor.
+pub fn target_key(workspace: Option<&str>, output: Option<&str>) -> Option<String> {
+    match (workspace, output) {
+        (Some(workspace), Some(output)) => Some(format!("output:{output}/workspace:{workspace}")),
+        (Some(workspace), None) => Some(format!("workspace:{workspace}")),
+        (None, Some(output)) => Some(format!("output:{output}")),
+        (None, None) => Some("default".to_owned()),
+    }
+}
+
+/// Target keys to try, most specific first.
+///
+/// A bare key means `workspace:<key>` for scenes written before target keys
+/// existed. Empty workspace/output names count as absent.
+fn target_candidates(workspace: Option<&str>, output: Option<&str>) -> Vec<String> {
+    let workspace = workspace.filter(|name| !name.is_empty());
+    let output = output.filter(|name| !name.is_empty());
+    let mut candidates: Vec<String> = Vec::new();
+    let mut push = |key: String| {
+        if !candidates.contains(&key) {
+            candidates.push(key);
+        }
+    };
+    if let (Some(workspace), Some(output)) = (workspace, output) {
+        push(format!("output:{output}/workspace:{workspace}"));
+    }
+    if let Some(workspace) = workspace {
+        push(format!("workspace:{workspace}"));
+        push(workspace.to_owned());
+    }
+    if let Some(output) = output {
+        push(format!("output:{output}"));
+    }
+    push("default".to_owned());
+    candidates
+}
+
 /// Resolves the image including time rules, playlists and random selection.
 ///
-/// Priority: first matching time rule, workspace image, playlist slot, random
-/// scene image, scene default. `now` is Unix seconds; the seed for a shuffled
-/// or random choice comes from the same value, so redraws within one interval
-/// are stable.
+/// Priority: first matching time rule, then the most specific image target
+/// (combined, workspace, output, `default`), the same priority for playlists,
+/// the legacy scene playlist, a random scene image, and finally the scene
+/// default. `now` is Unix seconds; the seed for a shuffled or random choice
+/// comes from the same value, so redraws within one interval are stable.
 pub fn resolve_at<'a>(
     scene: &'a Scene,
     workspace: Option<&str>,
+    output: Option<&str>,
     minute_of_day: u32,
     now: u64,
 ) -> Option<&'a String> {
@@ -306,7 +353,18 @@ pub fn resolve_at<'a>(
     {
         return Some(&rule.image);
     }
-    if let Some(image) = workspace.and_then(|workspace| scene.wallpapers.get(workspace)) {
+    let targets = target_candidates(workspace, output);
+    if let Some(image) = targets
+        .iter()
+        .find_map(|target| scene.wallpapers.get(target))
+    {
+        return Some(image);
+    }
+    if let Some(image) = targets
+        .iter()
+        .filter_map(|target| scene.playlists.get(target))
+        .find_map(|playlist| playlist.image_at(now, now / playlist.interval()))
+    {
         return Some(image);
     }
     if let Some(image) = scene
@@ -477,7 +535,7 @@ pub fn plan_for_outputs_at(
         .map(|(output, workspace)| {
             (
                 output.clone(),
-                resolve_at(scene, Some(workspace), minute_of_day, now).cloned(),
+                resolve_at(scene, Some(workspace), Some(output), minute_of_day, now).cloned(),
             )
         })
         .collect()
@@ -530,7 +588,7 @@ impl Watcher {
         output: &str,
     ) -> Result<Option<String>, String> {
         let (now, minute) = local_now();
-        let Some(image) = resolve_at(scene, workspace, minute, now as u64) else {
+        let Some(image) = resolve_at(scene, workspace, Some(output), minute, now as u64) else {
             // The image may have just been removed from the store: stop the
             // old process instead of leaving it on screen.
             if let Some(child) = self.children.remove(output) {
@@ -890,6 +948,73 @@ mod tests {
         assert_eq!(resolve(&scene, None).unwrap(), "/default.png");
         let empty = Scene::default();
         assert!(resolve(&empty, Some("main")).is_none());
+    }
+
+    #[test]
+    fn resolution_prefers_the_most_specific_target() {
+        let mut scene = Scene::default();
+        scene
+            .wallpapers
+            .insert("default".into(), "/default.png".into());
+        scene
+            .wallpapers
+            .insert("output:DP-1".into(), "/dp1.png".into());
+        scene
+            .wallpapers
+            .insert("workspace:chat".into(), "/chat.png".into());
+        scene
+            .wallpapers
+            .insert("output:DP-1/workspace:chat".into(), "/chat-dp1.png".into());
+        assert_eq!(
+            resolve_at(&scene, Some("chat"), Some("DP-1"), 0, 0).unwrap(),
+            "/chat-dp1.png"
+        );
+        assert_eq!(
+            resolve_at(&scene, Some("chat"), Some("HDMI-1"), 0, 0).unwrap(),
+            "/chat.png"
+        );
+        assert_eq!(
+            resolve_at(&scene, Some("web"), Some("DP-1"), 0, 0).unwrap(),
+            "/dp1.png"
+        );
+        assert_eq!(
+            resolve_at(&scene, Some("web"), Some("HDMI-1"), 0, 0).unwrap(),
+            "/default.png"
+        );
+    }
+
+    #[test]
+    fn legacy_scene_playlist_is_the_last_fallback() {
+        let mut scene = Scene {
+            playlist: Some(Playlist {
+                images: vec!["/p1.png".into()],
+                interval_secs: 10,
+                shuffle: false,
+            }),
+            ..Scene::default()
+        };
+        assert_eq!(
+            resolve_at(&scene, Some("chat"), Some("DP-1"), 0, 0).unwrap(),
+            "/p1.png"
+        );
+        scene.playlists.insert(
+            "workspace:chat".into(),
+            Playlist {
+                images: vec!["/p2.png".into()],
+                interval_secs: 10,
+                shuffle: false,
+            },
+        );
+        assert_eq!(
+            resolve_at(&scene, Some("chat"), Some("DP-1"), 0, 0).unwrap(),
+            "/p2.png"
+        );
+    }
+
+    #[test]
+    fn serialises_without_the_new_map_when_empty() {
+        let json = serde_json::to_string(&Scene::default()).unwrap();
+        assert!(!json.contains("playlists"));
     }
 
     #[test]
@@ -1380,11 +1505,11 @@ mod tests {
             ..Scene::default()
         };
         assert_eq!(
-            resolve_at(&scene, Some("main"), 12 * 60, 100).map(String::as_str),
+            resolve_at(&scene, Some("main"), None, 12 * 60, 100).map(String::as_str),
             Some("/day.png")
         );
         assert_eq!(
-            resolve_at(&scene, Some("main"), 23 * 60, 100).map(String::as_str),
+            resolve_at(&scene, Some("main"), None, 23 * 60, 100).map(String::as_str),
             Some("/night.png")
         );
         // Outside a matching rule the workspace wins.
@@ -1393,7 +1518,7 @@ mod tests {
             ..scene
         };
         assert_eq!(
-            resolve_at(&without_rules, Some("main"), 12 * 60, 100).map(String::as_str),
+            resolve_at(&without_rules, Some("main"), None, 12 * 60, 100).map(String::as_str),
             Some("/main.png")
         );
     }
@@ -1410,11 +1535,11 @@ mod tests {
             ..Scene::default()
         };
         assert_eq!(
-            resolve_at(&scene, None, 0, 0).map(String::as_str),
+            resolve_at(&scene, None, None, 0, 0).map(String::as_str),
             Some("/a.png")
         );
         assert_eq!(
-            resolve_at(&scene, None, 0, 10).map(String::as_str),
+            resolve_at(&scene, None, None, 0, 10).map(String::as_str),
             Some("/b.png")
         );
 
@@ -1423,12 +1548,16 @@ mod tests {
         scene
             .wallpapers
             .insert("other".to_owned(), "/c.png".to_owned());
-        let first = resolve_at(&scene, None, 0, 100).unwrap().clone();
-        let same_slot = resolve_at(&scene, None, 0, 199).unwrap().clone();
+        let first = resolve_at(&scene, None, None, 0, 100).unwrap().clone();
+        let same_slot = resolve_at(&scene, None, None, 0, 199).unwrap().clone();
         assert_eq!(first, same_slot);
         let mut seen = std::collections::BTreeSet::new();
         for slot in 0..12 {
-            seen.insert(resolve_at(&scene, None, 0, slot * 300).unwrap().clone());
+            seen.insert(
+                resolve_at(&scene, None, None, 0, slot * 300)
+                    .unwrap()
+                    .clone(),
+            );
         }
         assert!(seen.len() > 1);
         assert!(scene_candidates(&scene).contains(&"/c.png".to_owned()));
@@ -1448,10 +1577,10 @@ mod tests {
             }),
             ..Scene::default()
         };
-        let first = resolve_at(&scene, None, 0, 0).unwrap().clone();
+        let first = resolve_at(&scene, None, None, 0, 0).unwrap().clone();
         for now in 1..60 {
             assert_eq!(
-                resolve_at(&scene, None, 0, now).unwrap(),
+                resolve_at(&scene, None, None, 0, now).unwrap(),
                 &first,
                 "shuffled playlist changed at t={now}"
             );

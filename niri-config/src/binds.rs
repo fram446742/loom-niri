@@ -1730,8 +1730,9 @@ mod tests {
 
     #[test]
     fn allow_when_locked_checks_release_actions() {
-        assert!(crate::Config::parse_mem(
-            r#"
+        assert!(
+            crate::Config::parse_mem(
+                r#"
             binds {
                 Mod+X allow-when-locked=true {
                     press { spawn "foo"; }
@@ -1739,8 +1740,9 @@ mod tests {
                 }
             }
             "#,
-        )
-        .is_err());
+            )
+            .is_err()
+        );
     }
 
     #[test]

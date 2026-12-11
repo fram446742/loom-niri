@@ -331,7 +331,7 @@ impl<W: LayoutElement> GridOverview<W> {
         let inputs = GridLayoutInputs {
             items: items.to_vec(),
             area,
-            config: self.options.grid_overview,
+            config: self.options.grid_overview.clone(),
         };
         let resumed = self.resume_from.take();
         let new_layout = if self

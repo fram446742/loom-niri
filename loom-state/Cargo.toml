@@ -9,6 +9,7 @@ description = "Event-driven niri state cache for the Loom tools"
 
 [dependencies]
 niri-ipc = { version = "26.4.0", path = "../niri-ipc" }
+loom-niri-connection = { path = "../loom-niri-connection" }
 
 [lints]
 workspace = true

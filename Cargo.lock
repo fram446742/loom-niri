@@ -2120,9 +2120,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "loom-niri-connection"
+version = "26.4.0+loom.1"
+dependencies = [
+ "niri-ipc",
+]
+
+[[package]]
 name = "loom-state"
 version = "26.4.0+loom.1"
 dependencies = [
+ "loom-niri-connection",
  "niri-ipc",
 ]
 

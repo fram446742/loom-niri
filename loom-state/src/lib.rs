@@ -7,14 +7,12 @@
 //! Reconnection is automatic, with the same backoff used by the other tools.
 
 use std::collections::BTreeMap;
-use std::os::unix::fs::{FileTypeExt, MetadataExt};
-use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, RwLock};
-use std::time::{Duration, SystemTime};
-use std::{fs, thread};
+use std::time::Duration;
+use std::thread;
 
 use niri_ipc::socket::Socket;
 use niri_ipc::{Event, Output, Request, Response, Window, Workspace};
@@ -74,81 +72,12 @@ pub struct StateClient {
     path: PathBuf,
 }
 
-/// The compositor socket selected by the environment, or the newest live
-/// `loom-niri.wayland-*.<pid>.sock` / `niri.wayland-*.<pid>.sock`.
+/// The compositor socket selected by the environment, or the newest live one.
 ///
-/// TUI and CLI tools are often launched from a shell that did not inherit
-/// `NIRI_SOCKET`; discovering the socket makes them work without manual setup.
-/// `WAYLAND_DISPLAY` selects the matching session when several are running.
-pub fn default_socket_path() -> Option<PathBuf> {
-    for variable in [
-        niri_ipc::socket::SOCKET_PATH_ENV,
-        niri_ipc::socket::LOOM_SOCKET_PATH_ENV,
-    ] {
-        if let Some(path) = std::env::var_os(variable).filter(|value| !value.is_empty()) {
-            return Some(PathBuf::from(path));
-        }
-    }
-
-    let display = std::env::var("WAYLAND_DISPLAY")
-        .ok()
-        .filter(|display| !display.is_empty());
-    select_socket(&runtime_dir()?, display.as_deref())
-}
-
-fn runtime_dir() -> Option<PathBuf> {
-    if let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR").filter(|value| !value.is_empty()) {
-        return Some(PathBuf::from(dir));
-    }
-    // No libc dependency: /proc/self is owned by the current user on Linux.
-    let uid = fs::metadata("/proc/self").ok()?.uid();
-    Some(PathBuf::from(format!("/run/user/{uid}")))
-}
-
-/// Picks the newest live socket, preferring the one for `WAYLAND_DISPLAY`.
-fn select_socket(dir: &Path, display: Option<&str>) -> Option<PathBuf> {
-    let mut matching: Option<(SystemTime, PathBuf)> = None;
-    let mut any: Option<(SystemTime, PathBuf)> = None;
-    for entry in fs::read_dir(dir).ok()?.flatten() {
-        let name = entry.file_name();
-        let Some(name) = name.to_str() else { continue };
-        let Some(socket_display) = socket_display(name) else {
-            continue;
-        };
-        let Ok(meta) = entry.metadata() else { continue };
-        if !meta.file_type().is_socket() {
-            continue;
-        }
-        let Ok(modified) = meta.modified() else {
-            continue;
-        };
-        let path = entry.path();
-        // A leftover socket file from a crashed session is not live.
-        if UnixStream::connect(&path).is_err() {
-            continue;
-        }
-        if any.as_ref().is_none_or(|(time, _)| modified > *time) {
-            any = Some((modified, path.clone()));
-        }
-        if Some(socket_display) == display
-            && matching.as_ref().is_none_or(|(time, _)| modified > *time)
-        {
-            matching = Some((modified, path));
-        }
-    }
-    matching.or(any).map(|(_, path)| path)
-}
-
-/// `loom-niri.wayland-1.123.sock` -> `wayland-1`.
-fn socket_display(name: &str) -> Option<&str> {
-    let rest = name.strip_suffix(".sock")?;
-    let rest = rest
-        .strip_prefix("loom-niri.")
-        .or_else(|| rest.strip_prefix("niri."))?;
-    let (display, pid) = rest.rsplit_once('.')?;
-    pid.parse::<u32>().ok()?;
-    Some(display)
-}
+/// Kept as a re-export so existing callers keep working; the implementation
+/// lives in [`loom_niri_connection`], the one place that finds and follows the
+/// compositor socket.
+pub use loom_niri_connection::default_socket_path;
 
 impl StateClient {
     /// Connects to the socket selected by `NIRI_SOCKET` / `LOOM_NIRI_SOCKET`.
@@ -384,7 +313,9 @@ pub fn apply_event(state: &mut State, event: Event) {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::net::UnixListener;
+
+    use std::fs;
+    use std::time::SystemTime;
 
     use niri_ipc::{Event, WindowLayout};
 
@@ -531,32 +462,4 @@ mod tests {
         );
     }
 
-    #[test]
-    fn socket_names_expose_the_wayland_display() {
-        assert_eq!(
-            socket_display("loom-niri.wayland-1.7191.sock"),
-            Some("wayland-1")
-        );
-        assert_eq!(socket_display("niri.wayland-2.42.sock"), Some("wayland-2"));
-        assert_eq!(socket_display("other.wayland-1.2.sock"), None);
-        assert_eq!(socket_display("loom-niri.wayland-1.7191.notsock"), None);
-    }
-
-    #[test]
-    fn select_socket_requires_a_listener_and_prefers_the_display() {
-        let dir = temp_dir("select");
-        let target = dir.join("loom-niri.wayland-1.10.sock");
-        let _target = UnixListener::bind(&target).unwrap();
-        std::thread::sleep(Duration::from_millis(5));
-        let other = dir.join("niri.wayland-2.11.sock");
-        let _other = UnixListener::bind(&other).unwrap();
-        // A stale socket file from a crashed session has no listener.
-        let dead = dir.join("loom-niri.wayland-1.12.sock");
-        fs::write(&dead, b"").unwrap();
-
-        assert_eq!(select_socket(&dir, Some("wayland-1")), Some(target));
-        let fallback = select_socket(&dir, Some("wayland-9")).unwrap();
-        assert_eq!(fallback, other);
-        fs::remove_dir_all(&dir).ok();
-    }
 }

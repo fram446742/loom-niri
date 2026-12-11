@@ -1963,6 +1963,16 @@ mod tests {
                 }
             }
 
+            overview {
+                focus-ring {
+                    width 8
+                    active-color "#00ff00"
+                }
+                shadow {
+                    color "#ff000080"
+                }
+            }
+
             environment {
                 QT_QPA_PLATFORM "wayland"
                 DISPLAY null
@@ -2992,8 +3002,19 @@ Config {
         focus_ring: BorderRule {
             off: false,
             on: false,
-            width: None,
-            active_color: None,
+            width: Some(
+                FloatOrInt(
+                    8.0,
+                ),
+            ),
+            active_color: Some(
+                Color {
+                    r: 0.0,
+                    g: 1.0,
+                    b: 0.0,
+                    a: 1.0,
+                },
+            ),
             inactive_color: None,
             urgent_color: None,
             active_gradient: None,
@@ -3009,7 +3030,14 @@ Config {
             softness: None,
             spread: None,
             draw_behind_window: None,
-            color: None,
+            color: Some(
+                Color {
+                    r: 1.0,
+                    g: 0.0,
+                    b: 0.0,
+                    a: 0.5019608,
+                },
+            ),
             inactive_color: None,
         },
         zoom_presets: None,

@@ -1675,6 +1675,36 @@ mod tests {
         None
     }
 
+    /// The `(name, title)` of every child of a page's internal view stack, in
+    /// order. The switcher titles come from these pages, so this asserts both
+    /// the tab count and their labels.
+    fn view_stack_pages(widget: &gtk::Widget) -> Vec<(String, String)> {
+        let stack = find_view_stack(widget).expect("the page has no internal tabs");
+        let pages = stack.pages();
+        let mut out = Vec::new();
+        for position in 0..pages.n_items() {
+            let Some(page) = pages.item(position).and_downcast::<adw::ViewStackPage>() else {
+                continue;
+            };
+            out.push((
+                page.name().map(|name| name.to_string()).unwrap_or_default(),
+                page.title()
+                    .map(|title| title.to_string())
+                    .unwrap_or_default(),
+            ));
+        }
+        out
+    }
+
+    fn assert_view_stack_pages(widget: &gtk::Widget, expected: &[(&str, &str)]) {
+        let pages = view_stack_pages(widget);
+        let expected: Vec<(String, String)> = expected
+            .iter()
+            .map(|(name, title)| ((*name).to_owned(), (*title).to_owned()))
+            .collect();
+        assert_eq!(pages, expected);
+    }
+
     fn has_tooltip(widget: &gtk::Widget, text: &str) -> bool {
         if widget
             .tooltip_text()
@@ -1813,6 +1843,16 @@ output-shaders {
             );
         }
         assert_labels(&page, &["Add preset"]);
+        assert_view_stack_pages(
+            &page,
+            &[
+                ("global", "Global"),
+                ("region", "Region"),
+                ("decoration", "Decoration"),
+                ("outputs", "Outputs"),
+                ("presets", "Presets"),
+            ],
+        );
 
         // Creating and removing a preset goes through the patcher, not a
         // second config model.
@@ -2023,6 +2063,10 @@ window-shaders {
             "an unnamed runtime workspace was not listed"
         );
         assert_labels(&page, &["Add workspace", "Refresh"]);
+        assert_view_stack_pages(
+            &page,
+            &[("appearance", "Appearance"), ("bindings", "Bindings")],
+        );
 
         // Adding and removing a block goes through the patcher.
         {
@@ -2438,12 +2482,8 @@ window-shaders {
         application.activate();
         let path = std::env::temp_dir().join("loom-settings-headless-config.kdl");
         let text = "layout {\n    gaps 12\n}\noutput \"eDP-1\" {\n    scale 1.5\n}\n".to_owned();
-        let app = build_application(
-            &application,
-            path,
-            text,
-            Arc::new(runner) as Arc<dyn CommandRunner>,
-        );
+        let runner = Arc::new(runner) as Arc<dyn CommandRunner>;
+        let app = build_application(&application, path, text, runner.clone());
 
         assert_eq!(page_count(&app), Page::ALL.len());
         assert_eq!(sidebar_count(&app), Page::ALL.len());
@@ -2465,6 +2505,22 @@ window-shaders {
                 app.stack.child_by_name(page.name()).is_some(),
                 "missing page {}",
                 page.name()
+            );
+        }
+
+        // The catalog pages organize their groups as internal tabs: one stack
+        // child per group, with the switcher titles matching the section
+        // prefixes.
+        if let Some(compositor) = app.stack.child_by_name(Page::Compositor.name()) {
+            assert_view_stack_pages(
+                &compositor,
+                &[
+                    ("layout", "Layout"),
+                    ("input", "Input"),
+                    ("outputs", "Outputs"),
+                    ("animations", "Animations"),
+                    ("misc", "Misc"),
+                ],
             );
         }
 
@@ -2595,6 +2651,28 @@ window-shaders {
         app.rebuild();
         assert_eq!(page_count(&app), Page::ALL.len());
         assert_eq!(app.rows.borrow().len(), rows_before);
+
+        // First run: the GUI falls back to an empty config when the file is
+        // missing, so every page must build from nothing and nothing may look
+        // dirty (Save must write nothing).
+        let empty = build_application(
+            &application,
+            std::env::temp_dir().join("loom-settings-headless-empty.kdl"),
+            String::new(),
+            runner,
+        );
+        assert_eq!(page_count(&empty), Page::ALL.len());
+        for page in Page::ALL {
+            assert!(
+                empty.stack.child_by_name(page.name()).is_some(),
+                "missing page {} from an empty config",
+                page.name()
+            );
+        }
+        let pending = settings::pending_edits(&empty.rows.borrow());
+        assert_eq!(pending.changed, 0, "an empty config marked rows dirty");
+        assert!(pending.edits.is_empty());
+        assert!(pending.errors.is_empty());
     }
 
     fn async_work_shows_the_busy_state_and_returns_on_the_main_loop() {
@@ -2724,11 +2802,11 @@ window-shaders {
                 has_color_picker(&compositor)
             );
             let tabs = find_view_stack(&compositor).expect("compositor tabs are missing");
-            tabs.set_visible_child_name("theme");
-            assert_eq!(tabs.visible_child_name().as_deref(), Some("theme"));
-            tabs.set_visible_child_name("rules");
-            assert_eq!(tabs.visible_child_name().as_deref(), Some("rules"));
-            tabs.set_visible_child_name("appearance");
+            tabs.set_visible_child_name("misc");
+            assert_eq!(tabs.visible_child_name().as_deref(), Some("misc"));
+            tabs.set_visible_child_name("input");
+            assert_eq!(tabs.visible_child_name().as_deref(), Some("input"));
+            tabs.set_visible_child_name("layout");
             assert!(
                 has_tooltip(&compositor, "Noctalia theme"),
                 "the picker has no theme palette menu"

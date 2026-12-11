@@ -244,10 +244,48 @@ animations {
 }
 
 output "eDP-1" {
+    off
+    create-virtual
+    mode custom=true "1920x1080@60.000"
+    modeline 173.00 1920 2048 2248 2576 1080 1083 1088 1120 "-hsync" "+vsync"
+    position x=1920 y=0
+    transform "90"
     scale 1.5
+    max-bpc 10
+    variable-refresh-rate on-demand=true
+    allow-tearing "fullscreen"
+    hdr {
+        reference-luminance 300
+        peak-luminance 1000
+    }
+    drm-lease
+    focus-at-startup
+    isolated
+    background-color "#003300"
+    backdrop-color "#001100"
+    hot-corners {
+        off
+        top-left "overview"
+        top-right "grid-overview"
+        bottom-left "overview"
+        bottom-right "grid-overview"
+    }
+    layout {
+        gaps 8
+        center-focused-column "on-overflow"
+        always-center-single-column
+        default-column-width
+    }
+    shader {
+        source "tex2D_screen(c.xy).bgra"
+        path "/tmp/output.frag"
+        mode "niri"
+        preset "grayscale"
+    }
 }
 
 workspace "chat" {
+    open-on-output "eDP-1"
     hidden true
     layout {
         gaps 24

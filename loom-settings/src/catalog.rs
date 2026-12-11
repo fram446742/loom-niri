@@ -1751,8 +1751,15 @@ pub const OUTPUT_TEMPLATES: &[OutputTemplate] = &[
     OutputTemplate {
         suffix: "mode",
         label: "Mode",
-        help: "Resolution and refresh rate, for example 1920x1080@120.030.",
-        kind: Kind::Text,
+        help: "Raw mode header: \"1920x1080@120.030\", or custom=true \"1920x1080@100.000\".",
+        kind: Kind::Raw,
+        section: "Outputs",
+    },
+    OutputTemplate {
+        suffix: "modeline",
+        label: "Modeline",
+        help: "Raw modeline: clock hdisplay hsync-start hsync-end htotal vdisplay vsync-start vsync-end vtotal \"-hsync\" \"+vsync\".",
+        kind: Kind::Raw,
         section: "Outputs",
     },
     OutputTemplate {
@@ -1793,6 +1800,13 @@ pub const OUTPUT_TEMPLATES: &[OutputTemplate] = &[
         label: "Variable refresh rate",
         help: "Enable VRR (add on-demand=true in the file if desired).",
         kind: Kind::Flag,
+        section: "Outputs",
+    },
+    OutputTemplate {
+        suffix: "allow-tearing",
+        label: "Allow tearing",
+        help: "Which windows may tear on this output: true, false, or fullscreen (the default).",
+        kind: Kind::Choice(&["true", "false", "fullscreen"]),
         section: "Outputs",
     },
     OutputTemplate {
@@ -1847,8 +1861,8 @@ pub const OUTPUT_TEMPLATES: &[OutputTemplate] = &[
     OutputTemplate {
         suffix: "hdr.reference-luminance",
         label: "HDR reference luminance (nits)",
-        help: "Luminance SDR white maps to while HDR is active (0-10000, default 203).",
-        kind: Kind::Int { min: 0, max: 10000 },
+        help: "Luminance SDR white maps to while HDR is active (1-10000, default 203).",
+        kind: Kind::Int { min: 1, max: 10000 },
         section: "Outputs",
     },
     OutputTemplate {
@@ -1863,7 +1877,35 @@ pub const OUTPUT_TEMPLATES: &[OutputTemplate] = &[
         label: "Hot corners disabled",
         help: "Disable hot corners on this output.",
         kind: Kind::Flag,
-        section: "Outputs / Layout",
+        section: "Outputs / Hot corners",
+    },
+    OutputTemplate {
+        suffix: "hot-corners.top-left",
+        label: "Hot corner top left",
+        help: "Action for the top-left corner; unset uses the global hot corners.",
+        kind: Kind::Choice(&["overview", "grid-overview"]),
+        section: "Outputs / Hot corners",
+    },
+    OutputTemplate {
+        suffix: "hot-corners.top-right",
+        label: "Hot corner top right",
+        help: "Action for the top-right corner; unset uses the global hot corners.",
+        kind: Kind::Choice(&["overview", "grid-overview"]),
+        section: "Outputs / Hot corners",
+    },
+    OutputTemplate {
+        suffix: "hot-corners.bottom-left",
+        label: "Hot corner bottom left",
+        help: "Action for the bottom-left corner; unset uses the global hot corners.",
+        kind: Kind::Choice(&["overview", "grid-overview"]),
+        section: "Outputs / Hot corners",
+    },
+    OutputTemplate {
+        suffix: "hot-corners.bottom-right",
+        label: "Hot corner bottom right",
+        help: "Action for the bottom-right corner; unset uses the global hot corners.",
+        kind: Kind::Choice(&["overview", "grid-overview"]),
+        section: "Outputs / Hot corners",
     },
     OutputTemplate {
         suffix: "layout.gaps",
@@ -1959,13 +2001,22 @@ pub struct WorkspaceTemplate {
     pub section: &'static str,
 }
 
-pub const WORKSPACE_TEMPLATES: &[WorkspaceTemplate] = &[WorkspaceTemplate {
-    suffix: "hidden",
-    label: "Hidden",
-    help: "Hide this workspace from the workspace list.",
-    kind: Kind::Bool,
-    section: "Workspaces",
-}];
+pub const WORKSPACE_TEMPLATES: &[WorkspaceTemplate] = &[
+    WorkspaceTemplate {
+        suffix: "open-on-output",
+        label: "Open on output",
+        help: "Output connector this workspace opens on, for example eDP-1.",
+        kind: Kind::Text,
+        section: "Workspaces",
+    },
+    WorkspaceTemplate {
+        suffix: "hidden",
+        label: "Hidden",
+        help: "Hide this workspace from the workspace list.",
+        kind: Kind::Bool,
+        section: "Workspaces",
+    },
+];
 
 /// Settings that are repeated per `preset "<name>"` block.
 #[derive(Debug, Clone, Copy)]
@@ -2531,6 +2582,7 @@ window-shaders {
 
     const NAMED_REFERENCE: &str = r#"
 workspace "chat" {
+    open-on-output "eDP-1"
     hidden true
 }
 window-shaders {

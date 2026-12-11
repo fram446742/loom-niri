@@ -1798,8 +1798,15 @@ pub const OUTPUT_TEMPLATES: &[OutputTemplate] = &[
     OutputTemplate {
         suffix: "variable-refresh-rate",
         label: "Variable refresh rate",
-        help: "Enable VRR (add on-demand=true in the file if desired).",
+        help: "Enable VRR; keep the on-demand property with the row below.",
         kind: Kind::Flag,
+        section: "Outputs",
+    },
+    OutputTemplate {
+        suffix: "variable-refresh-rate.on-demand",
+        label: "Variable refresh rate on demand",
+        help: "Only enable VRR while a window matching the variable-refresh-rate rule is visible.",
+        kind: Kind::Bool,
         section: "Outputs",
     },
     OutputTemplate {
@@ -1906,37 +1913,6 @@ pub const OUTPUT_TEMPLATES: &[OutputTemplate] = &[
         help: "Action for the bottom-right corner; unset uses the global hot corners.",
         kind: Kind::Choice(&["overview", "grid-overview"]),
         section: "Outputs / Hot corners",
-    },
-    OutputTemplate {
-        suffix: "layout.gaps",
-        label: "Gaps override",
-        help: "Per-output gaps.",
-        kind: Kind::Float {
-            min: -65535.0,
-            max: 65535.0,
-        },
-        section: "Outputs / Layout",
-    },
-    OutputTemplate {
-        suffix: "layout.center-focused-column",
-        label: "Center focused column override",
-        help: "Per-output center-focused-column.",
-        kind: Kind::Choice(&["never", "always", "on-overflow"]),
-        section: "Outputs / Layout",
-    },
-    OutputTemplate {
-        suffix: "layout.always-center-single-column",
-        label: "Always center single column override",
-        help: "Per-output always-center-single-column.",
-        kind: Kind::Flag,
-        section: "Outputs / Layout",
-    },
-    OutputTemplate {
-        suffix: "layout.default-column-width",
-        label: "Default column width override",
-        help: "Raw size: proportion 0.5, fixed 640, or empty.",
-        kind: Kind::Raw,
-        section: "Outputs / Layout",
     },
     OutputTemplate {
         suffix: "shader.source",
@@ -2165,6 +2141,26 @@ pub fn catalog_for(text: &str) -> Vec<OwnedSetting> {
                     help: template.help,
                     kind: template.kind,
                     section: template.section,
+                });
+            }
+            // An output's `layout` block accepts the whole `LayoutPart`, so
+            // reuse the layout catalog instead of repeating every entry in
+            // OUTPUT_TEMPLATES. Unlike a workspace, an output may also use
+            // `insert-hint` and `empty-workspace-above-first`.
+            for spec in CATALOG
+                .iter()
+                .filter(|spec| spec.path.starts_with("layout."))
+            {
+                let path = format!("{prefix}.{}", spec.path);
+                if settings.iter().any(|setting| setting.path == path) {
+                    continue;
+                }
+                settings.push(OwnedSetting {
+                    path,
+                    label: format!("{name}: {}", spec.label),
+                    help: spec.help,
+                    kind: spec.kind,
+                    section: "Outputs / Layout",
                 });
             }
         }

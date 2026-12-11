@@ -638,6 +638,9 @@ pub fn current(text: &str, path: &str) -> Result<Option<String>, PatchError> {
     if let Some(parent) = hdr_mode_parent(&path) {
         return hdr_mode_at(text, parent);
     }
+    if let Some(parent) = vrr_on_demand_parent(&path) {
+        return vrr_on_demand_at(text, parent);
+    }
     Ok(scan(text)?.value(&path).map(str::to_owned))
 }
 
@@ -662,6 +665,9 @@ pub fn current_last(text: &str, path: &str) -> Result<Option<String>, PatchError
     }
     if let Some(parent) = hdr_mode_parent(&path) {
         return hdr_mode_at(text, parent);
+    }
+    if let Some(parent) = vrr_on_demand_parent(&path) {
+        return vrr_on_demand_at(text, parent);
     }
     Ok(scan(text)?.last_key(&path).map(|key| key.value.clone()))
 }
@@ -693,6 +699,17 @@ pub(crate) fn hdr_mode_parent(path: &[Segment]) -> Option<&[Segment]> {
     }
     let parent = &path[..path.len() - 1];
     (parent.last()?.name == "hdr").then_some(parent)
+}
+
+/// True for the VRR `on-demand` property, which niri models on the
+/// `variable-refresh-rate` node header rather than as a child key.
+pub(crate) fn vrr_on_demand_parent(path: &[Segment]) -> Option<&[Segment]> {
+    let last = path.last()?;
+    if last.name != "on-demand" {
+        return None;
+    }
+    let parent = &path[..path.len() - 1];
+    (parent.last()?.name == "variable-refresh-rate").then_some(parent)
 }
 
 /// True for the child keys of `hdr` that are valid KDL children.
@@ -836,8 +853,15 @@ fn set_header_property(line: &str, name: &str, quoted: &str) -> String {
         );
     }
     let insert = prefix.trim_end().len();
+    // A block header keeps its space before `{`, but a childless node ends
+    // right after its name, so one has to be added before the property.
+    let space = if prefix[insert..].starts_with(char::is_whitespace) {
+        ""
+    } else {
+        " "
+    };
     format!(
-        "{}{name}={quoted}{}{suffix}",
+        "{}{space}{name}={quoted}{}{suffix}",
         &prefix[..insert],
         &prefix[insert..]
     )
@@ -1092,6 +1116,92 @@ fn set_hdr_mode(text: &str, parent: &[Segment], value: &str) -> Result<String, P
     })?;
     let indent = block.key_indent.unwrap_or(block.header_indent + 4);
     lines.insert(close, format!("{}hdr mode={quoted}", " ".repeat(indent)));
+    Ok(join_lines_with(
+        lines,
+        text.ends_with('\n'),
+        line_ending(text),
+    ))
+}
+
+/// Reads `on-demand` from the `variable-refresh-rate` node header.
+///
+/// `None` means the node does not exist; an existing node without the
+/// property reads as `false`, its default.
+fn vrr_on_demand_at(text: &str, parent: &[Segment]) -> Result<Option<String>, PatchError> {
+    let scan = scan(text)?;
+    let line = scan
+        .block(parent)
+        .map(|block| block.header_line)
+        .or_else(|| scan.key(parent).map(|key| key.line));
+    let Some(line) = line else {
+        return Ok(None);
+    };
+    let text_line = text.lines().nth(line).unwrap_or("");
+    let (prefix, _) = header_parts(text_line);
+    Ok(Some(
+        property_at(prefix, "on-demand")
+            .map(|(_, _, value)| value)
+            .unwrap_or_else(|| "false".to_owned()),
+    ))
+}
+
+fn set_vrr_on_demand(text: &str, parent: &[Segment], value: &str) -> Result<String, PatchError> {
+    let value = normalize(Kind::Bool, value).map_err(PatchError::Syntax)?;
+    if vrr_on_demand_at(text, parent)?.as_deref() == Some(value.as_str()) {
+        return Ok(text.to_owned());
+    }
+    let scan = scan(text)?;
+    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    if let Some(block) = scan.block(parent) {
+        lines[block.header_line] =
+            set_header_property(&lines[block.header_line], "on-demand", &value);
+        return Ok(join_lines_with(
+            lines,
+            text.ends_with('\n'),
+            line_ending(text),
+        ));
+    }
+    if let Some(key) = scan.key(parent) {
+        lines[key.line] = set_header_property(&lines[key.line], "on-demand", &value);
+        return Ok(join_lines_with(
+            lines,
+            text.ends_with('\n'),
+            line_ending(text),
+        ));
+    }
+    // Turning on-demand off must not create a VRR node: a bare node enables
+    // always-on VRR, which is the opposite of what the switch means.
+    if value == "false" {
+        return Ok(text.to_owned());
+    }
+    let parents = &parent[..parent.len() - 1];
+    let block = scan.block(parents).ok_or_else(|| {
+        PatchError::Syntax(format!(
+            "cannot create `{}` without its parent block",
+            parent
+                .iter()
+                .map(Segment::to_string)
+                .collect::<Vec<_>>()
+                .join(".")
+        ))
+    })?;
+    let close = block.close_line.ok_or_else(|| {
+        PatchError::MissingClosingBrace(
+            parents
+                .iter()
+                .map(Segment::to_string)
+                .collect::<Vec<_>>()
+                .join("."),
+        )
+    })?;
+    let indent = block.key_indent.unwrap_or(block.header_indent + 4);
+    lines.insert(
+        close,
+        format!(
+            "{}variable-refresh-rate on-demand={value}",
+            " ".repeat(indent)
+        ),
+    );
     Ok(join_lines_with(
         lines,
         text.ends_with('\n'),
@@ -1567,6 +1677,15 @@ pub fn patch(text: &str, edit: &Edit) -> Result<String, PatchError> {
             )));
         }
         return set_hdr_mode(text, parent, edit.value.trim());
+    }
+    if let Some(parent) = vrr_on_demand_parent(&path) {
+        if edit.flag {
+            return Err(PatchError::Syntax(format!(
+                "`{}` is a property, not a flag",
+                edit.path
+            )));
+        }
+        return set_vrr_on_demand(text, parent, edit.value.trim());
     }
     // A `workspace "<name>"` written childless or inline must become a real
     // block before a child key is patched into it; otherwise the scan cannot

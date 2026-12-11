@@ -51,9 +51,13 @@ fn sample(kind: Kind, path: &str) -> String {
             "\"saturation\" amount=0.5".to_owned()
         }
         Kind::Raw if path.ends_with("warp-mouse-to-focus") => "mode=\"center-xy\"".to_owned(),
-        Kind::Raw if path.ends_with("focus-follows-mouse") => {
+        Kind::Raw if path == "input.focus-follows-mouse" => {
             "outputs-only=true max-scroll-amount=\"50%\"".to_owned()
         }
+        Kind::Raw if path == "grid-overview.focus-follows-mouse" => "min-distance=8".to_owned(),
+        Kind::Raw if path == "overview.zoom-presets" => "0.5 0.25 0.1".to_owned(),
+        Kind::Raw if path == "grid-overview.padding" => "80".to_owned(),
+        Kind::Raw if path == "agent.hide-seat-from" => "\"seat0\" \"seat1\"".to_owned(),
         Kind::Raw => "x=0 y=5".to_owned(),
         Kind::Multiline => "pass {\n    path \"/tmp/pass.frag\"\n}".to_owned(),
     }

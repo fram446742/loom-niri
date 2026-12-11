@@ -227,7 +227,42 @@ gestures {
 }
 
 animations {
+    off
+    on
+    slowdown 2.0
+    workspace-switch {
+        off
+        spring damping-ratio=1.0 stiffness=1000 epsilon=0.0001
+    }
+    layer-open {
+        off
+        duration-ms 150
+        curve "linear"
+    }
+    layer-close {
+        off
+        duration-ms 150
+        curve "ease-out-quad"
+    }
+    window-open {
+        off
+        duration-ms 150
+        curve "ease-out-cubic"
+        custom-shader "vec4(1.0)"
+    }
+    window-close {
+        off
+        duration-ms 150
+        curve "ease-out-expo"
+        custom-shader "vec4(0.5)"
+    }
+    horizontal-view-movement {
+        off
+        spring damping-ratio=1.0 stiffness=800 epsilon=0.0001
+    }
     window-movement {
+        off
+        spring damping-ratio=1.0 stiffness=800 epsilon=0.0001
         drag-physics {
             enable true
             stiffness 36
@@ -241,7 +276,233 @@ animations {
             decay 2.8
         }
     }
+    window-resize {
+        off
+        duration-ms 200
+        curve "cubic-bezier" 0.4 0.0 0.2 1.0
+        custom-shader "vec4(0.25)"
+    }
+    config-notification-open-close {
+        off
+        spring damping-ratio=0.6 stiffness=1000 epsilon=0.001
+    }
+    exit-confirmation-open-close {
+        off
+        spring damping-ratio=0.6 stiffness=500 epsilon=0.01
+    }
+    screenshot-ui-open {
+        off
+        duration-ms 200
+        curve "linear"
+    }
+    screen-cast-picker-open-close {
+        off
+        duration-ms 200
+        curve "ease-out-quad"
+    }
+    overview-open-close {
+        off
+        spring damping-ratio=1.0 stiffness=800 epsilon=0.0001
+    }
+    overview-window-resize {
+        off
+        spring damping-ratio=1.0 stiffness=800 epsilon=0.0001
+    }
+    grid-overview-open-close {
+        off
+        spring damping-ratio=1.0 stiffness=800 epsilon=0.0001
+    }
+    focus-ring {
+        off
+        duration-ms 300
+        curve "ease-out-cubic"
+    }
+    magnifier {
+        off
+        spring damping-ratio=1.0 stiffness=800 epsilon=0.0001
+    }
+    overview-zoom {
+        off
+        spring damping-ratio=1.0 stiffness=800 epsilon=0.0001
+    }
+    recent-windows-close {
+        off
+        spring damping-ratio=1.0 stiffness=800 epsilon=0.001
+    }
+    cursor-enlarge {
+        off
+        spring damping-ratio=0.82 stiffness=400 epsilon=0.0001
+    }
 }
+
+overview {
+    zoom 0.5
+    backdrop-color "#1a1a1a"
+    workspace-shadow {
+        off
+        on
+        offset x=0 y=10
+        softness 30
+        spread 5
+        color "#00000080"
+    }
+    focus-ring {
+        off
+        on
+        width 4
+        active-color "#7fc8ff"
+        inactive-color "#505050"
+        urgent-color "#9b0000"
+        active-gradient from="#80c8ff" to="#bbddff" angle=45
+        inactive-gradient from="#505050" to="#808080" angle=45
+        urgent-gradient from="#800" to="#a33" angle=45
+        rainbow-ripple enable=true speed=1.0 strength=0.75 brightness=1.0
+    }
+    shadow {
+        off
+        on
+        offset x=0 y=10
+        softness 20
+        spread 3
+        draw-behind-window true
+        color "#00000070"
+        inactive-color "#00000054"
+    }
+    zoom-presets 0.5 0.25 0.1
+    consolidated-carousel {
+        reveal-zoom 0.6
+        assembled-zoom 0.2
+    }
+}
+
+grid-overview {
+    gap 16
+    padding 80
+    min-scale 0.1
+    focus-ring-width 4
+    focus-ring-transition "slide"
+    focus-follows-mouse min-distance=8
+    grid-all-monitors false
+    default-mod-action false
+    minimized-highlight {
+        off
+        on
+        color "#999999b3"
+        urgent-color "#ff9999"
+        padding 6
+        corner-radius 8
+        dim 0.4
+    }
+}
+
+cursor {
+    xcursor-theme "Breeze"
+    xcursor-size 24
+    hide-when-typing
+    hide-after-inactive-ms 1000
+    shake-to-enlarge {
+        off
+        on
+        zoom-factor 5.0
+        hold-duration-ms 1500
+        threshold 2000.0
+        grow
+        grow-speed 0.01
+    }
+}
+
+clipboard {
+    disable-primary
+}
+
+magnifier {
+    off
+    on
+    zoom-factor 2.0
+    track-cursor
+    scale-cursor
+    move-step 0.05
+}
+
+recent-windows {
+    on
+    off
+    debounce-ms 750
+    open-delay-ms 150
+    highlight {
+        active-color "#999999"
+        urgent-color "#ff9999"
+        padding 30
+        corner-radius 0
+    }
+    previews {
+        max-height 480
+        max-scale 0.5
+    }
+}
+
+screen-cast-picker {
+    background-color "#1a1a1a"
+    accent-color "#ffffff"
+    text-color "#ffffff"
+    accent-text-color "#1a1a1a"
+    corner-radius 16
+}
+
+debug {
+    renderer "auto"
+    preview-render "screencast"
+    dbus-interfaces-in-non-session-instances
+    wait-for-frame-completion-before-queueing
+    enable-overlay-planes
+    disable-cursor-plane
+    disable-cursor-plane-on-hdr
+    scanout-post-blend-encode
+    disable-direct-scanout
+    restrict-primary-scanout-to-matching-format
+    force-disable-connectors-on-resume
+    render-drm-device "/dev/dri/card0"
+    ignore-drm-device "/dev/dri/card1"
+    force-pipewire-invalid-modifier
+    disable-pipewire-dmabuf
+    emulate-zero-presentation-time
+    disable-resize-throttling
+    disable-transactions
+    keep-laptop-panel-on-when-lid-is-closed
+    disable-monitor-names
+    strict-new-window-focus-policy
+    honor-xdg-activation-with-invalid-serial
+    deactivate-unfocused-windows
+    skip-cursor-only-updates-during-vrr
+    disable-10bit-output
+    nested-show-host-cursor
+    force-tearing
+}
+
+xwayland-satellite {
+    off
+    on
+    path "xwayland-satellite"
+}
+
+agent {
+    off
+    on
+    hide-seat-from "seat0" "seat1"
+}
+
+hotkey-overlay {
+    skip-at-startup
+    hide-not-bound
+}
+
+config-notification {
+    disable-failed
+}
+
+prefer-no-csd
+
+screenshot-path "~/Pictures/Screenshots/Screenshot from %Y-%m-%d %H-%M-%S.png"
 
 output "eDP-1" {
     off

@@ -2469,7 +2469,11 @@ impl State {
     /// Loads the configured keymap (xkb file, xkb config, or locale1's) onto the seat, replacing a
     /// virtual keyboard's if there is one.
     pub fn load_configured_keymap(&mut self) {
-        let mut xkb = self.niri.config.borrow().input.fallback_keyboard().xkb;
+        // Use the active keyboard's config: with per-device keyboard config, that is the config
+        // currently in effect on the seat, and it may be a named `keyboard "name" { }` block
+        // rather than the unnamed fallback. `current_keyboard` is kept at the fallback whenever
+        // no physical device is active.
+        let mut xkb = self.niri.current_keyboard.xkb.clone();
         let mut set_xkb_config = true;
 
         if let Some(XkbFile(Some(keymap))) = xkb.file.take() {
@@ -2541,6 +2545,7 @@ impl State {
         *CHILD_ENV.write().unwrap() = mem::take(&mut config.environment);
 
         let mut reload_xkb = false;
+        let mut keyboards_changed = false;
         let mut libinput_config_changed = false;
         let mut output_config_changed = false;
         let mut preserved_output_config = None;
@@ -2597,8 +2602,9 @@ impl State {
         // new/changed/removed `keyboard "name" { }` blocks right away.
         if config.input.keyboards != old_config.input.keyboards {
             self.niri.keyboard_device_cache.clear();
-            self.niri.current_keyboard = default_keyboard;
             self.niri.current_keyboard_device = None;
+            // The tracked active keyboard is reset below, once the config borrow is released.
+            keyboards_changed = true;
         }
 
         if config.input.touchpad != old_config.input.touchpad
@@ -2856,6 +2862,13 @@ impl State {
         #[cfg(feature = "cursor")]
         self.niri
             .reconcile_shake_config(old_shake_off, new_shake_off);
+
+        // Per-device keyboard configs changed, so the seat goes back to the fallback together
+        // with the tracked active config: this reapplies its keymap and repeat info, and stops
+        // any ongoing repeat that belongs to the old device's settings.
+        if keyboards_changed {
+            self.switch_keyboard_config(default_keyboard);
+        }
 
         // Now with a &mut self we can reload the xkb config.
         if reload_xkb {

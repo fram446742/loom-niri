@@ -1,6 +1,6 @@
 //! Wallpaper: scenes, apply previews and workspace/session bindings.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -816,14 +816,375 @@ fn scene_actions(
 
 const FITS: [&str; 4] = ["cover", "contain", "stretch", "tile"];
 const EASINGS: [&str; 4] = ["linear", "in", "out", "in-out"];
+/// The target edited before the assignment rows choose one (Task 6).
+const SHARED_TARGET: &str = "default";
 
-/// Editors for one scene: fit, backdrop, transition, random, playlist and time
-/// rules. Every control writes through the CLI and refreshes from `show`.
+/// Unsaved edits for one target of one scene.
+///
+/// Nothing reaches the store until Save: the appearance rows, the playlist
+/// list and the interval/shuffle rows only mutate this value. Revert replaces
+/// it with a fresh read of the scene.
+#[derive(Clone, Debug, PartialEq)]
+struct WallpaperDraft {
+    target: String,
+    image: Option<String>,
+    playlist: Option<integrations::WallpaperPlaylist>,
+    fit: String,
+    backdrop: Option<String>,
+    /// Cross-fade duration in milliseconds; `None` disables it.
+    transition: Option<String>,
+    easing: String,
+    random: bool,
+}
+
+impl WallpaperDraft {
+    /// Reads the shared target, the appearance fields and the time rules
+    /// from the CLI.
+    fn load(
+        runner: &dyn integrations::CommandRunner,
+        scene: &str,
+    ) -> Result<(Self, Vec<RuleDraft>), integrations::IntegrationError> {
+        let target = integrations::wallpaper_targets(runner, scene)?
+            .into_iter()
+            .find(|target| target.key == SHARED_TARGET)
+            .unwrap_or(integrations::WallpaperTarget {
+                key: SHARED_TARGET.to_owned(),
+                image: None,
+                playlist: None,
+            });
+        let value = integrations::wallpaper_show(runner, scene)?;
+        Ok((Self::from_show(&value, target), rules_from_show(&value)))
+    }
+
+    fn from_show(value: &serde_json::Value, target: integrations::WallpaperTarget) -> Self {
+        let transition = value.get("transition");
+        Self {
+            target: target.key,
+            image: target.image,
+            playlist: target.playlist,
+            fit: value
+                .get("fit")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("cover")
+                .to_owned(),
+            backdrop: value
+                .get("backdrop")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned),
+            transition: transition
+                .and_then(|transition| transition.get("duration_ms"))
+                .and_then(serde_json::Value::as_u64)
+                .map(|ms| ms.to_string()),
+            easing: transition
+                .and_then(|transition| transition.get("easing"))
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("in-out")
+                .to_owned(),
+            random: value
+                .get("random")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false),
+        }
+    }
+
+    fn images(&self) -> Vec<String> {
+        self.playlist
+            .as_ref()
+            .map(|playlist| playlist.images.clone())
+            .unwrap_or_default()
+    }
+
+    fn interval(&self) -> u64 {
+        self.playlist
+            .as_ref()
+            .map(|playlist| playlist.interval_secs)
+            .unwrap_or(1)
+    }
+
+    fn shuffle(&self) -> bool {
+        self.playlist
+            .as_ref()
+            .map(|playlist| playlist.shuffle)
+            .unwrap_or(false)
+    }
+
+    /// Sets the interval, creating the playlist when the target has none.
+    fn with_interval(&mut self, interval: u64) {
+        let playlist = self.playlist.get_or_insert_with(empty_playlist);
+        playlist.interval_secs = interval;
+    }
+
+    fn with_shuffle(&mut self, shuffle: bool) {
+        let playlist = self.playlist.get_or_insert_with(empty_playlist);
+        playlist.shuffle = shuffle;
+    }
+
+    fn add_image(&mut self, image: &str) {
+        let playlist = self.playlist.get_or_insert_with(empty_playlist);
+        if !playlist.images.iter().any(|existing| existing == image) {
+            playlist.images.push(image.to_owned());
+        }
+    }
+
+    fn move_image(&mut self, from: usize, to: usize) {
+        if let Some(playlist) = self.playlist.as_mut()
+            && from < playlist.images.len()
+            && to < playlist.images.len()
+        {
+            playlist.images.swap(from, to);
+        }
+    }
+
+    fn remove_image(&mut self, index: usize) {
+        if let Some(playlist) = self.playlist.as_mut()
+            && index < playlist.images.len()
+        {
+            playlist.images.remove(index);
+        }
+    }
+}
+
+fn empty_playlist() -> integrations::WallpaperPlaylist {
+    integrations::WallpaperPlaylist {
+        images: Vec::new(),
+        interval_secs: 1,
+        shuffle: false,
+    }
+}
+
+/// One time rule in the draft: the fields `scene rule add` takes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct RuleDraft {
+    start: String,
+    end: String,
+    image: String,
+}
+
+fn rules_from_show(value: &serde_json::Value) -> Vec<RuleDraft> {
+    value
+        .get("time_rules")
+        .and_then(serde_json::Value::as_array)
+        .map(|rules| {
+            rules
+                .iter()
+                .map(|rule| RuleDraft {
+                    start: rule
+                        .get("start")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or_default()
+                        .to_owned(),
+                    end: rule
+                        .get("end")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or_default()
+                        .to_owned(),
+                    image: rule
+                        .get("image")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or_default()
+                        .to_owned(),
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Replaces the stored time rules with the draft: remove from the end so the
+/// remaining 1-based indices stay valid, then add every draft rule in order.
+fn apply_rules(
+    runner: &dyn integrations::CommandRunner,
+    scene: &str,
+    saved: &[RuleDraft],
+    draft: &[RuleDraft],
+) -> Vec<String> {
+    let mut errors = Vec::new();
+    if saved == draft {
+        return errors;
+    }
+    for index in (1..=saved.len()).rev() {
+        if let Err(err) = integrations::wallpaper_rule_remove(runner, scene, &index.to_string()) {
+            errors.push(format!("rule remove {index}: {err}"));
+        }
+    }
+    for rule in draft {
+        if let Err(err) =
+            integrations::wallpaper_rule_add(runner, scene, &rule.start, &rule.end, &rule.image)
+        {
+            errors.push(format!("rule add {}–{}: {err}", rule.start, rule.end));
+        }
+    }
+    errors
+}
+
+/// A render callback stored behind a weak self-reference: a row mutates the
+/// draft and then asks the list to render itself again.
+type Rerender = Rc<RefCell<Option<Rc<dyn Fn()>>>>;
+
+fn clear_rows(container: &gtk::ListBox) {
+    while let Some(child) = container.first_child() {
+        container.remove(&child);
+    }
+}
+
+/// Applies the draft through the CLI in order, returning one message per
+/// failed step. A failed step does not stop the steps after it.
+fn apply_draft(
+    runner: &dyn integrations::CommandRunner,
+    scene: &str,
+    saved: &WallpaperDraft,
+    draft: &WallpaperDraft,
+) -> Vec<String> {
+    let mut errors = Vec::new();
+    let mut record =
+        |what: &str, result: Result<serde_json::Value, integrations::IntegrationError>| {
+            if let Err(err) = result {
+                errors.push(format!("{what}: {err}"));
+            }
+        };
+
+    if draft.fit != saved.fit {
+        record(
+            "fit",
+            integrations::wallpaper_fit(runner, scene, &draft.fit),
+        );
+    }
+    if draft.backdrop != saved.backdrop {
+        record(
+            "backdrop",
+            integrations::wallpaper_backdrop(
+                runner,
+                scene,
+                draft.backdrop.as_deref().unwrap_or("none"),
+            ),
+        );
+    }
+    if draft.transition != saved.transition || draft.easing != saved.easing {
+        record(
+            "transition",
+            integrations::wallpaper_transition(
+                runner,
+                scene,
+                draft.transition.as_deref().unwrap_or("none"),
+                &draft.easing,
+            ),
+        );
+    }
+    if draft.random != saved.random {
+        record(
+            "random",
+            integrations::wallpaper_random(runner, scene, draft.random),
+        );
+    }
+    if draft.image != saved.image {
+        let result = match &draft.image {
+            Some(image) => {
+                integrations::wallpaper_set_target_image(runner, scene, &draft.target, image)
+            }
+            None => integrations::wallpaper_clear_target(runner, scene, &draft.target),
+        };
+        record("image", result);
+    }
+
+    let interval = draft.interval().to_string();
+    if draft.interval() != saved.interval() {
+        record(
+            "playlist interval",
+            integrations::wallpaper_playlist(
+                runner,
+                scene,
+                &draft.target,
+                "interval",
+                Some(&interval),
+            ),
+        );
+    }
+    if draft.shuffle() != saved.shuffle() {
+        record(
+            "playlist shuffle",
+            integrations::wallpaper_playlist(
+                runner,
+                scene,
+                &draft.target,
+                "shuffle",
+                Some(if draft.shuffle() { "on" } else { "off" }),
+            ),
+        );
+    }
+    if draft.images() != saved.images() {
+        // Reconcile against what the target actually stores: the scene-level
+        // playlist is only a fallback and removing from it would fail.
+        let base =
+            match integrations::wallpaper_playlist(runner, scene, &draft.target, "list", None) {
+                Ok(value) => value
+                    .get("playlist")
+                    .filter(|playlist| !playlist.is_null())
+                    .and_then(|playlist| playlist.get("images"))
+                    .and_then(serde_json::Value::as_array)
+                    .map(|images| {
+                        images
+                            .iter()
+                            .filter_map(serde_json::Value::as_str)
+                            .map(str::to_owned)
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default(),
+                Err(err) => {
+                    record("playlist list", Err(err));
+                    Vec::new()
+                }
+            };
+        // Replace instead of patching so a move is persisted in its new order.
+        for image in &base {
+            record(
+                "playlist remove",
+                integrations::wallpaper_playlist(
+                    runner,
+                    scene,
+                    &draft.target,
+                    "remove",
+                    Some(image),
+                ),
+            );
+        }
+        for image in &draft.images() {
+            record(
+                "playlist add",
+                integrations::wallpaper_playlist(runner, scene, &draft.target, "add", Some(image)),
+            );
+        }
+    }
+
+    errors
+}
+
+/// Editors for one scene: appearance, playlist and time rules on a draft.
+/// Save writes the draft through the CLI; Revert reloads it.
 fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> adw::PreferencesGroup {
     let group = widgets::group(
         "Scene appearance and rotation",
-        Some("Edits apply to the selected scene; the daemon picks them up without a restart."),
+        Some(
+            "Edits stay in a draft until Save. Revert reloads the selected scene and discards them.",
+        ),
     );
+
+    let guard = Rc::new(Cell::new(false));
+    let draft = Rc::new(RefCell::new(WallpaperDraft {
+        target: SHARED_TARGET.to_owned(),
+        image: None,
+        playlist: None,
+        fit: "cover".to_owned(),
+        backdrop: None,
+        transition: None,
+        easing: "in-out".to_owned(),
+        random: false,
+    }));
+    let saved: Rc<RefCell<Option<WallpaperDraft>>> = Rc::new(RefCell::new(None));
+    let rules: Rc<RefCell<Vec<RuleDraft>>> = Rc::new(RefCell::new(Vec::new()));
+    let saved_rules: Rc<RefCell<Vec<RuleDraft>>> = Rc::new(RefCell::new(Vec::new()));
+    let current: Rc<dyn Fn() -> Option<String>> = {
+        let selection = selection.clone();
+        Rc::new(move || selection.selected())
+    };
 
     let fit = adw::ComboRow::new();
     fit.set_title("Fit");
@@ -857,8 +1218,9 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> adw::PreferencesGr
     easing.set_model(Some(&easing_model));
     group.add(&easing);
 
-    let playlist_row = widgets::info_row("Playlist", "none");
-    group.add(&playlist_row);
+    let playlist_images = gtk::ListBox::new();
+    playlist_images.set_selection_mode(gtk::SelectionMode::None);
+    group.add(&playlist_images);
     let playlist_image = adw::EntryRow::new();
     playlist_image.set_title("Playlist image");
     group.add(&playlist_image);
@@ -873,8 +1235,9 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> adw::PreferencesGr
     );
     group.add(&shuffle_row);
 
-    let rules_row = widgets::info_row("Time rules", "none");
-    group.add(&rules_row);
+    let rules_list = gtk::ListBox::new();
+    rules_list.set_selection_mode(gtk::SelectionMode::None);
+    group.add(&rules_list);
     let rule_start = adw::EntryRow::new();
     rule_start.set_title("Rule start (HH:MM)");
     group.add(&rule_start);
@@ -884,348 +1247,310 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> adw::PreferencesGr
     let rule_image = adw::EntryRow::new();
     rule_image.set_title("Rule image");
     group.add(&rule_image);
-    let rule_index = adw::EntryRow::new();
-    rule_index.set_title("Rule index to remove (1-based)");
-    group.add(&rule_index);
 
-    let guard = Rc::new(Cell::new(false));
-    let current: Rc<dyn Fn() -> Option<String>> = {
-        let selection = selection.clone();
-        Rc::new(move || selection.selected())
+    // Rebuilds the playlist rows from the draft; buttons mutate the draft and
+    // ask for another render through a weak self-reference (no Rc cycle).
+    let render_playlist: Rc<dyn Fn()> = {
+        let container = playlist_images.clone();
+        let draft_state = draft.clone();
+        let rerender: Rerender = Rc::new(RefCell::new(None));
+        let rerender_handle = Rc::downgrade(&rerender);
+        let render: Rc<dyn Fn()> = Rc::new(move || {
+            clear_rows(&container);
+            let images = draft_state.borrow().images();
+            if images.is_empty() {
+                container.append(&widgets::info_row("Playlist images", "none"));
+            }
+            let last = images.len().saturating_sub(1);
+            for (index, image) in images.iter().enumerate() {
+                let row = widgets::info_row(image, &format!("Image {}", index + 1));
+
+                let up = gtk::Button::with_label("Up");
+                up.set_valign(gtk::Align::Center);
+                up.set_sensitive(index > 0);
+                {
+                    let draft_state = draft_state.clone();
+                    let rerender_handle = rerender_handle.clone();
+                    up.connect_clicked(move |_| {
+                        draft_state
+                            .borrow_mut()
+                            .move_image(index, index.saturating_sub(1));
+                        if let Some(render) = rerender_handle
+                            .upgrade()
+                            .and_then(|cell| cell.borrow().clone())
+                        {
+                            render();
+                        }
+                    });
+                }
+
+                let down = gtk::Button::with_label("Down");
+                down.set_valign(gtk::Align::Center);
+                down.set_sensitive(index < last);
+                {
+                    let draft_state = draft_state.clone();
+                    let rerender_handle = rerender_handle.clone();
+                    down.connect_clicked(move |_| {
+                        draft_state
+                            .borrow_mut()
+                            .move_image(index, (index + 1).min(last));
+                        if let Some(render) = rerender_handle
+                            .upgrade()
+                            .and_then(|cell| cell.borrow().clone())
+                        {
+                            render();
+                        }
+                    });
+                }
+
+                let remove = gtk::Button::with_label("Remove");
+                remove.set_valign(gtk::Align::Center);
+                {
+                    let draft_state = draft_state.clone();
+                    let rerender_handle = rerender_handle.clone();
+                    remove.connect_clicked(move |_| {
+                        draft_state.borrow_mut().remove_image(index);
+                        if let Some(render) = rerender_handle
+                            .upgrade()
+                            .and_then(|cell| cell.borrow().clone())
+                        {
+                            render();
+                        }
+                    });
+                }
+
+                row.add_suffix(&up);
+                row.add_suffix(&down);
+                row.add_suffix(&remove);
+                container.append(&row);
+            }
+        });
+        *rerender.borrow_mut() = Some(render.clone());
+        render
     };
 
+    // Rebuilds the time-rule rows from the draft; Add/Remove only mutate it.
+    let render_rules: Rc<dyn Fn()> = {
+        let container = rules_list.clone();
+        let rules_state = rules.clone();
+        let rerender: Rerender = Rc::new(RefCell::new(None));
+        let rerender_handle = Rc::downgrade(&rerender);
+        let render: Rc<dyn Fn()> = Rc::new(move || {
+            clear_rows(&container);
+            let rules = rules_state.borrow();
+            if rules.is_empty() {
+                container.append(&widgets::info_row("Time rules", "none"));
+            }
+            for (index, rule) in rules.iter().enumerate() {
+                let row = widgets::info_row(&format!("{}–{}", rule.start, rule.end), &rule.image);
+                let remove = gtk::Button::with_label("Remove");
+                remove.set_valign(gtk::Align::Center);
+                {
+                    let rules_state = rules_state.clone();
+                    let rerender_handle = rerender_handle.clone();
+                    remove.connect_clicked(move |_| {
+                        if index < rules_state.borrow().len() {
+                            rules_state.borrow_mut().remove(index);
+                        }
+                        if let Some(render) = rerender_handle
+                            .upgrade()
+                            .and_then(|cell| cell.borrow().clone())
+                        {
+                            render();
+                        }
+                    });
+                }
+                row.add_suffix(&remove);
+                container.append(&row);
+            }
+        });
+        *rerender.borrow_mut() = Some(render.clone());
+        render
+    };
+
+    // Reloads the draft (and the list rows) from the store.
     let refresh: Rc<dyn Fn()> = {
         let app = app.clone();
         let current = current.clone();
         let guard = guard.clone();
+        let draft_state = draft.clone();
+        let saved_state = saved.clone();
+        let rules_state = rules.clone();
+        let saved_rules_state = saved_rules.clone();
         let fit = fit.clone();
         let random = random.clone();
         let backdrop = backdrop.clone();
         let transition_ms = transition_ms.clone();
         let easing = easing.clone();
-        let playlist_row = playlist_row.clone();
         let playlist_interval = playlist_interval.clone();
         let shuffle = shuffle.clone();
-        let rules_row = rules_row.clone();
+        let playlist_images = playlist_images.clone();
+        let rules_list = rules_list.clone();
+        let render_playlist = render_playlist.clone();
+        let render_rules = render_rules.clone();
         Rc::new(move || {
-            let Some(name) = current() else {
+            let Some(scene) = current() else {
                 return;
             };
-            let value = match integrations::wallpaper_show(app.runner.as_ref(), &name) {
-                Ok(value) => value,
+            let (loaded, loaded_rules) = match WallpaperDraft::load(app.runner.as_ref(), &scene) {
+                Ok(loaded) => loaded,
                 Err(err) => {
-                    let text =
-                        gtk::glib::markup_escape_text(&format!("scene details unavailable: {err}"));
-                    playlist_row.set_subtitle(&text);
-                    rules_row.set_subtitle(&text);
+                    // Degrade in place instead of opening a dialog while the
+                    // page is being built.
+                    for (container, title) in [
+                        (&playlist_images, "Playlist images"),
+                        (&rules_list, "Time rules"),
+                    ] {
+                        clear_rows(container);
+                        container.append(&widgets::info_row(title, &format!("unavailable: {err}")));
+                    }
                     return;
                 }
             };
-            let Some(object) = value.as_object() else {
-                return;
-            };
-            let fit_name = object
-                .get("fit")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("cover");
-            let backdrop_text = object
-                .get("backdrop")
-                .and_then(serde_json::Value::as_str)
-                .map(str::to_owned);
-            let transition = object.get("transition");
-            let transition_text = transition
-                .and_then(|transition| transition.get("duration_ms"))
-                .and_then(serde_json::Value::as_u64)
-                .map(|ms| ms.to_string());
-            let easing_name = transition
-                .and_then(|transition| transition.get("easing"))
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("in-out");
-            let random_on = object
-                .get("random")
-                .and_then(serde_json::Value::as_bool)
-                .unwrap_or(false);
-            let playlist = object.get("playlist");
-            let images = playlist
-                .and_then(|playlist| playlist.get("images"))
-                .and_then(serde_json::Value::as_array)
-                .map(|images| {
-                    images
-                        .iter()
-                        .filter_map(serde_json::Value::as_str)
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                })
-                .filter(|images| !images.is_empty())
-                .unwrap_or_else(|| "none".to_owned());
-            let interval = playlist
-                .and_then(|playlist| playlist.get("interval_secs"))
-                .and_then(serde_json::Value::as_u64)
-                .unwrap_or(300)
-                .to_string();
-            let shuffle_on = playlist
-                .and_then(|playlist| playlist.get("shuffle"))
-                .and_then(serde_json::Value::as_bool)
-                .unwrap_or(false);
-            let rules = object
-                .get("time_rules")
-                .and_then(serde_json::Value::as_array)
-                .map(|rules| {
-                    rules
-                        .iter()
-                        .enumerate()
-                        .map(|(index, rule)| {
-                            format!(
-                                "{}. {}–{} {}",
-                                index + 1,
-                                rule.get("start")
-                                    .and_then(serde_json::Value::as_str)
-                                    .unwrap_or("?"),
-                                rule.get("end")
-                                    .and_then(serde_json::Value::as_str)
-                                    .unwrap_or("?"),
-                                rule.get("image")
-                                    .and_then(serde_json::Value::as_str)
-                                    .unwrap_or("?"),
-                            )
-                        })
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                })
-                .filter(|rules| !rules.is_empty())
-                .unwrap_or_else(|| "none".to_owned());
-
             guard.set(true);
             fit.set_selected(
                 FITS.iter()
-                    .position(|candidate| *candidate == fit_name)
+                    .position(|candidate| *candidate == loaded.fit)
                     .unwrap_or(0) as u32,
             );
-            backdrop.set_text(backdrop_text.as_deref().unwrap_or("none"));
-            transition_ms.set_text(transition_text.as_deref().unwrap_or("none"));
+            random.set_active(loaded.random);
+            backdrop.set_text(loaded.backdrop.as_deref().unwrap_or("none"));
+            transition_ms.set_text(loaded.transition.as_deref().unwrap_or("none"));
             easing.set_selected(
                 EASINGS
                     .iter()
-                    .position(|candidate| *candidate == easing_name)
+                    .position(|candidate| *candidate == loaded.easing)
                     .unwrap_or(3) as u32,
             );
-            random.set_active(random_on);
-            playlist_interval.set_text(&interval);
-            shuffle.set_active(shuffle_on);
-            playlist_row.set_subtitle(&gtk::glib::markup_escape_text(&images));
-            rules_row.set_subtitle(&gtk::glib::markup_escape_text(&rules));
+            playlist_interval.set_text(&loaded.interval().to_string());
+            shuffle.set_active(loaded.shuffle());
             guard.set(false);
+            *draft_state.borrow_mut() = loaded.clone();
+            *saved_state.borrow_mut() = Some(loaded);
+            *rules_state.borrow_mut() = loaded_rules.clone();
+            *saved_rules_state.borrow_mut() = loaded_rules;
+            render_playlist();
+            render_rules();
         })
     };
 
     {
-        let app = app.clone();
         let guard = guard.clone();
-        let current = current.clone();
-        let refresh = refresh.clone();
+        let draft_state = draft.clone();
         fit.connect_selected_notify(move |combo| {
             if guard.get() {
                 return;
             }
-            let Some(scene) = current() else {
-                return;
-            };
-            let fit = FITS[combo.selected() as usize];
-            match integrations::wallpaper_fit(app.runner.as_ref(), &scene, fit) {
-                Ok(_) => refresh(),
-                Err(err) => app.report("Fit failed", &err.to_string()),
+            if let Some(fit) = FITS.get(combo.selected() as usize) {
+                draft_state.borrow_mut().fit = (*fit).to_owned();
             }
         });
     }
     {
-        let app = app.clone();
         let guard = guard.clone();
-        let current = current.clone();
-        let refresh = refresh.clone();
+        let draft_state = draft.clone();
         random.connect_notify_local(Some("active"), move |switch, _| {
             if guard.get() {
                 return;
             }
-            let Some(scene) = current() else {
+            draft_state.borrow_mut().random = switch.is_active();
+        });
+    }
+    {
+        let guard = guard.clone();
+        let draft_state = draft.clone();
+        backdrop.connect_changed(move |entry| {
+            if guard.get() {
                 return;
-            };
-            match integrations::wallpaper_random(app.runner.as_ref(), &scene, switch.is_active()) {
-                Ok(_) => refresh(),
-                Err(err) => app.report("Random toggle failed", &err.to_string()),
+            }
+            let text = entry.text().to_string();
+            let text = text.trim();
+            draft_state.borrow_mut().backdrop =
+                (!text.is_empty() && text != "none").then(|| text.to_owned());
+        });
+    }
+    {
+        let guard = guard.clone();
+        let draft_state = draft.clone();
+        transition_ms.connect_changed(move |entry| {
+            if guard.get() {
+                return;
+            }
+            let text = entry.text().to_string();
+            let text = text.trim();
+            draft_state.borrow_mut().transition =
+                (!text.is_empty() && text != "none").then(|| text.to_owned());
+        });
+    }
+    {
+        let guard = guard.clone();
+        let draft_state = draft.clone();
+        easing.connect_selected_notify(move |combo| {
+            if guard.get() {
+                return;
+            }
+            if let Some(easing) = EASINGS.get(combo.selected() as usize) {
+                draft_state.borrow_mut().easing = (*easing).to_owned();
             }
         });
     }
     {
-        let app = app.clone();
-        let backdrop = backdrop.clone();
-        let current = current.clone();
-        let refresh = refresh.clone();
-        group.add(&widgets::button_row(
-            "Save backdrop",
-            "Colour behind letterboxed images and on outputs with no image.",
-            "Save",
-            false,
-            move || {
-                let Some(scene) = current() else {
-                    return;
-                };
-                let text = backdrop.text().to_string();
-                match integrations::wallpaper_backdrop(app.runner.as_ref(), &scene, text.trim()) {
-                    Ok(_) => refresh(),
-                    Err(err) => app.report("Backdrop failed", &err.to_string()),
-                }
-            },
-        ));
-    }
-    {
-        let app = app.clone();
-        let transition_ms = transition_ms.clone();
-        let easing = easing.clone();
-        let current = current.clone();
-        let refresh = refresh.clone();
-        group.add(&widgets::button_row(
-            "Save transition",
-            "Cross-fade duration; none disables it.",
-            "Save",
-            false,
-            move || {
-                let Some(scene) = current() else {
-                    return;
-                };
-                let text = transition_ms.text().to_string();
-                let text = text.trim();
-                let duration = if text.is_empty() { "none" } else { text };
-                let easing = EASINGS[easing.selected() as usize];
-                match integrations::wallpaper_transition(
-                    app.runner.as_ref(),
-                    &scene,
-                    duration,
-                    easing,
-                ) {
-                    Ok(_) => refresh(),
-                    Err(err) => app.report("Transition failed", &err.to_string()),
-                }
-            },
-        ));
-    }
-    {
-        let app = app.clone();
-        let playlist_image = playlist_image.clone();
-        let current = current.clone();
-        let refresh = refresh.clone();
-        group.add(&widgets::button_row(
-            "Add playlist image",
-            "Adds an image to the rotation for the selected scene.",
-            "Add",
-            false,
-            move || {
-                let Some(scene) = current() else {
-                    return;
-                };
-                let image = playlist_image.text().to_string();
-                let image = image.trim();
-                if image.is_empty() {
-                    app.toast("Enter a playlist image path");
-                    return;
-                }
-                match integrations::wallpaper_playlist_add(app.runner.as_ref(), &scene, image) {
-                    Ok(_) => refresh(),
-                    Err(err) => app.report("Playlist add failed", &err.to_string()),
-                }
-            },
-        ));
-    }
-    {
-        let app = app.clone();
-        let playlist_image = playlist_image.clone();
-        let current = current.clone();
-        let refresh = refresh.clone();
-        group.add(&widgets::button_row(
-            "Remove playlist image",
-            "Removes the path from the selected scene's playlist.",
-            "Remove",
-            false,
-            move || {
-                let Some(scene) = current() else {
-                    return;
-                };
-                let image = playlist_image.text().to_string();
-                let image = image.trim();
-                if image.is_empty() {
-                    app.toast("Enter a playlist image path");
-                    return;
-                }
-                match integrations::wallpaper_playlist_remove(app.runner.as_ref(), &scene, image) {
-                    Ok(_) => refresh(),
-                    Err(err) => app.report("Playlist remove failed", &err.to_string()),
-                }
-            },
-        ));
-    }
-    {
-        let app = app.clone();
-        let playlist_interval = playlist_interval.clone();
-        let current = current.clone();
-        let refresh = refresh.clone();
-        group.add(&widgets::button_row(
-            "Save playlist interval",
-            "Seconds each playlist image stays; at least 1.",
-            "Save",
-            false,
-            move || {
-                let Some(scene) = current() else {
-                    return;
-                };
-                let text = playlist_interval.text().to_string();
-                match integrations::wallpaper_playlist_interval(
-                    app.runner.as_ref(),
-                    &scene,
-                    text.trim(),
-                ) {
-                    Ok(_) => refresh(),
-                    Err(err) => app.report("Playlist interval failed", &err.to_string()),
-                }
-            },
-        ));
-    }
-    {
-        let app = app.clone();
         let guard = guard.clone();
-        let current = current.clone();
-        let refresh = refresh.clone();
+        let draft_state = draft.clone();
+        playlist_interval.connect_changed(move |entry| {
+            if guard.get() {
+                return;
+            }
+            if let Ok(seconds) = entry.text().trim().parse::<u64>() {
+                draft_state.borrow_mut().with_interval(seconds);
+            }
+        });
+    }
+    {
+        let guard = guard.clone();
+        let draft_state = draft.clone();
         shuffle.connect_notify_local(Some("active"), move |switch, _| {
             if guard.get() {
                 return;
             }
-            let Some(scene) = current() else {
-                return;
-            };
-            match integrations::wallpaper_playlist_shuffle(
-                app.runner.as_ref(),
-                &scene,
-                switch.is_active(),
-            ) {
-                Ok(_) => refresh(),
-                Err(err) => app.report("Shuffle toggle failed", &err.to_string()),
-            }
+            draft_state.borrow_mut().with_shuffle(switch.is_active());
         });
+    }
+    {
+        let app = app.clone();
+        let playlist_image = playlist_image.clone();
+        let draft_state = draft.clone();
+        let render_playlist = render_playlist.clone();
+        group.add(&widgets::button_row(
+            "Add playlist image",
+            "Adds an image to the draft's rotation.",
+            "Add",
+            false,
+            move || {
+                let image = playlist_image.text().to_string();
+                let image = image.trim();
+                if image.is_empty() {
+                    app.toast("Enter a playlist image path");
+                    return;
+                }
+                draft_state.borrow_mut().add_image(image);
+                render_playlist();
+            },
+        ));
     }
     {
         let app = app.clone();
         let rule_start = rule_start.clone();
         let rule_end = rule_end.clone();
         let rule_image = rule_image.clone();
-        let current = current.clone();
-        let refresh = refresh.clone();
+        let rules_state = rules.clone();
+        let render_rules = render_rules.clone();
         group.add(&widgets::button_row(
             "Add time rule",
             "First matching HH:MM–HH:MM range wins over workspace and playlist images.",
             "Add",
             false,
             move || {
-                let Some(scene) = current() else {
-                    return;
-                };
                 let start = rule_start.text().to_string();
                 let end = rule_end.text().to_string();
                 let image = rule_image.text().to_string();
@@ -1233,40 +1558,62 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> adw::PreferencesGr
                     app.toast("Enter start, end and image for the rule");
                     return;
                 }
-                match integrations::wallpaper_rule_add(
-                    app.runner.as_ref(),
-                    &scene,
-                    start.trim(),
-                    end.trim(),
-                    image.trim(),
-                ) {
-                    Ok(_) => refresh(),
-                    Err(err) => app.report("Add rule failed", &err.to_string()),
-                }
+                rules_state.borrow_mut().push(RuleDraft {
+                    start: start.trim().to_owned(),
+                    end: end.trim().to_owned(),
+                    image: image.trim().to_owned(),
+                });
+                render_rules();
             },
         ));
     }
     {
         let app = app.clone();
-        let rule_index = rule_index.clone();
         let current = current.clone();
-        let refresh = refresh.clone();
+        let draft_state = draft.clone();
+        let saved_state = saved.clone();
+        let rules_state = rules.clone();
+        let saved_rules_state = saved_rules.clone();
         group.add(&widgets::button_row(
-            "Remove time rule",
-            "Uses the 1-based index shown in the time rules list.",
-            "Remove",
-            false,
+            "Save draft",
+            "Applies every changed field through loom-wallpaper, in order.",
+            "Save draft",
+            true,
             move || {
                 let Some(scene) = current() else {
                     return;
                 };
-                let index = rule_index.text().to_string();
-                match integrations::wallpaper_rule_remove(app.runner.as_ref(), &scene, index.trim())
-                {
-                    Ok(_) => refresh(),
-                    Err(err) => app.report("Remove rule failed", &err.to_string()),
+                let Some(saved) = saved_state.borrow().clone() else {
+                    return;
+                };
+                let draft = draft_state.borrow().clone();
+                let saved_rules = saved_rules_state.borrow().clone();
+                let rules = rules_state.borrow().clone();
+                let mut errors = apply_draft(app.runner.as_ref(), &scene, &saved, &draft);
+                errors.extend(apply_rules(
+                    app.runner.as_ref(),
+                    &scene,
+                    &saved_rules,
+                    &rules,
+                ));
+                if errors.is_empty() {
+                    *saved_state.borrow_mut() = Some(draft);
+                    *saved_rules_state.borrow_mut() = rules;
+                    app.toast("Draft saved");
+                } else {
+                    app.report("Draft save failed", &errors.join("\n"));
                 }
             },
+        ));
+    }
+    {
+        let refresh = refresh.clone();
+        group.add(&widgets::button_row(
+            "Revert draft",
+            "Reloads the selected scene and discards unsaved edits.",
+            "Revert draft",
+            false,
+            move || refresh(),
         ));
     }
 

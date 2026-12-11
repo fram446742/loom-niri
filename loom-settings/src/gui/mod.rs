@@ -2344,6 +2344,42 @@ window-shaders {
                 ),
             )
             .on(
+                "loom-wallpaper",
+                &["scene", "show", "day"],
+                response(
+                    "loom-wallpaper",
+                    &["scene", "show", "day"],
+                    "wallpaper-scene-show.json",
+                ),
+            )
+            .on(
+                "loom-wallpaper",
+                &[
+                    "scene",
+                    "playlist",
+                    "day",
+                    "--for",
+                    "default",
+                    "interval",
+                    "60",
+                ],
+                CommandResult::output(
+                    "loom-wallpaper",
+                    [
+                        "scene",
+                        "playlist",
+                        "day",
+                        "--for",
+                        "default",
+                        "interval",
+                        "60",
+                    ],
+                    0,
+                    r#"{"scene":"day","target":"default","playlist":{"images":["/home/user/Pictures/legacy.png"],"interval_secs":60,"shuffle":false}}"#,
+                    "",
+                ),
+            )
+            .on(
                 "loom-audio",
                 &["--version"],
                 CommandResult::output("loom-audio", ["--version"], 0, "1\n", ""),
@@ -2497,7 +2533,11 @@ window-shaders {
         application.activate();
         let path = std::env::temp_dir().join("loom-settings-headless-config.kdl");
         let text = "layout {\n    gaps 12\n}\noutput \"eDP-1\" {\n    scale 1.5\n}\n".to_owned();
-        let runner = Arc::new(runner) as Arc<dyn CommandRunner>;
+        let runner = Arc::new(runner);
+        // Keep a handle to the shared runner so the widget assertions can
+        // inspect the commands a control did (or did not) run.
+        let scripted = runner.clone();
+        let runner = runner as Arc<dyn CommandRunner>;
         let app = build_application(&application, path, text, runner.clone());
 
         assert_eq!(page_count(&app), Page::ALL.len());
@@ -2566,6 +2606,43 @@ window-shaders {
             assert!(
                 !has_row_title(&wallpaper, "Export scene"),
                 "the export combo must be gone"
+            );
+
+            // The appearance editor edits a draft: an interval change stays
+            // local until Save, and Revert reloads the stored value.
+            let interval = find_entry_row(&wallpaper, "Playlist interval (seconds)")
+                .expect("the playlist interval entry is missing");
+            assert_eq!(
+                interval.text(),
+                "1",
+                "the draft did not load the stored playlist interval"
+            );
+            interval.set_text("99");
+            pump(60);
+            assert!(
+                !scripted
+                    .calls()
+                    .iter()
+                    .any(|call| call.contains("scene playlist") && call.contains("interval")),
+                "editing the interval called the runner before Save: {:?}",
+                scripted.calls()
+            );
+            click(&find_button(&wallpaper, "Revert draft").expect("Revert draft is missing"));
+            pump(60);
+            assert_eq!(
+                interval.text(),
+                "1",
+                "Revert did not restore the loaded interval"
+            );
+            interval.set_text("60");
+            click(&find_button(&wallpaper, "Save draft").expect("Save draft is missing"));
+            pump(120);
+            assert!(
+                scripted.calls().iter().any(|call| {
+                    call == "loom-wallpaper scene playlist day --for default interval 60"
+                }),
+                "Save draft did not apply the interval: {:?}",
+                scripted.calls()
             );
         }
         if let Some(audio) = app.stack.child_by_name(Page::Audio.name()) {

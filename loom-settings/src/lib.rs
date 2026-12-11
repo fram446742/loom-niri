@@ -34,11 +34,12 @@ pub use configset::{ConfigFile, ConfigSet, FilePatch, paired_switch, switch_edit
 pub use diff::unified_diff;
 pub use model::{Model, SettingValue, export_model, import_model};
 pub use nodes::{
-    Bind, Node, RuleKind, RuleSpec, Validation, add_preset_column_width, add_preset_window_height,
-    add_rule, add_startup, binds, default_column_width, environment, nodes, preset_column_widths,
-    preset_window_heights, remove_bind, remove_preset_column_width, remove_preset_window_height,
-    remove_rule, remove_startup, rules, set_bind, set_default_column_width, spawn_at_startup,
-    validate,
+    Bind, Node, RuleKind, RuleSpec, StickyOrderEntry, StickyStripKind, Validation,
+    add_preset_column_width, add_preset_window_height, add_rule, add_startup,
+    add_sticky_order_entry, binds, default_column_width, environment, move_sticky_order_entry,
+    nodes, preset_column_widths, preset_window_heights, remove_bind, remove_preset_column_width,
+    remove_preset_window_height, remove_rule, remove_startup, remove_sticky_order_entry, rules,
+    set_bind, set_default_column_width, spawn_at_startup, sticky_order_entries, validate,
 };
 
 /// One segment of a KDL path: a node name plus optional arguments.

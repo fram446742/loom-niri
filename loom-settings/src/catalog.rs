@@ -1733,6 +1733,44 @@ pub fn find(text: &str, path: &str) -> Option<OwnedSetting> {
         .find(|setting| setting.path == path)
 }
 
+/// Every key path in `text`, in file order.
+///
+/// A key path is a leaf setting line, including a childless node whose header
+/// carries properties (`geometry x=0 y=0 width=100 height=100` resolves to
+/// `region-shader.geometry`). Pure container blocks are not included: their
+/// settings appear with the block prefix (`layout.gaps`), and named blocks keep
+/// their arguments (`output "eDP-1".scale`). Paths are dotted `Segment`
+/// strings, exactly as the catalog writes them; nothing is expanded.
+pub fn config_paths(text: &str) -> Result<Vec<String>, PatchError> {
+    let scan = scan(text)?;
+    Ok(scan
+        .keys
+        .iter()
+        .map(|key| {
+            key.path
+                .iter()
+                .map(Segment::to_string)
+                .collect::<Vec<_>>()
+                .join(".")
+        })
+        .collect())
+}
+
+/// The key paths of `text` that [`catalog_for`] does not resolve.
+///
+/// Template paths count only when their block exists, because `catalog_for`
+/// expands output/workspace/preset settings from the text itself.
+pub fn uncatalogued_paths(text: &str) -> Result<Vec<String>, PatchError> {
+    let catalogued: std::collections::BTreeSet<String> = catalog_for(text)
+        .into_iter()
+        .map(|setting| setting.path)
+        .collect();
+    Ok(config_paths(text)?
+        .into_iter()
+        .filter(|path| !catalogued.contains(path))
+        .collect())
+}
+
 /// The catalog kind for a path even before the path exists in the text (for
 /// example an output setting imported before its output "NAME" block).
 pub fn kind_of(path: &str) -> Option<Kind> {
@@ -2248,5 +2286,14 @@ layout {
             "tabbed"
         );
         assert!(normalize(Kind::Choice(&["normal", "tabbed"]), "other").is_err());
+    }
+
+    #[test]
+    fn uncatalogued_paths_reports_unknown_keys() {
+        let text = "layout {\n    gaps 12\n    made-up-option 1\n}\n";
+        assert_eq!(
+            uncatalogued_paths(text).unwrap(),
+            vec!["layout.made-up-option"]
+        );
     }
 }

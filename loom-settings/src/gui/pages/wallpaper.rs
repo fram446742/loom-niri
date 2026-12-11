@@ -11,6 +11,19 @@ use loom_settings::integrations;
 
 use crate::gui::{App, format, widgets};
 
+/// The one scene selector shared by every group on the Wallpaper page.
+#[derive(Clone)]
+struct SceneSelection {
+    combo: adw::ComboRow,
+    items: Rc<Vec<String>>,
+}
+
+impl SceneSelection {
+    fn selected(&self) -> Option<String> {
+        widgets::selected(&self.combo, &self.items)
+    }
+}
+
 pub fn build(app: &Rc<App>) -> gtk::Widget {
     let overview_page = widgets::preferences_page();
     let scenes_page = widgets::preferences_page();
@@ -144,7 +157,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             "Scene selection writes loom-wallpaper state; Apply starts the backend for the active scene.",
         ),
     );
-    if scenes.is_empty() {
+    let selection = if scenes.is_empty() {
         if let Some(err) = &scenes_error {
             let row = app.error_row("Scenes unavailable", err);
             row.add_css_class("error");
@@ -155,6 +168,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                 "No scenes configured (empty state). Create one below or import a scene file.",
             ));
         }
+        None
     } else {
         let combo = adw::ComboRow::new();
         combo.set_title("Scene");
@@ -162,16 +176,18 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         combo.add_prefix(&gtk::Image::from_icon_name("image-x-generic-symbolic"));
         let model = gtk::StringList::new(&scenes.iter().map(String::as_str).collect::<Vec<_>>());
         combo.set_model(Some(&model));
-        let items = Rc::new(scenes.clone());
+        let selection = SceneSelection {
+            combo: combo.clone(),
+            items: Rc::new(scenes.clone()),
+        };
 
         {
             let app = app.clone();
-            let selected_combo = combo.clone();
-            let items = items.clone();
+            let selection = selection.clone();
             let button = gtk::Button::with_label("Use scene");
             button.set_valign(gtk::Align::Center);
             button.connect_clicked(move |_| {
-                let Some(name) = widgets::selected(&selected_combo, &items) else {
+                let Some(name) = selection.selected() else {
                     return;
                 };
                 let app = app.clone();
@@ -192,12 +208,11 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         }
         {
             let app = app.clone();
-            let selected_combo = combo.clone();
-            let items = items.clone();
+            let selection = selection.clone();
             let button = gtk::Button::with_label("Show");
             button.set_valign(gtk::Align::Center);
             button.connect_clicked(move |_| {
-                let Some(name) = widgets::selected(&selected_combo, &items) else {
+                let Some(name) = selection.selected() else {
                     return;
                 };
                 match integrations::wallpaper_show(app.runner.as_ref(), &name) {
@@ -207,35 +222,12 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             });
             combo.add_suffix(&button);
         }
-        {
-            let app = app.clone();
-            let selected_combo = combo.clone();
-            let items = items.clone();
-            let button = gtk::Button::with_label("Delete");
-            button.add_css_class("destructive-action");
-            button.set_valign(gtk::Align::Center);
-            button.connect_clicked(move |_| {
-                let Some(name) = widgets::selected(&selected_combo, &items) else {
-                    return;
-                };
-                let app = app.clone();
-                app.clone().confirm(
-                    "Delete this wallpaper scene?",
-                    &format!("\"{name}\" and its workspace images are removed."),
-                    "Delete scene",
-                    move || match integrations::wallpaper_delete(app.runner.as_ref(), &name) {
-                        Ok(value) => {
-                            app.toast(format!("Deleted \"{name}\": {}", format::pretty(&value)));
-                            let rebuild_app = app.clone();
-                            rebuild_app.rebuild_deferred();
-                        }
-                        Err(err) => app.report("Delete scene failed", &err.to_string()),
-                    },
-                );
-            });
-            combo.add_suffix(&button);
-        }
+        let scene_name = adw::EntryRow::new();
+        scene_name.set_title("Scene name");
+        scene_name.set_tooltip_text(Some("Used by New, Duplicate and Rename"));
+        combo.add_suffix(&scene_actions(app, &selection, &scene_name));
         scenes_group.add(&combo);
+        scenes_group.add(&scene_name);
 
         {
             let session = adw::EntryRow::new();
@@ -244,15 +236,14 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             scenes_group.add(&session);
 
             let app = app.clone();
-            let selected_combo = combo.clone();
-            let items = items.clone();
+            let selection = selection.clone();
             scenes_group.add(&widgets::button_row(
                 "Bind selected scene to a session",
                 "Sessions choose their scene by name.",
                 "Bind",
                 false,
                 move || {
-                    let Some(scene) = widgets::selected(&selected_combo, &items) else {
+                    let Some(scene) = selection.selected() else {
                         return;
                     };
                     let session = session.text().to_string();
@@ -271,7 +262,8 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                 },
             ));
         }
-    }
+        Some(selection)
+    };
     {
         let app = app.clone();
         scenes_group.add(&widgets::button_row(
@@ -368,8 +360,8 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     }
     scenes_page.add(&scenes_group);
 
-    if !scenes.is_empty() {
-        scenes_page.add(&scene_editor(app, &scenes));
+    if let Some(selection) = &selection {
+        scenes_page.add(&scene_editor(app, selection));
     }
 
     let sessions_group = widgets::group(
@@ -521,35 +513,26 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     export_path.set_title("Export path");
     export_path.set_tooltip_text(Some("Leave blank to print the scene JSON instead"));
     transfer_group.add(&export_path);
-    if !scenes.is_empty() {
-        let combo = adw::ComboRow::new();
-        combo.set_title("Export scene");
-        combo.set_subtitle("The scene file is written to the path above, or printed when blank.");
-        let model = gtk::StringList::new(&scenes.iter().map(String::as_str).collect::<Vec<_>>());
-        combo.set_model(Some(&model));
-        let items = Rc::new(scenes.clone());
-        {
-            let app = app.clone();
-            let selected_combo = combo.clone();
-            let items = items.clone();
-            let export_path = export_path.clone();
-            let button = gtk::Button::with_label("Export");
-            button.set_valign(gtk::Align::Center);
-            button.connect_clicked(move |_| {
-                let Some(scene) = widgets::selected(&selected_combo, &items) else {
-                    return;
-                };
-                let path = export_path.text().to_string();
-                let path = path.trim();
-                let path = (!path.is_empty()).then(|| PathBuf::from(path));
-                match integrations::wallpaper_export(app.runner.as_ref(), &scene, path.as_deref()) {
-                    Ok(text) => app.report(&format!("Exported \"{scene}\""), &text),
-                    Err(err) => app.report("Export failed", &err.to_string()),
-                }
-            });
-            combo.add_suffix(&button);
-        }
-        transfer_group.add(&combo);
+    if let Some(selection) = &selection {
+        let app = app.clone();
+        let selection = selection.clone();
+        let export_path = export_path.clone();
+        let path_entry = export_path.clone();
+        let button = gtk::Button::with_label("Export");
+        button.set_valign(gtk::Align::Center);
+        button.connect_clicked(move |_| {
+            let Some(scene) = selection.selected() else {
+                return;
+            };
+            let path = path_entry.text().to_string();
+            let path = path.trim();
+            let path = (!path.is_empty()).then(|| PathBuf::from(path));
+            match integrations::wallpaper_export(app.runner.as_ref(), &scene, path.as_deref()) {
+                Ok(text) => app.report(&format!("Exported \"{scene}\""), &text),
+                Err(err) => app.report("Export failed", &err.to_string()),
+            }
+        });
+        export_path.add_suffix(&button);
     }
     let import_path = adw::EntryRow::new();
     import_path.set_title("Import path");
@@ -703,23 +686,144 @@ fn toggle_row(title: &str, subtitle: &str, active: bool) -> (adw::ActionRow, gtk
     (row, switch)
 }
 
+/// The New / Duplicate / Rename / Delete menu next to the scene selector.
+/// `name` supplies the name for New, the copy name for Duplicate and the new
+/// name for Rename.
+fn scene_actions(
+    app: &Rc<App>,
+    selection: &SceneSelection,
+    name: &adw::EntryRow,
+) -> gtk::MenuButton {
+    let button = gtk::MenuButton::new();
+    button.set_icon_name("view-more-symbolic");
+    button.set_tooltip_text(Some("Scene actions"));
+    button.add_css_class("flat");
+    button.set_valign(gtk::Align::Center);
+
+    let popover = gtk::Popover::new();
+    let menu = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    menu.set_margin_top(6);
+    menu.set_margin_bottom(6);
+    menu.set_margin_start(6);
+    menu.set_margin_end(6);
+    let item = |label: &str| {
+        let item = gtk::Button::with_label(label);
+        item.add_css_class("flat");
+        item.set_halign(gtk::Align::Fill);
+        item
+    };
+    let new_item = item("New scene");
+    let duplicate_item = item("Duplicate scene");
+    let rename_item = item("Rename scene");
+    let delete_item = item("Delete scene");
+    menu.append(&new_item);
+    menu.append(&duplicate_item);
+    menu.append(&rename_item);
+    menu.append(&delete_item);
+    popover.set_child(Some(&menu));
+    button.set_popover(Some(&popover));
+
+    {
+        let app = app.clone();
+        let name = name.clone();
+        new_item.connect_clicked(move |_| {
+            let scene = name.text().to_string();
+            let scene = scene.trim();
+            if scene.is_empty() {
+                app.toast("Enter a scene name");
+                return;
+            }
+            match integrations::wallpaper_scene_create(app.runner.as_ref(), scene) {
+                Ok(value) => {
+                    app.toast(format!("Created \"{scene}\": {}", format::pretty(&value)));
+                    app.rebuild_deferred();
+                }
+                Err(err) => app.report("Create scene failed", &err.to_string()),
+            }
+        });
+    }
+    {
+        let app = app.clone();
+        let selection = selection.clone();
+        let name = name.clone();
+        duplicate_item.connect_clicked(move |_| {
+            let Some(source) = selection.selected() else {
+                return;
+            };
+            let destination = name.text().to_string();
+            let destination = destination.trim();
+            if destination.is_empty() {
+                app.toast("Enter a name for the copy");
+                return;
+            }
+            match integrations::wallpaper_scene_duplicate(app.runner.as_ref(), &source, destination)
+            {
+                Ok(value) => {
+                    app.toast(format!("Duplicated: {}", format::pretty(&value)));
+                    app.rebuild_deferred();
+                }
+                Err(err) => app.report("Duplicate scene failed", &err.to_string()),
+            }
+        });
+    }
+    {
+        let app = app.clone();
+        let selection = selection.clone();
+        let name = name.clone();
+        rename_item.connect_clicked(move |_| {
+            let Some(old) = selection.selected() else {
+                return;
+            };
+            let new = name.text().to_string();
+            let new = new.trim();
+            if new.is_empty() {
+                app.toast("Enter the new scene name");
+                return;
+            }
+            match integrations::wallpaper_scene_rename(app.runner.as_ref(), &old, new) {
+                Ok(value) => {
+                    app.toast(format!("Renamed: {}", format::pretty(&value)));
+                    app.rebuild_deferred();
+                }
+                Err(err) => app.report("Rename scene failed", &err.to_string()),
+            }
+        });
+    }
+    {
+        let app = app.clone();
+        let selection = selection.clone();
+        delete_item.connect_clicked(move |_| {
+            let Some(scene) = selection.selected() else {
+                return;
+            };
+            let app = app.clone();
+            app.clone().confirm(
+                "Delete this wallpaper scene?",
+                &format!("\"{scene}\" and its images are removed."),
+                "Delete scene",
+                move || match integrations::wallpaper_delete(app.runner.as_ref(), &scene) {
+                    Ok(value) => {
+                        app.toast(format!("Deleted \"{scene}\": {}", format::pretty(&value)));
+                        app.rebuild_deferred();
+                    }
+                    Err(err) => app.report("Delete scene failed", &err.to_string()),
+                },
+            );
+        });
+    }
+    button
+}
+
 const FITS: [&str; 4] = ["cover", "contain", "stretch", "tile"];
 const EASINGS: [&str; 4] = ["linear", "in", "out", "in-out"];
 
 /// Editors for one scene: fit, backdrop, transition, random, playlist and time
 /// rules. Every control writes through the CLI and refreshes from `show`.
-fn scene_editor(app: &Rc<App>, scenes: &[String]) -> adw::PreferencesGroup {
+fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> adw::PreferencesGroup {
     let group = widgets::group(
         "Scene appearance and rotation",
         Some("Edits apply to the selected scene; the daemon picks them up without a restart."),
     );
-
-    let combo = adw::ComboRow::new();
-    combo.set_title("Scene");
-    let model = gtk::StringList::new(&scenes.iter().map(String::as_str).collect::<Vec<_>>());
-    combo.set_model(Some(&model));
-    let items = Rc::new(scenes.to_vec());
-    group.add(&combo);
 
     let fit = adw::ComboRow::new();
     fit.set_title("Fit");
@@ -786,15 +890,13 @@ fn scene_editor(app: &Rc<App>, scenes: &[String]) -> adw::PreferencesGroup {
 
     let guard = Rc::new(Cell::new(false));
     let current: Rc<dyn Fn() -> Option<String>> = {
-        let combo = combo.clone();
-        let items = items.clone();
-        Rc::new(move || widgets::selected(&combo, &items))
+        let selection = selection.clone();
+        Rc::new(move || selection.selected())
     };
 
     let refresh: Rc<dyn Fn()> = {
         let app = app.clone();
-        let combo = combo.clone();
-        let items = items.clone();
+        let current = current.clone();
         let guard = guard.clone();
         let fit = fit.clone();
         let random = random.clone();
@@ -806,7 +908,7 @@ fn scene_editor(app: &Rc<App>, scenes: &[String]) -> adw::PreferencesGroup {
         let shuffle = shuffle.clone();
         let rules_row = rules_row.clone();
         Rc::new(move || {
-            let Some(name) = widgets::selected(&combo, &items) else {
+            let Some(name) = current() else {
                 return;
             };
             let value = match integrations::wallpaper_show(app.runner.as_ref(), &name) {
@@ -1170,7 +1272,7 @@ fn scene_editor(app: &Rc<App>, scenes: &[String]) -> adw::PreferencesGroup {
 
     {
         let refresh = refresh.clone();
-        combo.connect_selected_notify(move |_| refresh());
+        selection.combo.connect_selected_notify(move |_| refresh());
     }
     refresh();
     group

@@ -1532,6 +1532,21 @@ mod tests {
         false
     }
 
+    /// How many rows on a page carry exactly this title.
+    fn count_rows_titled(widget: &gtk::Widget, title: &str) -> usize {
+        let mut count = usize::from(
+            widget
+                .downcast_ref::<adw::PreferencesRow>()
+                .is_some_and(|row| row.title() == title),
+        );
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            count += count_rows_titled(&current, title);
+            child = current.next_sibling();
+        }
+        count
+    }
+
     fn find_group(widget: &gtk::Widget, title: &str) -> Option<adw::PreferencesGroup> {
         if let Some(group) = widget.downcast_ref::<adw::PreferencesGroup>()
             && group.title() == title
@@ -2534,11 +2549,23 @@ window-shaders {
                     "Choose file…",
                     "Save",
                     "Show",
-                    "Delete",
+                    "New scene",
+                    "Duplicate scene",
+                    "Rename scene",
+                    "Delete scene",
                     "Export",
                     "Import",
                     "Clear all",
                 ],
+            );
+            assert_eq!(
+                count_rows_titled(&wallpaper, "Scene"),
+                1,
+                "the page must have one shared Scene selector"
+            );
+            assert!(
+                !has_row_title(&wallpaper, "Export scene"),
+                "the export combo must be gone"
             );
         }
         if let Some(audio) = app.stack.child_by_name(Page::Audio.name()) {

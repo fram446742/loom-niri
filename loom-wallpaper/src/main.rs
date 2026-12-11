@@ -18,6 +18,9 @@ fn usage() -> &'static str {
      Commands:\n\
        scene set <scene> <workspace|default> <image>\n\
        scene unset <scene> <workspace|default>  Remove an image from a scene\n\
+       scene create <scene>          Create an empty scene\n\
+       scene rename <old> <new>      Rename a scene (active/bindings follow)\n\
+       scene duplicate <src> <dst>   Copy a scene under a new name\n\
        scene use <scene>             Make a scene the global active one\n\
        scene disable                 Clear the active scene (native paints the fallback colour)\n\
        scene session <session> <scene>  Bind a scene to a session name\n\
@@ -165,7 +168,7 @@ fn run_cli() -> Result<(), String> {
         "scene" => {
             let sub = args
                 .get(1)
-                .ok_or_else(|| "scene needs set/use/list/show/delete".to_owned())?;
+                .ok_or_else(|| "scene needs a command (set, use, list, show, create, rename, duplicate, delete, …)".to_owned())?;
             match sub.as_str() {
                 "set" => {
                     let name = args
@@ -474,6 +477,36 @@ fn run_cli() -> Result<(), String> {
                         .get(name)
                         .ok_or_else(|| format!("unknown scene `{name}`"))?;
                     println!("{}", serde_json::to_string_pretty(scene).unwrap());
+                }
+                "create" => {
+                    let name = args
+                        .get(2)
+                        .ok_or_else(|| "scene create needs a scene name".to_owned())?;
+                    let value = create_scene(&mut store, name)?;
+                    save_store(&store, &state)?;
+                    println!("{value}");
+                }
+                "rename" => {
+                    let old = args.get(2).ok_or_else(|| {
+                        "scene rename needs the old and new scene name".to_owned()
+                    })?;
+                    let new = args.get(3).ok_or_else(|| {
+                        "scene rename needs the old and new scene name".to_owned()
+                    })?;
+                    let value = rename_scene(&mut store, old, new)?;
+                    save_store(&store, &state)?;
+                    println!("{value}");
+                }
+                "duplicate" => {
+                    let source = args.get(2).ok_or_else(|| {
+                        "scene duplicate needs a source and destination name".to_owned()
+                    })?;
+                    let destination = args.get(3).ok_or_else(|| {
+                        "scene duplicate needs a source and destination name".to_owned()
+                    })?;
+                    let value = duplicate_scene(&mut store, source, destination)?;
+                    save_store(&store, &state)?;
+                    println!("{value}");
                 }
                 "delete" => {
                     let name = args
@@ -819,6 +852,65 @@ fn playlist_mut<'a>(
 
 fn playlist_json(scene: &str, target: Option<&str>, playlist: &Playlist) -> serde_json::Value {
     serde_json::json!({ "scene": scene, "target": target, "playlist": playlist })
+}
+
+/// Creates an empty scene. An existing name is an error so a typo cannot
+/// silently replace a configured scene.
+fn create_scene(store: &mut Store, name: &str) -> Result<serde_json::Value, String> {
+    check_new_scene_name(name)?;
+    if store.scenes.contains_key(name) {
+        return Err(format!("scene `{name}` already exists"));
+    }
+    store.scenes.insert(name.to_owned(), Scene::default());
+    Ok(serde_json::json!({ "created": name }))
+}
+
+/// Renames a scene, keeping its images, playlists and metadata. The active
+/// scene and session bindings follow the new name.
+fn rename_scene(store: &mut Store, old: &str, new: &str) -> Result<serde_json::Value, String> {
+    check_new_scene_name(new)?;
+    if !store.scenes.contains_key(old) {
+        return Err(format!("unknown scene `{old}`"));
+    }
+    if store.scenes.contains_key(new) {
+        return Err(format!("scene `{new}` already exists"));
+    }
+    let scene = store.scenes.remove(old).expect("checked above");
+    store.scenes.insert(new.to_owned(), scene);
+    if store.active.as_deref() == Some(old) {
+        store.active = Some(new.to_owned());
+    }
+    for bound in store.session_scenes.values_mut() {
+        if bound == old {
+            *bound = new.to_owned();
+        }
+    }
+    Ok(serde_json::json!({ "renamed": { "from": old, "to": new } }))
+}
+
+/// Copies a scene (images, playlists and metadata) under a new name.
+fn duplicate_scene(
+    store: &mut Store,
+    source: &str,
+    destination: &str,
+) -> Result<serde_json::Value, String> {
+    check_new_scene_name(destination)?;
+    if !store.scenes.contains_key(source) {
+        return Err(format!("unknown scene `{source}`"));
+    }
+    if store.scenes.contains_key(destination) {
+        return Err(format!("scene `{destination}` already exists"));
+    }
+    let scene = store.scenes[source].clone();
+    store.scenes.insert(destination.to_owned(), scene);
+    Ok(serde_json::json!({ "duplicated": { "from": source, "to": destination } }))
+}
+
+fn check_new_scene_name(name: &str) -> Result<(), String> {
+    if name.trim().is_empty() {
+        return Err("scene name must not be empty".to_owned());
+    }
+    Ok(())
 }
 
 fn save_store(store: &Store, state: &std::path::Path) -> Result<(), String> {
@@ -1338,6 +1430,42 @@ mod tests {
             "output:DP-1",
         ]);
         assert!(parse_playlist_args(&stray, 3).is_err());
+    }
+
+    #[test]
+    fn scene_create_rename_and_duplicate_edit_the_store() {
+        let mut store = Store {
+            active: Some("desk".into()),
+            scenes: BTreeMap::from([("desk".into(), Scene::default())]),
+            ..Default::default()
+        };
+        store.session_scenes.insert("work".into(), "desk".into());
+
+        let out = create_scene(&mut store, "night").unwrap();
+        assert_eq!(out["created"], "night");
+        assert!(store.scenes.contains_key("night"));
+        assert!(create_scene(&mut store, "night").is_err());
+
+        store.scenes.get_mut("desk").unwrap().default = Some("/desk.png".into());
+        let out = rename_scene(&mut store, "desk", "office").unwrap();
+        assert_eq!(out["renamed"]["from"], "desk");
+        assert_eq!(out["renamed"]["to"], "office");
+        assert!(!store.scenes.contains_key("desk"));
+        assert_eq!(store.scenes["office"].default.as_deref(), Some("/desk.png"));
+        assert_eq!(store.active.as_deref(), Some("office"));
+        assert_eq!(store.session_scenes["work"], "office");
+
+        // A rejected rename or duplicate leaves the existing scenes alone.
+        assert!(rename_scene(&mut store, "office", "night").is_err());
+        assert!(store.scenes.contains_key("office"));
+        assert!(rename_scene(&mut store, "missing", "other").is_err());
+        assert!(duplicate_scene(&mut store, "office", "night").is_err());
+        assert!(duplicate_scene(&mut store, "missing", "copy").is_err());
+
+        let out = duplicate_scene(&mut store, "office", "copy").unwrap();
+        assert_eq!(out["duplicated"]["from"], "office");
+        assert_eq!(out["duplicated"]["to"], "copy");
+        assert_eq!(store.scenes["copy"].default, store.scenes["office"].default);
     }
 
     #[test]

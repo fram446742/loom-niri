@@ -1807,6 +1807,36 @@ pub fn wallpaper_disable(runner: &dyn CommandRunner) -> Result<Value, Integratio
     tool_json(runner, Tool::Wallpaper, &["scene", "disable"])
 }
 
+/// Creates an empty scene; an existing name is an error.
+pub fn wallpaper_scene_create(
+    runner: &dyn CommandRunner,
+    name: &str,
+) -> Result<Value, IntegrationError> {
+    tool_json(runner, Tool::Wallpaper, &["scene", "create", name])
+}
+
+/// Renames a scene, keeping its content; the active scene and bindings follow.
+pub fn wallpaper_scene_rename(
+    runner: &dyn CommandRunner,
+    old: &str,
+    new: &str,
+) -> Result<Value, IntegrationError> {
+    tool_json(runner, Tool::Wallpaper, &["scene", "rename", old, new])
+}
+
+/// Copies a scene under a new name.
+pub fn wallpaper_scene_duplicate(
+    runner: &dyn CommandRunner,
+    source: &str,
+    destination: &str,
+) -> Result<Value, IntegrationError> {
+    tool_json(
+        runner,
+        Tool::Wallpaper,
+        &["scene", "duplicate", source, destination],
+    )
+}
+
 /// Removes one image (`default` or a workspace override) from a scene.
 pub fn wallpaper_unset(
     runner: &dyn CommandRunner,
@@ -5951,6 +5981,72 @@ mod tests {
             wallpaper_set_target_image(&runner, "night", "workspace:1", "/p.png").unwrap_err();
         assert_eq!(err.tool, "loom-wallpaper");
         assert!(err.message.contains("scene `night` is invalid"));
+    }
+
+    #[test]
+    fn wallpaper_scene_actions_reach_the_cli() {
+        let runner = ScriptedRunner::new()
+            .on(
+                "loom-wallpaper",
+                &["scene", "create", "night"],
+                result(
+                    "loom-wallpaper",
+                    &["scene", "create", "night"],
+                    &serde_json::json!({ "created": "night" }),
+                ),
+            )
+            .on(
+                "loom-wallpaper",
+                &["scene", "rename", "night", "evening"],
+                result(
+                    "loom-wallpaper",
+                    &["scene", "rename", "night", "evening"],
+                    &serde_json::json!({ "renamed": { "from": "night", "to": "evening" } }),
+                ),
+            )
+            .on(
+                "loom-wallpaper",
+                &["scene", "duplicate", "evening", "copy"],
+                result(
+                    "loom-wallpaper",
+                    &["scene", "duplicate", "evening", "copy"],
+                    &serde_json::json!({ "duplicated": { "from": "evening", "to": "copy" } }),
+                ),
+            );
+
+        assert_eq!(
+            wallpaper_scene_create(&runner, "night").unwrap()["created"],
+            "night"
+        );
+        assert_eq!(
+            wallpaper_scene_rename(&runner, "night", "evening").unwrap()["renamed"]["to"],
+            "evening"
+        );
+        assert_eq!(
+            wallpaper_scene_duplicate(&runner, "evening", "copy").unwrap()["duplicated"]["to"],
+            "copy"
+        );
+        assert_eq!(
+            runner.calls(),
+            vec![
+                "loom-wallpaper scene create night",
+                "loom-wallpaper scene rename night evening",
+                "loom-wallpaper scene duplicate evening copy",
+            ]
+        );
+    }
+
+    #[test]
+    fn wallpaper_scene_actions_report_cli_errors() {
+        let args = ["scene", "rename", "night", "day"];
+        let runner = ScriptedRunner::new().on(
+            "loom-wallpaper",
+            &args,
+            CommandResult::output("loom-wallpaper", args, 1, "", "scene `day` already exists"),
+        );
+        let err = wallpaper_scene_rename(&runner, "night", "day").unwrap_err();
+        assert_eq!(err.tool, "loom-wallpaper");
+        assert!(err.message.contains("scene `day` already exists"));
     }
 
     #[test]

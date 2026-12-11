@@ -359,6 +359,12 @@ impl<W: LayoutElement> FloatingSpace<W> {
         self.overview_layout.as_ref()
     }
 
+    /// Whether the tiles are shown at an explicit overview layout rather than their own
+    /// positions.
+    pub fn has_overview_layout(&self) -> bool {
+        self.overview_layout.is_some()
+    }
+
     fn tiles_with_display_offsets_mut(
         &mut self,
     ) -> impl Iterator<Item = (&mut Tile<W>, Point<f64, Logical>)> + '_ {

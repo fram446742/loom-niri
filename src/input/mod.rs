@@ -4955,6 +4955,10 @@ impl State {
         let contents = self.niri.contents_under(pointer.current_location());
         let should_handle_in_overview = contents.overview;
         let is_overview_open = self.niri.layout.is_overview_open();
+        #[cfg(feature = "navigation")]
+        let is_grid_overview_open = self.niri.layout.is_grid_overview_open();
+        #[cfg(not(feature = "navigation"))]
+        let is_grid_overview_open = false;
         let is_mru_open = self.niri.window_mru_ui.is_open();
 
         // Scrolling over the sticky strip scrolls it instead of the workspaces.
@@ -4970,7 +4974,7 @@ impl State {
                 .unwrap_or(0.)
         };
         if strip_delta != 0.
-            && is_overview_open
+            && (is_overview_open || is_grid_overview_open)
             && let Some((output, pos)) = self
                 .niri
                 .output_under(pointer.current_location())

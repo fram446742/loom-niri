@@ -39,6 +39,10 @@ pub enum GridItem<W: LayoutElement> {
     Floating {
         window_id: W::Id,
     },
+    /// A sticky window shown as a cell of this grid.
+    Sticky {
+        window_id: W::Id,
+    },
 }
 
 impl<W: LayoutElement> Clone for GridItem<W> {
@@ -60,6 +64,9 @@ impl<W: LayoutElement> Clone for GridItem<W> {
             GridItem::Floating { window_id } => GridItem::Floating {
                 window_id: window_id.clone(),
             },
+            GridItem::Sticky { window_id } => GridItem::Sticky {
+                window_id: window_id.clone(),
+            },
         }
     }
 }
@@ -69,7 +76,8 @@ impl<W: LayoutElement> GridItem<W> {
         match self {
             GridItem::Column { window_id, .. }
             | GridItem::Tab { window_id, .. }
-            | GridItem::Floating { window_id } => window_id,
+            | GridItem::Floating { window_id }
+            | GridItem::Sticky { window_id } => window_id,
         }
     }
 
@@ -87,7 +95,8 @@ impl<W: LayoutElement> GridItem<W> {
         match (self, other) {
             (GridItem::Column { window_id: a, .. }, GridItem::Column { window_id: b, .. })
             | (GridItem::Tab { window_id: a, .. }, GridItem::Tab { window_id: b, .. })
-            | (GridItem::Floating { window_id: a }, GridItem::Floating { window_id: b }) => a == b,
+            | (GridItem::Floating { window_id: a }, GridItem::Floating { window_id: b })
+            | (GridItem::Sticky { window_id: a }, GridItem::Sticky { window_id: b }) => a == b,
             _ => false,
         }
     }
@@ -104,7 +113,7 @@ impl<W: LayoutElement> GridItem<W> {
     pub(super) fn col_idx(&self) -> Option<usize> {
         match self {
             GridItem::Column { col_idx, .. } | GridItem::Tab { col_idx, .. } => Some(*col_idx),
-            GridItem::Floating { .. } => None,
+            GridItem::Floating { .. } | GridItem::Sticky { .. } => None,
         }
     }
 }
@@ -124,6 +133,7 @@ impl<W: LayoutElement> PartialEq for GridItem<W> {
             (GridItem::Column { col_idx: a, .. }, GridItem::Column { col_idx: b, .. }) => a == b,
             (GridItem::Tab { window_id: a, .. }, GridItem::Tab { window_id: b, .. }) => a == b,
             (GridItem::Floating { window_id: a }, GridItem::Floating { window_id: b }) => a == b,
+            (GridItem::Sticky { window_id: a }, GridItem::Sticky { window_id: b }) => a == b,
             _ => false,
         }
     }
@@ -2114,5 +2124,86 @@ impl GridEntryInfo {
             && (self.target_size.w - other.target_size.w).abs() <= EPSILON
             && (self.target_size.h - other.target_size.h).abs() <= EPSILON
             && self.same_scale_target(other)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use smithay::utils::Size;
+
+    use super::*;
+    use crate::layout::tests::TestWindow;
+
+    #[test]
+    fn sticky_items_lay_out_as_cells_after_the_windows() {
+        let items: Vec<(GridItem<TestWindow>, GridSource)> = vec![
+            (
+                GridItem::Column {
+                    col_idx: 0,
+                    window_id: 1,
+                },
+                GridSource {
+                    size: Size::from((100., 200.)),
+                    pos: None,
+                },
+            ),
+            (
+                GridItem::Sticky { window_id: 2 },
+                GridSource {
+                    size: Size::from((100., 200.)),
+                    pos: None,
+                },
+            ),
+        ];
+        let area = Rectangle::from_size(Size::from((1280., 720.)));
+        let config = niri_config::GridOverview::default();
+        let layout = GridLayout::compute(&items, area, &config, None);
+
+        assert_eq!(layout.entries.len(), 2);
+        assert_eq!(layout.entries.last().unwrap().0.window_id(), &2);
+
+        let (_, info) = layout
+            .entries
+            .iter()
+            .find(|(item, _)| item.window_id() == &2)
+            .unwrap();
+        // The cell is the standard size scaled by the layout, like any other cell.
+        assert_eq!(
+            info.target_size,
+            Size::from((100., 200.)).upscale(info.target_scale)
+        );
+    }
+
+    #[test]
+    fn sticky_item_window_visual_transform_interpolates() {
+        let mut clock = Clock::with_time(Duration::ZERO);
+        let options = Rc::new(Options::default());
+        let mut go = GridOverview::<TestWindow>::new(clock.clone(), options);
+        go.rearrange_anim = Some(Animation::new(
+            clock.clone(),
+            0.,
+            1.,
+            0.,
+            niri_config::animations::Animation {
+                off: false,
+                kind: niri_config::animations::Kind::Easing(
+                    niri_config::animations::EasingParams {
+                        duration_ms: 500,
+                        curve: niri_config::animations::Curve::Linear,
+                    },
+                ),
+            },
+        ));
+        go.window_transition_starts
+            .push((2, Point::from((0., 0.)), 0.5));
+        // Halfway through the 500 ms animation.
+        clock.set_unadjusted(Duration::from_millis(250));
+
+        let id = 2usize;
+        let (pos, scale) = go.window_visual_transform(&id, Point::from((100., 50.)), 1.);
+        assert!(pos.x > 0. && pos.x < 100.);
+        assert!(scale > 0.5 && scale < 1.);
     }
 }

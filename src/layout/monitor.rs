@@ -764,6 +764,7 @@ impl<W: LayoutElement> Monitor<W> {
         if activate {
             self.active_space = ActiveSpace::Sticky;
         }
+        self.sync_grid_sticky_items(true);
     }
 
     pub fn remove_sticky_tile(&mut self, window: &W::Id) -> Option<RemovedTile<W>> {
@@ -776,16 +777,29 @@ impl<W: LayoutElement> Monitor<W> {
         if self.active_space == ActiveSpace::Sticky && self.sticky.active_window().is_none() {
             self.active_space = ActiveSpace::Workspace;
         }
+        self.sync_grid_sticky_items(true);
 
         Some(removed)
     }
 
     /// Whether the overview shows the sticky strip on this monitor.
     fn sticky_strip_active(&self) -> bool {
-        self.overview_progress.is_some()
-            && !self.grid_overview_open
-            && self.options.overview.sticky_strip.enable
-            && !self.sticky.is_empty()
+        let enabled = if self.grid_overview_open {
+            self.options.grid_overview.sticky_strip.enable
+        } else {
+            self.overview_progress.is_some() && self.options.overview.sticky_strip.enable
+        };
+        enabled && !self.sticky.is_empty()
+    }
+
+    /// The sticky strip config that applies right now: the grid's while the grid overview is
+    /// open, the normal overview's otherwise.
+    fn active_sticky_strip_config(&self) -> &niri_config::StickyStrip {
+        if self.grid_overview_open {
+            &self.options.grid_overview.sticky_strip
+        } else {
+            &self.options.overview.sticky_strip
+        }
     }
 
     /// The strip layout and the window IDs in display order, when the strip is shown.
@@ -793,7 +807,7 @@ impl<W: LayoutElement> Monitor<W> {
         if !self.sticky_strip_active() {
             return None;
         }
-        let config = &self.options.overview.sticky_strip;
+        let config = self.active_sticky_strip_config();
 
         let mut aspects = Vec::new();
         let mut entries = Vec::new();
@@ -874,18 +888,83 @@ impl<W: LayoutElement> Monitor<W> {
         true
     }
 
-    /// Recomputes the rectangles the sticky tiles are shown at in the strip.
+    /// The sticky windows shown as extra grid cells, when the grid's sticky strip is off.
+    fn grid_sticky_items(&self) -> Vec<(W::Id, Size<f64, Logical>)> {
+        if !self.grid_overview_open || self.options.grid_overview.sticky_strip.enable {
+            return Vec::new();
+        }
+        self.sticky
+            .tiles()
+            .filter(|tile| tile.window().rules().ignore_grid_overview != Some(true))
+            .map(|tile| {
+                (
+                    tile.window().id().clone(),
+                    tile.tile_expected_or_current_size(),
+                )
+            })
+            .collect()
+    }
+
+    /// Hands the sticky windows to the focused workspace's grid, or takes them out again.
+    ///
+    /// With `force`, the focused workspace's grid is recomputed even if the list didn't change.
+    fn sync_grid_sticky_items(&mut self, force: bool) {
+        let items = self.grid_sticky_items();
+        for (idx, ws) in self.workspaces.iter_mut().enumerate() {
+            let items = if idx == self.active_workspace_idx {
+                items.clone()
+            } else {
+                Vec::new()
+            };
+            ws.set_grid_sticky_items(items, force && idx == self.active_workspace_idx);
+        }
+    }
+
+    /// The grid cells of the sticky windows, in output coordinates.
+    fn grid_sticky_cell_layout(&self) -> Option<OverviewTileLayout<W::Id>> {
+        if !self.grid_overview_open || self.options.grid_overview.sticky_strip.enable {
+            return None;
+        }
+
+        let geo = self
+            .workspaces_render_geo()
+            .nth(self.active_workspace_idx)?;
+        let zoom = self.overview_zoom();
+        let cells = self.active_workspace_ref().grid_sticky_cell_rects();
+        if cells.is_empty() {
+            return None;
+        }
+
+        Some(
+            cells
+                .into_iter()
+                .map(|(id, rect)| {
+                    (
+                        id,
+                        Rectangle::new(geo.loc + rect.loc.upscale(zoom), rect.size.upscale(zoom)),
+                    )
+                })
+                .collect(),
+        )
+    }
+
+    /// Recomputes the rectangles the sticky tiles are shown at: the strip's, or the grid cells'
+    /// when the grid's strip is disabled.
     pub(super) fn update_sticky_strip_layout(&mut self) {
+        self.sync_grid_sticky_items(false);
         let state = self.sticky_strip_state();
         if let Some((layout, _)) = &state {
             // Windows can disappear while the strip is scrolled.
             self.sticky_strip_scroll = self.sticky_strip_scroll.clamp(0., layout.max_scroll);
         }
-        let tiles = state.map(|(layout, ids)| {
-            ids.into_iter()
-                .zip(layout.tiles.into_iter().map(|(_, rect)| rect))
-                .collect()
-        });
+        let tiles = match state {
+            Some((layout, ids)) => Some(
+                ids.into_iter()
+                    .zip(layout.tiles.into_iter().map(|(_, rect)| rect))
+                    .collect(),
+            ),
+            None => self.grid_sticky_cell_layout(),
+        };
         self.sticky.set_overview_layout(tiles);
     }
 
@@ -2182,9 +2261,9 @@ impl<W: LayoutElement> Monitor<W> {
     /// With the sticky strip placed as `reserve`, the strip's height is taken off the top of the
     /// overview area; with `overlay` the workspaces keep the whole working area.
     pub(super) fn effective_view_rect(&self) -> Rectangle<f64, Logical> {
-        if self.overview_progress.is_some() {
+        if self.overview_progress.is_some() || self.grid_overview_open {
             let mut area = self.working_area;
-            if self.options.overview.sticky_strip.placement == StickyStripPlacement::Reserve
+            if self.active_sticky_strip_config().placement == StickyStripPlacement::Reserve
                 && let Some(strip) = self.sticky_strip_rect()
             {
                 area.loc.y += strip.size.h;
@@ -2426,16 +2505,28 @@ impl<W: LayoutElement> Monitor<W> {
         self.grid_overview_open = open;
 
         if open {
-            for ws in &mut self.workspaces {
-                if ws.has_windows() {
+            self.sync_grid_sticky_items(false);
+            let has_sticky_items = !self.grid_sticky_items().is_empty();
+            for (idx, ws) in self.workspaces.iter_mut().enumerate() {
+                if ws.has_windows() || (has_sticky_items && idx == self.active_workspace_idx) {
                     ws.open_grid_overview();
                 }
             }
         } else {
+            // A sticky cell confirmed from the grid activates its sticky window: the workspace
+            // can't, it doesn't own it.
+            let sticky_focus = self
+                .active_workspace_ref()
+                .grid_focused_window_id()
+                .filter(|id| self.sticky_has_window(id));
             for ws in &mut self.workspaces {
                 ws.activate_grid_focused_window_before_close();
                 ws.close_grid_overview();
             }
+            if let Some(id) = sticky_focus {
+                self.activate_sticky_window(&id);
+            }
+            self.sync_grid_sticky_items(false);
         }
     }
 
@@ -2749,7 +2840,12 @@ impl<W: LayoutElement> Monitor<W> {
                 return Some((win, hit));
             }
             if let Some(id) = ws.grid_window_at(pos_within_workspace) {
-                let win = ws.windows().find(|w| *w.id() == id)?;
+                let win = ws.windows().find(|w| *w.id() == id).or_else(|| {
+                    self.sticky
+                        .tiles()
+                        .map(Tile::window)
+                        .find(|w| *w.id() == id)
+                })?;
                 return Some((
                     win,
                     HitType::Activate {
@@ -3084,8 +3180,15 @@ impl<W: LayoutElement> Monitor<W> {
         // above fullscreen/tiling windows and above workspace-switch transitions.
         if !self.sticky.is_empty() {
             let strip = self.sticky_strip_rect();
+            // In the grid overview with the strip disabled, the sticky windows are drawn at
+            // their grid cells, which are already in output coordinates like the strip's tiles.
+            let grid_cells =
+                self.grid_overview_open && !self.options.grid_overview.sticky_strip.enable;
+            let laid_out = strip.is_some() || grid_cells;
             let sticky_crop_bounds = if let Some(strip) = strip {
                 strip.to_physical_precise_round(scale)
+            } else if grid_cells {
+                self.working_area.to_physical_precise_round(scale)
             } else if self.workspace_switch.is_some() || self.overview_progress.is_some() {
                 Rectangle::new(
                     Point::from((-i32::MAX / 2, 0)),
@@ -3099,9 +3202,9 @@ impl<W: LayoutElement> Monitor<W> {
             };
             let sticky_geo = Rectangle::new(Point::from((0., 0.)), self.view_size);
             let sticky_focus_ring = focus_ring && self.active_space == ActiveSpace::Sticky;
-            // Strip tiles are laid out in output coordinates already, so they must not go
-            // through the overview zoom again.
-            let xray_pos = if strip.is_some() {
+            // Strip and grid cell tiles are laid out in output coordinates already, so they must
+            // not go through the overview zoom again.
+            let xray_pos = if laid_out {
                 XrayPos::new(Point::from((0., 0.)), 1.)
             } else {
                 XrayPos::new(sticky_geo.loc, zoom)
@@ -3117,7 +3220,7 @@ impl<W: LayoutElement> Monitor<W> {
                     let elem = CropRenderElement::from_element(elem, scale, sticky_crop_bounds);
                     if let Some(elem) = elem {
                         let elem = MonitorInnerRenderElement::from(elem);
-                        if strip.is_some() {
+                        if laid_out {
                             let elem = OverviewRescaleRenderElement::from_element(
                                 elem,
                                 Point::from((0, 0)),

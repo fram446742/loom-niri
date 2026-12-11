@@ -6899,12 +6899,11 @@ impl<W: LayoutElement> Layout<W> {
                 )
             };
 
-        let grid_visual_transform = if is_sticky {
-            None
-        } else {
-            self.workspaces()
-                .find_map(|(_, _, ws)| ws.grid_window_visual_transform(&window_id))
-        };
+        // A sticky window in the grid has a cell like any other window, so its grid transform
+        // applies; without one (the strip, or a floating sticky) this finds nothing.
+        let grid_visual_transform = self
+            .workspaces()
+            .find_map(|(_, _, ws)| ws.grid_window_visual_transform(&window_id));
         let visual_scale = grid_visual_transform.map_or(base_visual_scale, |(_, scale)| scale);
 
         let tile_pos = if let Some((grid_tile_pos, _)) = grid_visual_transform {
@@ -7102,8 +7101,8 @@ impl<W: LayoutElement> Layout<W> {
                             .tiles_with_render_positions()
                             .find(|(tile, _)| tile.has_window(window))
                         {
-                            if mon.sticky_strip_rect().is_some() {
-                                // Strip tiles are already at their final position.
+                            if mon.sticky.has_overview_layout() {
+                                // Strip and grid cell tiles are already at their final position.
                                 tile_pos = Some((tile_offset, 1.));
                             } else {
                                 let ws_geo = mon
@@ -8782,6 +8781,35 @@ impl<W: LayoutElement> Layout<W> {
 
     #[cfg(feature = "navigation")]
     pub fn confirm_grid_selection_for_window(&mut self, id: &W::Id) -> bool {
+        // A sticky window in the grid is not in any workspace: activate it and close the grid.
+        if self.is_sticky_window(id) {
+            let target_monitor_idx = {
+                let MonitorSet::Normal { monitors, .. } = &self.monitor_set else {
+                    return false;
+                };
+                monitors.iter().position(|mon| {
+                    mon.workspaces.iter().any(|ws| {
+                        ws.grid_overview().is_some_and(|go| {
+                            go.open
+                                && go
+                                    .layout
+                                    .entries
+                                    .iter()
+                                    .any(|(item, _)| item.window_id() == id)
+                        })
+                    })
+                })
+            };
+            if let Some(mon_idx) = target_monitor_idx {
+                self.activate_window(id);
+                if self.overview_open {
+                    self.close_overview();
+                }
+                self.close_grid_overview_for_monitor(mon_idx);
+                return true;
+            }
+        }
+
         let overview_open = self.overview_open;
         let overview_anim = self.options.animations.overview_open_close.0;
         let target_monitor_idx = {

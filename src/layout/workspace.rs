@@ -152,6 +152,12 @@ pub struct Workspace<W: LayoutElement> {
     /// What the grid overview showed when it last closed, for the next one to pick up from.
     #[cfg(feature = "navigation")]
     last_grid_layout: Option<GridLayout<W>>,
+    /// Sticky windows of the monitor, shown as extra cells of this workspace's grid.
+    ///
+    /// Only the focused workspace of a monitor gets them, and only while the grid's sticky strip
+    /// is disabled: with the strip on, the sticky windows are shown there instead.
+    #[cfg(feature = "navigation")]
+    grid_sticky_items: Vec<(GridItem<W>, GridSource)>,
 
     /// Unique ID of this workspace.
     id: WorkspaceId,
@@ -355,6 +361,8 @@ impl<W: LayoutElement> Workspace<W> {
             grid_overview: None,
             #[cfg(feature = "navigation")]
             last_grid_layout: None,
+            #[cfg(feature = "navigation")]
+            grid_sticky_items: Vec::new(),
             id: WorkspaceId::next(),
         }
     }
@@ -431,6 +439,8 @@ impl<W: LayoutElement> Workspace<W> {
             grid_overview: None,
             #[cfg(feature = "navigation")]
             last_grid_layout: None,
+            #[cfg(feature = "navigation")]
+            grid_sticky_items: Vec::new(),
             id: WorkspaceId::next(),
         }
     }
@@ -835,7 +845,7 @@ impl<W: LayoutElement> Workspace<W> {
         let item = self.grid_item_for_window(&id)?;
         let col_idx = match item {
             GridItem::Column { col_idx, .. } | GridItem::Tab { col_idx, .. } => col_idx,
-            GridItem::Floating { .. } => return Some(id),
+            GridItem::Floating { .. } | GridItem::Sticky { .. } => return Some(id),
         };
         let col = self.scrolling.columns().nth(col_idx)?;
         let tile_idx = col.position(&id)?;
@@ -981,7 +991,7 @@ impl<W: LayoutElement> Workspace<W> {
             GridItem::Column { col_idx, .. } | GridItem::Tab { col_idx, .. } => {
                 Some(self.scrolling.column_tile_count(*col_idx))
             }
-            GridItem::Floating { .. } => None,
+            GridItem::Floating { .. } | GridItem::Sticky { .. } => None,
         }
     }
 
@@ -1416,11 +1426,85 @@ impl<W: LayoutElement> Workspace<W> {
                     (item, source)
                 }),
         );
+        // Sticky windows go after the workspace's own windows.
+        items.extend(self.grid_sticky_items.iter().cloned());
         items
+    }
+
+    /// Sets the sticky windows shown as extra cells of this workspace's grid.
+    ///
+    /// The monitor owns its sticky windows; it feeds them to the focused workspace. Passing an
+    /// empty list takes them out again (the grid's sticky strip shows them instead). With
+    /// `force`, the grid is recomputed even when the list is unchanged, for when the workspace's
+    /// own windows changed around it.
+    #[cfg(feature = "navigation")]
+    pub fn set_grid_sticky_items(&mut self, items: Vec<(W::Id, Size<f64, Logical>)>, force: bool) {
+        let unchanged = self.grid_sticky_items.len() == items.len()
+            && self
+                .grid_sticky_items
+                .iter()
+                .zip(&items)
+                .all(|((item, source), (id, size))| item.window_id() == id && source.size == *size);
+        if unchanged && !force {
+            return;
+        }
+
+        self.grid_sticky_items = items
+            .into_iter()
+            .map(|(id, size)| {
+                (
+                    GridItem::Sticky { window_id: id },
+                    GridSource { size, pos: None },
+                )
+            })
+            .collect();
+
+        if self.is_grid_overview_open() {
+            self.recompute_grid_overview_layout(false);
+        }
+    }
+
+    /// The rectangles the sticky grid cells are drawn at, in workspace coordinates.
+    #[cfg(feature = "navigation")]
+    pub(super) fn grid_sticky_cell_rects(&self) -> Vec<(W::Id, Rectangle<f64, Logical>)> {
+        let Some(go) = &self.grid_overview else {
+            return Vec::new();
+        };
+        if !go.open {
+            return Vec::new();
+        }
+
+        go.layout
+            .entries
+            .iter()
+            .filter_map(|(item, info)| {
+                let GridItem::Sticky { window_id } = item else {
+                    return None;
+                };
+                let source = self
+                    .grid_sticky_items
+                    .iter()
+                    .find(|(sticky, _)| sticky.window_id() == window_id)?
+                    .1;
+                let (pos, scale) = self.grid_item_render_visual_transform(go, item, info);
+                Some((
+                    window_id.clone(),
+                    Rectangle::new(pos, source.size.upscale(scale)),
+                ))
+            })
+            .collect()
     }
 
     #[cfg(feature = "navigation")]
     fn grid_item_for_window(&self, id: &W::Id) -> Option<GridItem<W>> {
+        if let Some((item, _)) = self
+            .grid_sticky_items
+            .iter()
+            .find(|(item, _)| item.window_id() == id)
+        {
+            return Some(item.clone());
+        }
+
         if let Some(tile) = self.floating.tiles().find(|tile| tile.window().id() == id) {
             if self.tile_ignores_grid_overview(tile) {
                 return None;
@@ -1483,6 +1567,7 @@ impl<W: LayoutElement> Workspace<W> {
                 .floating
                 .tiles_with_render_positions()
                 .find_map(|(tile, pos)| tile.has_window(window_id).then_some(pos)),
+            GridItem::Sticky { .. } => None,
         }
     }
 
@@ -1517,6 +1602,7 @@ impl<W: LayoutElement> Workspace<W> {
                     .is_some_and(|(tile, _)| tile.has_window(window_id))
             }
             GridItem::Floating { .. } => false,
+            GridItem::Sticky { .. } => false,
         }
     }
 
@@ -1593,6 +1679,7 @@ impl<W: LayoutElement> Workspace<W> {
                 Some((target_pos, visual_scale))
             }
             GridItem::Floating { .. } => Some((visual_pos, visual_scale)),
+            GridItem::Sticky { .. } => Some((visual_pos, visual_scale)),
         }
     }
 
@@ -1863,7 +1950,7 @@ impl<W: LayoutElement> Workspace<W> {
                             col_idx, window_id, ..
                         } => (*col_idx, window_id, false),
                         GridItem::Column { col_idx, window_id } => (*col_idx, window_id, true),
-                        GridItem::Floating { .. } => continue,
+                        GridItem::Floating { .. } | GridItem::Sticky { .. } => continue,
                     };
                     let Some(col) = self.scrolling.columns().nth(col_idx) else {
                         continue;
@@ -1976,6 +2063,7 @@ impl<W: LayoutElement> Workspace<W> {
                 let (pos, scale) = go.window_visual_transform(id, visual_pos, visual_scale);
                 (tile, pos, scale)
             }
+            GridItem::Sticky { .. } => return None,
         };
 
         let size = tile.animated_tile_size().upscale(scale);
@@ -2480,7 +2568,7 @@ impl<W: LayoutElement> Workspace<W> {
                         match item {
                             GridItem::Column { col_idx, .. } => Some(*col_idx),
                             GridItem::Tab { col_idx, .. } => Some(*col_idx),
-                            GridItem::Floating { .. } => None,
+                            GridItem::Floating { .. } | GridItem::Sticky { .. } => None,
                         }
                     });
 
@@ -4146,6 +4234,7 @@ impl<W: LayoutElement> Workspace<W> {
                 GridItem::Tab { window_id, .. } | GridItem::Floating { window_id } => {
                     is_flying_window(window_id)
                 }
+                GridItem::Sticky { window_id } => is_flying_window(window_id),
             };
             let item_is_minimized = |item: &GridItem<W>| {
                 self.windows()
@@ -4325,6 +4414,8 @@ impl<W: LayoutElement> Workspace<W> {
                             !tile.window().is_minimized(),
                         );
                     }
+                    // Sticky cells are drawn by the monitor's sticky pass, at these cells' rects.
+                    GridItem::Sticky { .. } => (),
                 }
 
                 // Mark minimized cells. Elements are queued front-to-back, so pushing the
@@ -4364,7 +4455,8 @@ impl<W: LayoutElement> Workspace<W> {
                 }
 
                 let is_item_in_layer = |item: &GridItem<W>| {
-                    matches!(item, GridItem::Floating { .. }) == render_floating_layer
+                    matches!(item, GridItem::Floating { .. } | GridItem::Sticky { .. })
+                        == render_floating_layer
                 };
                 let render_focused =
                     only_focused || render_floating_layer || !focused_tiling_on_top;
@@ -4454,7 +4546,8 @@ impl<W: LayoutElement> Workspace<W> {
                     for (idx, (item, info)) in layout.entries.iter().enumerate() {
                         let is_focused = idx == focus;
                         let is_item_in_layer =
-                            matches!(item, GridItem::Floating { .. }) == render_floating_layer;
+                            matches!(item, GridItem::Floating { .. } | GridItem::Sticky { .. })
+                                == render_floating_layer;
                         if !is_flying_item(item)
                             || !is_item_in_layer
                             || !should_render_grid_item(item)
@@ -4588,6 +4681,17 @@ impl<W: LayoutElement> Workspace<W> {
     ) where
         PrimaryGpuTextureRenderElement: RenderElement<R>,
     {
+        // Sticky windows are not part of the workspace; the monitor's sticky space animates
+        // them, even while their grid cell is shown here.
+        #[cfg(feature = "navigation")]
+        if self
+            .grid_sticky_items
+            .iter()
+            .any(|(item, _)| item.window_id() == window)
+        {
+            return;
+        }
+
         #[cfg(feature = "navigation")]
         let grid_target = {
             let go = self.grid_overview.as_ref().filter(|go| go.open);
@@ -4710,6 +4814,7 @@ impl<W: LayoutElement> Workspace<W> {
                                 }
                             }
                             GridItem::Floating { .. } => (),
+                            GridItem::Sticky { .. } => (),
                         }
 
                         return Some(item.window_id().clone());
@@ -5011,7 +5116,8 @@ impl<W: LayoutElement> Workspace<W> {
         // A tiled window dropped in the grid goes into the strip, next to a tiled cell. Floating
         // cells sit wherever there was room, even in a gap between tiled ones, so they don't tell
         // a place in the strip: the drop goes by the tiled cells around them instead.
-        let is_tiled = |item: &GridItem<W>| !matches!(item, GridItem::Floating { .. });
+        let is_tiled =
+            |item: &GridItem<W>| matches!(item, GridItem::Column { .. } | GridItem::Tab { .. });
 
         // The focused cell first: it draws on top while cells animate over each other.
         for pass in 0..2 {
@@ -5104,7 +5210,9 @@ impl<W: LayoutElement> Workspace<W> {
                         InsertPosition::NewColumn(col_idx + 1)
                     }
                 }
-                GridItem::Floating { .. } => InsertPosition::NewColumn(column_count),
+                GridItem::Floating { .. } | GridItem::Sticky { .. } => {
+                    InsertPosition::NewColumn(column_count)
+                }
             }
         };
         let hint_area = self.grid_insert_hint_area_for_item(
@@ -5184,7 +5292,9 @@ impl<W: LayoutElement> Workspace<W> {
                     InsertPosition::InColumn(*col_idx, tile_idx + usize::from(after))
                 }
             }
-            GridItem::Floating { .. } => InsertPosition::NewColumn(column_count),
+            GridItem::Floating { .. } | GridItem::Sticky { .. } => {
+                InsertPosition::NewColumn(column_count)
+            }
         }
     }
 
@@ -5204,7 +5314,7 @@ impl<W: LayoutElement> Workspace<W> {
                 GridItem::Column { col_idx, .. } | GridItem::Tab { col_idx, .. } => {
                     column_idx <= *col_idx
                 }
-                GridItem::Floating { .. } => false,
+                GridItem::Floating { .. } | GridItem::Sticky { .. } => false,
             };
             return self.grid_new_column_insert_hint_area(
                 go,
@@ -5365,7 +5475,7 @@ impl<W: LayoutElement> Workspace<W> {
 
         self.scrolling.column_tile_count(match item {
             GridItem::Column { col_idx, .. } | GridItem::Tab { col_idx, .. } => *col_idx,
-            GridItem::Floating { .. } => 0,
+            GridItem::Floating { .. } | GridItem::Sticky { .. } => 0,
         })
     }
 
@@ -5773,6 +5883,15 @@ impl<W: LayoutElement> Workspace<W> {
     }
     pub fn window_is_in_grid_overview(&self, _id: &W::Id) -> bool {
         false
+    }
+    pub fn set_grid_sticky_items(
+        &mut self,
+        _items: Vec<(W::Id, Size<f64, Logical>)>,
+        _force: bool,
+    ) {
+    }
+    pub(super) fn grid_sticky_cell_rects(&self) -> Vec<(W::Id, Rectangle<f64, Logical>)> {
+        Vec::new()
     }
     pub fn active_ignored_floating_window_in_grid(&self) -> Option<&W> {
         None

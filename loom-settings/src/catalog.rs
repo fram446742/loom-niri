@@ -3496,11 +3496,24 @@ const PRESET_REFERENCE: PresetTemplate = PresetTemplate {
     kind: Kind::Raw,
 };
 
-/// `WindowShaderPreset` has no `preset` child, unlike `OutputShaderPreset`.
-const WINDOW_PRESET_TEMPLATES: &[PresetTemplate] = &[PRESET_SOURCE, PRESET_PATH, PRESET_MODE];
+const PRESET_PASS_CHAIN: PresetTemplate = PresetTemplate {
+    suffix: "pass-chain",
+    label: "Pass chain",
+    help: "Ordered pass blocks as one KDL fragment; any pass replaces source and path.",
+    kind: Kind::Multiline,
+};
 
-const OUTPUT_PRESET_TEMPLATES: &[PresetTemplate] =
-    &[PRESET_SOURCE, PRESET_PATH, PRESET_MODE, PRESET_REFERENCE];
+/// `WindowShaderPreset` has no `preset` child, unlike `OutputShaderPreset`.
+const WINDOW_PRESET_TEMPLATES: &[PresetTemplate] =
+    &[PRESET_SOURCE, PRESET_PATH, PRESET_MODE, PRESET_PASS_CHAIN];
+
+const OUTPUT_PRESET_TEMPLATES: &[PresetTemplate] = &[
+    PRESET_SOURCE,
+    PRESET_PATH,
+    PRESET_MODE,
+    PRESET_REFERENCE,
+    PRESET_PASS_CHAIN,
+];
 
 /// One template list per `preset` parent block.
 pub const PRESET_TEMPLATES: &[(&str, &[PresetTemplate])] = &[
@@ -3729,14 +3742,21 @@ const BLOCK_VALUED_SETTINGS: &[&str] = &[
 /// their arguments (`output "eDP-1".scale`). A block-valued setting is one key
 /// path: the children of `default-column-width`, `preset-column-widths` and
 /// `preset-window-heights` are its value, so they collapse into the block's own
-/// path. Paths are dotted `Segment` strings, exactly as the catalog writes
+/// path. Shader `pass` children likewise collapse into the parent's
+/// `pass-chain` row, because the whole pass chain is edited as one multi-line
+/// value. Paths are dotted `Segment` strings, exactly as the catalog writes
 /// them; nothing is expanded.
 pub fn config_paths(text: &str) -> Result<Vec<String>, PatchError> {
     let scan = scan(text)?;
     let mut paths: Vec<String> = Vec::new();
     for key in &scan.keys {
         let mut segments = key.path.clone();
-        if let Some(index) = segments
+        if let Some(index) = segments.iter().position(|segment| segment.name == "pass") {
+            // Ordered pass blocks have no index in the path grammar; the
+            // catalog edits them through one `pass-chain` multi-line row.
+            segments.truncate(index);
+            segments.push(Segment::new("pass-chain"));
+        } else if let Some(index) = segments
             .iter()
             .position(|segment| BLOCK_VALUED_SETTINGS.contains(&segment.name.as_str()))
         {
@@ -4051,6 +4071,9 @@ window-shaders {
         source "tex2D_screen(c.xy)"
         path "/tmp/v.frag"
         mode "niri"
+        pass {
+            path "/tmp/v-pass.frag"
+        }
     }
 }
 output-shaders {
@@ -4059,6 +4082,9 @@ output-shaders {
         path "/tmp/v.frag"
         mode "niri"
         preset "saturation" amount=0.5
+        pass {
+            preset "grayscale"
+        }
     }
 }
 "#;
@@ -4095,6 +4121,9 @@ output-shaders {
                     Kind::Text => crate::Edit::string(path, "/tmp/x.frag"),
                     Kind::Choice(choices) => crate::Edit::string(path, choices[0]),
                     Kind::Raw => crate::Edit::raw(path, r#""saturation" amount=0.5"#),
+                    Kind::Multiline => {
+                        crate::Edit::raw(path, "pass {\n    path \"/tmp/x.frag\"\n}")
+                    }
                     _ => crate::Edit::new(path, "true"),
                 };
                 text = crate::patch(&text, &edit).unwrap();
@@ -4347,6 +4376,38 @@ layout {
         assert_eq!(
             config_paths(text).unwrap(),
             vec![r#"input.keyboard "logitech".repeat-delay"#]
+        );
+        assert_eq!(uncatalogued_paths(text).unwrap(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn pass_children_collapse_into_the_pass_chain_row() {
+        // A pass chain is one multi-line value: its children are not separate
+        // catalog keys, and the whole chain resolves through `pass-chain`.
+        let text = "\
+global-shader {
+    pass {
+        source \"tex2D_screen(c.xy)\"
+        mode \"niri\"
+    }
+    pass {
+        path \"/tmp/a.frag\"
+    }
+}
+window-shaders {
+    preset \"video\" {
+        pass {
+            path \"/tmp/v.frag\"
+        }
+    }
+}
+";
+        assert_eq!(
+            config_paths(text).unwrap(),
+            vec![
+                "global-shader.pass-chain",
+                r#"window-shaders.preset "video".pass-chain"#,
+            ]
         );
         assert_eq!(uncatalogued_paths(text).unwrap(), Vec::<String>::new());
     }

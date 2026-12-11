@@ -112,6 +112,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     }
 
     add_preset_group(app, &page, &index);
+    add_builtin_preset_group(app, &page, &index);
     root.append(&page);
 
     {
@@ -306,6 +307,60 @@ fn add_preset_group(app: &Rc<App>, page: &adw::PreferencesPage, index: &Rc<setti
             });
         });
         group.add(&add);
+    }
+    page.add(&group);
+}
+
+/// Lists niri's built-in colour-filter presets as read-only rows. Each row can
+/// copy the preset reference into `output-shaders` as a new editable preset, so
+/// a user can start from a built-in without writing GLSL.
+fn add_builtin_preset_group(
+    app: &Rc<App>,
+    page: &adw::PreferencesPage,
+    index: &Rc<settings::SearchIndex>,
+) {
+    let group = widgets::group(
+        "Built-in presets",
+        Some(
+            "Colour filters shipped with niri. Copy one into output-shaders to \
+             reference it from an editable preset.",
+        ),
+    );
+    let group_index = index.group(&group);
+    for name in niri_config::shader_presets::BUILTIN_PRESET_NAMES {
+        let subtitle = match name {
+            "saturation" => "Built-in colour filter; takes an amount property.",
+            "temperature" => "Built-in colour filter; takes a kelvin property.",
+            _ => "Built-in colour filter.",
+        };
+        let row = settings::summary_row(name, subtitle);
+        let copy = gtk::Button::with_label("Copy to config");
+        copy.set_valign(gtk::Align::Center);
+        {
+            let app = app.clone();
+            copy.connect_clicked(move |_| {
+                let copy_name = format!("{name}-copy");
+                if preset_names(&app.config_text(), "output-shaders")
+                    .unwrap_or_default()
+                    .contains(&copy_name)
+                {
+                    app.toast(format!("Preset \"{copy_name}\" already exists"));
+                    return;
+                }
+                let target = app.section_file("output-shaders");
+                let path = format!("output-shaders.preset \"{copy_name}\".preset");
+                let reference = format!("\"{name}\"");
+                app.edit_file(target, "Built-in preset copied", move |text| {
+                    loom_settings::patch(
+                        text,
+                        &loom_settings::Edit::raw(path.clone(), reference.clone()),
+                    )
+                });
+            });
+        }
+        row.add_suffix(&copy);
+        index.row(group_index, &row, format!("built-in preset {name} copy"));
+        group.add(&row);
     }
     page.add(&group);
 }

@@ -418,6 +418,16 @@ debug {
 }
 ```
 
+### `force-tearing`
+
+Enables screen tearing unconditionally, overriding any [`allow-tearing`](./Configuration:-Window-Rules.md#allow-tearing) window rules.
+
+```kdl
+debug {
+    force-tearing
+}
+```
+
 ### Key Bindings
 
 These are not debug options, but rather key bindings.

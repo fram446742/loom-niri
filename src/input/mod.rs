@@ -1204,6 +1204,15 @@ impl State {
                 keyboard_config.repeat_rate.into(),
                 keyboard_config.repeat_delay.into(),
             );
+
+            if keyboard_config.repeat_rate != self.niri.current_keyboard.repeat_rate {
+                // Stop ongoing key repeat if any. The new keyboard may have disabled it, or a
+                // different rate means the running repeat timer is stale.
+                if let Some(token) = self.niri.bind_repeat_timer.take() {
+                    self.niri.event_loop.remove(token);
+                }
+                self.niri.key_repeat.stop();
+            }
         }
 
         self.niri.current_keyboard = keyboard_config;

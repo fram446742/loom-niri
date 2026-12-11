@@ -243,6 +243,8 @@ binds {
 }
 ```
 
+With [`layout.main-axis "vertical"`](./Configuration:-Layout.md#main-axis), directional focus and move actions keep their screen directions. Column sizing, indices and consume/expel actions follow the layout axes.
+
 Similarly, you can bind touchpad scroll "ticks".
 Touchpad scrolling is continuous, so for these binds it is split into discrete intervals based on distance travelled.
 
@@ -333,6 +335,61 @@ binds {
 ```
 
 ![Custom markup example.](https://github.com/user-attachments/assets/2a2ba914-bfa7-4dfa-bb5e-49839034765d)
+
+### Multiple Actions
+
+A bind can list several actions. They run in order, with nothing else running in
+between them.
+
+```kdl
+binds {
+    Mod+G { focus-column-right; consume-or-expel-window-left; }
+}
+```
+
+`press {}` and `release {}` blocks can also hold several actions each.
+
+```kdl
+binds {
+    Mod+P {
+        press { spawn "notify-send" "Recording"; spawn "pw-record" "/tmp/out.wav"; }
+        release { spawn "pkill" "pw-record"; }
+    }
+}
+```
+
+Two limitations apply to multi-action binds:
+
+- A press or release with several actions never appears in the hotkey overlay, and
+  `hotkey-overlay-title` has no effect on it.
+- `allow-when-locked=true` is accepted only when *every* action in the bind, on press
+  and on release, is `spawn` or `spawn-sh`. Otherwise the flag would let a non-spawn action run from the lock
+  screen.
+
+If an action cannot run — for example a non-spawn action on a locked screen — it is
+skipped and the remaining actions still run.
+
+The same sequencing is available over IPC. `niri msg action` runs one action per
+invocation, so chaining two with `&&` leaves a window in which other events run;
+`niri msg actions` sends the whole list as one batch that runs with nothing in between.
+
+```sh
+# one action per argument
+niri msg actions "toggle-workspace-visibility stash" "focus-workspace stash"
+
+# or one per line on stdin
+printf 'focus-column-right\nconsume-or-expel-window-left\n' | niri msg actions
+```
+
+`spawn`'s command is a trailing argument list, so on the command line it needs a `--`
+before the program and its arguments, or the shell parser will try to consume them as
+`spawn`'s own flags:
+
+```sh
+niri msg actions "spawn -- notify-send hi"
+```
+
+If any action in the batch is invalid, none of them run.
 
 ### Actions
 

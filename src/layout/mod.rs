@@ -105,6 +105,7 @@ pub mod opening_window;
 pub mod scrolling;
 pub mod shadow;
 pub mod sticky_order;
+pub mod sticky_strip;
 pub mod tab_indicator;
 pub mod tile;
 pub mod workspace;

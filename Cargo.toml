@@ -50,12 +50,12 @@ tracy-client = { version = "0.19.0", default-features = false }
 #         build
 [workspace.dependencies.smithay]
 git = "https://github.com/fram446742/loom-smithay.git"
-rev = "f57c8bf9d3ab1e088fa4991ef0021f79d357190b"
+rev = "c845a96c7d7a238d33652f1e3af43b1a2d00c866"
 default-features = false
 
 [workspace.dependencies.smithay-drm-extras]
 git = "https://github.com/fram446742/loom-smithay.git"
-rev = "f57c8bf9d3ab1e088fa4991ef0021f79d357190b"
+rev = "c845a96c7d7a238d33652f1e3af43b1a2d00c866"
 # path = "../loom-smithay/smithay-drm-extras"
 
 [package]

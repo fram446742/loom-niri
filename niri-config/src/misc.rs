@@ -461,6 +461,7 @@ pub struct Overview {
     /// applies to the focused output only, and zooming past `reveal_zoom`
     /// reveals sibling outputs as a carousel.
     pub consolidated_carousel: Option<ConsolidatedCarousel>,
+    pub sticky_strip: StickyStrip,
 }
 
 impl Default for Overview {
@@ -473,6 +474,7 @@ impl Default for Overview {
             shadow: ShadowRule::default(),
             zoom_presets: None,
             consolidated_carousel: None,
+            sticky_strip: StickyStrip::default(),
         }
     }
 }
@@ -512,11 +514,20 @@ pub struct OverviewPart {
     pub zoom_presets: Option<ZoomPresets>,
     #[knuffel(child)]
     pub consolidated_carousel: Option<ConsolidatedCarouselPart>,
+    #[knuffel(child)]
+    pub sticky_strip: Option<StickyStripPart>,
 }
 
 impl MergeWith<OverviewPart> for Overview {
     fn merge_with(&mut self, part: &OverviewPart) {
-        merge!((self, part), zoom, workspace_shadow, focus_ring, shadow);
+        merge!(
+            (self, part),
+            zoom,
+            workspace_shadow,
+            focus_ring,
+            shadow,
+            sticky_strip
+        );
         merge_clone!((self, part), backdrop_color);
         if let Some(presets) = &part.zoom_presets {
             self.zoom_presets = Some(presets.0.clone());
@@ -544,7 +555,7 @@ impl MergeWith<OverviewPart> for Overview {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct GridOverview {
     pub gap: f64,
     pub padding: GridOverviewPadding,
@@ -560,6 +571,7 @@ pub struct GridOverview {
     pub grid_all_monitors: bool,
     pub default_mod_action: bool,
     pub minimized_highlight: GridMinimizedHighlight,
+    pub sticky_strip: StickyStrip,
 }
 
 /// How the focus ring goes from one grid cell to another.
@@ -705,6 +717,11 @@ impl Default for GridOverview {
             grid_all_monitors: true,
             default_mod_action: true,
             minimized_highlight: GridMinimizedHighlight::default(),
+            sticky_strip: StickyStrip {
+                enable: false,
+                placement: StickyStripPlacement::Overlay,
+                ..StickyStrip::default()
+            },
         }
     }
 }
@@ -828,7 +845,7 @@ impl<S: knuffel::traits::ErrorSpan> knuffel::Decode<S> for GridOverviewPaddingPa
     }
 }
 
-#[derive(knuffel::Decode, Debug, Clone, Copy, PartialEq)]
+#[derive(knuffel::Decode, Debug, Clone, PartialEq)]
 pub struct GridOverviewPart {
     #[knuffel(child, unwrap(argument))]
     pub gap: Option<FloatOrInt<0, { i32::MAX }>>,
@@ -848,6 +865,8 @@ pub struct GridOverviewPart {
     pub default_mod_action: Option<bool>,
     #[knuffel(child)]
     pub minimized_highlight: Option<GridMinimizedHighlightPart>,
+    #[knuffel(child)]
+    pub sticky_strip: Option<StickyStripPart>,
 }
 
 impl MergeWith<GridOverviewPart> for GridOverview {
@@ -876,7 +895,268 @@ impl MergeWith<GridOverviewPart> for GridOverview {
         if let Some(default_mod_action) = part.default_mod_action {
             self.default_mod_action = default_mod_action;
         }
-        merge!((self, part), minimized_highlight);
+        merge!((self, part), minimized_highlight, sticky_strip);
+    }
+}
+
+/// Options for the sticky-window strip shown by an overview.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StickyStrip {
+    pub enable: bool,
+    pub height: StickyStripHeight,
+    pub placement: StickyStripPlacement,
+    pub order: StickyStripOrder,
+    pub custom_order: Vec<StickyOrderMatch>,
+}
+
+impl Default for StickyStrip {
+    fn default() -> Self {
+        Self {
+            enable: true,
+            height: StickyStripHeight::default(),
+            placement: StickyStripPlacement::default(),
+            order: StickyStripOrder::default(),
+            custom_order: Vec::new(),
+        }
+    }
+}
+
+/// Height of the sticky strip: a percentage of the working area, or logical pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum StickyStripHeight {
+    Percent(f64),
+    Px(f64),
+}
+
+impl StickyStripHeight {
+    pub const MIN_PERCENT: f64 = 5.;
+    pub const MAX_PERCENT: f64 = 50.;
+    pub const MIN_PX: f64 = 32.;
+    pub const MAX_PX: f64 = 1024.;
+
+    fn is_valid(self) -> bool {
+        match self {
+            Self::Percent(value) => (Self::MIN_PERCENT..=Self::MAX_PERCENT).contains(&value),
+            Self::Px(value) => (Self::MIN_PX..=Self::MAX_PX).contains(&value),
+        }
+    }
+}
+
+impl Default for StickyStripHeight {
+    fn default() -> Self {
+        Self::Percent(15.)
+    }
+}
+
+impl<S: knuffel::traits::ErrorSpan> knuffel::DecodeScalar<S> for StickyStripHeight {
+    fn type_check(
+        type_name: &Option<knuffel::span::Spanned<knuffel::ast::TypeName, S>>,
+        ctx: &mut knuffel::decode::Context<S>,
+    ) {
+        if let Some(type_name) = type_name {
+            ctx.emit_error(DecodeError::unexpected(
+                type_name,
+                "type name",
+                "no type name expected for this node",
+            ));
+        }
+    }
+
+    fn raw_decode(
+        val: &knuffel::span::Spanned<knuffel::ast::Literal, S>,
+        ctx: &mut knuffel::decode::Context<S>,
+    ) -> Result<Self, DecodeError<S>> {
+        let height = match &**val {
+            knuffel::ast::Literal::String(value) => {
+                if let Some(percent) = value.strip_suffix('%') {
+                    match percent.trim().parse::<f64>() {
+                        Ok(percent) => Self::Percent(percent),
+                        Err(e) => {
+                            ctx.emit_error(DecodeError::conversion(val, e));
+                            return Ok(Self::default());
+                        }
+                    }
+                } else {
+                    match value.trim().parse::<f64>() {
+                        Ok(px) => Self::Px(px),
+                        Err(e) => {
+                            ctx.emit_error(DecodeError::conversion(val, e));
+                            return Ok(Self::default());
+                        }
+                    }
+                }
+            }
+            knuffel::ast::Literal::Int(value) => match i64::try_from(value) {
+                Ok(px) => Self::Px(px as f64),
+                Err(e) => {
+                    ctx.emit_error(DecodeError::conversion(val, e));
+                    return Ok(Self::default());
+                }
+            },
+            knuffel::ast::Literal::Decimal(value) => match f64::try_from(value) {
+                Ok(px) => Self::Px(px),
+                Err(e) => {
+                    ctx.emit_error(DecodeError::conversion(val, e));
+                    return Ok(Self::default());
+                }
+            },
+            _ => {
+                ctx.emit_error(DecodeError::unsupported(
+                    val,
+                    "expected a percentage string or a pixel height",
+                ));
+                return Ok(Self::default());
+            }
+        };
+
+        if !height.is_valid() {
+            ctx.emit_error(DecodeError::conversion(
+                val,
+                format!(
+                    "height must be between {}% and {}%, or between {} and {} px",
+                    Self::MIN_PERCENT,
+                    Self::MAX_PERCENT,
+                    Self::MIN_PX,
+                    Self::MAX_PX
+                ),
+            ));
+            return Ok(Self::default());
+        }
+
+        Ok(height)
+    }
+}
+
+/// Whether the strip reserves space (shrinking the overview area) or overlays it.
+#[derive(knuffel::DecodeScalar, Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum StickyStripPlacement {
+    #[default]
+    Reserve,
+    Overlay,
+}
+
+/// Order of the sticky windows in the strip.
+#[derive(knuffel::DecodeScalar, Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum StickyStripOrder {
+    #[default]
+    Recent,
+    NewestFirst,
+    OldestFirst,
+    Custom,
+}
+
+/// One `match` entry of a sticky strip's `custom-order`.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct StickyOrderMatch {
+    pub app_id: Vec<String>,
+    pub title: Option<String>,
+    pub exclude_title: Option<String>,
+    pub floating: Option<bool>,
+    pub output: Option<String>,
+}
+
+impl<S: knuffel::traits::ErrorSpan> knuffel::Decode<S> for StickyOrderMatch {
+    fn decode_node(
+        node: &knuffel::ast::SpannedNode<S>,
+        ctx: &mut knuffel::decode::Context<S>,
+    ) -> Result<Self, DecodeError<S>> {
+        if let Some(type_name) = &node.type_name {
+            ctx.emit_error(DecodeError::unexpected(
+                type_name,
+                "type name",
+                "no type name expected for this node",
+            ));
+        }
+
+        for val in node.arguments.iter() {
+            ctx.emit_error(DecodeError::unexpected(
+                &val.literal,
+                "argument",
+                "no arguments expected for `match`",
+            ));
+        }
+
+        for child in node.children() {
+            ctx.emit_error(DecodeError::unexpected(
+                child,
+                "node",
+                format!("unexpected node `{}`", child.node_name.escape_default()),
+            ));
+        }
+
+        let mut result = Self::default();
+        for (name, val) in &node.properties {
+            match &***name {
+                "app-id" => {
+                    let app_id: String = knuffel::traits::DecodeScalar::decode(val, ctx)?;
+                    // KDL has no list literal, so one property holds a comma-separated list.
+                    // Repeated `app-id` properties append as well.
+                    result.app_id.extend(
+                        app_id
+                            .split(',')
+                            .map(str::trim)
+                            .filter(|app_id| !app_id.is_empty())
+                            .map(String::from),
+                    );
+                }
+                "title" => result.title = Some(knuffel::traits::DecodeScalar::decode(val, ctx)?),
+                "exclude-title" => {
+                    result.exclude_title = Some(knuffel::traits::DecodeScalar::decode(val, ctx)?)
+                }
+                "floating" => {
+                    result.floating = Some(knuffel::traits::DecodeScalar::decode(val, ctx)?)
+                }
+                "output" => result.output = Some(knuffel::traits::DecodeScalar::decode(val, ctx)?),
+                name_str => {
+                    ctx.emit_error(DecodeError::unexpected(
+                        name,
+                        "property",
+                        format!("unexpected property `{}`", name_str.escape_default()),
+                    ));
+                }
+            }
+        }
+
+        Ok(result)
+    }
+}
+
+#[derive(knuffel::Decode, Debug, Default, Clone, PartialEq)]
+pub struct StickyOrderPart {
+    #[knuffel(children(name = "match"))]
+    pub matches: Vec<StickyOrderMatch>,
+}
+
+#[derive(knuffel::Decode, Debug, Default, Clone, PartialEq)]
+pub struct StickyStripPart {
+    #[knuffel(child)]
+    pub enable: bool,
+    #[knuffel(child, unwrap(argument))]
+    pub height: Option<StickyStripHeight>,
+    #[knuffel(child, unwrap(argument))]
+    pub placement: Option<StickyStripPlacement>,
+    #[knuffel(child, unwrap(argument))]
+    pub order: Option<StickyStripOrder>,
+    #[knuffel(child)]
+    pub custom_order: Option<StickyOrderPart>,
+}
+
+impl MergeWith<StickyStripPart> for StickyStrip {
+    fn merge_with(&mut self, part: &StickyStripPart) {
+        self.enable |= part.enable;
+        if let Some(height) = part.height {
+            self.height = height;
+        }
+        if let Some(placement) = part.placement {
+            self.placement = placement;
+        }
+        if let Some(order) = part.order {
+            self.order = order;
+        }
+        if let Some(custom_order) = &part.custom_order {
+            self.custom_order
+                .extend(custom_order.matches.iter().cloned());
+        }
     }
 }
 
@@ -955,5 +1235,75 @@ impl MergeWith<XwaylandSatellitePart> for XwaylandSatellite {
         }
 
         merge_clone!((self, part), path);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Config;
+
+    #[test]
+    fn parses_both_sticky_strip_blocks() {
+        let config = Config::parse_mem(
+            r#"
+        overview {
+            sticky-strip {
+                enable
+                height "20%"
+                placement "overlay"
+                order "newest-first"
+                custom-order {
+                    match app-id="zen" title="(?i)picture-in-picture"
+                    match app-id="mpv,celluloid" floating=true
+                }
+            }
+        }
+        grid-overview {
+            sticky-strip {
+                height 120
+                order "custom"
+            }
+        }
+    "#,
+        )
+        .unwrap();
+        let overview = &config.overview.sticky_strip;
+        assert!(overview.enable);
+        assert_eq!(overview.height, StickyStripHeight::Percent(20.0));
+        assert_eq!(overview.placement, StickyStripPlacement::Overlay);
+        assert_eq!(overview.order, StickyStripOrder::NewestFirst);
+        assert_eq!(overview.custom_order.len(), 2);
+        assert_eq!(overview.custom_order[0].app_id, vec!["zen"]);
+        assert_eq!(overview.custom_order[1].floating, Some(true));
+        assert_eq!(
+            config.grid_overview.sticky_strip.height,
+            StickyStripHeight::Px(120.0)
+        );
+    }
+
+    #[test]
+    fn sticky_strip_defaults_differ_per_block() {
+        let config = Config::default();
+        assert!(config.overview.sticky_strip.enable);
+        assert_eq!(
+            config.overview.sticky_strip.placement,
+            StickyStripPlacement::Reserve
+        );
+        assert!(!config.grid_overview.sticky_strip.enable);
+        assert_eq!(
+            config.grid_overview.sticky_strip.placement,
+            StickyStripPlacement::Overlay
+        );
+    }
+
+    #[test]
+    fn rejects_out_of_range_height_and_unknown_pattern_fields() {
+        assert!(Config::parse_mem(r#"overview { sticky-strip { height "2%" } }"#).is_err());
+        assert!(Config::parse_mem(r#"overview { sticky-strip { height "5000" } }"#).is_err());
+        assert!(
+            Config::parse_mem(r#"overview { sticky-strip { custom-order { match bogus="x" } } }"#)
+                .is_err()
+        );
     }
 }

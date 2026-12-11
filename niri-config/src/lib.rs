@@ -2957,6 +2957,15 @@ Config {
         },
         zoom_presets: None,
         consolidated_carousel: None,
+        sticky_strip: StickyStrip {
+            enable: true,
+            height: Percent(
+                15.0,
+            ),
+            placement: Reserve,
+            order: Recent,
+            custom_order: [],
+        },
     },
     grid_overview: GridOverview {
         gap: 16.0,
@@ -2989,6 +2998,15 @@ Config {
             padding: 6.0,
             corner_radius: None,
             dim: 0.4,
+        },
+        sticky_strip: StickyStrip {
+            enable: false,
+            height: Percent(
+                15.0,
+            ),
+            placement: Overlay,
+            order: Recent,
+            custom_order: [],
         },
     },
     magnifier: Magnifier {

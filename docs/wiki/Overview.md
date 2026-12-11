@@ -43,6 +43,59 @@ https://github.com/user-attachments/assets/b76d5349-aa20-4889-ab90-0a51554c789d
 
 </video>
 
+### Sticky windows
+
+[Sticky windows](./Floating-Windows.md) are floating windows that stay visible across every workspace on their monitor.
+The overview shows them in a strip along the top of the working area, so you can see and reach them without switching workspaces.
+The strip is on by default in the overview.
+
+Every tile in the strip is as tall as the strip, keeps the window's aspect ratio, and the tiles are 8 logical pixels apart with 8 pixels of padding at the edges.
+When the tiles don't fit, the row is clipped and scrolls horizontally with the pointer wheel over it (60 pixels per notch).
+The tiles take focus and clicks like any other window in the overview.
+
+The order of the tiles is set by `order`:
+
+- `recent` (default): the last focused window first. A window that was never focused sorts by when it became sticky, most recent first.
+- `newest-first`: the most recently made sticky first.
+- `oldest-first`: the least recently made sticky first.
+- `custom`: the windows matched by `custom-order` first, in config order, then the rest in the default order; manual moves apply on top.
+
+Drag a tile to reorder it.
+The first drag switches the order to `custom` for the session, seeded with the order currently shown; later windows append in the default order, and closed ones are dropped.
+The runtime order is never written to config: a restart or a config reload returns to the configured order.
+
+With the strip disabled, sticky windows keep the floating presentation over the workspaces, but a drag is clamped to the focus rectangle, so a sticky window can't be moved to another workspace; workspace-switching gestures still move the view, never the window.
+
+```kdl
+overview {
+    sticky-strip {
+        // off           // hide the strip (it is on by default here)
+        height "15%"      // percentage of the working area, or logical pixels
+        placement "reserve" // reserve | overlay (default reserve)
+        order "recent"    // recent | newest-first | oldest-first | custom
+        custom-order {
+            match app-id="zen" title="(?i)picture-in-picture"
+            match app-id="mpv" floating=true
+            match app-id="gnome-calculator,qalculate-gtk"
+        }
+    }
+}
+```
+
+`height` is a percentage of the working area or a logical pixel value; it defaults to `15%` and must be between 5% and 50%, or between 32 and 1024 pixels.
+`placement` picks whether the strip reserves space (`reserve`, the default in the overview: the workspaces shrink and recenter below it) or draws over them (`overlay`).
+`off` and `on` toggle the strip; without either, the block keeps its default.
+
+Each `match` entry in `custom-order` takes `app-id` (one app id or a comma-separated list; repeated properties append), `title` and `exclude-title` (regular expressions), `floating`, and `output`.
+Entries are positional: the first matching entry wins, windows in a group keep their default order, and unmatched windows go last.
+`floating` is accepted for parity with better-nsticky, but a sticky window always is floating.
+Invalid regexes and unknown match fields are config errors.
+
+The [grid overview](./Grid-Overview.md) has its own `grid-overview { sticky-strip { ... } }` block with different defaults: the strip is off there, and its placement defaults to `overlay`.
+
+The strip can also be driven at runtime: `toggle-sticky-strip` toggles the overview's strip, `toggle-grid-sticky-strip` toggles the grid overview's, and `cycle-sticky-strip-order` cycles `recent` → `newest-first` → `oldest-first` → `custom` → `recent`.
+Runtime changes last until a config reload.
+
 ### Configuration
 
 See the full documentation for the `overview {}` section [here](./Configuration:-Miscellaneous.md#overview).

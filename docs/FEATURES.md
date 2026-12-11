@@ -77,7 +77,7 @@ state.
 | Per-output behaviour | Upstream | upstream | upstream | Upstream | Output config and layout rules. |
 | Multi-monitor improvements | Partial | niri-elite, biri | combine | Integrated | Carousel, isolated outputs, per-output gestures. |
 | Different refresh rates | Upstream | upstream | upstream | Upstream | Per-output frame clocks. |
-| Sticky windows | Absent | biri | biri native | Integrated | Native monitor-level sticky space, `open-sticky`, `toggle-window-sticky`, `float-above-fullscreen`; sticky windows render above workspaces. |
+| Sticky windows | Absent | biri | biri native | Integrated | Native monitor-level sticky space, `open-sticky`, `toggle-window-sticky`, `float-above-fullscreen`; sticky windows render above workspaces. The overviews show them in a per-monitor strip (`sticky-strip` in `overview` and `grid-overview`: height, placement, order, `custom-order`; drag reorders into the session's `custom` order), the grid counts them as cells when its own strip is off, and `toggle-sticky-strip`, `toggle-grid-sticky-strip` and `cycle-sticky-strip-order` drive the runtime overrides. |
 | Sticky floating windows | Absent | biri (niri PR #3302, closed) | biri | Integrated | `open-sticky` implies floating; sticky tiles live on the monitor, not a workspace. |
 | Float above fullscreen | Absent | biri (niri PR #4062, open) | biri | Integrated | Opt-in window rule. |
 | Stage / scratchpad workspaces | External | nsticky (better-nsticky) | loom-companion (absorbed) | Integrated | Companion owns `stage.*`/`scratchpad.*` and the `nsticky.*` aliases; standalone better-nsticky remains as a compatibility executable. |
@@ -86,7 +86,7 @@ state.
 
 | Feature | Upstream | Best source | Decision | loom-niri | Notes |
 | --- | --- | --- | --- | --- | --- |
-| Grid overview | Absent | niri-elite (SHORiN) | niri-elite | Integrated | Per-monitor, tab cells, gestures, IPC focus report. |
+| Grid overview | Absent | niri-elite (SHORiN) | niri-elite | Integrated | Per-monitor, tab cells, gestures, IPC focus report; sticky windows join the focused workspace's grid as cells, or its own `sticky-strip` when enabled. |
 | Window minimisation | Absent | niri-spicy, niri-elite | niri-spicy base + elite UX | Integrated | Real state, actions, rule, grid placeholder, strip. |
 | Magnifier | Absent | niri-elite (SHORiN) | niri-elite | Integrated | Movement actions/binds; pick-colour overlay. |
 | Window groups | Upstream (tabbed columns) | kde-niri (Naxdy) | Naxdy refinements | Integrated | Tile groups with auto-group, expel-to-column, tab titles/indicator, group-aware movement and animations; groups flatten under upstream tabbed-column display. Reference animation tests ported. |

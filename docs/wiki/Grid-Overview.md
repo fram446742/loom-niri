@@ -25,6 +25,36 @@ grid-overview {
 }
 ```
 
+### Sticky windows
+
+Sticky windows belong to the monitor rather than to a workspace.
+By default the grid overview shows them as cells in the focused workspace's grid, appended after its windows, at the standard cell size rather than their floating size.
+They take part in focus and clicks like any other cell, and minimized sticky windows are shown too; `ignore-grid-overview` keeps a window out of the cells.
+Showing them once, in the focused workspace, avoids duplicating the same window in every workspace row.
+
+```kdl
+grid-overview {
+    sticky-strip {
+        // on            // show the strip (it is off by default here)
+        height "15%"
+        placement "overlay" // reserve | overlay (default overlay)
+        order "recent"
+        custom-order { }
+    }
+}
+```
+
+With `sticky-strip { on; }` (or the `toggle-grid-sticky-strip` action) the grid overview shows the same strip as the normal overview instead of the extra cells, configured by this block.
+The options match the [overview's sticky strip](./Overview.md#sticky-windows):
+
+- `height`: a percentage of the working area or logical pixels, `15%` by default, between 5% and 50% or between 32 and 1024 pixels.
+- `placement`: `reserve` shrinks and recenters the grid below the strip; `overlay` draws the strip above it. The grid overview defaults to `overlay`, while the normal overview defaults to `reserve`.
+- `order`: `recent` (default), `newest-first`, `oldest-first` or `custom`, with the same meanings as in the overview.
+- `custom-order`: positional `match` entries (`app-id`, `title`, `exclude-title`, `floating`, `output`) that seed the `custom` order.
+
+Dragging a tile in the strip reorders it and switches the session to `custom`, seeded with the displayed order; the runtime order is never written to config and a restart or config reload resets it.
+`cycle-sticky-strip-order` cycles the modes at runtime.
+
 ### Layout
 
 With room to spare, every window shows at the same scale, so windows keep their sizes relative to each other.

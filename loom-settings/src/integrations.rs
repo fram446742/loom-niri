@@ -1842,11 +1842,12 @@ pub fn wallpaper_show(runner: &dyn CommandRunner, scene: &str) -> Result<Value, 
 }
 
 /// Every target configured on a scene, plus `default` (the shared target),
-/// with the image and playlist stored for each key.
+/// with the effective image and playlist for each key.
 ///
 /// Keys come from the `wallpapers` and `playlists` maps of `scene show`;
-/// `default` also carries the scene-level `default` image because that is the
-/// field `scene set <scene> default` writes.
+/// `default` also carries the scene-level `default` image and falls back to the
+/// legacy scene playlist, because that is what `resolve_at` uses when no
+/// target-specific value exists.
 pub fn wallpaper_targets(
     runner: &dyn CommandRunner,
     scene: &str,
@@ -1859,6 +1860,10 @@ pub fn wallpaper_targets(
     let playlists = value
         .get("playlists")
         .map(|playlists| as_object(playlists, Tool::Wallpaper, "playlists"))
+        .transpose()?;
+    let legacy_playlist = value
+        .get("playlist")
+        .map(parse_wallpaper_playlist)
         .transpose()?;
     let mut keys = BTreeSet::from(["default".to_owned()]);
     keys.extend(
@@ -1884,7 +1889,14 @@ pub fn wallpaper_targets(
             let playlist = playlists
                 .and_then(|playlists| playlists.get(&key))
                 .map(parse_wallpaper_playlist)
-                .transpose()?;
+                .transpose()?
+                .or_else(|| {
+                    if key == "default" {
+                        legacy_playlist.clone()
+                    } else {
+                        None
+                    }
+                });
             Ok(WallpaperTarget {
                 key,
                 image,
@@ -5721,7 +5733,14 @@ mod tests {
             target("default").image.as_deref(),
             Some("/home/user/Pictures/default.png")
         );
-        assert_eq!(target("default").playlist, None);
+        assert_eq!(
+            target("default").playlist,
+            Some(WallpaperPlaylist {
+                images: vec!["/home/user/Pictures/legacy.png".to_owned()],
+                interval_secs: 1,
+                shuffle: false,
+            })
+        );
         assert_eq!(
             target("workspace:1").image.as_deref(),
             Some("/home/user/Pictures/one.png")
@@ -5746,6 +5765,44 @@ mod tests {
             })
         );
         assert_eq!(target("output:DP-1/workspace:2").playlist, None);
+    }
+
+    #[test]
+    fn wallpaper_targets_prefer_the_default_playlist_over_the_legacy_one() {
+        let runner = ScriptedRunner::new().on(
+            "loom-wallpaper",
+            &["scene", "show", "night"],
+            result(
+                "loom-wallpaper",
+                &["scene", "show", "night"],
+                &serde_json::json!({
+                    "default": "/home/user/Pictures/default.png",
+                    "playlist": {
+                        "images": ["/home/user/Pictures/legacy.png"],
+                        "interval_secs": 5,
+                        "shuffle": false,
+                    },
+                    "playlists": {
+                        "default": {
+                            "images": ["/home/user/Pictures/target.png"],
+                            "interval_secs": 10,
+                            "shuffle": true,
+                        },
+                    },
+                }),
+            ),
+        );
+
+        let targets = wallpaper_targets(&runner, "night").unwrap();
+        assert_eq!(targets.len(), 1);
+        assert_eq!(
+            targets[0].playlist,
+            Some(WallpaperPlaylist {
+                images: vec!["/home/user/Pictures/target.png".to_owned()],
+                interval_secs: 10,
+                shuffle: true,
+            })
+        );
     }
 
     #[test]

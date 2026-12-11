@@ -1,0 +1,24 @@
+// The maximal reference config: real niri KDL exercising every module that
+// loom-settings can edit. Each domain task adds its module's fields here, and
+// tests/reference_coverage.rs requires every path to resolve in the catalog.
+//
+// Keep it minimal until a task owns a domain: it starts with only settings the
+// catalog already covers, so the harness is green from the first commit.
+
+layout {
+    gaps 12
+}
+
+output "eDP-1" {
+    scale 1.5
+}
+
+workspace "chat" {
+    hidden true
+}
+
+window-shaders {
+    preset "video" {
+        path "/tmp/video.frag"
+    }
+}

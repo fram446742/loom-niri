@@ -112,12 +112,12 @@ impl Page {
         match self {
             Page::Overview => "overview compositor status summary quick actions validate",
             Page::Compositor => {
-                "compositor layout input outputs binds rules startup animations cursor"
+                "compositor layout input outputs binds rules startup animations cursor misc theme"
             }
-            Page::Shaders => "shaders global region decoration output presets glsl effects",
+            Page::Shaders => "shaders global region decoration outputs presets glsl effects",
             Page::Displays => "displays monitors profiles arrangement hdr outputs",
             Page::Sessions => "sessions contexts restore capture history",
-            Page::Workspaces => "workspaces named hidden runtime list outputs",
+            Page::Workspaces => "workspaces named hidden runtime list outputs appearance bindings",
             Page::Wallpaper => "wallpaper scenes apply workspace",
             Page::Audio => "audio sinks sources mixer volume default rules",
             Page::Sidepanels => "side panels layers layouts config validate",

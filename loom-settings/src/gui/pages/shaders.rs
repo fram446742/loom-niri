@@ -65,6 +65,18 @@ fn group_for(section: &str) -> Option<&'static ShaderGroup> {
     GROUPS.iter().find(|group| group.section == section)
 }
 
+/// The internal tab that owns a shader section. The tab titles are the section
+/// prefixes; both preset sections and the preset editors share Presets.
+fn tab_for(section: &str) -> &'static str {
+    match section {
+        "Global shader" => "global",
+        "Region shader" => "region",
+        "Decoration shader" => "decoration",
+        "Outputs / Shader" => "outputs",
+        _ => "presets",
+    }
+}
+
 /// The parent blocks that hold `preset "<name>"` children.
 const PRESET_PARENTS: &[&str] = &["window-shaders", "output-shaders"];
 
@@ -88,8 +100,18 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
     root.append(&search_clamp);
 
-    let page = widgets::preferences_page();
-    let index = Rc::new(settings::SearchIndex::new());
+    // One page per tab, like the Wallpaper page. Every tab exists even when
+    // the config has no rows for it, so the switcher stays stable.
+    let global_page = widgets::preferences_page();
+    let global_index = Rc::new(settings::SearchIndex::new());
+    let region_page = widgets::preferences_page();
+    let region_index = Rc::new(settings::SearchIndex::new());
+    let decoration_page = widgets::preferences_page();
+    let decoration_index = Rc::new(settings::SearchIndex::new());
+    let outputs_page = widgets::preferences_page();
+    let outputs_index = Rc::new(settings::SearchIndex::new());
+    let presets_page = widgets::preferences_page();
+    let presets_index = Rc::new(settings::SearchIndex::new());
 
     let mut grouped: BTreeMap<&'static str, Vec<OwnedSetting>> = BTreeMap::new();
     for spec in catalog_for(&text) {
@@ -101,24 +123,81 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         let Some(specs) = grouped.remove(group.section) else {
             continue;
         };
+        let (page, index) = match tab_for(group.section) {
+            "global" => (&global_page, &global_index),
+            "region" => (&region_page, &region_index),
+            "decoration" => (&decoration_page, &decoration_index),
+            "outputs" => (&outputs_page, &outputs_index),
+            _ => (&presets_page, &presets_index),
+        };
         add_spec_group(
             app,
-            &page,
-            &index,
+            page,
+            index,
             group.title,
             Some(group.description),
             specs,
         );
     }
 
-    add_preset_group(app, &page, &index);
-    add_builtin_preset_group(app, &page, &index);
-    root.append(&page);
+    add_preset_group(app, &presets_page, &presets_index);
+    add_builtin_preset_group(app, &presets_page, &presets_index);
+
+    let (tabs, stack) = widgets::tabs_with_stack(vec![
+        (
+            "global",
+            "Global",
+            "applications-graphics-symbolic",
+            global_page.upcast(),
+        ),
+        (
+            "region",
+            "Region",
+            "edit-select-all-symbolic",
+            region_page.upcast(),
+        ),
+        (
+            "decoration",
+            "Decoration",
+            "preferences-desktop-theme-symbolic",
+            decoration_page.upcast(),
+        ),
+        (
+            "outputs",
+            "Outputs",
+            "video-display-symbolic",
+            outputs_page.upcast(),
+        ),
+        (
+            "presets",
+            "Presets",
+            "bookmark-new-symbolic",
+            presets_page.upcast(),
+        ),
+    ]);
+    root.append(&tabs);
 
     {
-        let index = index.clone();
+        let indices: Vec<(&'static str, Rc<settings::SearchIndex>)> = vec![
+            ("global", global_index.clone()),
+            ("region", region_index.clone()),
+            ("decoration", decoration_index.clone()),
+            ("outputs", outputs_index.clone()),
+            ("presets", presets_index.clone()),
+        ];
+        let stack = stack.clone();
         search.connect_search_changed(move |search| {
-            index.apply(&search.text());
+            let query = search.text();
+            let mut target = None;
+            for (name, index) in &indices {
+                let matches = index.apply(&query);
+                if target.is_none() && !query.trim().is_empty() && matches > 0 {
+                    target = Some(*name);
+                }
+            }
+            if let Some(name) = target {
+                stack.set_visible_child_name(name);
+            }
         });
     }
 

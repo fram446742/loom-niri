@@ -348,13 +348,8 @@ fn add_builtin_preset_group(
                     return;
                 }
                 let target = app.section_file("output-shaders");
-                let path = format!("output-shaders.preset \"{copy_name}\".preset");
-                let reference = format!("\"{name}\"");
                 app.edit_file(target, "Built-in preset copied", move |text| {
-                    loom_settings::patch(
-                        text,
-                        &loom_settings::Edit::raw(path.clone(), reference.clone()),
-                    )
+                    loom_settings::nodes::copy_builtin_preset(text, "output-shaders", name)
                 });
             });
         }

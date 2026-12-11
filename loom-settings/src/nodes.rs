@@ -1058,6 +1058,49 @@ pub fn remove_shader_preset(text: &str, parent: &str, name: &str) -> Result<Stri
     remove_span_with_blank(text, node.start_line, node.end_line)
 }
 
+/// Copies a built-in colour-filter preset into a new editable preset block.
+///
+/// `parent` is one of the preset parents, `window-shaders` or
+/// `output-shaders`. An output preset gets a `preset "<name>"` reference that
+/// niri resolves against the built-ins; a window preset gets the generated
+/// GLSL as its `source`, because window presets cannot reference a preset by
+/// name. The new block is named `<name>-copy`, and copying the same preset
+/// twice is an error rather than an overwrite.
+pub fn copy_builtin_preset(text: &str, parent: &str, name: &str) -> Result<String, PatchError> {
+    if !matches!(parent, "window-shaders" | "output-shaders") {
+        return Err(PatchError::Syntax(format!(
+            "`{parent}` is not a shader preset parent"
+        )));
+    }
+    let name = name.trim();
+    let reference = niri_config::shader_presets::ShaderPresetRefPart {
+        name: name.to_owned(),
+        ..Default::default()
+    };
+    let source = niri_config::shader_presets::builtin_preset_source(&reference)
+        .ok_or_else(|| PatchError::Syntax(format!("unknown built-in shader preset `{name}`")))?;
+    let copy_name = format!("{name}-copy");
+    if crate::catalog::preset_names(text, parent)?.contains(&copy_name) {
+        return Err(PatchError::Syntax(format!(
+            "preset \"{copy_name}\" already exists under `{parent}`"
+        )));
+    }
+    let text = add_shader_preset(text, parent, &copy_name)?;
+    match parent {
+        "output-shaders" => patch(
+            &text,
+            &Edit::raw(
+                format!("{parent}.preset \"{copy_name}\".preset"),
+                format!("\"{name}\""),
+            ),
+        ),
+        _ => patch(
+            &text,
+            &Edit::string(format!("{parent}.preset \"{copy_name}\".source"), source),
+        ),
+    }
+}
+
 // ------------------------------------------- block-valued layout settings
 
 fn layout_node(found: &[Node], parent: &[Segment]) -> Option<usize> {
@@ -1738,6 +1781,35 @@ environment {
         let removed = remove_shader_preset(&created, "output-shaders", "blur").unwrap();
         assert!(!removed.contains("blur"));
         assert!(niri_config::Config::parse_mem(&removed).is_ok());
+    }
+
+    #[test]
+    fn builtin_presets_copy_into_each_preset_parent() {
+        for parent in ["window-shaders", "output-shaders"] {
+            let text = format!("{parent} {{\n}}\n");
+            let copied = copy_builtin_preset(&text, parent, "grayscale").unwrap();
+            assert!(
+                copied.contains("preset \"grayscale-copy\" {"),
+                "{parent}: {copied}"
+            );
+            niri_config::Config::parse_mem(&copied)
+                .unwrap_or_else(|err| panic!("{parent}: {err}\n{copied}"));
+            if parent == "output-shaders" {
+                // Output presets can reference the built-in by name.
+                assert!(copied.contains("preset \"grayscale\"\n"), "{copied}");
+            } else {
+                // Window presets cannot, so the generated GLSL is inlined.
+                assert!(copied.contains("source \"vec4 global_color"), "{copied}");
+            }
+
+            // Copying the same built-in twice is refused instead of overwriting.
+            let err = copy_builtin_preset(&copied, parent, "grayscale").unwrap_err();
+            assert!(err.to_string().contains("already exists"), "{err}");
+        }
+
+        // Unknown built-ins and non-preset parents are refused.
+        assert!(copy_builtin_preset("", "output-shaders", "nope").is_err());
+        assert!(copy_builtin_preset("", "layout", "grayscale").is_err());
     }
 
     #[test]

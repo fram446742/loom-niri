@@ -1506,15 +1506,17 @@ impl<'render> RenderElement<TtyRenderer<'render>>
         };
         let res = RenderElement::draw(&self.inner, frame, src, dst, damage, opaque_regions, cache);
         if let Some(saved) = saved
-            && let Some(gles_frame) = frame.as_gles_frame() {
-                gles_frame.set_tex_program_override(saved);
-            }
+            && let Some(gles_frame) = frame.as_gles_frame()
+        {
+            gles_frame.set_tex_program_override(saved);
+        }
         #[cfg(feature = "vulkan")]
         if let Some(prev) = saved_vk
-            && let crate::backend::tty::TtyFrame::Vulkan(multi) = &mut *frame {
-                let vk_frame: &mut VulkanFrame = multi.as_mut();
-                vk_frame.set_color_params_override(prev);
-            }
+            && let crate::backend::tty::TtyFrame::Vulkan(multi) = &mut *frame
+        {
+            let vk_frame: &mut VulkanFrame = multi.as_mut();
+            vk_frame.set_color_params_override(prev);
+        }
         res
     }
 

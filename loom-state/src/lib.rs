@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, RwLock};
-use std::time::Duration;
 use std::thread;
+use std::time::Duration;
 
 use niri_ipc::socket::Socket;
 use niri_ipc::{Event, Output, Request, Response, Window, Workspace};
@@ -461,5 +461,4 @@ mod tests {
             },
         );
     }
-
 }

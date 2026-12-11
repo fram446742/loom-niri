@@ -4,15 +4,14 @@ use std::os::fd::{AsFd, AsRawFd};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::sync::OnceLock;
-use std::sync::RwLock;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{OnceLock, RwLock};
 use std::{env, io, thread};
 
-use anyhow::{bail, Context};
+use anyhow::{Context, bail};
 use atomic::Atomic;
 use futures_util::AsyncWriteExt;
-use libc::{getrlimit, rlim_t, rlimit, setrlimit, RLIMIT_NOFILE};
+use libc::{RLIMIT_NOFILE, getrlimit, rlim_t, rlimit, setrlimit};
 use niri_config::Environment;
 use smithay::reexports::rustix;
 use smithay::wayland::xdg_activation::XdgActivationToken;

@@ -5694,7 +5694,6 @@ impl Niri {
 
     #[cfg(feature = "dbus")]
     pub fn inhibit_power_key(&mut self) -> anyhow::Result<()> {
-
         let conn = zbus::blocking::Connection::system()?;
 
         let message = conn.call_method(

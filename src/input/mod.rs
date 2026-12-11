@@ -24,7 +24,7 @@ use smithay::backend::libinput::LibinputInputBackend;
 use smithay::desktop::layer_map_for_output;
 use smithay::input::dnd::DnDGrab;
 use smithay::input::keyboard::{
-    keysyms, FilterResult, KeyboardSource, Keysym, Layout, ModifiersState,
+    FilterResult, KeyboardSource, Keysym, Layout, ModifiersState, keysyms,
 };
 use smithay::input::pointer::{
     AxisFrame, ButtonEvent, CursorIcon, CursorImageStatus, Focus, GestureHoldBeginEvent,
@@ -948,14 +948,14 @@ impl State {
                 // would otherwise close the overview back onto the host output.
                 if let ShouldInterceptResult::InterceptAndHandle(bind) = &res
                     && bind.key.trigger == Trigger::Keysym(Keysym::Return)
-                        && hardcoded_overview_binds().any(|b| b == bind)
-                        && this.niri.layout.in_carousel_lens()
-                    {
-                        this.confirm_carousel_focus_jump(None);
-                        // FIXME: granular.
-                        this.niri.queue_redraw_all();
-                        return ShouldInterceptResult::InterceptOnly;
-                    }
+                    && hardcoded_overview_binds().any(|b| b == bind)
+                    && this.niri.layout.in_carousel_lens()
+                {
+                    this.confirm_carousel_focus_jump(None);
+                    // FIXME: granular.
+                    this.niri.queue_redraw_all();
+                    return ShouldInterceptResult::InterceptOnly;
+                }
 
                 if res.should_forward() {
                     if pressed && this.handle_focus_on_type_in_overview(modified) {

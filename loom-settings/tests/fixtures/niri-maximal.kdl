@@ -272,9 +272,90 @@ output "eDP-1" {
     }
     layout {
         gaps 8
-        center-focused-column "on-overflow"
+        main-axis "horizontal"
+        center-focused-column "never"
         always-center-single-column
+        empty-workspace-above-first
+        focused-window-above-floating
+        default-column-display "tabbed"
+        background-color "#003300"
+        fullscreen-backdrop-color "#000000ff"
         default-column-width
+        preset-column-widths {
+            proportion 0.25
+            fixed 960
+        }
+        preset-window-heights {
+            proportion 0.33333
+            proportion 0.5
+            fixed 720
+        }
+        focus-ring {
+            off
+            on
+            width 4
+            active-color "#7fc8ff"
+            inactive-color "#505050"
+            urgent-color "#9b0000"
+            active-gradient from="#80c8ff" to="#bbddff" angle=45
+            inactive-gradient from="#505050" to="#808080" angle=45 relative-to="workspace-view"
+            urgent-gradient from="#800" to="#a33" angle=45
+            rainbow-ripple enable=true speed=1.0 strength=0.75 brightness=1.0
+        }
+        border {
+            off
+            on
+            width 4
+            active-color "#ffc87f"
+            inactive-color "#505050"
+            urgent-color "#9b0000"
+            active-gradient from="#ffbb66" to="#ffc880" angle=45 relative-to="workspace-view"
+            inactive-gradient from="#505050" to="#808080" angle=45 relative-to="workspace-view" in="srgb-linear"
+            urgent-gradient from="#800" to="#a33" angle=45
+            rainbow-ripple enable=false
+        }
+        shadow {
+            off
+            on
+            softness 30
+            spread 5
+            offset x=0 y=5
+            draw-behind-window true
+            color "#00000070"
+            inactive-color "#00000054"
+        }
+        tab-indicator {
+            off
+            on
+            hide-when-single-tab
+            place-within-column
+            hide-titles
+            title-font-size 12
+            gap 5
+            width 4
+            length total-proportion=1.0
+            position "right"
+            gaps-between-tabs 2
+            corner-radius 8
+            active-color "red"
+            inactive-color "gray"
+            urgent-color "blue"
+            active-gradient from="#80c8ff" to="#bbddff" angle=45
+            inactive-gradient from="#505050" to="#808080" angle=45 relative-to="workspace-view"
+            urgent-gradient from="#800" to="#a33" angle=45
+        }
+        insert-hint {
+            off
+            on
+            color "#ffc87f80"
+            gradient from="#ffbb6680" to="#ffc88080" angle=45 relative-to="workspace-view"
+        }
+        struts {
+            left 64
+            right 64
+            top 64
+            bottom 64
+        }
     }
     shader {
         source "tex2D_screen(c.xy).bgra"

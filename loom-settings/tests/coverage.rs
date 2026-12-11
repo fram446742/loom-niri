@@ -161,6 +161,58 @@ fn argument_and_property_rows_keep_their_values() {
 }
 
 #[test]
+fn vrr_on_demand_survives_edits_and_never_creates_vrr_when_turned_off() {
+    let path = "output \"eDP-1\".variable-refresh-rate.on-demand";
+    let text = "output \"eDP-1\" {\n    variable-refresh-rate on-demand=true\n}\n";
+
+    // The property is read from the node header and has a catalog row.
+    assert_eq!(current(text, path).unwrap().as_deref(), Some("true"));
+    assert!(
+        find(text, path).is_some(),
+        "the on-demand row is catalogued"
+    );
+
+    // Writing the other value keeps the node and only flips the property.
+    let off = patch(text, &Edit::new(path, "false")).unwrap();
+    assert_eq!(
+        off,
+        "output \"eDP-1\" {\n    variable-refresh-rate on-demand=false\n}\n"
+    );
+    assert_eq!(current(&off, path).unwrap().as_deref(), Some("false"));
+    assert_eq!(patch(&off, &Edit::new(path, "true")).unwrap(), text);
+
+    // A bare node means on-demand=false; enabling adds the property.
+    let bare = "output \"eDP-1\" {\n    variable-refresh-rate\n}\n";
+    assert_eq!(current(bare, path).unwrap().as_deref(), Some("false"));
+    assert_eq!(patch(bare, &Edit::new(path, "false")).unwrap(), bare);
+    assert_eq!(
+        patch(bare, &Edit::new(path, "true")).unwrap(),
+        "output \"eDP-1\" {\n    variable-refresh-rate on-demand=true\n}\n"
+    );
+
+    // Without a VRR node, turning on-demand off is a no-op: a bare node would
+    // enable always-on VRR, the opposite of what the switch means.
+    let empty = "output \"eDP-1\" {\n    scale 1.5\n}\n";
+    assert_eq!(current(empty, path).unwrap(), None);
+    assert_eq!(patch(empty, &Edit::new(path, "false")).unwrap(), empty);
+    assert_eq!(
+        patch(empty, &Edit::new(path, "true")).unwrap(),
+        "output \"eDP-1\" {\n    scale 1.5\n    variable-refresh-rate on-demand=true\n}\n"
+    );
+
+    // Enabling the flag row on an existing node keeps on-demand.
+    assert_eq!(
+        patch(
+            text,
+            &Edit::flag("output \"eDP-1\".variable-refresh-rate", true)
+        )
+        .unwrap(),
+        text,
+        "enabling VRR must not drop on-demand"
+    );
+}
+
+#[test]
 fn every_output_setting_writes_reads_and_clears() {
     let text = "output \"eDP-1\" {\n    scale 1.5\n}\n";
     let settings: Vec<_> = catalog_for(text)

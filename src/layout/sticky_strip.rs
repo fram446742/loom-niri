@@ -1,0 +1,168 @@
+//! Geometry of the sticky-window strip shown by an overview.
+//!
+//! The strip is one row at the top of the working area. Every tile is as tall as the row, keeps
+//! the window's aspect ratio, and the row scrolls horizontally when the tiles do not fit.
+
+use niri_config::StickyStripHeight;
+use smithay::utils::{Logical, Point, Rectangle, Size};
+
+/// Padding between the strip edges and the tiles.
+const PADDING: f64 = 8.;
+/// Gap between two tiles.
+const GAP: f64 = 8.;
+/// Distance the strip scrolls per wheel notch.
+const SCROLL_STEP: f64 = 60.;
+
+/// The laid-out strip.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StripLayout {
+    /// The strip row, spanning the whole area width.
+    pub strip: Rectangle<f64, Logical>,
+    /// Tile rectangles by window id, in the given order.
+    pub tiles: Vec<(u64, Rectangle<f64, Logical>)>,
+    /// Width taken by all the tiles, including the padding and gaps.
+    pub content_width: f64,
+    /// Largest useful scroll offset; scrolling past it shows nothing new.
+    pub max_scroll: f64,
+}
+
+/// Resolves a configured strip height against the working-area height.
+fn resolve_height(area_height: f64, height: StickyStripHeight) -> f64 {
+    let height = match height {
+        StickyStripHeight::Percent(percent) => area_height * percent / 100.,
+        StickyStripHeight::Px(px) => px,
+    };
+    height.clamp(0., area_height.max(0.))
+}
+
+/// Lays out the sticky strip and its tiles.
+///
+/// `area` is the working area the strip sits at the top of, `sizes` is `(window id, aspect)`
+/// where aspect is width / height, and `scroll` is the requested horizontal offset, saturated to
+/// `0..=max_scroll`.
+pub fn layout_strip(
+    area: Rectangle<f64, Logical>,
+    height: StickyStripHeight,
+    sizes: &[(u64, f64)],
+    scroll: f64,
+) -> StripLayout {
+    let area_width = area.size.w.max(0.);
+    let strip_height = resolve_height(area.size.h, height);
+    let strip = Rectangle::new(area.loc, Size::new(area_width, strip_height));
+
+    // Tiles are laid out inside the horizontal padding, so an extreme aspect can never poke out
+    // of the strip.
+    let usable_width = (area_width - 2. * PADDING).max(0.);
+    let widths: Vec<f64> = sizes
+        .iter()
+        .map(|&(_, aspect)| (strip_height * aspect.max(0.)).min(usable_width))
+        .collect();
+
+    let content_width = if sizes.is_empty() {
+        0.
+    } else {
+        let tiles_width: f64 = widths.iter().sum();
+        2. * PADDING + tiles_width + GAP * (sizes.len() - 1) as f64
+    };
+    let max_scroll = (content_width - area_width).max(0.);
+    let scroll = scroll.clamp(0., max_scroll);
+
+    let mut x = area.loc.x + PADDING - scroll;
+    let tiles = sizes
+        .iter()
+        .zip(widths)
+        .map(|(&(id, _), width)| {
+            let tile = Rectangle::new(Point::new(x, area.loc.y), Size::new(width, strip_height));
+            x += width + GAP;
+            (id, tile)
+        })
+        .collect();
+
+    StripLayout {
+        strip,
+        tiles,
+        content_width,
+        max_scroll,
+    }
+}
+
+/// Distance the strip scrolls per wheel notch.
+pub fn scroll_step() -> f64 {
+    SCROLL_STEP
+}
+
+#[cfg(test)]
+mod tests {
+    use niri_config::StickyStripHeight;
+    use smithay::utils::{Rectangle, Size};
+
+    use super::*;
+
+    #[test]
+    fn tiles_share_the_row_height_and_keep_their_aspect() {
+        let area = Rectangle::from_size(Size::new(1000., 600.));
+        let layout = layout_strip(
+            area,
+            StickyStripHeight::Percent(15.),
+            &[(1, 16. / 9.), (2, 1.)],
+            0.,
+        );
+        assert_eq!(layout.strip.size.h, 90.);
+        assert_eq!(layout.tiles[0].1.size.h, 90.);
+        assert!((layout.tiles[0].1.size.w - 160.).abs() < 0.01);
+        assert_eq!(layout.tiles[1].1.size.w, 90.);
+        assert!(layout.content_width >= 160. + 90. + 8.);
+    }
+
+    #[test]
+    fn height_is_clamped_to_the_area() {
+        let area = Rectangle::from_size(Size::new(1000., 600.));
+        let tall = layout_strip(area, StickyStripHeight::Px(5000.), &[], 0.);
+        assert_eq!(tall.strip.size.h, 600.);
+        let percent = layout_strip(area, StickyStripHeight::Percent(150.), &[], 0.);
+        assert_eq!(percent.strip.size.h, 600.);
+        let px = layout_strip(area, StickyStripHeight::Px(120.), &[], 0.);
+        assert_eq!(px.strip.size.h, 120.);
+    }
+
+    #[test]
+    fn extreme_aspect_stays_inside_the_strip() {
+        let area = Rectangle::from_size(Size::new(100., 100.));
+        let layout = layout_strip(area, StickyStripHeight::Px(100.), &[(7, 1000.)], 0.);
+        let tile = layout.tiles[0].1;
+        assert!(tile.size.w <= area.size.w);
+        assert!(tile.loc.x >= area.loc.x);
+        assert!(tile.loc.x + tile.size.w <= area.loc.x + area.size.w);
+        assert!(tile.loc.y >= area.loc.y);
+        assert!(tile.loc.y + tile.size.h <= area.loc.y + area.size.h);
+    }
+
+    #[test]
+    fn scrolls_only_as_far_as_the_content() {
+        let area = Rectangle::from_size(Size::new(100., 100.));
+        let sizes = [(1, 1.), (2, 1.)];
+        let layout = layout_strip(area, StickyStripHeight::Px(100.), &sizes, 0.);
+        // Two 84 px tiles (clamped to the 84 px usable width), two paddings and one gap.
+        assert_eq!(layout.content_width, 8. + 84. + 8. + 84. + 8.);
+        assert_eq!(layout.max_scroll, layout.content_width - 100.);
+
+        let scrolled = layout_strip(area, StickyStripHeight::Px(100.), &sizes, 1000.);
+        let last = scrolled.tiles[1].1;
+        assert_eq!(last.loc.x + last.size.w, 100. - 8.);
+    }
+
+    #[test]
+    fn empty_strip_has_no_content() {
+        let area = Rectangle::from_size(Size::new(1000., 600.));
+        let layout = layout_strip(area, StickyStripHeight::Percent(15.), &[], 10.);
+        assert!(layout.tiles.is_empty());
+        assert_eq!(layout.content_width, 0.);
+        assert_eq!(layout.max_scroll, 0.);
+        assert_eq!(layout.strip.size, Size::new(1000., 90.));
+    }
+
+    #[test]
+    fn scroll_step_is_one_wheel_notch() {
+        assert_eq!(scroll_step(), 60.);
+    }
+}

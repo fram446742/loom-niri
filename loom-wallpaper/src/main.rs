@@ -328,29 +328,10 @@ fn run_cli() -> Result<(), String> {
                     let name = args
                         .get(2)
                         .ok_or_else(|| "scene playlist needs a scene name".to_owned())?;
-                    // `--for <target>` comes before the verb and selects a
-                    // per-target playlist instead of the legacy scene one.
-                    let mut index = 3;
-                    let mut target = None;
-                    if args.get(index).map(String::as_str) == Some("--for") {
-                        let value = args
-                            .get(index + 1)
-                            .ok_or_else(|| "scene playlist --for needs a target key".to_owned())?;
-                        target = Some(value.as_str());
-                        index += 2;
-                    }
-                    let action = args.get(index).ok_or_else(|| {
-                        "scene playlist needs add/remove/list/interval/shuffle".to_owned()
-                    })?;
-                    let value = edit_playlist(
-                        &mut store,
-                        name,
-                        target,
-                        action,
-                        args.get(index + 1).map(String::as_str),
-                    )?;
+                    let (target, action, arg) = parse_playlist_args(&args, 3)?;
+                    let value = edit_playlist(&mut store, name, target, action, arg)?;
                     // `list` only reads, like it always did.
-                    if action.as_str() != "list" {
+                    if action != "list" {
                         save_store(&store, &state)?;
                     }
                     println!("{value}");
@@ -710,6 +691,34 @@ fn edit_scene<'a>(store: &'a mut Store, name: &str) -> Result<&'a mut Scene, Str
         .scenes
         .get_mut(name)
         .ok_or_else(|| format!("unknown scene `{name}`"))
+}
+
+/// Splits the positional arguments of `scene playlist <scene>` into
+/// `[--for <target>] <verb> [arg]`.
+///
+/// `--for` selects the playlist and must come before the verb; a leftover one
+/// would otherwise be mistaken for the verb's argument (or be silently
+/// ignored).
+fn parse_playlist_args(
+    args: &[String],
+    start: usize,
+) -> Result<(Option<&str>, &str, Option<&str>), String> {
+    let mut index = start;
+    let mut target = None;
+    if args.get(index).map(String::as_str) == Some("--for") {
+        let value = args
+            .get(index + 1)
+            .ok_or_else(|| "scene playlist --for needs a target key".to_owned())?;
+        target = Some(value.as_str());
+        index += 2;
+    }
+    let verb = args
+        .get(index)
+        .ok_or_else(|| "scene playlist needs add/remove/list/interval/shuffle".to_owned())?;
+    if args[index + 1..].iter().any(|arg| arg == "--for") {
+        return Err("--for must come before the playlist verb".to_owned());
+    }
+    Ok((target, verb, args.get(index + 1).map(String::as_str)))
 }
 
 /// Edits the legacy scene playlist (`target` = None) or the playlist stored
@@ -1276,6 +1285,59 @@ mod tests {
                 .images
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn playlist_rejects_a_stray_for_after_the_verb() {
+        fn args(items: &[&str]) -> Vec<String> {
+            items.iter().map(|item| (*item).to_owned()).collect()
+        }
+
+        // The flag before the verb selects the target.
+        let valid = args(&[
+            "scene",
+            "playlist",
+            "desk",
+            "--for",
+            "output:DP-1",
+            "add",
+            "/a.png",
+        ]);
+        assert_eq!(
+            parse_playlist_args(&valid, 3),
+            Ok((Some("output:DP-1"), "add", Some("/a.png")))
+        );
+
+        // `add --for <target> <image>` must not add the literal image `--for`
+        // and drop the target and the real image.
+        let stray = args(&[
+            "scene",
+            "playlist",
+            "desk",
+            "add",
+            "--for",
+            "output:DP-1",
+            "/a.png",
+        ]);
+        let err = parse_playlist_args(&stray, 3).unwrap_err();
+        assert!(err.contains("--for must come before"), "{err}");
+
+        // `list --for <target>` must not silently list the legacy playlist.
+        let stray = args(&["scene", "playlist", "desk", "list", "--for", "output:DP-1"]);
+        let err = parse_playlist_args(&stray, 3).unwrap_err();
+        assert!(err.contains("--for must come before"), "{err}");
+
+        // Also after the verb's argument.
+        let stray = args(&[
+            "scene",
+            "playlist",
+            "desk",
+            "add",
+            "/a.png",
+            "--for",
+            "output:DP-1",
+        ]);
+        assert!(parse_playlist_args(&stray, 3).is_err());
     }
 
     #[test]

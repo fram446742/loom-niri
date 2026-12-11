@@ -10414,15 +10414,25 @@ impl Niri {
         let token = self
             .event_loop
             .insert_source(timer, move |_, _, data| {
-                data.niri
+                let output = data
+                    .niri
                     .on_estimated_vblank_timer(&data.backend, output.clone());
+
+                let idle = data
+                    .niri
+                    .output_state
+                    .get(&output)
+                    .is_some_and(|state| matches!(state.redraw_state, RedrawState::Idle));
+                if idle {
+                    data.niri.signal_fifo(&output);
+                }
                 TimeoutAction::Drop
             })
             .unwrap();
         output_state.redraw_state = RedrawState::WaitingForEstimatedVBlank(token);
     }
 
-    fn on_estimated_vblank_timer(&mut self, backend: &Backend, output: Output) {
+    fn on_estimated_vblank_timer(&mut self, backend: &Backend, output: Output) -> Output {
         let span = tracy_client::span!("Niri::on_estimated_vblank_timer");
 
         let name = output.name();
@@ -10430,7 +10440,7 @@ impl Niri {
 
         let Some(output_state) = self.output_state.get_mut(&output) else {
             error!("missing output state for {name}");
-            return;
+            return output;
         };
 
         // We waited for the timer, now we can send frame callbacks again.
@@ -10441,7 +10451,7 @@ impl Niri {
             // The timer fired just in front of a redraw.
             RedrawState::WaitingForEstimatedVBlankAndQueued(_) => {
                 output_state.redraw_state = RedrawState::Queued;
-                return;
+                return output;
             }
             RedrawState::WaitingForFrameCompletion { .. } => unreachable!(),
             // Unexpected states, but let's not crash the compositor.
@@ -10477,6 +10487,8 @@ impl Niri {
         {
             self.signal_fifo(&output);
         }
+
+        output
     }
 
     pub fn refresh_on_demand_vrr(&mut self, backend: &mut Backend, output: &Output) {

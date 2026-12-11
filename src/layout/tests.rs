@@ -15697,6 +15697,75 @@ fn sticky_drag_without_strip_clamps_to_focused_workspace() {
 }
 
 #[test]
+fn sticky_strip_drag_of_the_only_tile_keeps_its_position() {
+    // Grabbing the only strip tile empties the sticky space mid-drag; the grab must remember
+    // that it started in the strip instead of falling back to the workspace clamp.
+    let options = sticky_strip_options(niri_config::StickyStrip {
+        enable: true,
+        ..Default::default()
+    });
+    let mut layout = check_ops_with_options(
+        options,
+        [
+            Op::AddOutput(1),
+            Op::AddWindow {
+                params: TestWindowParams::new(1),
+            },
+            Op::ToggleOverview,
+            Op::CompleteAnimations,
+        ],
+    );
+    layout.toggle_window_sticky(Some(&1));
+    layout.verify_invariants();
+
+    let before = {
+        let mon = layout.monitors().next().unwrap();
+        let (_, pos) = mon.sticky.tiles_with_offsets().next().unwrap();
+        pos
+    };
+    let strip = layout
+        .monitors()
+        .next()
+        .unwrap()
+        .sticky_strip_rect()
+        .unwrap();
+    let start = strip.loc + Point::from((strip.size.w / 2., strip.size.h / 2.));
+
+    check_ops_on_layout(
+        &mut layout,
+        [
+            Op::InteractiveMoveBegin {
+                window: 1,
+                output_idx: 1,
+                px: start.x,
+                py: start.y,
+            },
+            Op::InteractiveMoveUpdate {
+                window: 1,
+                dx: 1000.,
+                dy: 1000.,
+                output_idx: 1,
+                px: start.x + 1000.,
+                py: start.y + 1000.,
+            },
+            Op::InteractiveMoveEnd { window: 1 },
+        ],
+    );
+
+    let mon = layout.monitors().next().unwrap();
+    assert!(mon.sticky_has_window(&1));
+    assert!(
+        mon.sticky_strip_rect().is_some(),
+        "the strip must come back"
+    );
+    let (_, pos) = mon.sticky.tiles_with_offsets().next().unwrap();
+    assert!(
+        (pos.x - before.x).abs() < 0.01 && (pos.y - before.y).abs() < 0.01,
+        "dropping in the strip must not move the tile: {pos:?} != {before:?}"
+    );
+}
+
+#[test]
 fn sticky_center_actions_target_sticky_window() {
     let mut layout = check_ops([
         Op::AddOutput(1),

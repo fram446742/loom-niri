@@ -589,6 +589,11 @@ struct InteractiveMoveData<W: LayoutElement> {
     pub(self) workspace_config: Option<(WorkspaceId, niri_config::LayoutPart)>,
     /// Sticky ordering stamps to restore when a strip grab puts the tile back.
     pub(self) sticky_stamps: Option<(u64, u64)>,
+    /// Strip rectangle the grab started in, if it started from the sticky strip.
+    ///
+    /// Saved because the grabbed tile leaves the sticky space, which can make the strip
+    /// disappear for the rest of the drag.
+    pub(self) strip_rect: Option<Rectangle<f64, Logical>>,
 }
 
 #[derive(Debug)]
@@ -7016,14 +7021,13 @@ impl<W: LayoutElement> Layout<W> {
                 let sticky_info = sticky_mon_idx.map(|mon_idx| {
                     let mon = self.monitors().nth(mon_idx).unwrap();
                     let output = mon.output().clone();
-                    let clamp = mon
-                        .sticky_strip_rect()
-                        .unwrap_or_else(|| mon.focused_workspace_render_rect());
+                    let strip_rect = mon.sticky_strip_rect();
+                    let clamp = strip_rect.unwrap_or_else(|| mon.focused_workspace_render_rect());
                     let stamps = mon.sticky.sticky_order_stamps(&window_id);
-                    (output, clamp, stamps)
+                    (output, clamp, stamps, strip_rect)
                 });
                 let mut pointer_pos_within_output = pointer_pos_within_output;
-                if let Some((_, clamp, _)) = &sticky_info {
+                if let Some((_, clamp, _, _)) = &sticky_info {
                     pointer_pos_within_output.x = pointer_pos_within_output
                         .x
                         .clamp(clamp.loc.x, clamp.loc.x + clamp.size.w);
@@ -7033,9 +7037,10 @@ impl<W: LayoutElement> Layout<W> {
                 }
                 let output = sticky_info
                     .as_ref()
-                    .map(|(output, _, _)| output.clone())
+                    .map(|(output, _, _, _)| output.clone())
                     .unwrap_or(output);
-                let sticky_stamps = sticky_info.as_ref().and_then(|(_, _, stamps)| *stamps);
+                let sticky_stamps = sticky_info.as_ref().and_then(|(_, _, stamps, _)| *stamps);
+                let strip_rect = sticky_info.as_ref().and_then(|(_, _, _, strip)| *strip);
 
                 let (is_floating, tile, workspace_config) = if let Some(mon_idx) = sticky_mon_idx {
                     is_sticky = true;
@@ -7227,6 +7232,7 @@ impl<W: LayoutElement> Layout<W> {
                     output_config,
                     workspace_config,
                     sticky_stamps,
+                    strip_rect,
                 };
 
                 if let Some((tile_pos, zoom)) = tile_pos {
@@ -7247,15 +7253,13 @@ impl<W: LayoutElement> Layout<W> {
                 let mut update_config = false;
 
                 // A sticky tile stays on its monitor: in the strip it is reordered
-                // horizontally, otherwise it is clamped to the focused workspace.
-                let strip_active = move_.is_sticky
-                    && self
-                        .monitor_for_output(&move_.output)
-                        .is_some_and(|mon| mon.sticky_strip_rect().is_some());
+                // horizontally, otherwise it is clamped to the focused workspace. The grab
+                // remembers where it started, since the grabbed tile leaves the sticky space.
+                let strip_active = move_.strip_rect.is_some();
                 let sticky_clamp = if move_.is_sticky {
-                    self.monitor_for_output(&move_.output).map(|mon| {
-                        mon.sticky_strip_rect()
-                            .unwrap_or_else(|| mon.focused_workspace_render_rect())
+                    move_.strip_rect.or_else(|| {
+                        self.monitor_for_output(&move_.output)
+                            .map(|mon| mon.focused_workspace_render_rect())
                     })
                 } else {
                     None
@@ -7455,7 +7459,7 @@ impl<W: LayoutElement> Layout<W> {
                     let mut tile = move_.tile;
                     let win_id = tile.window().id().clone();
 
-                    if mon.sticky_strip_rect().is_some() {
+                    if move_.strip_rect.is_some() {
                         // Dropping in the strip keeps the tile's ordering stamps; rearranging it
                         // is the drag-reorder job.
                         mon.add_sticky_tile(tile, true);

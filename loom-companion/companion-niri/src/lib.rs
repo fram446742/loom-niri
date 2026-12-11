@@ -18,6 +18,14 @@
 //! state. Malformed event lines are skipped instead of ending the loop. The
 //! lots are ordinary parking lots, so `parking.list` and `parking.unpark` work
 //! on them too.
+//!
+//! Liveness is layered because niri's stream is legitimately silent on an idle
+//! desktop. EOF/HUP reconnects instantly. A cheap socket watch (readdir/stat,
+//! no round trip) notices that the pid-specific `NIRI_SOCKET` path was replaced
+//! after a compositor restart. A request ping every [`TRACKER_PING_INTERVAL`]
+//! is the backstop for a stream that stays open but stops delivering, and
+//! [`TRACKER_SILENCE_BACKSTOP`] is the last resort for a server-side stuck
+//! stream that still answers pings. A healthy idle stream is never reconnected.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, BufRead, BufReader, Write};
@@ -26,7 +34,7 @@ use std::os::unix::fs::FileTypeExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::thread::sleep;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub use companion_core::{AUTO_WINDOWS, AUTO_WORKSPACES};
 use companion_core::{ActionInfo, Context, ParamInfo};
@@ -501,6 +509,118 @@ fn newest_live_socket(dir: &Path) -> Option<PathBuf> {
     newest.map(|(_, path)| path)
 }
 
+/// Newest compositor socket file in `dir`, using only readdir/stat.
+///
+/// Unlike [`newest_live_socket`] this never connects: the socket watch runs
+/// every few seconds and must stay a cheap filesystem check.
+fn newest_socket_path(dir: &Path) -> Option<PathBuf> {
+    let mut newest: Option<(std::time::SystemTime, PathBuf)> = None;
+    for entry in std::fs::read_dir(dir).ok()?.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        if !is_compositor_socket_name(name) {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if !meta.file_type().is_socket() {
+            continue;
+        }
+        let Ok(modified) = meta.modified() else {
+            continue;
+        };
+        let path = entry.path();
+        let better = newest.as_ref().is_none_or(|(time, current)| {
+            modified > *time || (modified == *time && path > *current)
+        });
+        if better {
+            newest = Some((modified, path));
+        }
+    }
+    newest.map(|(_, path)| path)
+}
+
+/// Whether the pid-specific compositor socket was replaced or removed.
+///
+/// Paths that do not use the compositor naming scheme (tests, nested setups)
+/// are left to EOF/HUP handling.
+fn socket_path_changed(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+        return false;
+    };
+    if !is_compositor_socket_name(name) {
+        return false;
+    }
+    match path.parent().and_then(newest_socket_path) {
+        Some(newest) => newest != path,
+        None => true,
+    }
+}
+
+/// A reusable request connection used only to check that the compositor still
+/// answers while the event stream is silent.
+struct Liveness {
+    path: PathBuf,
+    request: Option<BufReader<UnixStream>>,
+}
+
+impl Liveness {
+    fn new(path: &Path) -> Self {
+        Self {
+            path: path.to_owned(),
+            request: None,
+        }
+    }
+
+    /// Sends one `Version` request, reusing the connection when it is healthy.
+    fn ping(&mut self, timeout: Duration) -> io::Result<()> {
+        let result = self.ping_inner(timeout);
+        if result.is_err() {
+            // A timed-out reply may still arrive later; never reuse it.
+            self.request = None;
+        }
+        result
+    }
+
+    fn ping_inner(&mut self, timeout: Duration) -> io::Result<()> {
+        if self.request.is_none() {
+            let stream = UnixStream::connect(&self.path)?;
+            stream.set_read_timeout(Some(timeout))?;
+            stream.set_write_timeout(Some(timeout))?;
+            self.request = Some(BufReader::new(stream));
+        }
+        let reader = self
+            .request
+            .as_mut()
+            .ok_or_else(|| io::Error::other("ping connection missing"))?;
+        let mut request = serde_json::to_string(&Request::Version)
+            .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
+        request.push('\n');
+        reader.get_mut().write_all(request.as_bytes())?;
+        reader.get_mut().flush()?;
+
+        let mut line = String::new();
+        if reader.read_line(&mut line)? == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "niri ping connection closed",
+            ));
+        }
+        let reply: Reply = serde_json::from_str(line.trim())
+            .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
+        match reply {
+            Ok(Response::Version(_)) => Ok(()),
+            Ok(other) => Err(io::Error::other(format!(
+                "unexpected ping response: {other:?}"
+            ))),
+            Err(message) => Err(io::Error::other(message)),
+        }
+    }
+}
+
 /// Subscribes to the event stream and applies events until the socket closes.
 ///
 /// The tracker is kept across calls, so a daemon reconnecting after a niri
@@ -530,14 +650,64 @@ pub fn track_stream_with<F>(
 where
     F: FnMut(&Event),
 {
-    track_stream_with_timeout(path, parking, tracker, TRACKER_READ_TIMEOUT, on_event)
+    track_stream_with_timing(path, parking, tracker, TrackerTiming::default(), on_event)
 }
 
-/// Default bound on one event-stream read.
+/// How often the compositor socket path is checked with a cheap readdir/stat.
+pub const TRACKER_SOCKET_WATCH_INTERVAL: Duration = Duration::from_secs(2);
+
+/// How often a silent event stream is checked with a request ping.
+pub const TRACKER_PING_INTERVAL: Duration = Duration::from_secs(10);
+
+/// Bound on one ping request round trip.
+pub const TRACKER_PING_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Longest event-stream silence tolerated even while pings answer.
 ///
-/// niri's stream is legitimately silent while the session is idle, so this is
-/// generous: it only turns an indefinite hang into a reconnect.
-pub const TRACKER_READ_TIMEOUT: Duration = Duration::from_secs(300);
+/// This only catches a stream that is open but server-side stuck; the socket
+/// watch and the ping are the primary detectors.
+pub const TRACKER_SILENCE_BACKSTOP: Duration = Duration::from_secs(600);
+
+/// Timing for the tracker's layered liveness checks.
+#[derive(Clone, Copy, Debug)]
+pub struct TrackerTiming {
+    /// Cheap socket-path watch period.
+    pub socket_watch_interval: Duration,
+    /// Request-ping period while the stream is silent.
+    pub ping_interval: Duration,
+    /// Bound on one ping round trip.
+    pub ping_timeout: Duration,
+    /// Last-resort silence bound while pings still answer.
+    pub silence_backstop: Duration,
+}
+
+impl Default for TrackerTiming {
+    fn default() -> Self {
+        Self {
+            socket_watch_interval: TRACKER_SOCKET_WATCH_INTERVAL,
+            ping_interval: TRACKER_PING_INTERVAL,
+            ping_timeout: TRACKER_PING_TIMEOUT,
+            silence_backstop: TRACKER_SILENCE_BACKSTOP,
+        }
+    }
+}
+
+impl TrackerTiming {
+    /// Maps one timeout onto every layer (used by the timeout convenience API).
+    fn uniform(timeout: Duration) -> Self {
+        Self {
+            socket_watch_interval: timeout,
+            ping_interval: timeout,
+            ping_timeout: timeout,
+            silence_backstop: timeout,
+        }
+    }
+
+    /// How often the event-stream read must wake to run a check.
+    fn tick(&self) -> Duration {
+        self.socket_watch_interval.min(self.ping_interval)
+    }
+}
 
 /// [`track_stream_with`] with an explicit socket timeout.
 ///
@@ -549,14 +719,35 @@ pub fn track_stream_with_timeout<F>(
     parking: &Parking,
     tracker: &mut Tracker,
     timeout: Duration,
+    on_event: F,
+) -> io::Result<usize>
+where
+    F: FnMut(&Event),
+{
+    track_stream_with_timing(
+        path,
+        parking,
+        tracker,
+        TrackerTiming::uniform(timeout),
+        on_event,
+    )
+}
+
+/// [`track_stream_with`] with explicit liveness timing.
+pub fn track_stream_with_timing<F>(
+    path: &Path,
+    parking: &Parking,
+    tracker: &mut Tracker,
+    timing: TrackerTiming,
     mut on_event: F,
 ) -> io::Result<usize>
 where
     F: FnMut(&Event),
 {
+    let tick = timing.tick();
     let stream = UnixStream::connect(path)?;
-    stream.set_read_timeout(Some(timeout))?;
-    stream.set_write_timeout(Some(timeout))?;
+    stream.set_read_timeout(Some(tick))?;
+    stream.set_write_timeout(Some(tick))?;
     let mut writer = stream.try_clone()?;
     let mut reader = BufReader::new(stream);
 
@@ -575,7 +766,7 @@ where
             ));
         }
         Ok(_) => {}
-        Err(err) if is_timeout(&err) => return Err(silent_error(timeout)),
+        Err(err) if is_timeout(&err) => return Err(silent_error(tick)),
         Err(err) => return Err(err),
     }
     let reply: Reply = serde_json::from_str(line.trim())
@@ -594,13 +785,54 @@ where
     tracker.begin_stream(parking).map_err(io::Error::other)?;
 
     let mut applied = 0;
+    let mut liveness = Liveness::new(path);
+    let mut last_event = Instant::now();
+    let mut last_ping = last_event;
+    let mut last_watch = last_event;
     loop {
         line.clear();
         match reader.read_line(&mut line) {
             Ok(0) => return Ok(applied),
-            Ok(_) => {}
+            Ok(_) => {
+                // Any bytes at all prove the stream is alive.
+                last_event = Instant::now();
+                last_ping = last_event;
+            }
             Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
-            Err(err) if is_timeout(&err) => return Err(silent_error(timeout)),
+            Err(err) if is_timeout(&err) => {
+                let now = Instant::now();
+                // Primary detector: the compositor socket is pid-specific, so
+                // a restart shows up as a changed/removed path. This is a
+                // readdir/stat, not an IPC round trip.
+                if now.duration_since(last_watch) >= timing.socket_watch_interval {
+                    last_watch = now;
+                    if socket_path_changed(path) {
+                        return Err(io::Error::new(
+                            io::ErrorKind::TimedOut,
+                            "compositor socket changed; reconnecting",
+                        ));
+                    }
+                }
+                // Backstop: the stream is open but may be stuck server-side.
+                if now.duration_since(last_ping) >= timing.ping_interval {
+                    last_ping = now;
+                    if let Err(err) = liveness.ping(timing.ping_timeout) {
+                        return Err(io::Error::new(
+                            io::ErrorKind::TimedOut,
+                            format!("niri liveness ping failed: {err}"),
+                        ));
+                    }
+                }
+                // Last resort: even answered pings cannot explain a stream
+                // that has delivered nothing for this long.
+                if now.duration_since(last_event) >= timing.silence_backstop {
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "event stream silent past the backstop",
+                    ));
+                }
+                continue;
+            }
             Err(err)
                 if err.kind() == io::ErrorKind::UnexpectedEof
                     || err.kind() == io::ErrorKind::ConnectionReset =>
@@ -668,7 +900,7 @@ pub fn run_tracker_with<F, C>(
         swallow,
         on_connect,
         on_event,
-        TRACKER_READ_TIMEOUT,
+        TrackerTiming::default(),
         Duration::from_secs(1),
         None,
     );
@@ -685,7 +917,7 @@ fn run_tracker_loop<F, C>(
     swallow: Swallow,
     mut on_connect: C,
     mut on_event: F,
-    read_timeout: Duration,
+    timing: TrackerTiming,
     reconnect_delay: Duration,
     max_connections: Option<usize>,
 ) where
@@ -701,13 +933,9 @@ fn run_tracker_loop<F, C>(
         }
         connections += 1;
         on_connect();
-        if let Err(err) = track_stream_with_timeout(
-            &current,
-            &parking,
-            &mut tracker,
-            read_timeout,
-            &mut on_event,
-        ) {
+        if let Err(err) =
+            track_stream_with_timing(&current, &parking, &mut tracker, timing, &mut on_event)
+        {
             eprintln!("loom-companion: event stream {}: {err}", current.display());
             // A restart replaces the pid-specific socket. Follow the newest
             // live one in the same directory instead of retrying a dead path.
@@ -1557,11 +1785,308 @@ mod tests {
             swallow,
             || connects += 1,
             |_| {},
-            Duration::from_millis(50),
+            TrackerTiming {
+                socket_watch_interval: Duration::from_millis(50),
+                ping_interval: Duration::from_millis(50),
+                ping_timeout: Duration::from_millis(50),
+                silence_backstop: Duration::from_secs(10),
+            },
             Duration::from_millis(1),
             Some(2),
         );
         assert_eq!(connects, 2);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn idle_stream_with_an_unchanged_socket_stays_connected_across_pings() {
+        let dir = temp_path("idle-ping");
+        let socket_path = dir.join("loom-niri.wayland-1.100.sock");
+        let listener = UnixListener::bind(&socket_path).unwrap();
+        let server = std::thread::spawn(move || {
+            let (event_stream, _) = listener.accept().unwrap();
+            let mut event_reader = BufReader::new(event_stream.try_clone().unwrap());
+            let mut line = String::new();
+            event_reader.read_line(&mut line).unwrap();
+            assert!(matches!(
+                serde_json::from_str::<Request>(line.trim()).unwrap(),
+                Request::EventStream
+            ));
+            let mut event_stream = event_stream;
+            event_stream.write_all(b"{\"Ok\":\"Handled\"}\n").unwrap();
+            event_stream.flush().unwrap();
+
+            // One request connection serves every ping.
+            let (ping_stream, _) = listener.accept().unwrap();
+            let mut ping_reader = BufReader::new(ping_stream.try_clone().unwrap());
+            let mut ping_writer = ping_stream;
+            for _ in 0..3 {
+                line.clear();
+                ping_reader.read_line(&mut line).unwrap();
+                assert!(matches!(
+                    serde_json::from_str::<Request>(line.trim()).unwrap(),
+                    Request::Version
+                ));
+                ping_writer
+                    .write_all(b"{\"Ok\":{\"Version\":\"test\"}}\n")
+                    .unwrap();
+                ping_writer.flush().unwrap();
+            }
+            // Three answered pings later, let the tracker see EOF.
+            drop(event_stream);
+        });
+
+        let parking = parking("idle-ping-parking");
+        let mut tracker = Tracker::new();
+        let timing = TrackerTiming {
+            socket_watch_interval: Duration::from_millis(10),
+            ping_interval: Duration::from_millis(20),
+            ping_timeout: Duration::from_millis(100),
+            silence_backstop: Duration::from_secs(10),
+        };
+        // If the watch reconnected on an unchanged path, or a ping failed,
+        // this would return an error instead of EOF.
+        let applied =
+            track_stream_with_timing(&socket_path, &parking, &mut tracker, timing, |_| {}).unwrap();
+        assert_eq!(applied, 0);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn failed_ping_reconnects_within_one_interval() {
+        let dir = temp_path("failed-ping");
+        let socket_path = dir.join("loom-niri.wayland-1.100.sock");
+        let listener = UnixListener::bind(&socket_path).unwrap();
+        let (second_ping_tx, second_ping_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let server = std::thread::spawn(move || {
+            // First event stream: handshake, then stay silent.
+            let (event_stream, _) = listener.accept().unwrap();
+            let mut event_reader = BufReader::new(event_stream.try_clone().unwrap());
+            let mut line = String::new();
+            event_reader.read_line(&mut line).unwrap();
+            assert!(matches!(
+                serde_json::from_str::<Request>(line.trim()).unwrap(),
+                Request::EventStream
+            ));
+            let mut event_stream = event_stream;
+            event_stream.write_all(b"{\"Ok\":\"Handled\"}\n").unwrap();
+            event_stream.flush().unwrap();
+
+            // Ping connection: answer once, read the next ping, then go mute.
+            let (ping_stream, _) = listener.accept().unwrap();
+            let worker = std::thread::spawn(move || {
+                let mut reader = BufReader::new(ping_stream.try_clone().unwrap());
+                let mut writer = ping_stream;
+                for ping in 0.. {
+                    line.clear();
+                    if reader.read_line(&mut line).unwrap() == 0 {
+                        return;
+                    }
+                    assert!(matches!(
+                        serde_json::from_str::<Request>(line.trim()).unwrap(),
+                        Request::Version
+                    ));
+                    if ping == 0 {
+                        writer
+                            .write_all(b"{\"Ok\":{\"Version\":\"test\"}}\n")
+                            .unwrap();
+                        writer.flush().unwrap();
+                    } else {
+                        second_ping_tx.send(()).unwrap();
+                        release_rx.recv().unwrap();
+                        return;
+                    }
+                }
+            });
+
+            // The tracker reconnects after the ping timeout. Answer that
+            // event stream (and skip discovery probes) so the loop can exit.
+            loop {
+                let (stream, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap() == 0 {
+                    continue;
+                }
+                assert!(matches!(
+                    serde_json::from_str::<Request>(line.trim()).unwrap(),
+                    Request::EventStream
+                ));
+                let mut stream = stream;
+                stream.write_all(b"{\"Ok\":\"Handled\"}\n").unwrap();
+                stream.flush().unwrap();
+                break;
+            }
+            worker.join().unwrap();
+            drop(event_stream);
+        });
+
+        let parking = parking("failed-ping-parking");
+        let swallow = Swallow::load(
+            dir.join("swallow.json"),
+            parking.clone(),
+            Compositor::at(dir.join("unused.sock")),
+        )
+        .unwrap();
+        let mut connects = 0;
+        let start = Instant::now();
+        run_tracker_loop(
+            socket_path,
+            parking,
+            swallow,
+            || connects += 1,
+            |_| {},
+            TrackerTiming {
+                socket_watch_interval: Duration::from_millis(10),
+                ping_interval: Duration::from_millis(20),
+                ping_timeout: Duration::from_millis(20),
+                silence_backstop: Duration::from_secs(10),
+            },
+            Duration::from_millis(1),
+            Some(2),
+        );
+        let elapsed = start.elapsed();
+        assert_eq!(connects, 2);
+        assert!(second_ping_rx.try_recv().is_ok());
+        assert!(
+            elapsed < Duration::from_secs(1),
+            "ping failure took {elapsed:?}, not one interval"
+        );
+        release_tx.send(()).unwrap();
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn compositor_restart_changes_the_socket_path_and_reconnects() {
+        let dir = temp_path("socket-watch");
+        let first = dir.join("loom-niri.wayland-1.100.sock");
+        let second = dir.join("loom-niri.wayland-1.200.sock");
+        let listener = UnixListener::bind(&first).unwrap();
+        let (second_done_tx, second_done_rx) = mpsc::channel();
+        let server = std::thread::spawn(move || {
+            let (event_stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(event_stream.try_clone().unwrap());
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            assert!(matches!(
+                serde_json::from_str::<Request>(line.trim()).unwrap(),
+                Request::EventStream
+            ));
+            let mut event_stream = event_stream;
+            event_stream.write_all(b"{\"Ok\":\"Handled\"}\n").unwrap();
+            event_stream.flush().unwrap();
+
+            // A restarted compositor publishes a new pid-specific socket.
+            let second_listener = UnixListener::bind(&second).unwrap();
+            let second_server = std::thread::spawn(move || {
+                loop {
+                    let (stream, _) = second_listener.accept().unwrap();
+                    let mut reader = BufReader::new(stream.try_clone().unwrap());
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).unwrap() == 0 {
+                        // Discovery's liveness probe.
+                        continue;
+                    }
+                    assert!(matches!(
+                        serde_json::from_str::<Request>(line.trim()).unwrap(),
+                        Request::EventStream
+                    ));
+                    let mut stream = stream;
+                    stream.write_all(b"{\"Ok\":\"Handled\"}\n").unwrap();
+                    stream.flush().unwrap();
+                    second_done_tx.send(()).unwrap();
+                    return;
+                }
+            });
+            second_done_rx.recv().unwrap();
+            second_server.join().unwrap();
+            // Only now let the old stream die.
+            drop(event_stream);
+        });
+
+        let parking = parking("socket-watch-parking");
+        let swallow = Swallow::load(
+            dir.join("swallow.json"),
+            parking.clone(),
+            Compositor::at(dir.join("unused.sock")),
+        )
+        .unwrap();
+        let mut connects = 0;
+        let start = Instant::now();
+        run_tracker_loop(
+            first,
+            parking,
+            swallow,
+            || connects += 1,
+            |_| {},
+            TrackerTiming {
+                socket_watch_interval: Duration::from_millis(10),
+                ping_interval: Duration::from_secs(10),
+                ping_timeout: Duration::from_millis(50),
+                silence_backstop: Duration::from_secs(10),
+            },
+            Duration::from_millis(1),
+            Some(2),
+        );
+        let elapsed = start.elapsed();
+        assert_eq!(connects, 2);
+        assert!(
+            elapsed < Duration::from_secs(1),
+            "socket watch took {elapsed:?}"
+        );
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn stuck_stream_is_caught_by_the_ping_backstop() {
+        let dir = temp_path("ping-backstop");
+        let socket_path = dir.join("loom-niri.wayland-1.100.sock");
+        let listener = UnixListener::bind(&socket_path).unwrap();
+        let server = std::thread::spawn(move || {
+            let (event_stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(event_stream.try_clone().unwrap());
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            let mut event_stream = event_stream;
+            event_stream.write_all(b"{\"Ok\":\"Handled\"}\n").unwrap();
+            event_stream.flush().unwrap();
+
+            // Keep answering pings on one request connection.
+            let (ping_stream, _) = listener.accept().unwrap();
+            let mut ping_reader = BufReader::new(ping_stream.try_clone().unwrap());
+            let mut ping_writer = ping_stream;
+            for _ in 0..50 {
+                line.clear();
+                if ping_reader.read_line(&mut line).unwrap() == 0 {
+                    break;
+                }
+                ping_writer
+                    .write_all(b"{\"Ok\":{\"Version\":\"test\"}}\n")
+                    .unwrap();
+                ping_writer.flush().unwrap();
+            }
+            drop(event_stream);
+        });
+
+        let parking = parking("ping-backstop-parking");
+        let mut tracker = Tracker::new();
+        let timing = TrackerTiming {
+            socket_watch_interval: Duration::from_millis(10),
+            ping_interval: Duration::from_millis(20),
+            ping_timeout: Duration::from_millis(100),
+            silence_backstop: Duration::from_millis(100),
+        };
+        let start = Instant::now();
+        let err = track_stream_with_timing(&socket_path, &parking, &mut tracker, timing, |_| {})
+            .unwrap_err();
+        let elapsed = start.elapsed();
+        assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+        assert!(err.to_string().contains("backstop"), "{err}");
+        assert!(
+            elapsed < Duration::from_secs(1),
+            "backstop took {elapsed:?}"
+        );
         server.join().unwrap();
     }
 
@@ -1619,7 +2144,12 @@ mod tests {
             swallow,
             || connects += 1,
             |_| {},
-            Duration::from_millis(50),
+            TrackerTiming {
+                socket_watch_interval: Duration::from_millis(50),
+                ping_interval: Duration::from_millis(50),
+                ping_timeout: Duration::from_millis(50),
+                silence_backstop: Duration::from_secs(10),
+            },
             Duration::from_millis(1),
             Some(2),
         );

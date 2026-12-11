@@ -1099,9 +1099,15 @@ impl<S: knuffel::traits::ErrorSpan> knuffel::Decode<S> for StickyOrderMatch {
                             .map(String::from),
                     );
                 }
-                "title" => result.title = Some(knuffel::traits::DecodeScalar::decode(val, ctx)?),
+                "title" => {
+                    let title: String = knuffel::traits::DecodeScalar::decode(val, ctx)?;
+                    check_regex(&val.literal, &title, ctx);
+                    result.title = Some(title);
+                }
                 "exclude-title" => {
-                    result.exclude_title = Some(knuffel::traits::DecodeScalar::decode(val, ctx)?)
+                    let exclude_title: String = knuffel::traits::DecodeScalar::decode(val, ctx)?;
+                    check_regex(&val.literal, &exclude_title, ctx);
+                    result.exclude_title = Some(exclude_title);
                 }
                 "floating" => {
                     result.floating = Some(knuffel::traits::DecodeScalar::decode(val, ctx)?)
@@ -1121,6 +1127,16 @@ impl<S: knuffel::traits::ErrorSpan> knuffel::Decode<S> for StickyOrderMatch {
     }
 }
 
+fn check_regex<S: knuffel::traits::ErrorSpan>(
+    val: &knuffel::span::Spanned<knuffel::ast::Literal, S>,
+    pattern: &str,
+    ctx: &mut knuffel::decode::Context<S>,
+) {
+    if let Err(e) = regex::Regex::new(pattern) {
+        ctx.emit_error(DecodeError::conversion(val, e));
+    }
+}
+
 #[derive(knuffel::Decode, Debug, Default, Clone, PartialEq)]
 pub struct StickyOrderPart {
     #[knuffel(children(name = "match"))]
@@ -1130,7 +1146,9 @@ pub struct StickyOrderPart {
 #[derive(knuffel::Decode, Debug, Default, Clone, PartialEq)]
 pub struct StickyStripPart {
     #[knuffel(child)]
-    pub enable: bool,
+    pub off: bool,
+    #[knuffel(child)]
+    pub on: bool,
     #[knuffel(child, unwrap(argument))]
     pub height: Option<StickyStripHeight>,
     #[knuffel(child, unwrap(argument))]
@@ -1143,7 +1161,12 @@ pub struct StickyStripPart {
 
 impl MergeWith<StickyStripPart> for StickyStrip {
     fn merge_with(&mut self, part: &StickyStripPart) {
-        self.enable |= part.enable;
+        if part.off {
+            self.enable = false;
+        }
+        if part.on {
+            self.enable = true;
+        }
         if let Some(height) = part.height {
             self.height = height;
         }
@@ -1249,7 +1272,7 @@ mod tests {
             r#"
         overview {
             sticky-strip {
-                enable
+                on
                 height "20%"
                 placement "overlay"
                 order "newest-first"
@@ -1298,12 +1321,67 @@ mod tests {
     }
 
     #[test]
+    fn sticky_strip_enable_flags_parse_and_merge() {
+        let config = Config::parse_mem("overview { sticky-strip { off; }; }").unwrap();
+        assert!(!config.overview.sticky_strip.enable);
+
+        let config = Config::parse_mem("grid-overview { sticky-strip { on; }; }").unwrap();
+        assert!(config.grid_overview.sticky_strip.enable);
+
+        // `on` wins over `off` within a block.
+        let config = Config::parse_mem("overview { sticky-strip { off; on; }; }").unwrap();
+        assert!(config.overview.sticky_strip.enable);
+
+        // Merging follows AgentPart/XwaylandSatellitePart: `off` sticks until `on` clears it.
+        let mut strip = StickyStrip {
+            enable: true,
+            ..StickyStrip::default()
+        };
+        strip.merge_with(&StickyStripPart {
+            off: true,
+            ..StickyStripPart::default()
+        });
+        assert!(!strip.enable);
+        strip.merge_with(&StickyStripPart::default());
+        assert!(!strip.enable);
+        strip.merge_with(&StickyStripPart {
+            on: true,
+            ..StickyStripPart::default()
+        });
+        assert!(strip.enable);
+    }
+
+    #[test]
     fn rejects_out_of_range_height_and_unknown_pattern_fields() {
-        assert!(Config::parse_mem(r#"overview { sticky-strip { height "2%" } }"#).is_err());
-        assert!(Config::parse_mem(r#"overview { sticky-strip { height "5000" } }"#).is_err());
+        assert!(Config::parse_mem(r#"overview { sticky-strip { height "2%"; }; }"#).is_err());
+        assert!(Config::parse_mem(r#"overview { sticky-strip { height "5000"; }; }"#).is_err());
         assert!(
-            Config::parse_mem(r#"overview { sticky-strip { custom-order { match bogus="x" } } }"#)
-                .is_err()
+            Config::parse_mem(
+                r#"overview { sticky-strip { custom-order { match bogus="x"; }; }; }"#
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_title_regexes() {
+        assert!(
+            Config::parse_mem(
+                r#"overview { sticky-strip { custom-order { match title="(?i"; }; }; }"#
+            )
+            .is_err()
+        );
+        assert!(
+            Config::parse_mem(
+                r#"overview { sticky-strip { custom-order { match exclude-title="["; }; }; }"#
+            )
+            .is_err()
+        );
+        assert!(
+            Config::parse_mem(
+                r#"overview { sticky-strip { custom-order { match title="(?i)ok" exclude-title="^x$"; }; }; }"#
+            )
+            .is_ok()
         );
     }
 }

@@ -356,6 +356,28 @@ mod tests {
     }
 
     #[test]
+    fn sticky_aliases_never_fall_back_to_moving_windows() {
+        let dir = temp_dir("sticky-no-emulation");
+        let parking = companion_parking::Parking::load(dir.join("parking.json")).unwrap();
+        let socket = dir.join("niri.sock");
+        // A compositor without the native sticky capability must make the
+        // alias fail; nsticky's old move-based emulation must not run.
+        let server = fake_sequence(
+            &socket,
+            vec![json!({ "Ok": { "Capabilities": { "sticky": false } } })],
+        );
+        let nsticky = context(parking, &socket);
+        let err = nsticky
+            .call("sticky.add", &json!({ "window": 10 }))
+            .unwrap_err();
+        assert!(err.contains("native sticky"), "{err}");
+
+        let requests = server.join().unwrap();
+        assert_eq!(requests.len(), 1);
+        assert!(matches!(requests[0], Request::Capabilities));
+    }
+
+    #[test]
     fn unknown_nsticky_actions_are_rejected() {
         let dir = temp_dir("unknown");
         let parking = companion_parking::Parking::load(dir.join("parking.json")).unwrap();

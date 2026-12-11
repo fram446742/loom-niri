@@ -166,6 +166,25 @@ struct TrackedWindow {
     minimized: bool,
 }
 
+/// A matched terminal/child pair that still needs a compositor action and a
+/// persisted entry.
+struct SwallowAction {
+    child: u64,
+    parent: u64,
+    rule: Option<String>,
+    key: String,
+    entry: Value,
+    terminal_minimized: bool,
+    max_pairs: usize,
+}
+
+enum PairDecision {
+    /// Nothing to do; the outcome explains why.
+    Skip(SwallowOutcome),
+    /// Minimize the terminal (when needed) and persist the pair.
+    Act(SwallowAction),
+}
+
 /// Result of evaluating one candidate child window.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SwallowOutcome {
@@ -382,55 +401,101 @@ impl Swallow {
         let Some(child_pid) = window.pid else {
             return Ok(SwallowOutcome::MissingPid);
         };
-        let _ops = self
-            .inner
-            .ops
-            .lock()
-            .map_err(|_| "swallow operation lock poisoned".to_owned())?;
-        if self.entries().contains_key(&format!("child:{}", window.id)) {
-            return Ok(SwallowOutcome::AlreadySwallowed);
-        }
 
-        let child = TrackedWindow {
-            id: window.id,
-            pid: child_pid,
-            app_id: window.app_id.clone(),
-            title: window.title.clone(),
-            workspace_id: window.workspace_id,
-            minimized: window.is_minimized,
-        };
-        let windows = self.windows();
-        let outputs = self.workspace_outputs();
+        // Decide under the operation lock, then drop it before the blocking
+        // compositor round trip. The pair is re-checked before it is persisted.
+        let action = {
+            let _ops = self
+                .inner
+                .ops
+                .lock()
+                .map_err(|_| "swallow operation lock poisoned".to_owned())?;
+            if self.entries().contains_key(&format!("child:{}", window.id)) {
+                return Ok(SwallowOutcome::AlreadySwallowed);
+            }
 
-        let mut pid = child_pid;
-        for _ in 0..MAX_PARENT_DEPTH {
-            let Some(parent_pid) = (self.inner.parent)(pid) else {
-                break;
+            let child = TrackedWindow {
+                id: window.id,
+                pid: child_pid,
+                app_id: window.app_id.clone(),
+                title: window.title.clone(),
+                workspace_id: window.workspace_id,
+                minimized: window.is_minimized,
             };
-            if parent_pid <= 1 {
+            let windows = self.windows();
+            let outputs = self.workspace_outputs();
+
+            let mut pid = child_pid;
+            let mut decision = None;
+            for _ in 0..MAX_PARENT_DEPTH {
+                let Some(parent_pid) = (self.inner.parent)(pid) else {
+                    break;
+                };
+                if parent_pid <= 1 {
+                    break;
+                }
+                let Some(parent) = windows
+                    .iter()
+                    .find(|tracked| tracked.id != child.id && tracked.pid == parent_pid)
+                else {
+                    pid = parent_pid;
+                    continue;
+                };
+                decision = Some(self.plan_pair(&config, &child, parent, &outputs)?);
                 break;
             }
-            let Some(parent) = windows
-                .iter()
-                .find(|tracked| tracked.id != child.id && tracked.pid == parent_pid)
-            else {
-                pid = parent_pid;
-                continue;
-            };
-            return self.swallow_pair(&config, &child, parent, &outputs);
+            match decision {
+                Some(PairDecision::Act(action)) => action,
+                Some(PairDecision::Skip(outcome)) => return Ok(outcome),
+                None => return Ok(SwallowOutcome::NotTerminal),
+            }
+        };
+
+        let SwallowAction {
+            child,
+            parent,
+            rule,
+            key,
+            entry,
+            terminal_minimized,
+            max_pairs,
+        } = action;
+        if !terminal_minimized {
+            self.send_action(Action::MinimizeWindow { id: Some(parent) })?;
         }
-        Ok(SwallowOutcome::NotTerminal)
+        {
+            let _ops = self
+                .inner
+                .ops
+                .lock()
+                .map_err(|_| "swallow operation lock poisoned".to_owned())?;
+            // A concurrent event may have persisted this pair while the
+            // compositor call was running; never overwrite it.
+            if !self.entries().contains_key(&key) {
+                self.inner.parking.call(
+                    "park",
+                    &json!({ "lot": SWALLOW_LOT, "id": key, "value": entry }),
+                )?;
+                self.enforce_pair_limit(max_pairs)?;
+            }
+        }
+        Ok(SwallowOutcome::Swallowed {
+            child,
+            parent,
+            rule,
+        })
     }
 
-    fn swallow_pair(
+    /// Evaluates a matched pair without touching the compositor.
+    fn plan_pair(
         &self,
         config: &Config,
         child: &TrackedWindow,
         terminal: &TrackedWindow,
         outputs: &BTreeMap<u64, String>,
-    ) -> Result<SwallowOutcome, String> {
+    ) -> Result<PairDecision, String> {
         if let Some(reason) = ignored_reason(config, child) {
-            return Ok(SwallowOutcome::Ignored { reason });
+            return Ok(PairDecision::Skip(SwallowOutcome::Ignored { reason }));
         }
 
         let rule = config
@@ -439,9 +504,9 @@ impl Swallow {
             .find(|rule| rule_matches(rule, terminal, child));
         let (allowed, rule_name, age_limit, restore_on_exit) = match rule {
             Some(rule) if rule.ignore => {
-                return Ok(SwallowOutcome::Ignored {
+                return Ok(PairDecision::Skip(SwallowOutcome::Ignored {
                     reason: format!("rule `{}`", rule.name),
-                });
+                }));
             }
             Some(rule) => (
                 true,
@@ -457,7 +522,7 @@ impl Swallow {
             ),
         };
         if !allowed {
-            return Ok(SwallowOutcome::NotTerminal);
+            return Ok(PairDecision::Skip(SwallowOutcome::NotTerminal));
         }
 
         if let Some(limit_ms) = age_limit
@@ -465,45 +530,35 @@ impl Swallow {
         {
             let child_age_ms = age.as_millis().min(u128::from(u64::MAX)) as u64;
             if child_age_ms > limit_ms {
-                return Ok(SwallowOutcome::TooOld {
+                return Ok(PairDecision::Skip(SwallowOutcome::TooOld {
                     child_age_ms,
                     limit_ms,
-                });
+                }));
             }
         }
 
-        if !terminal.minimized {
-            self.send_action(Action::MinimizeWindow {
-                id: Some(terminal.id),
-            })?;
-        }
-        self.inner.parking.call(
-            "park",
-            &json!({
-                "lot": SWALLOW_LOT,
-                "id": format!("child:{}", child.id),
-                "value": {
-                    "child": child.id,
-                    "child_pid": child.pid,
-                    "child_app_id": child.app_id,
-                    "child_workspace_id": child.workspace_id,
-                    "child_output": Self::output_for(outputs, child.workspace_id),
-                    "parent": terminal.id,
-                    "parent_pid": terminal.pid,
-                    "parent_app_id": terminal.app_id,
-                    "parent_workspace_id": terminal.workspace_id,
-                    "parent_output": Self::output_for(outputs, terminal.workspace_id),
-                    "rule": rule_name,
-                    "restore_on_exit": restore_on_exit,
-                }
-            }),
-        )?;
-        self.enforce_pair_limit(config.max_pairs)?;
-        Ok(SwallowOutcome::Swallowed {
+        Ok(PairDecision::Act(SwallowAction {
             child: child.id,
             parent: terminal.id,
-            rule: rule_name,
-        })
+            rule: rule_name.clone(),
+            key: format!("child:{}", child.id),
+            entry: json!({
+                "child": child.id,
+                "child_pid": child.pid,
+                "child_app_id": child.app_id,
+                "child_workspace_id": child.workspace_id,
+                "child_output": Self::output_for(outputs, child.workspace_id),
+                "parent": terminal.id,
+                "parent_pid": terminal.pid,
+                "parent_app_id": terminal.app_id,
+                "parent_workspace_id": terminal.workspace_id,
+                "parent_output": Self::output_for(outputs, terminal.workspace_id),
+                "rule": rule_name.clone(),
+                "restore_on_exit": restore_on_exit,
+            }),
+            terminal_minimized: terminal.minimized,
+            max_pairs: config.max_pairs,
+        }))
     }
 
     /// Restores and removes the pair for `child_id`, returning its entry when
@@ -512,30 +567,42 @@ impl Swallow {
     /// The pair is removed atomically, so concurrent or repeated calls restore
     /// the terminal at most once.
     pub fn on_window_closed(&self, child_id: u64) -> Result<Option<Value>, String> {
-        let _ops = self
-            .inner
-            .ops
-            .lock()
-            .map_err(|_| "swallow operation lock poisoned".to_owned())?;
-        self.on_window_closed_locked(child_id)
+        let (value, parent) = {
+            let _ops = self
+                .inner
+                .ops
+                .lock()
+                .map_err(|_| "swallow operation lock poisoned".to_owned())?;
+            self.take_pair_locked(child_id)?
+        };
+        if let Some(parent) = parent {
+            let _ = self.send_action(Action::UnminimizeWindow { id: Some(parent) });
+        }
+        Ok(value)
     }
 
-    fn on_window_closed_locked(&self, child_id: u64) -> Result<Option<Value>, String> {
+    /// Removes the pair for `child_id` and reports the terminal to restore.
+    ///
+    /// Callers hold the operation lock; the restore action is sent after it
+    /// is released.
+    fn take_pair_locked(&self, child_id: u64) -> Result<(Option<Value>, Option<u64>), String> {
         let key = format!("child:{child_id}");
         let Some(value) = self.inner.parking.take(SWALLOW_LOT, &key)? else {
-            return Ok(None);
+            return Ok((None, None));
         };
         let restore = value
             .get("restore_on_exit")
             .and_then(Value::as_bool)
             .unwrap_or(true);
-        if restore
-            && let Some(parent) = value.get("parent").and_then(Value::as_u64)
-            && self.windows().iter().any(|window| window.id == parent)
-        {
-            let _ = self.send_action(Action::UnminimizeWindow { id: Some(parent) });
-        }
-        Ok(Some(value))
+        let parent = if restore {
+            value
+                .get("parent")
+                .and_then(Value::as_u64)
+                .filter(|parent| self.windows().iter().any(|window| window.id == *parent))
+        } else {
+            None
+        };
+        Ok((Some(value), parent))
     }
 
     /// Drops pairs whose terminal window closed. The terminal is gone, so
@@ -571,42 +638,52 @@ impl Swallow {
     /// Repeated calls are idempotent: the first removes stale pairs, later
     /// calls return an empty list and send no actions.
     pub fn reconcile(&self) -> Result<Vec<u64>, String> {
-        let _ops = self
-            .inner
-            .ops
-            .lock()
-            .map_err(|_| "swallow operation lock poisoned".to_owned())?;
-        let open: BTreeSet<u64> = self.windows().iter().map(|window| window.id).collect();
-        let entries = self.entries();
-        let mut child_stale: BTreeSet<u64> = BTreeSet::new();
-        let mut parent_stale: Vec<String> = Vec::new();
-        for (key, value) in entries {
-            let Some(child) = value.get("child").and_then(Value::as_u64) else {
-                continue;
-            };
-            if !open.contains(&child) {
-                child_stale.insert(child);
-            } else if value
-                .get("parent")
-                .and_then(Value::as_u64)
-                .is_some_and(|parent| !open.contains(&parent))
-            {
-                parent_stale.push(key);
+        let (children, restores) = {
+            let _ops = self
+                .inner
+                .ops
+                .lock()
+                .map_err(|_| "swallow operation lock poisoned".to_owned())?;
+            let open: BTreeSet<u64> = self.windows().iter().map(|window| window.id).collect();
+            let entries = self.entries();
+            let mut child_stale: BTreeSet<u64> = BTreeSet::new();
+            let mut parent_stale: Vec<String> = Vec::new();
+            for (key, value) in entries {
+                let Some(child) = value.get("child").and_then(Value::as_u64) else {
+                    continue;
+                };
+                if !open.contains(&child) {
+                    child_stale.insert(child);
+                } else if value
+                    .get("parent")
+                    .and_then(Value::as_u64)
+                    .is_some_and(|parent| !open.contains(&parent))
+                {
+                    parent_stale.push(key);
+                }
             }
-        }
-        for key in parent_stale {
-            let _ = self.inner.parking.take(SWALLOW_LOT, &key)?;
-            if let Some(child) = key
-                .strip_prefix("child:")
-                .and_then(|child| child.parse().ok())
-            {
-                child_stale.insert(child);
+            for key in parent_stale {
+                let _ = self.inner.parking.take(SWALLOW_LOT, &key)?;
+                if let Some(child) = key
+                    .strip_prefix("child:")
+                    .and_then(|child| child.parse().ok())
+                {
+                    child_stale.insert(child);
+                }
             }
+            let mut restores = Vec::new();
+            for child in &child_stale {
+                let (_, parent) = self.take_pair_locked(*child)?;
+                if let Some(parent) = parent {
+                    restores.push(parent);
+                }
+            }
+            (child_stale.into_iter().collect::<Vec<_>>(), restores)
+        };
+        for parent in restores {
+            let _ = self.send_action(Action::UnminimizeWindow { id: Some(parent) });
         }
-        for child in &child_stale {
-            self.on_window_closed_locked(*child)?;
-        }
-        Ok(child_stale.into_iter().collect())
+        Ok(children)
     }
 
     /// Updates the workspace/output metadata of live pairs when the child or
@@ -1109,6 +1186,7 @@ mod tests {
     use std::io::{BufRead, BufReader, Write};
     use std::os::unix::net::UnixListener;
     use std::path::{Path, PathBuf};
+    use std::sync::mpsc;
 
     use super::*;
 
@@ -1262,6 +1340,88 @@ mod tests {
             }
             requests
         })
+    }
+
+    /// Accepts one action, reports that it arrived, then waits for `release`
+    /// before answering. Lets a test observe the caller while `send` blocks.
+    fn blocking_action(
+        path: &Path,
+    ) -> (
+        std::thread::JoinHandle<()>,
+        mpsc::Receiver<()>,
+        mpsc::Sender<()>,
+    ) {
+        let listener = UnixListener::bind(path).unwrap();
+        let (arrived_tx, arrived_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let server = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            arrived_tx.send(()).unwrap();
+            release_rx.recv().unwrap();
+            let mut stream = stream;
+            stream.write_all(b"{\"Ok\":\"Handled\"}\n").unwrap();
+            stream.flush().unwrap();
+        });
+        (server, arrived_rx, release_tx)
+    }
+
+    #[test]
+    fn a_blocking_compositor_call_does_not_hold_the_operation_lock() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let dir = temp_dir("ops-not-held");
+        let socket = dir.join("niri.sock");
+        let (server, arrived, release) = blocking_action(&socket);
+        let parking = Parking::load(dir.join("parking.json")).unwrap();
+        auto_windows(
+            &parking,
+            &[
+                (1, 100, "alacritty", "shell", false),
+                (2, 200, "editor", "notes.txt", false),
+            ],
+        );
+        let swallow = enabled_swallow(&dir, &parking, &socket);
+
+        let worker = {
+            let swallow = swallow.clone();
+            std::thread::spawn(move || {
+                swallow.maybe_swallow(&window(2, 200, "editor", "notes.txt"))
+            })
+        };
+        // The compositor has the request: maybe_swallow is blocked in send.
+        arrived.recv_timeout(Duration::from_secs(5)).unwrap();
+
+        let (done_tx, done_rx) = mpsc::channel();
+        let concurrent = {
+            let swallow = swallow.clone();
+            std::thread::spawn(move || {
+                let result = swallow.on_parent_closed(999);
+                done_tx.send(result.is_ok()).unwrap();
+            })
+        };
+        let finished = done_rx
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap_or(false);
+        release.send(()).unwrap();
+
+        assert!(
+            finished,
+            "the operation lock was held across the blocking compositor call"
+        );
+        assert!(matches!(
+            worker.join().unwrap().unwrap(),
+            SwallowOutcome::Swallowed {
+                child: 2,
+                parent: 1,
+                ..
+            }
+        ));
+        concurrent.join().unwrap();
+        server.join().unwrap();
     }
 
     fn enabled_swallow(dir: &Path, parking: &Parking, socket: &Path) -> Swallow {

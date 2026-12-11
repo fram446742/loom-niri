@@ -1,5 +1,6 @@
 use std::sync::{Arc, Mutex};
 
+use glam::{Mat3, Vec2};
 use niri_config::CornerRadius;
 use smithay::backend::renderer::gles::GlesTexture;
 use smithay::backend::renderer::utils::{RendererSurfaceStateUserData, import_surface};

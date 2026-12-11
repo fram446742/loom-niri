@@ -1189,6 +1189,62 @@ mod tests {
     }
 
     #[test]
+    fn parse_background_effect_ignore_opacity() {
+        let parsed = do_parse(
+            r#"
+            layer-rule { background-effect { ignore-opacity true; }; }
+            layer-rule { background-effect { ignore-opacity false; }; }
+            layer-rule { background-effect { ignore-opacity 0.7; }; }
+            layer-rule { background-effect { ignore-opacity 1; }; }
+            layer-rule { background-effect { blur true; }; }
+            window-rule { background-effect { ignore-opacity 0.25; }; }
+            "#,
+        );
+
+        let values: Vec<_> = parsed
+            .layer_rules
+            .iter()
+            .map(|rule| rule.background_effect.ignore_opacity)
+            .collect();
+        assert_eq!(
+            values,
+            vec![
+                Some(BoolOrFloat::True),
+                Some(BoolOrFloat::False),
+                Some(BoolOrFloat::Threshold(0.7)),
+                Some(BoolOrFloat::Threshold(1.0)),
+                None,
+            ]
+        );
+        assert_eq!(
+            parsed.window_rules[0].background_effect.ignore_opacity,
+            Some(BoolOrFloat::Threshold(0.25))
+        );
+
+        // Resolved thresholds: `true` means only fully transparent pixels are skipped,
+        // `false` disables masking.
+        let mut effect = BackgroundEffect::default();
+        effect.merge_with(&parsed.layer_rules[0].background_effect);
+        assert_eq!(effect.ignore_opacity, Some(0.0));
+        effect.merge_with(&parsed.layer_rules[2].background_effect);
+        assert_eq!(effect.ignore_opacity, Some(0.7));
+        effect.merge_with(&parsed.layer_rules[1].background_effect);
+        assert_eq!(effect.ignore_opacity, None);
+        // A rule that does not mention the option leaves the merged value alone.
+        effect.merge_with(&parsed.layer_rules[3].background_effect);
+        effect.merge_with(&parsed.layer_rules[4].background_effect);
+        assert_eq!(effect.ignore_opacity, Some(1.0));
+
+        for bad in ["1.5", "-0.1", "2", "\"yes\"", "null"] {
+            let text = format!("layer-rule {{ background-effect {{ ignore-opacity {bad}; }}; }}");
+            assert!(
+                Config::parse_mem(&text).is_err(),
+                "ignore-opacity {bad} should fail to parse"
+            );
+        }
+    }
+
+    #[test]
     fn parse_release_binds_for_supported_triggers() {
         // Keys and mouse buttons have release events, so release sections are supported.
         do_parse(
@@ -1836,6 +1892,7 @@ mod tests {
                 }
 
                 center-focused-column "on-overflow"
+                main-axis "vertical"
 
                 default-column-display "tabbed"
 
@@ -4049,6 +4106,84 @@ Config {
         +        track_cursor: false,
         "#,
         );
+    }
+
+    #[test]
+    fn shaders_in_capture_parses() {
+        let on = Config::parse_mem("shaders-in-capture\n").unwrap();
+        assert!(on.shaders_in_capture);
+        let off = Config::parse_mem("").unwrap();
+        assert!(!off.shaders_in_capture);
+    }
+
+    #[test]
+    fn shader_animation_max_fps_parses() {
+        let capped = Config::parse_mem("shader-animation-max-fps 30\n").unwrap();
+        assert_eq!(capped.shader_animation_max_fps, 30);
+        // Absent → 0 (uncapped).
+        let unset = Config::parse_mem("").unwrap();
+        assert_eq!(unset.shader_animation_max_fps, 0);
+        // Explicit 0 is accepted and means uncapped.
+        let zero = Config::parse_mem("shader-animation-max-fps 0\n").unwrap();
+        assert_eq!(zero.shader_animation_max_fps, 0);
+    }
+
+    #[test]
+    fn consolidated_carousel_parses() {
+        // Enabled with explicit threshold.
+        let enabled = Config::parse_mem(
+            "overview {\n    consolidated-carousel {\n        reveal-zoom 0.5\n    }\n}\n",
+        )
+        .unwrap();
+        let cc = enabled
+            .overview
+            .consolidated_carousel
+            .expect("block present => Some");
+        assert_eq!(cc.reveal_zoom, 0.5);
+
+        // Enabled, threshold omitted => default 0.48.
+        let defaulted = Config::parse_mem("overview {\n    consolidated-carousel {}\n}\n").unwrap();
+        assert_eq!(
+            defaulted
+                .overview
+                .consolidated_carousel
+                .unwrap()
+                .reveal_zoom,
+            0.48
+        );
+
+        // Absent => None (default global overview unchanged).
+        let disabled = Config::parse_mem("").unwrap();
+        assert!(disabled.overview.consolidated_carousel.is_none());
+    }
+
+    #[test]
+    fn consolidated_carousel_assembled_zoom_parses() {
+        let cfg = Config::parse_mem(
+            "overview {\n    consolidated-carousel {\n        reveal-zoom 0.5\n        assembled-zoom 0.2\n    }\n}\n",
+        )
+        .unwrap();
+        let cc = cfg.overview.consolidated_carousel.unwrap();
+        assert_eq!(cc.reveal_zoom, 0.5);
+        assert_eq!(cc.assembled_zoom, 0.2);
+
+        // Omitted -> default 0.22.
+        let d = Config::parse_mem("overview {\n    consolidated-carousel {}\n}\n").unwrap();
+        assert_eq!(
+            d.overview.consolidated_carousel.unwrap().assembled_zoom,
+            0.22
+        );
+    }
+
+    #[test]
+    fn consolidated_carousel_invalid_band_falls_back() {
+        let cfg = Config::parse_mem(
+            "overview {\n    consolidated-carousel {\n        reveal-zoom 0.1\n        assembled-zoom 0.5\n    }\n}\n",
+        )
+        .unwrap();
+        let cc = cfg.overview.consolidated_carousel.unwrap();
+        assert_eq!(cc.reveal_zoom, 0.48);
+        assert_eq!(cc.assembled_zoom, 0.22);
     }
 
     #[test]

@@ -35,6 +35,7 @@
 * [Window Rules](./Configuration:-Window-Rules.md)
 * [Layer Rules](./Configuration:-Layer-Rules.md)
 * [Animations](./Configuration:-Animations.md)
+* [Global Shader](./Configuration:-Global-Shader.md)
 * [Gestures](./Configuration:-Gestures.md)
 * [Recent Windows](./Configuration:-Recent-Windows.md)
 * [Debug Options](./Configuration:-Debug-Options.md)
@@ -48,3 +49,7 @@
 * [Fractional Layout](./Development:-Fractional-Layout.md)
 * [Redraw Loop](./Development:-Redraw-Loop.md)
 * [Animation Timing](./Development:-Animation-Timing.md)
+
+## Support biri
+
+* [Support on Ko-fi](https://ko-fi.com/barrulus)

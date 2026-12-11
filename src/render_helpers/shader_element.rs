@@ -13,6 +13,7 @@ use smithay::backend::renderer::utils::{CommitCounter, OpaqueRegions};
 use smithay::utils::user_data::UserDataMap;
 use smithay::utils::{Buffer, Logical, Physical, Point, Rectangle, Scale, Size};
 
+use super::aux_texture;
 use super::blend::FrameBlendState;
 use super::renderer::AsGlesFrame;
 use super::resources::Resources;
@@ -683,9 +684,9 @@ impl RenderElement<GlesRenderer> for ShaderRenderElement {
                     }
                 }
                 gl.BindBuffer(ffi::ARRAY_BUFFER, 0);
-                gl.BindTexture(ffi::TEXTURE_2D, 0);
-                gl.ActiveTexture(ffi::TEXTURE0);
-                gl.BindTexture(ffi::TEXTURE_2D, 0);
+                for i in 0..self.textures.len() {
+                    aux_texture::unbind(gl, i as u32);
+                }
                 gl.DisableVertexAttribArray(program.attrib_vert as u32);
                 gl.DisableVertexAttribArray(program.attrib_vert_position as u32);
             }
@@ -882,7 +883,7 @@ mod vulkan_tests {
     use smithay::utils::{Rectangle, Size, Transform};
 
     use super::*;
-    use crate::render_helpers::shaders::{init_vulkan, mat3_uniform};
+use crate::render_helpers::shaders::{init_vulkan, mat3_uniform};
 
     /// Draws a `ProgramType::Panel` element whose sampler is a Vulkan texture created through
     /// `import_memory`, then reads the framebuffer back. This exercises the whole textured

@@ -269,6 +269,8 @@ Override the background effect options for this surface.
 
 - `xray`: set to `true` to enable the xray effect, or `false` to disable it.
 - `blur`: set to `true` to enable blur behind this surface, or `false` to force-disable it.
+- `ignore-opacity`: skip the blurred backdrop on transparent parts of the surface. Accepts `true` (equivalent to `0.0`, only fully-transparent pixels skipped), `false` to disable, or a number between `0.0` and `1.0` as the alpha threshold (pixels with alpha `<=` threshold are skipped).
+  This is a compositor-side workaround for clients that do not declare a blur region through the [ext-background-effect protocol](https://wayland.app/protocols/ext-background-effect-v1); it does not reduce the cost of the blur itself. The mask samples the layer's own buffer, so surfaces using subsurfaces or viewport cropping may not mask precisely.
 - `noise`: amount of pixel noise added to the background (helps with color banding from blur).
 - `saturation`: color saturation of the background (`0` is desaturated, `1` is normal, `2` is 200% saturation).
 - `ignore-opacity`: set to `true` to skip blur where the surface is fully transparent, or to a `0.0`–`1.0` alpha threshold to skip blur where the surface's alpha is at or below that value. Defaults to unset (always blur).

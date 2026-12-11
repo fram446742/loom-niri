@@ -1156,6 +1156,9 @@ fn width_resize_and_cancel_of_column_to_the_left() {
     ");
 }
 
+
+
+
 fn format_monitor_tiles(layout: &Layout<TestWindow>) -> String {
     let mut buf = String::new();
     let mon = layout.active_monitor_ref().unwrap();

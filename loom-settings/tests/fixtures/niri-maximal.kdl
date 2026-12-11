@@ -391,6 +391,17 @@ overview {
         reveal-zoom 0.6
         assembled-zoom 0.2
     }
+    sticky-strip {
+        off
+        on
+        height "20%"
+        placement "overlay"
+        order "custom"
+        custom-order {
+            match app-id="zen" title="(?i)picture-in-picture" exclude-title="^$" floating=false output="eDP-1"
+            match app-id="mpv,celluloid" floating=true
+        }
+    }
 }
 
 grid-overview {
@@ -410,6 +421,16 @@ grid-overview {
         padding 6
         corner-radius 8
         dim 0.4
+    }
+    sticky-strip {
+        off
+        on
+        height 120
+        placement "reserve"
+        order "recent"
+        custom-order {
+            match app-id="gnome-calculator"
+        }
     }
 }
 

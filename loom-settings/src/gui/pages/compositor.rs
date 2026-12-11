@@ -7,8 +7,10 @@ use gtk4 as gtk;
 use libadwaita as adw;
 use libadwaita::prelude::*;
 use loom_settings::{
-    Bind, RuleKind, RuleSpec, add_rule, add_startup, binds, environment, remove_bind, remove_rule,
-    remove_startup, rules, set_bind, spawn_at_startup,
+    Bind, RuleKind, RuleSpec, StickyOrderEntry, StickyStripKind, add_rule, add_startup,
+    add_sticky_order_entry, binds, environment, move_sticky_order_entry, remove_bind, remove_rule,
+    remove_startup, remove_sticky_order_entry, rules, set_bind, spawn_at_startup,
+    sticky_order_entries,
 };
 
 use crate::gui::{App, settings, widgets};
@@ -161,6 +163,22 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         RuleKind::Layer,
         "Layer rules",
         "Layer-shell matching rules. Add a rule below; later rules win.",
+    );
+    add_sticky_order_group(
+        app,
+        &misc_page,
+        &misc_index,
+        StickyStripKind::Overview,
+        "Sticky strip order (overview)",
+        "Custom-order match entries for the overview strip. Earlier entries win; reorder or remove them here.",
+    );
+    add_sticky_order_group(
+        app,
+        &misc_page,
+        &misc_index,
+        StickyStripKind::GridOverview,
+        "Sticky strip order (grid overview)",
+        "Custom-order match entries for the grid overview strip. Earlier entries win; reorder or remove them here.",
     );
 
     add_startup_group(app, &misc_page, &misc_index);
@@ -437,6 +455,156 @@ fn add_rule_group(
         });
         group.add(&add);
     }
+    page.add(&group);
+}
+
+fn sticky_target(app: &Rc<App>, kind: StickyStripKind) -> std::path::PathBuf {
+    config_snapshot(app)
+        .into_iter()
+        .rev()
+        .find(|(_, text)| {
+            loom_settings::nodes(text)
+                .iter()
+                .any(|node| node.depth == 0 && node.name == kind.node_name())
+        })
+        .map(|(path, _)| path)
+        .unwrap_or_else(|| app.root.clone())
+}
+
+fn nonempty(row: &adw::EntryRow) -> Option<String> {
+    let value = row.text().trim().to_owned();
+    (!value.is_empty()).then_some(value)
+}
+
+fn add_sticky_order_group(
+    app: &Rc<App>,
+    page: &libadwaita::PreferencesPage,
+    index: &Rc<settings::SearchIndex>,
+    kind: StickyStripKind,
+    title: &str,
+    description: &str,
+) {
+    let files = config_snapshot(app);
+    let multi = files.len() > 1;
+    let mut entries = Vec::new();
+    for (path, text) in &files {
+        let found = sticky_order_entries(text, kind);
+        let count = found.len();
+        for (position, entry) in found.into_iter().enumerate() {
+            entries.push((path.clone(), position, count, entry));
+        }
+    }
+    let group = widgets::group(&format!("{title} ({})", entries.len()), Some(description));
+    let group_index = index.group(&group);
+    for (path, position, count, entry) in &entries {
+        let row = settings::summary_row(
+            &entry.summary(),
+            &if multi {
+                format!("in {}", file_label(app, path))
+            } else {
+                title.to_owned()
+            },
+        );
+        let up = gtk::Button::from_icon_name("go-up-symbolic");
+        up.set_valign(gtk::Align::Center);
+        up.set_tooltip_text(Some("Move earlier"));
+        up.set_sensitive(*position > 0);
+        {
+            let app = app.clone();
+            let path = path.clone();
+            let position = *position;
+            up.connect_clicked(move |_| {
+                app.edit_file(path.clone(), "Sticky order moved", |text| {
+                    move_sticky_order_entry(text, kind, position, position - 1)
+                });
+            });
+        }
+        row.add_suffix(&up);
+
+        let down = gtk::Button::from_icon_name("go-down-symbolic");
+        down.set_valign(gtk::Align::Center);
+        down.set_tooltip_text(Some("Move later"));
+        down.set_sensitive(*position + 1 < *count);
+        {
+            let app = app.clone();
+            let path = path.clone();
+            let position = *position;
+            down.connect_clicked(move |_| {
+                app.edit_file(path.clone(), "Sticky order moved", |text| {
+                    move_sticky_order_entry(text, kind, position, position + 1)
+                });
+            });
+        }
+        row.add_suffix(&down);
+
+        let remove = gtk::Button::with_label("Remove");
+        remove.set_valign(gtk::Align::Center);
+        {
+            let app = app.clone();
+            let path = path.clone();
+            let position = *position;
+            remove.connect_clicked(move |_| {
+                app.edit_file(path.clone(), "Sticky order entry removed", |text| {
+                    remove_sticky_order_entry(text, kind, position)
+                });
+            });
+        }
+        row.add_suffix(&remove);
+        index.row(group_index, &row, format!("{title} {}", entry.summary()));
+        group.add(&row);
+    }
+
+    let app_id = adw::EntryRow::new();
+    app_id.set_title("app-id (one id or a comma-separated list)");
+    app_id.set_show_apply_button(false);
+    let match_title = adw::EntryRow::new();
+    match_title.set_title("title regex (optional)");
+    match_title.set_show_apply_button(false);
+    let exclude_title = adw::EntryRow::new();
+    exclude_title.set_title("exclude-title regex (optional)");
+    exclude_title.set_show_apply_button(false);
+    let floating = adw::EntryRow::new();
+    floating.set_title("floating (true/false, empty for any)");
+    floating.set_show_apply_button(false);
+    let output = adw::EntryRow::new();
+    output.set_title("output (optional, e.g. eDP-1)");
+    output.set_show_apply_button(false);
+    for row in [&app_id, &match_title, &exclude_title, &floating, &output] {
+        group.add(row);
+    }
+
+    let add = gtk::Button::with_label("Add custom-order entry");
+    add.add_css_class("suggested-action");
+    {
+        let app = app.clone();
+        add.connect_clicked(move |_| {
+            let floating = match floating.text().trim() {
+                "" => None,
+                "true" => Some(true),
+                "false" => Some(false),
+                _ => {
+                    app.toast("floating must be true or false");
+                    return;
+                }
+            };
+            let entry = StickyOrderEntry {
+                app_id: app_id.text().trim().to_owned(),
+                title: nonempty(&match_title),
+                exclude_title: nonempty(&exclude_title),
+                floating,
+                output: nonempty(&output),
+            };
+            if entry.properties().is_empty() {
+                app.toast("Enter at least one match field");
+                return;
+            }
+            let target = sticky_target(&app, kind);
+            app.edit_file(target, "Sticky order entry added", move |text| {
+                add_sticky_order_entry(text, kind, &entry)
+            });
+        });
+    }
+    group.add(&add);
     page.add(&group);
 }
 

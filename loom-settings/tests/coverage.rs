@@ -4,11 +4,13 @@
 use std::path::PathBuf;
 
 use loom_settings::{
-    Bind, CATALOG, Edit, Kind, Model, RuleKind, RuleSpec, add_preset_column_width, add_rule,
-    add_startup, binds, catalog_for, current, default_column_width, environment, export_model,
-    find, import_model, nodes, patch, patch_many, preset_column_widths, remove_bind,
-    remove_preset_column_width, remove_rule, remove_startup, rules, save, set_bind,
-    set_default_column_width, spawn_at_startup, unified_diff, validate,
+    Bind, CATALOG, Edit, Kind, Model, RuleKind, RuleSpec, StickyOrderEntry, StickyStripKind,
+    add_preset_column_width, add_rule, add_startup, add_sticky_order_entry, binds, catalog_for,
+    current, default_column_width, environment, export_model, find, import_model,
+    move_sticky_order_entry, nodes, patch, patch_many, preset_column_widths, remove_bind,
+    remove_preset_column_width, remove_rule, remove_startup, remove_sticky_order_entry, rules,
+    save, set_bind, set_default_column_width, spawn_at_startup, sticky_order_entries, unified_diff,
+    validate,
 };
 
 fn sample(kind: Kind, path: &str) -> String {
@@ -59,6 +61,9 @@ fn sample(kind: Kind, path: &str) -> String {
         Kind::Raw if path == "overview.zoom-presets" => "0.5 0.25 0.1".to_owned(),
         Kind::Raw if path == "grid-overview.padding" => "80".to_owned(),
         Kind::Raw if path == "agent.hide-seat-from" => "\"seat0\" \"seat1\"".to_owned(),
+        Kind::Raw if path.ends_with("sticky-strip.custom-order.match") => {
+            "app-id=\"sample\" title=\"^sample$\"".to_owned()
+        }
         Kind::Raw => "x=0 y=5".to_owned(),
         Kind::Multiline => "pass {\n    path \"/tmp/pass.frag\"\n}".to_owned(),
     }
@@ -788,4 +793,102 @@ fn custom_shader_path_and_inline_stay_distinct() {
         created.contains("custom-shader path=\"/dev/null\""),
         "{created}"
     );
+}
+
+#[test]
+fn sticky_custom_order_entries_round_trip() {
+    let text = "overview {\n    sticky-strip {\n        custom-order {\n            match app-id=\"zen\" title=\"^pip$\"\n            match app-id=\"mpv\" floating=true\n        }\n    }\n}\n";
+    let entries = sticky_order_entries(text, StickyStripKind::Overview);
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].app_id, "zen");
+    assert_eq!(entries[0].title.as_deref(), Some("^pip$"));
+    assert_eq!(entries[1].floating, Some(true));
+    // The grid strip keeps its own list.
+    assert!(sticky_order_entries(text, StickyStripKind::GridOverview).is_empty());
+
+    // Adding appends after the existing entries, which stay positional.
+    let added = add_sticky_order_entry(
+        text,
+        StickyStripKind::Overview,
+        &StickyOrderEntry {
+            app_id: "foot".to_owned(),
+            exclude_title: Some("^scratch$".to_owned()),
+            output: Some("eDP-1".to_owned()),
+            ..StickyOrderEntry::default()
+        },
+    )
+    .unwrap();
+    let entries = sticky_order_entries(&added, StickyStripKind::Overview);
+    assert_eq!(entries.len(), 3);
+    assert_eq!(entries[2].app_id, "foot");
+    assert_eq!(entries[2].exclude_title.as_deref(), Some("^scratch$"));
+    assert_eq!(entries[2].output.as_deref(), Some("eDP-1"));
+
+    // Reordering swaps positions and keeps the block's indentation.
+    let moved = move_sticky_order_entry(&added, StickyStripKind::Overview, 2, 0).unwrap();
+    let entries = sticky_order_entries(&moved, StickyStripKind::Overview);
+    assert_eq!(
+        entries
+            .iter()
+            .map(|entry| entry.app_id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["foot", "zen", "mpv"]
+    );
+    assert!(
+        moved.contains("\n            match app-id=\"foot\""),
+        "{moved}"
+    );
+
+    // Removing drops exactly one entry and leaves the block in place.
+    let removed = remove_sticky_order_entry(&moved, StickyStripKind::Overview, 1).unwrap();
+    let entries = sticky_order_entries(&removed, StickyStripKind::Overview);
+    assert_eq!(
+        entries
+            .iter()
+            .map(|entry| entry.app_id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["foot", "mpv"]
+    );
+    assert_eq!(removed.lines().count(), moved.lines().count() - 1);
+}
+
+#[test]
+fn sticky_custom_order_creates_blocks_and_refuses_inline_ones() {
+    let created = add_sticky_order_entry(
+        "layout {\n    gaps 16\n}\n",
+        StickyStripKind::GridOverview,
+        &StickyOrderEntry {
+            app_id: "zen".to_owned(),
+            floating: Some(false),
+            ..StickyOrderEntry::default()
+        },
+    )
+    .unwrap();
+    assert!(
+        created.contains(
+            "grid-overview {\n    sticky-strip {\n        custom-order {\n            match app-id=\"zen\" floating=false"
+        ),
+        "{created}"
+    );
+    assert_eq!(
+        sticky_order_entries(&created, StickyStripKind::GridOverview).len(),
+        1
+    );
+    assert!(sticky_order_entries(&created, StickyStripKind::Overview).is_empty());
+
+    // An entry with no fields would match every window: refuse it.
+    assert!(
+        add_sticky_order_entry("", StickyStripKind::Overview, &StickyOrderEntry::default())
+            .is_err()
+    );
+
+    // An inline custom-order block is refused instead of rewriting its siblings.
+    let inline = "overview {\n    sticky-strip { custom-order { match app-id=\"zen\"; } }\n}\n";
+    let entry = StickyOrderEntry {
+        app_id: "mpv".to_owned(),
+        ..StickyOrderEntry::default()
+    };
+    assert!(add_sticky_order_entry(inline, StickyStripKind::Overview, &entry).is_err());
+    assert!(move_sticky_order_entry(inline, StickyStripKind::Overview, 0, 0).is_err());
+    assert!(remove_sticky_order_entry(inline, StickyStripKind::Overview, 0).is_err());
 }

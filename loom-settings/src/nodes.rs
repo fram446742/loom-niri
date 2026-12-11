@@ -788,6 +788,226 @@ pub fn remove_rule(text: &str, kind: RuleKind, index: usize) -> Result<String, P
     remove_span_with_blank(text, node.start_line, node.end_line)
 }
 
+// ------------------------------------------------------- sticky strip order
+
+/// Which overview's sticky strip a `custom-order` entry belongs to.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum StickyStripKind {
+    #[default]
+    Overview,
+    GridOverview,
+}
+
+impl StickyStripKind {
+    pub fn node_name(self) -> &'static str {
+        match self {
+            Self::Overview => "overview",
+            Self::GridOverview => "grid-overview",
+        }
+    }
+
+    fn path(self) -> String {
+        format!("{}.sticky-strip.custom-order.match", self.node_name())
+    }
+}
+
+/// One `match` entry of a sticky strip's `custom-order`.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StickyOrderEntry {
+    /// One app id or a comma-separated list, as the KDL property carries it.
+    pub app_id: String,
+    pub title: Option<String>,
+    pub exclude_title: Option<String>,
+    pub floating: Option<bool>,
+    pub output: Option<String>,
+}
+
+impl StickyOrderEntry {
+    /// The node header properties (`app-id="zen" title="…"`), without `match`.
+    pub fn properties(&self) -> String {
+        let mut out = Vec::new();
+        if !self.app_id.trim().is_empty() {
+            out.push(format!("app-id={}", quote_always(self.app_id.trim())));
+        }
+        if let Some(title) = &self.title {
+            out.push(format!("title={}", quote_always(title)));
+        }
+        if let Some(title) = &self.exclude_title {
+            out.push(format!("exclude-title={}", quote_always(title)));
+        }
+        if let Some(floating) = self.floating {
+            out.push(format!("floating={floating}"));
+        }
+        if let Some(output) = &self.output {
+            out.push(format!("output={}", quote_always(output)));
+        }
+        out.join(" ")
+    }
+
+    pub fn summary(&self) -> String {
+        let properties = self.properties();
+        if properties.is_empty() {
+            "match".to_owned()
+        } else {
+            format!("match {properties}")
+        }
+    }
+}
+
+fn entry_from_node(node: &Node) -> StickyOrderEntry {
+    let mut entry = StickyOrderEntry::default();
+    for (key, value) in &node.properties {
+        match key.as_str() {
+            "app-id" => {
+                if !entry.app_id.is_empty() {
+                    entry.app_id.push(',');
+                }
+                entry.app_id.push_str(value);
+            }
+            "title" => entry.title = Some(value.clone()),
+            "exclude-title" => entry.exclude_title = Some(value.clone()),
+            "floating" => entry.floating = value.parse().ok(),
+            "output" => entry.output = Some(value.clone()),
+            _ => {}
+        }
+    }
+    entry
+}
+
+/// True when `node` is a `match` directly under the kind's custom-order block.
+fn is_sticky_match(found: &[Node], node: &Node, kind: StickyStripKind) -> bool {
+    if node.name != "match" || node.block {
+        return false;
+    }
+    let mut names = Vec::new();
+    let mut parent = node.parent;
+    while let Some(index) = parent {
+        names.push(found[index].name.as_str());
+        parent = found[index].parent;
+    }
+    names == ["custom-order", "sticky-strip", kind.node_name()]
+}
+
+fn sticky_matches(found: &[Node], kind: StickyStripKind) -> Vec<&Node> {
+    found
+        .iter()
+        .filter(|node| is_sticky_match(found, node, kind))
+        .collect()
+}
+
+/// Rejects edits to entries whose `custom-order` block is written on one line:
+/// rewriting that line would also rewrite its siblings.
+fn check_multiline(found: &[Node], node: &Node, kind: StickyStripKind) -> Result<(), PatchError> {
+    let inline = node.parent.is_some_and(|parent| found[parent].inline);
+    if inline {
+        return Err(PatchError::Syntax(format!(
+            "the {}.sticky-strip.custom-order block is written on one line; expand it to edit entries",
+            kind.node_name()
+        )));
+    }
+    Ok(())
+}
+
+/// The `custom-order` match entries of `kind`'s sticky strip, in file order.
+pub fn sticky_order_entries(text: &str, kind: StickyStripKind) -> Vec<StickyOrderEntry> {
+    let found = nodes(text);
+    sticky_matches(&found, kind)
+        .into_iter()
+        .map(entry_from_node)
+        .collect()
+}
+
+/// Appends a `match` entry to `kind`'s custom-order block, creating the block
+/// (and its parents) when they do not exist yet.
+pub fn add_sticky_order_entry(
+    text: &str,
+    kind: StickyStripKind,
+    entry: &StickyOrderEntry,
+) -> Result<String, PatchError> {
+    let properties = entry.properties();
+    if properties.is_empty() {
+        return Err(PatchError::Syntax(
+            "a custom-order match needs at least one of app-id, title, exclude-title, floating or output"
+                .to_owned(),
+        ));
+    }
+    let path = crate::parse_path(&kind.path())?;
+    crate::validate_header(&path, &properties)?;
+    let found = nodes(text);
+    let Some(last) = sticky_matches(&found, kind).into_iter().last() else {
+        return patch(text, &Edit::raw(kind.path(), properties));
+    };
+    check_multiline(&found, last, kind)?;
+    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    let indent = lines
+        .get(last.start_line)
+        .map(|line| line.len() - line.trim_start().len())
+        .unwrap_or(4);
+    lines.insert(
+        last.end_line + 1,
+        format!("{}match {properties}", " ".repeat(indent)),
+    );
+    Ok(join_lines_with(
+        lines,
+        text.ends_with('\n'),
+        crate::line_ending(text),
+    ))
+}
+
+/// Removes the `index`-th `custom-order` match entry of `kind` (zero based).
+pub fn remove_sticky_order_entry(
+    text: &str,
+    kind: StickyStripKind,
+    index: usize,
+) -> Result<String, PatchError> {
+    let found = nodes(text);
+    let matches = sticky_matches(&found, kind);
+    let Some(node) = matches.get(index) else {
+        return Err(PatchError::Syntax(format!(
+            "no {} custom-order match at index {index}",
+            kind.node_name()
+        )));
+    };
+    check_multiline(&found, node, kind)?;
+    remove_span_with_blank(text, node.start_line, node.end_line)
+}
+
+/// Moves the `from`-th `custom-order` match entry of `kind` to `to`.
+pub fn move_sticky_order_entry(
+    text: &str,
+    kind: StickyStripKind,
+    from: usize,
+    to: usize,
+) -> Result<String, PatchError> {
+    let found = nodes(text);
+    let matches = sticky_matches(&found, kind);
+    let len = matches.len();
+    if from >= len || to >= len {
+        return Err(PatchError::Syntax(format!(
+            "cannot move {} custom-order match {from} to {to}: {len} entries",
+            kind.node_name()
+        )));
+    }
+    check_multiline(&found, matches[from], kind)?;
+    check_multiline(&found, matches[to], kind)?;
+    if from == to {
+        return Ok(text.to_owned());
+    }
+    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    let from_line = matches[from].start_line;
+    let to_line = matches[to].start_line;
+    let from_indent = indent_of(&lines[from_line]);
+    let to_indent = indent_of(&lines[to_line]);
+    let body = lines[from_line][from_indent..].to_owned();
+    lines.remove(from_line);
+    lines.insert(to_line, format!("{}{body}", " ".repeat(to_indent)));
+    Ok(join_lines_with(
+        lines,
+        text.ends_with('\n'),
+        crate::line_ending(text),
+    ))
+}
+
 // --------------------------------------------------------------- startup
 
 /// `spawn-at-startup` commands in file order, one vector per node.

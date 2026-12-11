@@ -271,6 +271,12 @@ const EXPECTED_PATHS: &[&str] = &[
     "overview.zoom-presets",
     "overview.consolidated-carousel.reveal-zoom",
     "overview.consolidated-carousel.assembled-zoom",
+    "overview.sticky-strip.off",
+    "overview.sticky-strip.on",
+    "overview.sticky-strip.height",
+    "overview.sticky-strip.placement",
+    "overview.sticky-strip.order",
+    "overview.sticky-strip.custom-order.match",
     "grid-overview.gap",
     "grid-overview.padding",
     "grid-overview.min-scale",
@@ -286,6 +292,12 @@ const EXPECTED_PATHS: &[&str] = &[
     "grid-overview.minimized-highlight.padding",
     "grid-overview.minimized-highlight.corner-radius",
     "grid-overview.minimized-highlight.dim",
+    "grid-overview.sticky-strip.off",
+    "grid-overview.sticky-strip.on",
+    "grid-overview.sticky-strip.height",
+    "grid-overview.sticky-strip.placement",
+    "grid-overview.sticky-strip.order",
+    "grid-overview.sticky-strip.custom-order.match",
     "cursor.xcursor-theme",
     "cursor.xcursor-size",
     "cursor.hide-when-typing",
@@ -769,6 +781,9 @@ fn sample(kind: Kind, path: &str) -> String {
         Kind::Raw if path == "overview.zoom-presets" => "0.5 0.25 0.1".to_owned(),
         Kind::Raw if path == "grid-overview.padding" => "80".to_owned(),
         Kind::Raw if path == "agent.hide-seat-from" => "\"seat0\" \"seat1\"".to_owned(),
+        Kind::Raw if path.ends_with("sticky-strip.custom-order.match") => {
+            "app-id=\"sample\" title=\"^sample$\"".to_owned()
+        }
         Kind::Raw => "x=0 y=5".to_owned(),
         Kind::Multiline => "pass {\n    path \"/tmp/pass.frag\"\n}".to_owned(),
     }
@@ -797,8 +812,11 @@ fn probe(path: &str, kind: Kind) -> Result<(), String> {
                 .rsplit_once('.')
                 .map(|(parent, _)| parent)
                 .unwrap_or_default();
-            base = patch(&base, &Edit::string(format!("{parent}.path"), "/tmp/probe.frag"))
-                .map_err(|err| format!("seeding the shader path failed: {err}"))?;
+            base = patch(
+                &base,
+                &Edit::string(format!("{parent}.path"), "/tmp/probe.frag"),
+            )
+            .map_err(|err| format!("seeding the shader path failed: {err}"))?;
         }
     }
     // `hdr.mode` is a property on the block header; the patcher cannot invent

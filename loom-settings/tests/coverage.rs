@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use loom_settings::{
     Bind, CATALOG, Edit, Kind, Model, RuleKind, RuleSpec, add_preset_column_width, add_rule,
     add_startup, binds, catalog_for, current, default_column_width, environment, export_model,
-    import_model, nodes, patch, patch_many, preset_column_widths, remove_bind,
+    find, import_model, nodes, patch, patch_many, preset_column_widths, remove_bind,
     remove_preset_column_width, remove_rule, remove_startup, rules, save, set_bind,
     set_default_column_width, spawn_at_startup, unified_diff, validate,
 };
@@ -45,6 +45,10 @@ fn sample(kind: Kind, path: &str) -> String {
         Kind::Raw if path.ends_with("calibration-matrix") => "1.0 0.0 0.0 0.0 1.0 0.0".to_owned(),
         Kind::Raw if path.rsplit('.').next() == Some("preset") => {
             "\"saturation\" amount=0.5".to_owned()
+        }
+        Kind::Raw if path.ends_with("warp-mouse-to-focus") => "mode=\"center-xy\"".to_owned(),
+        Kind::Raw if path.ends_with("focus-follows-mouse") => {
+            "outputs-only=true max-scroll-amount=\"50%\"".to_owned()
         }
         Kind::Raw => "x=0 y=5".to_owned(),
         Kind::Multiline => "pass {\n    path \"/tmp/pass.frag\"\n}".to_owned(),
@@ -100,6 +104,56 @@ fn every_catalog_setting_writes_reads_and_clears() {
             );
         }
     }
+}
+
+#[test]
+fn argument_and_property_rows_keep_their_values() {
+    let text = include_str!("fixtures/niri-maximal.kdl");
+    for (path, expected, changed) in [
+        (
+            "gestures.hot-corners.top-right",
+            "grid-overview",
+            "overview",
+        ),
+        (
+            "input.warp-mouse-to-focus",
+            "mode=\"center-xy\"",
+            "mode=\"center-xy-always\"",
+        ),
+        (
+            "input.focus-follows-mouse",
+            "outputs-only=true max-scroll-amount=\"50%\"",
+            "outputs-only=false max-scroll-amount=\"0%\"",
+        ),
+    ] {
+        let spec = find(text, path).unwrap_or_else(|| panic!("{path} is not catalogued"));
+        let shown = current(text, path).unwrap().expect("the fixture sets it");
+        assert_eq!(shown, expected, "{path} display value");
+
+        // Writing back the displayed value is a byte-identical no-op, so an
+        // edit never drops the argument or properties the fixture carries.
+        let keep = edit_for(spec.kind, path, &shown);
+        let written = patch(text, &keep).unwrap();
+        assert_eq!(written, text, "{path} changed when re-written");
+
+        // A different value is written and read back.
+        let edit = edit_for(spec.kind, path, changed);
+        let edited = patch(&written, &edit).unwrap();
+        assert_eq!(current(&edited, path).unwrap().as_deref(), Some(changed));
+
+        // Clearing removes the row, and writing it again restores it.
+        let cleared = loom_settings::remove_key(&edited, path).unwrap();
+        assert_eq!(current(&cleared, path).unwrap(), None);
+        let restored = patch(&cleared, &edit).unwrap();
+        assert_eq!(current(&restored, path).unwrap().as_deref(), Some(changed));
+    }
+
+    // Hot corners offer both actions rather than a bare flag.
+    let corners = find(text, "gestures.hot-corners.top-right").unwrap();
+    assert!(matches!(
+        corners.kind,
+        Kind::Choice(choices) if choices.contains(&"overview") && choices.contains(&"grid-overview")
+    ));
 }
 
 #[test]

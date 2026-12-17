@@ -1532,6 +1532,42 @@ mod tests {
         false
     }
 
+    /// Whether a page contains an ActionRow whose subtitle contains this text.
+    fn has_row_subtitle(widget: &gtk::Widget, text: &str) -> bool {
+        if let Some(row) = widget.downcast_ref::<adw::ActionRow>()
+            && row
+                .subtitle()
+                .is_some_and(|subtitle| subtitle.contains(text))
+        {
+            return true;
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            if has_row_subtitle(&current, text) {
+                return true;
+            }
+            child = current.next_sibling();
+        }
+        false
+    }
+
+    /// Whether any label (a state pill, a button, ...) carries exactly this text.
+    fn has_label_text(widget: &gtk::Widget, text: &str) -> bool {
+        if let Some(label) = widget.downcast_ref::<gtk::Label>()
+            && label.text() == text
+        {
+            return true;
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            if has_label_text(&current, text) {
+                return true;
+            }
+            child = current.next_sibling();
+        }
+        false
+    }
+
     /// How many rows on a page carry exactly this title.
     fn count_rows_titled(widget: &gtk::Widget, title: &str) -> usize {
         let mut count = usize::from(
@@ -1826,6 +1862,126 @@ mod tests {
         duplicate_preset_names_disable_the_row();
         workspaces_page_builds();
         displays_mirror_apply_reaches_the_monitor_cli();
+        automation_plugins_group();
+    }
+
+    /// The Automation page's Plugins group lists the companion's plugins, runs
+    /// their actions through the CLI, and shows an error row when the daemon
+    /// cannot be reached.
+    fn automation_plugins_group() {
+        if !ensure_gtk() {
+            return;
+        }
+        let application = adw::Application::builder()
+            .application_id("org.loom.Settings.PluginsTest")
+            .build();
+        let _ = application.register(None::<&gtk::gio::Cancellable>);
+        application.connect_activate(|_| {});
+        application.activate();
+
+        let list_args = ["call", "plugins", "list"];
+        let reload_args = ["call", "plugins", "reload", r#"{"id":"echo"}"#];
+        let runner = Arc::new(
+            ScriptedRunner::new()
+                .on(
+                    "loom-companion",
+                    &list_args,
+                    CommandResult::output(
+                        "loom-companion",
+                        list_args,
+                        0,
+                        r#"{"kind":"ok","plugins":[{"id":"echo","state":"Loaded","runtime":"service"},{"id":"boom","state":{"Failed":"timeout"},"runtime":"compiled"}]}"#,
+                        "",
+                    ),
+                )
+                .on(
+                    "loom-companion",
+                    &reload_args,
+                    CommandResult::output(
+                        "loom-companion",
+                        reload_args,
+                        0,
+                        r#"{"kind":"ok","id":"echo","reloaded":true}"#,
+                        "",
+                    ),
+                ),
+        );
+        let app = build_application(
+            &application,
+            std::env::temp_dir().join("loom-settings-plugins-config.kdl"),
+            String::new(),
+            runner.clone() as Arc<dyn CommandRunner>,
+        );
+
+        let automation = app
+            .stack
+            .child_by_name(Page::Automation.name())
+            .expect("the Automation page is not in the stack");
+        let group = find_group(&automation, "Plugins").expect("the Plugins group is missing");
+        let group = group.upcast::<gtk::Widget>();
+        for plugin in ["echo", "boom"] {
+            assert!(
+                has_row_title(&group, plugin),
+                "the plugin `{plugin}` is not listed"
+            );
+        }
+        assert!(
+            has_row_subtitle(&group, "runtime: service"),
+            "the plugin runtime is not shown"
+        );
+        assert!(
+            has_label_text(&group, "Loaded"),
+            "the loaded state chip is missing"
+        );
+        assert!(
+            has_label_text(&group, "Failed: timeout"),
+            "the failed state chip is missing"
+        );
+        assert_labels(&group, &["Enable", "Disable", "Reload", "Refresh"]);
+
+        let row = find_row_with_title(&group, "echo").expect("the echo row is missing");
+        click(&find_button(row.upcast_ref(), "Reload").expect("the Reload button is missing"));
+        let expected = r#"loom-companion call plugins reload {"id":"echo"}"#;
+        for _ in 0..100 {
+            if runner.calls().iter().any(|call| call == expected) {
+                break;
+            }
+            pump(50);
+        }
+        assert!(
+            runner.calls().iter().any(|call| call == expected),
+            "Reload did not run `{expected}` (calls: {:?})",
+            runner.calls()
+        );
+
+        // A companion that cannot be reached must show an error row, not an
+        // empty success.
+        let unreachable = Arc::new(ScriptedRunner::new().on(
+            "loom-companion",
+            &list_args,
+            CommandResult::output(
+                "loom-companion",
+                list_args,
+                1,
+                "",
+                "cannot connect to the companion socket",
+            ),
+        ));
+        let app = build_application(
+            &application,
+            std::env::temp_dir().join("loom-settings-plugins-unreachable.kdl"),
+            String::new(),
+            unreachable as Arc<dyn CommandRunner>,
+        );
+        let automation = app
+            .stack
+            .child_by_name(Page::Automation.name())
+            .expect("the Automation page is not in the stack");
+        let group = find_group(&automation, "Plugins").expect("the Plugins group is missing");
+        assert!(
+            has_row_title(&group.upcast::<gtk::Widget>(), "Plugins unavailable"),
+            "an unreachable companion did not show an error row"
+        );
     }
 
     /// The Shaders page groups every shader catalog section and the preset

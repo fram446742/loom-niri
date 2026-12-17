@@ -110,6 +110,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         }
     }
     daemon_page.add(&registry);
+    daemon_page.add(&plugins_group(app));
 
     let rules = widgets::group(
         "Rules",
@@ -340,6 +341,90 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             advanced_page.upcast(),
         ),
     ])
+}
+
+/// Loaded plugins with their runtime and state, plus enable/disable/reload.
+/// The companion owns the plugin config; the GUI only calls its actions.
+fn plugins_group(app: &Rc<App>) -> libadwaita::PreferencesGroup {
+    let group = widgets::group(
+        "Plugins",
+        Some("Plugins registered with loom-companion. The companion owns their configuration."),
+    );
+    match integrations::companion_plugins(app.runner.as_ref()) {
+        Ok(plugins) if !plugins.is_empty() => {
+            for plugin in plugins {
+                group.add(&plugin_row(app, &plugin));
+            }
+        }
+        Ok(_) => group.add(&widgets::info_row(
+            "No plugins",
+            "The companion has no plugins registered.",
+        )),
+        Err(err) => {
+            let row = app.error_row("Plugins unavailable", &err.to_string());
+            row.add_css_class("error");
+            group.add(&row);
+        }
+    }
+    {
+        let app = app.clone();
+        group.add(&widgets::button_row(
+            "Refresh plugins",
+            "Re-read the plugin list from the companion.",
+            "Refresh",
+            false,
+            move || app.rebuild_deferred(),
+        ));
+    }
+    group
+}
+
+fn plugin_row(app: &Rc<App>, plugin: &integrations::CompanionPlugin) -> adw::ActionRow {
+    let runtime = if plugin.runtime.is_empty() {
+        "runtime unknown".to_owned()
+    } else {
+        format!("runtime: {}", plugin.runtime)
+    };
+    let row = widgets::info_row(&plugin.id, &runtime);
+    row.add_suffix(&widgets::pill(&plugin.state, plugin_tone(&plugin.state)));
+    for (label, action) in [
+        ("Enable", "enable"),
+        ("Disable", "disable"),
+        ("Reload", "reload"),
+    ] {
+        let button = gtk::Button::with_label(label);
+        button.set_valign(gtk::Align::Center);
+        let app = app.clone();
+        let id = plugin.id.clone();
+        button.connect_clicked(move |_| {
+            let id = id.clone();
+            let app = app.clone();
+            app.run_with_runner(
+                move |runner| integrations::companion_plugin_action(runner, &id, action),
+                move |app, result| match result {
+                    Ok(value) => {
+                        app.toast(format!("Plugin {action}: {}", format::pretty(&value)));
+                        app.rebuild_deferred();
+                    }
+                    Err(err) => app.report("Plugin action failed", &err.to_string()),
+                },
+            );
+        });
+        row.add_suffix(&button);
+    }
+    row
+}
+
+fn plugin_tone(state: &str) -> widgets::Tone {
+    if state.starts_with("Failed") {
+        widgets::Tone::Error
+    } else if state == "Loaded" {
+        widgets::Tone::Ok
+    } else if state == "Disabled" {
+        widgets::Tone::Neutral
+    } else {
+        widgets::Tone::Warn
+    }
 }
 
 fn adapter_group<F>(

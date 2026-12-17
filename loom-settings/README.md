@@ -142,7 +142,7 @@ catalog, so a bitmap would go stale). The layout is:
 | Displays | loom-monitor profile selection with preview/apply/restore/confirm/cancel, the drag-and-snap arrangement editor, per-output mirroring through `loom-monitor mirror set|clear`, Auto HDR per-app rules with pick/remove (`loomctl auto-hdr-pick --remove APP_ID`), runtime HDR through `niri msg`, and permanent HDR mode/reference luminance in the catalog |
 | Sessions | context list with Explain/Activate (preview first), capture-current-as-context with confirmation, and loom-session history |
 | Workspaces | Appearance tab: named `workspace` blocks with their `hidden` and `open-on-output` settings and layout overrides, plus add/remove; Bindings tab: a read-only runtime workspace list from `niri msg --json workspaces` |
-| Wallpaper | active scene and backend, scene selection/use, preview/apply, and workspace/session bindings from the scene map |
+| Wallpaper | active scene and backend; one scene selector (New/Duplicate/Rename/Delete); the draft editor with sharing switches, target rows, multi-image picking, playlist and time-rule lists and appearance; session bindings; preview/apply |
 | Audio | backend status, per-sink/source volume and mute with preview/apply, default sink, routing rules and stream apply/restore |
 | Side panels | config summary, validation, config path and open action, named layouts with a read-only `--check` preview, and panel details |
 | Automation | companion daemon/status and registry, rules explain/apply, idle and rotation policy status plus enable/disable, window marks, run history, and a custom dry-run/apply action |
@@ -291,7 +291,7 @@ companion settings are copied into niri's config.
 | `niri` | `msg --json version`, `capabilities`, `outputs` | runtime HDR mode; reload config |
 | `loom-monitor` | `list`/`show` profiles, `position` geometry | dry-run preview, apply, restore, confirm/cancel a pending apply; mirror set/clear; drag/reposition the arrangement editor and apply it |
 | `loom-session` | `list`/`show` contexts (workspaces, windows, outputs), `history list` | `explain` preview, restore/activate, explicit capture |
-| `loom-wallpaper` | `status` (active scene, scenes, backend) and `scene list` | use a scene, dry-run and real apply |
+| `loom-wallpaper` | `status` (active scene, scenes, backend), `scene list` and `scene show` (target images/playlists) | use a scene; edit a target's image or playlist from the Wallpaper draft; dry-run and real apply |
 | `loom-audio` | `status`, `sinks`, `sources`, `rules` | set the default sink; mixer volume/mute with preview/apply; dry-run and real apply/restore |
 | `loom-sidepanels` | `config.json` (`--config`, `$XDG_CONFIG_HOME`), named layouts | `--validate`, read-only `--check --profile <layout>`, open in `$VISUAL`/`$EDITOR` (never rewritten) |
 | `loom-companion` | `loom-companion describe`/`status`/`list`/`history`, `explain rules|windows`, `call idle|rotate status`, `call marks list` | dry-run an action with `--dry-run`; rules run, idle/rotate enable/disable and real calls require confirmation/`--apply` |
@@ -379,6 +379,37 @@ the selected output directly.
 overlaps or an empty/disabled layout before sending anything, previews, then
 applies. `Reset` re-reads the live positions. The plan is
 `{"outputs": {"<output>": [x, y]}}`, exactly what loom-monitor accepts.
+
+### Wallpaper editor
+
+The Wallpaper page edits one scene at a time, chosen with the **Scene** combo row
+and its menu (New, Duplicate, Rename, Delete); every group below reads that
+selection.
+
+The **Assignment** group has two switches, both on by default. They choose which
+target the editor, picker and playlist act on:
+
+| Same for every workspace | Same for every monitor | Target edited |
+| --- | --- | --- |
+| on | on | one shared row, `default` |
+| on | off | one row per monitor, `output:<connector>` |
+| off | on | one row per workspace, `workspace:<name>` |
+| off | off | one row per workspace/monitor pair, `output:<connector>/workspace:<name>` |
+
+The rows list the targets already stored on the scene plus the live workspaces
+and outputs, and summarise each one's image or playlist. Selecting a row makes it
+the draft's target (unsaved edits ask first). The picker accepts several files:
+one image sets that target's image and clears its playlist; several images fill
+the target's playlist and clear its image. Clear empties both in the draft.
+
+Everything below edits a **draft**: appearance (fit, backdrop, transition,
+easing, random), the playlist list (Up/Down/Remove, interval and shuffle) and the
+time rules (add/remove). Nothing is written until **Save draft**, which applies
+the changed fields through `loom-wallpaper` in order and reports each failed
+step; **Revert draft** reloads the scene and discards the draft. When a target has
+no playlist of its own, the editor shows the scene-wide legacy playlist as
+"shared" and reorders it in place; clearing it asks for confirmation because it
+affects every target without a playlist.
 
 ### Audio mixer
 

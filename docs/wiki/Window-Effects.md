@@ -82,6 +82,17 @@ Keep in mind that non-xray blur and other non-xray effects are more expensive as
 > - They disappear during window open/close animations and while dragging a tiled window.
 > Fixing this requires a refactor to the niri rendering code to defer offscreen rendering, and possibly other refactors.
 
+### Wallpaper scenes
+
+The `loom-wallpaper` companion stores a scene's images and playlists per target: `workspace:<name>`, `output:<connector>`, `output:<connector>/workspace:<name>`, or `default` (a bare key is a legacy workspace key).
+An output's active workspace resolves the first matching time rule, then the most specific image target, the same priority for a target playlist, the legacy scene playlist, a random scene image, and finally the scene `default`.
+
+`loom-wallpaper scene set <scene> <target> <image>` and `scene unset <scene> <target>` edit target images; `scene playlist <scene> [--for <target>] add|remove|move|list|interval|shuffle|clear` edits playlists (`--for` comes before the verb; without it the legacy playlist is edited).
+
+In `loom-settings`, the Wallpaper page's Assignment group has "Same for every workspace" and "Same for every monitor" switches: both on edits one shared target, one on edits per workspace or per monitor, both off edits each workspace/monitor pair.
+Picking one image sets the target image; picking several fills its playlist.
+Every edit stays in a draft until **Save draft**; **Revert** reloads the scene and discards it.
+
 ### Implementation notes
 
 The `ext-background-effect` protocol supports any wl_surface.

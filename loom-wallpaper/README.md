@@ -2,21 +2,22 @@
 
 > Part of [Loom](https://github.com/fram446742/loom).
 
-Per-workspace wallpaper scenes for niri. It is its own Cargo workspace with its
-own lockfile and build.
+Per-workspace and per-monitor wallpaper scenes for niri. It is its own Cargo
+workspace with its own lockfile and build.
 
 ## Features
 
-- Named **scenes** mapping workspace names (plus an optional `default` image or
-  video) to file paths, with free-form `metadata` and JSON import/export.
+- Named **scenes** mapping targets (a workspace, a monitor, a workspace on a
+  monitor, or everything) to an image or playlist, plus an optional scene
+  `default` image or video, with free-form `metadata` and JSON import/export.
 - **Video wallpapers** on the native backend: `.mp4`, `.mkv`, `.webm`, `.mov`,
   `.m4v` and `.avi` are decoded by `ffmpeg` at the output's buffer size and
   committed through the same shm path as images. HDR sources play as PQ/BT.2020
   on an HDR-active output when the compositor offers `wp_color_manager_v1`;
   otherwise they are tone-mapped to SDR (zscale + Hable).
-- Optional **playlists** (ordered or deterministically shuffled, with an
-  interval), **time rules** (`HH:MM` day/night ranges, including ranges that
-  wrap midnight) and **random** scene selection.
+- Optional **playlists** per target (ordered or deterministically shuffled,
+  with an interval), **time rules** (`HH:MM` day/night ranges, including ranges
+  that wrap midnight) and **random** scene selection.
 - A configurable CPU **cross-fade** on the native backend (`transition`:
   duration and easing), driven by a frame timer only while an animation runs.
 - Per-scene **fit** (`cover`, `contain`, `stretch`, `tile`) and a **backdrop**
@@ -48,7 +49,11 @@ export NIRI_SOCKET=...        # normally set inside niri
 
 loom-wallpaper scene set work main ~/Pictures/main.png
 loom-wallpaper scene set work default ~/Pictures/default.png
+loom-wallpaper scene set work workspace:chat ~/Pictures/chat.png
+loom-wallpaper scene set work output:DP-1 ~/Pictures/dp1.png
+loom-wallpaper scene set work output:DP-1/workspace:chat ~/Pictures/chat-dp1.png
 loom-wallpaper scene unset work default   # remove one image again
+loom-wallpaper scene unset work output:DP-1
 loom-wallpaper scene use work
 loom-wallpaper scene disable              # no active scene: native paints the fallback colour
 loom-wallpaper scene session work office    # per-session scene
@@ -62,6 +67,9 @@ loom-wallpaper scene icc work ~/profiles/camera.icc # source profile; `none` cle
 loom-wallpaper scene playlist work add ~/Pictures/a.png
 loom-wallpaper scene playlist work interval 300
 loom-wallpaper scene playlist work shuffle on
+loom-wallpaper scene playlist work --for output:DP-1 add ~/Pictures/dp1-a.png
+loom-wallpaper scene playlist work --for output:DP-1 move 2 1   # 1-based positions
+loom-wallpaper scene playlist work --for output:DP-1 clear       # drop that target's playlist
 loom-wallpaper scene rule work add 07:00 19:00 ~/Pictures/day.png
 loom-wallpaper scene rule work list
 loom-wallpaper scene transition work 600 in-out
@@ -116,12 +124,43 @@ export LOOM_WALLPAPER_COMMAND='swaybg -i {image} -o {output}'
 backend's native option so the renderer stays in charge of its own animation
 loop.
 
+### Targets
+
+`wallpapers` and `playlists` are keyed by target:
+
+- `workspace:<name>` - one workspace.
+- `output:<connector>` - one monitor.
+- `output:<connector>/workspace:<name>` - one workspace on one monitor.
+- `default` - everything.
+- A bare key (no prefix) is a legacy workspace key: it is tried just after
+  `workspace:<key>`.
+
+`scene set <scene> <target> <image>` and `scene unset <scene> <target>` edit
+`wallpapers`; `default` edits the scene-wide `default` image instead. The
+playlist verbs take `--for <target>` (`add`, `remove`, `move`, `list`,
+`interval`, `shuffle`, `clear`); `--for` must come before the verb, and without
+it they edit the legacy scene playlist. `move` uses 1-based positions.
+`scene show <scene>` prints both maps keyed by target.
+
+Resolution for an output and its active workspace, most specific first:
+
+1. the first matching time rule;
+2. an image: combined target, `workspace:<name>`, a bare workspace key,
+   `output:<connector>`, `default`;
+3. a playlist with the same target priority, then the legacy scene playlist;
+4. a random scene image (when `random` is on);
+5. the scene `default`.
+
 ### Scene extras
 
 ```json
 {
   "default": "/wallpapers/default.png",
-  "wallpapers": { "main": "/wallpapers/main.png" },
+  "wallpapers": {
+    "main": "/wallpapers/main.png",
+    "output:DP-1": "/wallpapers/dp1.png",
+    "output:DP-1/workspace:chat": "/wallpapers/chat-dp1.png"
+  },
   "fit": "contain",
   "backdrop": "#101014",
   "color": { "space": "display-p3", "transfer": "pq", "depth": 10, "alpha": false },
@@ -132,6 +171,13 @@ loop.
     "interval_secs": 300,
     "shuffle": true
   },
+  "playlists": {
+    "output:DP-1": {
+      "images": ["/wallpapers/dp1-a.png", "/wallpapers/dp1-b.png"],
+      "interval_secs": 60,
+      "shuffle": false
+    }
+  },
   "time_rules": [
     { "start": "07:00", "end": "19:00", "image": "/wallpapers/day.png" },
     { "start": "19:00", "end": "07:00", "image": "/wallpapers/night.png" }
@@ -141,8 +187,10 @@ loop.
 }
 ```
 
-Resolution order: the first matching `time_rules` range, the workspace image,
-the playlist slot, random scene image, then `default`. Time ranges wrap around
+Resolution order: the first matching `time_rules` range, the most specific
+image target, the same priority for a target playlist, the legacy scene
+playlist, random scene image, then the scene `default` (see
+[Targets](#targets)). Time ranges wrap around
 midnight when `end` is before `start`. `random` changes at most once per
 five-minute slot, so redraws do not flicker. `easing` is `linear`, `in`, `out`
 or `in-out`. `fit` defaults to `cover` and is omitted from saved scenes while it
@@ -291,8 +339,8 @@ Limitations (native backend):
   `watch` also notices an edited image (mtime+size); the command backend only
   re-runs its command when the resolved image path changes, so an in-place
   image edit with the same path needs a restart or a different path.
-- Per-output images come from the scene of each output's active workspace; there
-  is no per-output override file yet.
+- Per-output overrides live in the scene (`output:<connector>` or
+  `output:<connector>/workspace:<name>`); there is no separate override file.
 - HDR video plays as PQ/BT.2020 only on an HDR-active output with colour
   management; everything else stays SDR and is tone-mapped. A video is decoded
   at most once per output, so toggling HDR restarts its decoder.
@@ -304,12 +352,15 @@ Limitations (native backend):
 
 ## Resolution
 
-For an output whose active workspace is named `main`: first matching time rule,
-exact `wallpapers["main"]`, playlist slot, random pick, else the scene
-`default`, else nothing (the native backend paints a dark fallback). Unnamed
-workspaces only use the time/default/playlist path. The command backend
-resolves for the globally focused workspace; the native backend resolves per
-output and re-evaluates playlists each maintenance tick.
+For an output whose active workspace is named `main`: the first matching time
+rule, the most specific image target (`output:<connector>/workspace:main`,
+`workspace:main`, `main`, `output:<connector>`, `default`), the same priority
+for a target playlist, then the legacy scene playlist, a random pick, else the
+scene `default`, else nothing (the native backend paints a dark fallback).
+Unnamed workspaces skip the workspace keys but still use monitor and `default`
+targets, time rules and playlists. The command backend resolves for the
+globally focused workspace; the native backend resolves per output and
+re-evaluates playlists each maintenance tick.
 
 ## Test
 

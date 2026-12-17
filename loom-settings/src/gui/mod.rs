@@ -1647,6 +1647,22 @@ mod tests {
         None
     }
 
+    fn find_switch_row(widget: &gtk::Widget, title: &str) -> Option<adw::SwitchRow> {
+        if let Some(row) = widget.downcast_ref::<adw::SwitchRow>()
+            && row.title() == title
+        {
+            return Some(row.clone());
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            if let Some(row) = find_switch_row(&current, title) {
+                return Some(row);
+            }
+            child = current.next_sibling();
+        }
+        None
+    }
+
     fn find_dropdown(widget: &gtk::Widget) -> Option<gtk::DropDown> {
         if let Some(dropdown) = widget.downcast_ref::<gtk::DropDown>() {
             return Some(dropdown.clone());
@@ -2302,6 +2318,28 @@ window-shaders {
                 ),
             )
             .on(
+                "niri",
+                &["msg", "--json", "workspaces"],
+                CommandResult::output(
+                    "niri",
+                    ["msg", "--json", "workspaces"],
+                    0,
+                    r#"[{"id":1,"idx":1,"name":"1","output":"DP-1","is_active":true,"is_focused":true},{"id":2,"idx":2,"name":"2","output":"eDP-1","is_active":false,"is_focused":false}]"#,
+                    "",
+                ),
+            )
+            .on(
+                "loom-niri",
+                &["msg", "--json", "workspaces"],
+                CommandResult::output(
+                    "loom-niri",
+                    ["msg", "--json", "workspaces"],
+                    0,
+                    r#"[{"id":1,"idx":1,"name":"1","output":"DP-1","is_active":true,"is_focused":true},{"id":2,"idx":2,"name":"2","output":"eDP-1","is_active":false,"is_focused":false}]"#,
+                    "",
+                ),
+            )
+            .on(
                 "loom-monitor",
                 &["--version"],
                 CommandResult::output("loom-monitor", ["--version"], 0, "1\n", ""),
@@ -2650,6 +2688,85 @@ window-shaders {
                     .any(|call| call == "loom-wallpaper scene playlist day interval 60"),
                 "Save draft did not apply the interval: {:?}",
                 scripted.calls()
+            );
+
+            // The sharing switches decide which target rows exist: with both
+            // on there is one shared target, with both off one row per runtime
+            // workspace/output pair.
+            let assignment = find_group(&wallpaper, "Assignment")
+                .expect("the Assignment group is missing")
+                .upcast::<gtk::Widget>();
+            assert_eq!(
+                count_rows_titled(&assignment, "default"),
+                1,
+                "both sharing switches on must leave one target row"
+            );
+            assert!(
+                !has_row_title(&assignment, "output:"),
+                "a monitor target is shown while monitors are shared"
+            );
+            let same_workspaces = find_switch_row(&assignment, "Same for every workspace")
+                .expect("the workspace sharing switch is missing");
+            let same_monitors = find_switch_row(&assignment, "Same for every monitor")
+                .expect("the monitor sharing switch is missing");
+            same_workspaces.set_active(false);
+            pump(60);
+            assert_eq!(
+                count_rows_titled(&assignment, "workspace:1"),
+                1,
+                "splitting workspaces must add a row per workspace"
+            );
+            assert_eq!(
+                count_rows_titled(&assignment, "workspace:2"),
+                1,
+                "splitting workspaces must add a row per workspace"
+            );
+
+            // Picking several files adds them to the playlist and clears the
+            // image; the dialog itself is substituted.
+            let image_row =
+                find_entry_row(&wallpaper, "Image").expect("the target image row is missing");
+            assert_eq!(
+                image_row.text(),
+                "/home/user/Pictures/one.png",
+                "the first workspace did not load its stored image"
+            );
+            let pick_row = find_row_with_title(&assignment, "workspace:1")
+                .expect("the first workspace target row is missing");
+            crate::gui::pages::wallpaper::set_test_picker(Some(Rc::new(|| {
+                vec![
+                    PathBuf::from("/tmp/picked-a.png"),
+                    PathBuf::from("/tmp/picked-b.png"),
+                ]
+            })));
+            click(&find_button(pick_row.upcast_ref(), "Pick").expect("the Pick button is missing"));
+            pump(120);
+            crate::gui::pages::wallpaper::set_test_picker(None);
+            assert_eq!(
+                image_row.text(),
+                "",
+                "picking several files did not clear the image"
+            );
+            for picked in ["/tmp/picked-a.png", "/tmp/picked-b.png"] {
+                assert!(
+                    has_row_title(&wallpaper, picked),
+                    "the picked image {picked} is not in the playlist rows"
+                );
+            }
+
+            same_monitors.set_active(false);
+            pump(120);
+            for key in ["output:DP-1/workspace:1", "output:eDP-1/workspace:2"] {
+                assert_eq!(
+                    count_rows_titled(&assignment, key),
+                    1,
+                    "missing target row {key}"
+                );
+            }
+            assert_eq!(
+                count_rows_titled(&assignment, "default"),
+                0,
+                "the shared target row must disappear when nothing is shared"
             );
 
             // A failed reload empties the editor, disables Save, and must not

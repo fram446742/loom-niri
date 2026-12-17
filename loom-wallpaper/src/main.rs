@@ -29,6 +29,7 @@ fn usage() -> &'static str {
        scene color <scene> <space|transfer|depth|alpha> <value>\n\
        scene icc <scene> <path|none>  ICC source profile for native image pixels\n\
        scene playlist <scene> [--for <target>] add|remove <image>\n\
+       scene playlist <scene> [--for <target>] move <from> <to>  1-based positions\n\
        scene playlist <scene> [--for <target>] list\n\
        scene playlist <scene> [--for <target>] interval <seconds>\n\
        scene playlist <scene> [--for <target>] shuffle <on|off>\n\
@@ -332,8 +333,8 @@ fn run_cli() -> Result<(), String> {
                     let name = args
                         .get(2)
                         .ok_or_else(|| "scene playlist needs a scene name".to_owned())?;
-                    let (target, action, arg) = parse_playlist_args(&args, 3)?;
-                    let value = edit_playlist(&mut store, name, target, action, arg)?;
+                    let (target, action, args) = parse_playlist_args(&args, 3)?;
+                    let value = edit_playlist(&mut store, name, target, action, &args)?;
                     // `list` only reads, like it always did.
                     if action != "list" {
                         save_store(&store, &state)?;
@@ -728,7 +729,7 @@ fn edit_scene<'a>(store: &'a mut Store, name: &str) -> Result<&'a mut Scene, Str
 }
 
 /// Splits the positional arguments of `scene playlist <scene>` into
-/// `[--for <target>] <verb> [arg]`.
+/// `[--for <target>] <verb> [args…]`.
 ///
 /// `--for` selects the playlist and must come before the verb; a leftover one
 /// would otherwise be mistaken for the verb's argument (or be silently
@@ -736,7 +737,7 @@ fn edit_scene<'a>(store: &'a mut Store, name: &str) -> Result<&'a mut Scene, Str
 fn parse_playlist_args(
     args: &[String],
     start: usize,
-) -> Result<(Option<&str>, &str, Option<&str>), String> {
+) -> Result<(Option<&str>, &str, Vec<&str>), String> {
     let mut index = start;
     let mut target = None;
     if args.get(index).map(String::as_str) == Some("--for") {
@@ -746,13 +747,17 @@ fn parse_playlist_args(
         target = Some(value.as_str());
         index += 2;
     }
-    let verb = args
-        .get(index)
-        .ok_or_else(|| "scene playlist needs add/remove/list/interval/shuffle/clear".to_owned())?;
+    let verb = args.get(index).ok_or_else(|| {
+        "scene playlist needs add/remove/move/list/interval/shuffle/clear".to_owned()
+    })?;
     if args[index + 1..].iter().any(|arg| arg == "--for") {
         return Err("--for must come before the playlist verb".to_owned());
     }
-    Ok((target, verb, args.get(index + 1).map(String::as_str)))
+    Ok((
+        target,
+        verb,
+        args[index + 1..].iter().map(String::as_str).collect(),
+    ))
 }
 
 /// Edits the legacy scene playlist (`target` = None) or the playlist stored
@@ -763,11 +768,12 @@ fn edit_playlist(
     scene: &str,
     target: Option<&str>,
     verb: &str,
-    arg: Option<&str>,
+    args: &[&str],
 ) -> Result<serde_json::Value, String> {
     if target.is_some_and(|target| target.trim().is_empty()) {
         return Err("playlist target must not be empty".to_owned());
     }
+    let arg = args.first().copied();
     match verb {
         "add" => {
             let image = arg.ok_or_else(|| "scene playlist add needs an image path".to_owned())?;
@@ -789,6 +795,30 @@ fn edit_playlist(
             if playlist.images.len() == before {
                 return Err(format!("`{image}` is not in the playlist"));
             }
+            Ok(playlist_json(scene, target, playlist))
+        }
+        "move" => {
+            let from = args
+                .first()
+                .ok_or_else(|| "scene playlist move needs a from position".to_owned())?;
+            let to = args
+                .get(1)
+                .ok_or_else(|| "scene playlist move needs a to position".to_owned())?;
+            let from: usize = (*from)
+                .parse()
+                .map_err(|_| format!("playlist move from must be a number, not `{from}`"))?;
+            let to: usize = (*to)
+                .parse()
+                .map_err(|_| format!("playlist move to must be a number, not `{to}`"))?;
+            let playlist = playlist_mut(edit_scene(store, scene)?, scene, target, false)?;
+            let len = playlist.images.len();
+            if from == 0 || from > len || to == 0 || to > len {
+                return Err(format!(
+                    "playlist move positions must be 1..={len}, not {from} and {to}"
+                ));
+            }
+            let image = playlist.images.remove(from - 1);
+            playlist.images.insert(to - 1, image);
             Ok(playlist_json(scene, target, playlist))
         }
         "list" => {
@@ -1349,14 +1379,8 @@ mod tests {
             scenes: BTreeMap::from([("desk".into(), Scene::default())]),
             ..Default::default()
         };
-        let out = edit_playlist(
-            &mut store,
-            "desk",
-            Some("output:DP-1"),
-            "add",
-            Some("/a.png"),
-        )
-        .unwrap();
+        let out =
+            edit_playlist(&mut store, "desk", Some("output:DP-1"), "add", &["/a.png"]).unwrap();
         assert_eq!(out["target"], "output:DP-1");
         assert!(store.scenes["desk"].playlists.contains_key("output:DP-1"));
         assert!(store.scenes["desk"].playlist.is_none());
@@ -1368,7 +1392,7 @@ mod tests {
             scenes: BTreeMap::from([("desk".into(), Scene::default())]),
             ..Default::default()
         };
-        let out = edit_playlist(&mut store, "desk", None, "add", Some("/a.png")).unwrap();
+        let out = edit_playlist(&mut store, "desk", None, "add", &["/a.png"]).unwrap();
         assert!(out["target"].is_null());
         assert!(store.scenes["desk"].playlists.is_empty());
         assert_eq!(
@@ -1376,12 +1400,12 @@ mod tests {
             ["/a.png"]
         );
         // The remaining verbs reach the same legacy playlist.
-        edit_playlist(&mut store, "desk", None, "interval", Some("30")).unwrap();
-        edit_playlist(&mut store, "desk", None, "shuffle", Some("on")).unwrap();
-        let out = edit_playlist(&mut store, "desk", None, "list", None).unwrap();
+        edit_playlist(&mut store, "desk", None, "interval", &["30"]).unwrap();
+        edit_playlist(&mut store, "desk", None, "shuffle", &["on"]).unwrap();
+        let out = edit_playlist(&mut store, "desk", None, "list", &[]).unwrap();
         assert_eq!(out["playlist"]["interval_secs"], 30);
         assert_eq!(out["playlist"]["shuffle"], true);
-        edit_playlist(&mut store, "desk", None, "remove", Some("/a.png")).unwrap();
+        edit_playlist(&mut store, "desk", None, "remove", &["/a.png"]).unwrap();
         assert!(
             store.scenes["desk"]
                 .playlist
@@ -1398,17 +1422,10 @@ mod tests {
             scenes: BTreeMap::from([("desk".into(), Scene::default())]),
             ..Default::default()
         };
-        edit_playlist(
-            &mut store,
-            "desk",
-            Some("output:DP-1"),
-            "add",
-            Some("/a.png"),
-        )
-        .unwrap();
-        edit_playlist(&mut store, "desk", None, "add", Some("/legacy.png")).unwrap();
+        edit_playlist(&mut store, "desk", Some("output:DP-1"), "add", &["/a.png"]).unwrap();
+        edit_playlist(&mut store, "desk", None, "add", &["/legacy.png"]).unwrap();
 
-        let out = edit_playlist(&mut store, "desk", Some("output:DP-1"), "clear", None).unwrap();
+        let out = edit_playlist(&mut store, "desk", Some("output:DP-1"), "clear", &[]).unwrap();
         assert_eq!(out["cleared"], true);
         assert!(!store.scenes["desk"].playlists.contains_key("output:DP-1"));
         assert!(
@@ -1416,13 +1433,54 @@ mod tests {
             "clearing one target must keep the legacy playlist"
         );
 
-        let out = edit_playlist(&mut store, "desk", None, "clear", None).unwrap();
+        let out = edit_playlist(&mut store, "desk", None, "clear", &[]).unwrap();
         assert_eq!(out["cleared"], true);
         assert!(store.scenes["desk"].playlist.is_none());
 
         // Clearing an absent playlist is a no-op, not an error.
-        let out = edit_playlist(&mut store, "desk", Some("output:DP-1"), "clear", None).unwrap();
+        let out = edit_playlist(&mut store, "desk", Some("output:DP-1"), "clear", &[]).unwrap();
         assert_eq!(out["cleared"], false);
+    }
+
+    #[test]
+    fn playlist_move_reorders_the_target_playlist() {
+        let mut store = Store {
+            scenes: BTreeMap::from([("desk".into(), Scene::default())]),
+            ..Default::default()
+        };
+        for image in ["/a.png", "/b.png", "/c.png"] {
+            edit_playlist(&mut store, "desk", Some("output:DP-1"), "add", &[image]).unwrap();
+        }
+        let out =
+            edit_playlist(&mut store, "desk", Some("output:DP-1"), "move", &["1", "3"]).unwrap();
+        assert_eq!(
+            out["playlist"]["images"],
+            serde_json::json!(["/b.png", "/c.png", "/a.png"])
+        );
+        // It is a move within the same playlist, not a swap of a copy.
+        assert_eq!(
+            store.scenes["desk"].playlists["output:DP-1"].images,
+            ["/b.png", "/c.png", "/a.png"]
+        );
+
+        // Indices are 1-based, in range, and need an existing playlist.
+        assert!(
+            edit_playlist(&mut store, "desk", Some("output:DP-1"), "move", &["0", "1"]).is_err()
+        );
+        assert!(
+            edit_playlist(&mut store, "desk", Some("output:DP-1"), "move", &["1", "4"]).is_err()
+        );
+        assert!(
+            edit_playlist(
+                &mut store,
+                "desk",
+                Some("output:missing"),
+                "move",
+                &["1", "2"]
+            )
+            .is_err()
+        );
+        assert!(edit_playlist(&mut store, "desk", Some("output:DP-1"), "move", &["1"]).is_err());
     }
 
     #[test]
@@ -1443,7 +1501,7 @@ mod tests {
         ]);
         assert_eq!(
             parse_playlist_args(&valid, 3),
-            Ok((Some("output:DP-1"), "add", Some("/a.png")))
+            Ok((Some("output:DP-1"), "add", vec!["/a.png"]))
         );
 
         // `add --for <target> <image>` must not add the literal image `--for`

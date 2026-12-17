@@ -1997,6 +1997,27 @@ pub fn wallpaper_playlist(
     tool_json(runner, Tool::Wallpaper, &args)
 }
 
+/// Moves one image inside a target's playlist; `from` and `to` are 1-based
+/// positions, so the editor's Up/Down buttons persist without replacing the
+/// whole playlist.
+pub fn wallpaper_playlist_move(
+    runner: &dyn CommandRunner,
+    scene: &str,
+    target: &str,
+    from: usize,
+    to: usize,
+) -> Result<Value, IntegrationError> {
+    let from = from.to_string();
+    let to = to.to_string();
+    tool_json(
+        runner,
+        Tool::Wallpaper,
+        &[
+            "scene", "playlist", scene, "--for", target, "move", &from, &to,
+        ],
+    )
+}
+
 /// Edits the scene-wide legacy playlist (the one used when no target has its
 /// own).
 pub fn wallpaper_playlist_legacy(
@@ -5967,6 +5988,33 @@ mod tests {
             )
             .on(
                 "loom-wallpaper",
+                &[
+                    "scene",
+                    "playlist",
+                    "night",
+                    "--for",
+                    "workspace:1",
+                    "move",
+                    "2",
+                    "1",
+                ],
+                result(
+                    "loom-wallpaper",
+                    &[
+                        "scene",
+                        "playlist",
+                        "night",
+                        "--for",
+                        "workspace:1",
+                        "move",
+                        "2",
+                        "1",
+                    ],
+                    &playlist,
+                ),
+            )
+            .on(
+                "loom-wallpaper",
                 &["scene", "playlist", "night", "--for", "workspace:1", "list"],
                 result(
                     "loom-wallpaper",
@@ -6036,6 +6084,10 @@ mod tests {
                 ["interval_secs"],
             60
         );
+        assert_eq!(
+            wallpaper_playlist_move(&runner, "night", "workspace:1", 2, 1).unwrap()["target"],
+            "workspace:1"
+        );
         assert!(
             wallpaper_playlist(&runner, "night", "workspace:1", "list", None)
                 .unwrap()
@@ -6058,6 +6110,7 @@ mod tests {
                 "loom-wallpaper scene unset night workspace:1",
                 "loom-wallpaper scene playlist night --for workspace:1 add /p.png",
                 "loom-wallpaper scene playlist night --for workspace:1 interval 60",
+                "loom-wallpaper scene playlist night --for workspace:1 move 2 1",
                 "loom-wallpaper scene playlist night --for workspace:1 list",
                 "loom-wallpaper scene playlist night --for workspace:1 clear",
                 "loom-wallpaper scene playlist night clear",

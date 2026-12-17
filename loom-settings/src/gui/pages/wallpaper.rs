@@ -361,7 +361,9 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     scenes_page.add(&scenes_group);
 
     if let Some(selection) = &selection {
-        scenes_page.add(&scene_editor(app, selection));
+        for group in scene_editor(app, selection) {
+            scenes_page.add(&group);
+        }
     }
 
     let sessions_group = widgets::group(
@@ -838,17 +840,18 @@ struct WallpaperDraft {
 }
 
 impl WallpaperDraft {
-    /// Reads the shared target, the appearance fields and the time rules
-    /// from the CLI.
+    /// Reads one target, the appearance fields and the time rules from the
+    /// CLI.
     fn load(
         runner: &dyn integrations::CommandRunner,
         scene: &str,
+        key: &str,
     ) -> Result<SceneSnapshot, integrations::IntegrationError> {
         let target = integrations::wallpaper_targets(runner, scene)?
             .into_iter()
-            .find(|target| target.key == SHARED_TARGET)
+            .find(|target| target.key == key)
             .unwrap_or(integrations::WallpaperTarget {
-                key: SHARED_TARGET.to_owned(),
+                key: key.to_owned(),
                 image: None,
                 playlist: None,
                 playlist_shared: false,
@@ -977,6 +980,30 @@ fn empty_playlist() -> integrations::WallpaperPlaylist {
         images: Vec::new(),
         interval_secs: 1,
         shuffle: false,
+    }
+}
+
+/// Whether two image lists hold the same images, ignoring order.
+fn same_images(left: &[String], right: &[String]) -> bool {
+    let mut left = left.to_vec();
+    let mut right = right.to_vec();
+    left.sort();
+    right.sort();
+    left == right
+}
+
+/// What a multi-file pick does to a draft: one file replaces the target image,
+/// several files are added to its playlist and clear the image.
+fn apply_picked_images(draft: &mut WallpaperDraft, paths: &[PathBuf]) {
+    match paths {
+        [] => {}
+        [one] => draft.image = Some(one.display().to_string()),
+        many => {
+            draft.image = None;
+            for path in many {
+                draft.add_image(&path.display().to_string());
+            }
+        }
     }
 }
 
@@ -1200,31 +1227,59 @@ fn apply_draft(
                         }
                     }
                 };
-                // Replace instead of patching so a move is persisted in its
-                // new order.
-                for image in &base {
-                    record(
-                        "playlist remove",
-                        integrations::wallpaper_playlist(
-                            runner,
-                            scene,
-                            &draft.target,
-                            "remove",
-                            Some(image),
-                        ),
-                    );
-                }
-                for image in &draft.images() {
-                    record(
-                        "playlist add",
-                        integrations::wallpaper_playlist(
-                            runner,
-                            scene,
-                            &draft.target,
-                            "add",
-                            Some(image),
-                        ),
-                    );
+                if !shared
+                    && base.len() == draft.images().len()
+                    && same_images(&base, &draft.images())
+                {
+                    // Same images, different order: persist it as moves so
+                    // Up/Down does not replace the whole playlist.
+                    let mut working = base.clone();
+                    for (to, image) in draft.images().iter().enumerate() {
+                        if working.get(to) == Some(image) {
+                            continue;
+                        }
+                        if let Some(from) = working.iter().position(|existing| existing == image) {
+                            record(
+                                "playlist move",
+                                integrations::wallpaper_playlist_move(
+                                    runner,
+                                    scene,
+                                    &draft.target,
+                                    from + 1,
+                                    to + 1,
+                                ),
+                            );
+                            let moved = working.remove(from);
+                            working.insert(to, moved);
+                        }
+                    }
+                } else {
+                    // Replace instead of patching so a move is persisted in
+                    // its new order.
+                    for image in &base {
+                        record(
+                            "playlist remove",
+                            integrations::wallpaper_playlist(
+                                runner,
+                                scene,
+                                &draft.target,
+                                "remove",
+                                Some(image),
+                            ),
+                        );
+                    }
+                    for image in &draft.images() {
+                        record(
+                            "playlist add",
+                            integrations::wallpaper_playlist(
+                                runner,
+                                scene,
+                                &draft.target,
+                                "add",
+                                Some(image),
+                            ),
+                        );
+                    }
                 }
             }
             if interval_changed {
@@ -1257,9 +1312,202 @@ fn apply_draft(
     errors
 }
 
-/// Editors for one scene: appearance, playlist and time rules on a draft.
-/// Save writes the draft through the CLI; Revert reloads it.
-fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> adw::PreferencesGroup {
+/// The workspaces and outputs the compositor currently reports, used to
+/// derive the target rows.
+#[derive(Clone, Default)]
+struct RuntimeTargets {
+    /// Workspace name and the output it is on.
+    workspaces: Vec<(String, Option<String>)>,
+    outputs: Vec<String>,
+}
+
+fn dedupe<T: PartialEq>(items: &mut Vec<T>) {
+    let mut unique = Vec::new();
+    for item in items.drain(..) {
+        if !unique.contains(&item) {
+            unique.push(item);
+        }
+    }
+    *items = unique;
+}
+
+fn runtime_targets(runner: &dyn integrations::CommandRunner) -> RuntimeTargets {
+    let workspaces = integrations::workspaces(runner)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|workspace| {
+            (
+                workspace.name.unwrap_or_else(|| workspace.idx.to_string()),
+                workspace.output,
+            )
+        })
+        .collect::<Vec<_>>();
+    let mut outputs: Vec<String> = integrations::display_hdr_outputs(runner)
+        .map(|outputs| outputs.into_iter().map(|output| output.name).collect())
+        .unwrap_or_default();
+    if outputs.is_empty() {
+        outputs = workspaces
+            .iter()
+            .filter_map(|(_, output)| output.clone())
+            .collect();
+    }
+    dedupe(&mut outputs);
+    RuntimeTargets {
+        workspaces,
+        outputs,
+    }
+}
+
+/// The target key each assignment row edits. Both sharing switches on means
+/// one shared target; otherwise the rows follow the runtime workspaces and
+/// monitors at the level that is still split.
+fn target_keys(
+    same_workspaces: bool,
+    same_monitors: bool,
+    runtime: &RuntimeTargets,
+) -> Vec<String> {
+    let mut keys = Vec::new();
+    match (same_workspaces, same_monitors) {
+        (true, true) => keys.push(SHARED_TARGET.to_owned()),
+        (true, false) => keys.extend(
+            runtime
+                .outputs
+                .iter()
+                .map(|output| format!("output:{output}")),
+        ),
+        (false, true) => keys.extend(
+            runtime
+                .workspaces
+                .iter()
+                .map(|(workspace, _)| format!("workspace:{workspace}")),
+        ),
+        (false, false) => {
+            keys.extend(runtime.workspaces.iter().filter_map(|(workspace, output)| {
+                output
+                    .as_ref()
+                    .map(|output| format!("output:{output}/workspace:{workspace}"))
+            }))
+        }
+    }
+    dedupe(&mut keys);
+    keys
+}
+
+/// A one-line summary of what a target stores, for the assignment rows.
+fn target_summary(target: &integrations::WallpaperTarget) -> String {
+    let mut parts = Vec::new();
+    if let Some(image) = &target.image {
+        parts.push(format!("image: {image}"));
+    }
+    if let Some(playlist) = &target.playlist {
+        let label = if target.playlist_shared {
+            "shared playlist"
+        } else {
+            "playlist"
+        };
+        if playlist.images.is_empty() {
+            parts.push(format!("{label}: empty"));
+        } else {
+            parts.push(format!("{label}: {} image(s)", playlist.images.len()));
+        }
+    }
+    if parts.is_empty() {
+        "not set".to_owned()
+    } else {
+        parts.join(" · ")
+    }
+}
+
+/// A switch row (libadwaita's own switch, not a suffix on an ActionRow).
+fn switch_row(title: &str, subtitle: &str, active: bool) -> adw::SwitchRow {
+    let row = adw::SwitchRow::new();
+    row.set_title(title);
+    row.set_subtitle(subtitle);
+    row.set_active(active);
+    row
+}
+
+/// Shows the draft's image in the entry without treating it as a user edit.
+fn show_draft_image(entry: &adw::EntryRow, guard: &Rc<Cell<bool>>, draft: &WallpaperDraft) {
+    let previous = guard.replace(true);
+    entry.set_text(draft.image.as_deref().unwrap_or(""));
+    guard.set(previous);
+}
+
+#[cfg(test)]
+type TestPicker = Rc<dyn Fn() -> Vec<PathBuf>>;
+
+#[cfg(test)]
+thread_local! {
+    /// A dialog cannot open in the widget test, so it substitutes the picked
+    /// paths.
+    static TEST_PICKER: RefCell<Option<TestPicker>> = RefCell::new(None);
+}
+
+#[cfg(test)]
+pub(crate) fn set_test_picker(picker: Option<TestPicker>) {
+    TEST_PICKER.with(|slot| *slot.borrow_mut() = picker);
+}
+
+/// Opens a multi-select image dialog and blocks until it closes. The callback
+/// runs in this thread's main context, so a nested iteration is enough and the
+/// caller stays a plain function.
+fn pick_images(parent: &impl IsA<gtk::Window>) -> Vec<PathBuf> {
+    #[cfg(test)]
+    if let Some(picker) = TEST_PICKER.with(|slot| slot.borrow().clone()) {
+        return picker();
+    }
+    const IMAGE_PATTERNS: [&str; 6] = ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.gif", "*.avif"];
+    let dialog = gtk::FileDialog::builder()
+        .title("Choose wallpaper images")
+        .filters(&widgets::file_filters("Images", &IMAGE_PATTERNS))
+        .build();
+    let picked: Rc<RefCell<Option<Vec<PathBuf>>>> = Rc::new(RefCell::new(None));
+    {
+        let picked = picked.clone();
+        dialog.open_multiple(Some(parent), None::<&gtk::gio::Cancellable>, move |files| {
+            let paths = files
+                .map(|files| {
+                    (0..files.n_items())
+                        .filter_map(|index| files.item(index))
+                        .filter_map(|item| item.downcast::<gtk::gio::File>().ok())
+                        .filter_map(|file| file.path())
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            *picked.borrow_mut() = Some(paths);
+        });
+    }
+    let context = gtk::glib::MainContext::default();
+    while picked.borrow().is_none() {
+        context.iteration(true);
+    }
+    picked.borrow_mut().take().unwrap_or_default()
+}
+
+/// Editors for one scene: target assignment, appearance, playlist and time
+/// rules on a draft. Save writes the draft through the CLI; Revert reloads it.
+fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> Vec<adw::PreferencesGroup> {
+    let assignment = widgets::group(
+        "Assignment",
+        Some("The sharing switches choose which target the editor, picker and playlist edit."),
+    );
+    let same_workspaces = switch_row(
+        "Same for every workspace",
+        "One image or playlist for all workspaces.",
+        true,
+    );
+    let same_monitors = switch_row(
+        "Same for every monitor",
+        "One image or playlist for all monitors.",
+        true,
+    );
+    assignment.add(&same_workspaces);
+    assignment.add(&same_monitors);
+    let targets_list = gtk::ListBox::new();
+    targets_list.set_selection_mode(gtk::SelectionMode::None);
+    assignment.add(&targets_list);
+
     let group = widgets::group(
         "Scene appearance and rotation",
         Some(
@@ -1289,6 +1537,12 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> adw::PreferencesGr
         let selection = selection.clone();
         Rc::new(move || selection.selected())
     };
+    // The target the draft editor and playlist edit; the assignment rows set it.
+    let selected_target = Rc::new(RefCell::new(SHARED_TARGET.to_owned()));
+    let runtime = Rc::new(runtime_targets(app.runner.as_ref()));
+    // The keys the assignment rows currently show, so a toggle change can
+    // pick a valid target.
+    let current_keys: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
 
     let fit = adw::ComboRow::new();
     fit.set_title("Fit");
@@ -1321,6 +1575,13 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> adw::PreferencesGr
     let easing_model = gtk::StringList::new(&EASINGS);
     easing.set_model(Some(&easing_model));
     group.add(&easing);
+
+    let image_entry = adw::EntryRow::new();
+    image_entry.set_title("Image");
+    image_entry.set_tooltip_text(Some(
+        "One image for this target; picking several fills the playlist instead.",
+    ));
+    group.add(&image_entry);
 
     let playlist_source = widgets::info_row("Playlist", "none");
     group.add(&playlist_source);
@@ -1498,6 +1759,8 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> adw::PreferencesGr
         let backdrop = backdrop.clone();
         let transition_ms = transition_ms.clone();
         let easing = easing.clone();
+        let image_entry = image_entry.clone();
+        let selected_target = selected_target.clone();
         let playlist_interval = playlist_interval.clone();
         let shuffle = shuffle.clone();
         let playlist_source = playlist_source.clone();
@@ -1510,7 +1773,8 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> adw::PreferencesGr
             let Some(scene) = current() else {
                 return;
             };
-            let snapshot = match WallpaperDraft::load(app.runner.as_ref(), &scene) {
+            let target = selected_target.borrow().clone();
+            let snapshot = match WallpaperDraft::load(app.runner.as_ref(), &scene, &target) {
                 Ok(snapshot) => snapshot,
                 Err(err) => {
                     loaded.set(false);
@@ -1527,6 +1791,7 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> adw::PreferencesGr
                     backdrop.set_text("");
                     transition_ms.set_text("");
                     easing.set_selected(gtk::INVALID_LIST_POSITION);
+                    image_entry.set_text("");
                     playlist_interval.set_text("");
                     shuffle.set_active(false);
                     playlist_source.set_title("Playlist");
@@ -1560,6 +1825,7 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> adw::PreferencesGr
                     .position(|candidate| *candidate == loaded_draft.easing)
                     .unwrap_or(3) as u32,
             );
+            image_entry.set_text(loaded_draft.image.as_deref().unwrap_or(""));
             playlist_interval.set_text(&loaded_draft.interval().to_string());
             shuffle.set_active(loaded_draft.shuffle());
             guard.set(false);
@@ -1583,6 +1849,138 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> adw::PreferencesGr
             render_rules();
         })
     };
+
+    // Rebuilds the assignment rows for the sharing level. Rows only read the
+    // store; Pick and Clear edit the draft like every other control.
+    let render_targets: Rc<dyn Fn()> = {
+        let app = app.clone();
+        let current = current.clone();
+        let selected_target = selected_target.clone();
+        let same_workspaces = same_workspaces.clone();
+        let same_monitors = same_monitors.clone();
+        let runtime = runtime.clone();
+        let current_keys = current_keys.clone();
+        let targets_list = targets_list.clone();
+        let refresh = refresh.clone();
+        let loaded = loaded.clone();
+        let guard = guard.clone();
+        let draft_state = draft.clone();
+        let image_entry = image_entry.clone();
+        let render_playlist = render_playlist.clone();
+        Rc::new(move || {
+            clear_rows(&targets_list);
+            let keys = target_keys(
+                same_workspaces.is_active(),
+                same_monitors.is_active(),
+                &runtime,
+            );
+            *current_keys.borrow_mut() = keys.clone();
+            let Some(scene) = current() else {
+                return;
+            };
+            let stored =
+                integrations::wallpaper_targets(app.runner.as_ref(), &scene).unwrap_or_default();
+            if keys.is_empty() {
+                targets_list.append(&widgets::info_row(
+                    "Targets",
+                    "No runtime workspaces or outputs were reported.",
+                ));
+            }
+            for key in keys {
+                let summary = stored
+                    .iter()
+                    .find(|target| target.key == key)
+                    .map(target_summary)
+                    .unwrap_or_else(|| "not set".to_owned());
+                let row = widgets::info_row(&key, &summary);
+                row.set_activatable(true);
+
+                let pick = gtk::Button::with_label("Pick");
+                pick.set_valign(gtk::Align::Center);
+                {
+                    let app = app.clone();
+                    let key = key.clone();
+                    let selected_target = selected_target.clone();
+                    let refresh = refresh.clone();
+                    let loaded = loaded.clone();
+                    let draft_state = draft_state.clone();
+                    let guard = guard.clone();
+                    let image_entry = image_entry.clone();
+                    let render_playlist = render_playlist.clone();
+                    pick.connect_clicked(move |_| {
+                        *selected_target.borrow_mut() = key.clone();
+                        refresh();
+                        if !loaded.get() {
+                            return;
+                        }
+                        let paths = pick_images(&app.window);
+                        if paths.is_empty() {
+                            return;
+                        }
+                        apply_picked_images(&mut draft_state.borrow_mut(), &paths);
+                        show_draft_image(&image_entry, &guard, &draft_state.borrow());
+                        render_playlist();
+                    });
+                }
+
+                let clear = gtk::Button::with_label("Clear");
+                clear.set_valign(gtk::Align::Center);
+                {
+                    let key = key.clone();
+                    let selected_target = selected_target.clone();
+                    let refresh = refresh.clone();
+                    let loaded = loaded.clone();
+                    let draft_state = draft_state.clone();
+                    let guard = guard.clone();
+                    let image_entry = image_entry.clone();
+                    let render_playlist = render_playlist.clone();
+                    clear.connect_clicked(move |_| {
+                        *selected_target.borrow_mut() = key.clone();
+                        refresh();
+                        if !loaded.get() {
+                            return;
+                        }
+                        let mut draft = draft_state.borrow_mut();
+                        draft.image = None;
+                        draft.playlist = None;
+                        drop(draft);
+                        show_draft_image(&image_entry, &guard, &draft_state.borrow());
+                        render_playlist();
+                    });
+                }
+
+                row.add_suffix(&pick);
+                row.add_suffix(&clear);
+                {
+                    let key = key.clone();
+                    let selected_target = selected_target.clone();
+                    let refresh = refresh.clone();
+                    row.connect_activated(move |_| {
+                        *selected_target.borrow_mut() = key.clone();
+                        refresh();
+                    });
+                }
+                targets_list.append(&row);
+            }
+        })
+    };
+
+    // The sharing level decides which target rows exist; changing it selects
+    // the first remaining target so the editor never edits a hidden one.
+    for switch in [&same_workspaces, &same_monitors] {
+        let render_targets = render_targets.clone();
+        let refresh = refresh.clone();
+        let selected_target = selected_target.clone();
+        let current_keys = current_keys.clone();
+        switch.connect_active_notify(move |_| {
+            render_targets();
+            let first = current_keys.borrow().first().cloned();
+            if let Some(first) = first {
+                *selected_target.borrow_mut() = first;
+                refresh();
+            }
+        });
+    }
 
     {
         let guard = guard.clone();
@@ -1642,6 +2040,18 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> adw::PreferencesGr
             if let Some(easing) = EASINGS.get(combo.selected() as usize) {
                 draft_state.borrow_mut().easing = (*easing).to_owned();
             }
+        });
+    }
+    {
+        let guard = guard.clone();
+        let draft_state = draft.clone();
+        image_entry.connect_changed(move |entry| {
+            if guard.get() {
+                return;
+            }
+            let text = entry.text().to_string();
+            let text = text.trim();
+            draft_state.borrow_mut().image = (!text.is_empty()).then(|| text.to_owned());
         });
     }
     {
@@ -1734,6 +2144,8 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> adw::PreferencesGr
         let saved_state = saved.clone();
         let rules_state = rules.clone();
         let saved_rules_state = saved_rules.clone();
+        let selected_target = selected_target.clone();
+        let render_targets = render_targets.clone();
         Rc::new(move |clear_shared: bool| {
             if !loaded.get() {
                 return;
@@ -1741,6 +2153,7 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> adw::PreferencesGr
             let Some(scene) = current() else {
                 return;
             };
+            let target = selected_target.borrow().clone();
             let Some(saved) = saved_state.borrow().clone() else {
                 return;
             };
@@ -1763,7 +2176,7 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> adw::PreferencesGr
             ));
             // The baseline follows the store, not the draft: a partly applied
             // save must not mark the whole draft as saved.
-            match WallpaperDraft::load(app.runner.as_ref(), &scene) {
+            match WallpaperDraft::load(app.runner.as_ref(), &scene, &target) {
                 Ok(snapshot) => {
                     shared.set(snapshot.playlist_shared);
                     *saved_state.borrow_mut() = Some(snapshot.draft);
@@ -1780,6 +2193,7 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> adw::PreferencesGr
             } else {
                 app.report("Draft save failed", &errors.join("\n"));
             }
+            render_targets();
         })
     };
     {
@@ -1831,10 +2245,21 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> adw::PreferencesGr
 
     {
         let refresh = refresh.clone();
-        selection.combo.connect_selected_notify(move |_| refresh());
+        let render_targets = render_targets.clone();
+        let selected_target = selected_target.clone();
+        let current_keys = current_keys.clone();
+        selection.combo.connect_selected_notify(move |_| {
+            render_targets();
+            let first = current_keys.borrow().first().cloned();
+            if let Some(first) = first {
+                *selected_target.borrow_mut() = first;
+            }
+            refresh();
+        });
     }
+    render_targets();
     refresh();
-    group
+    vec![assignment, group]
 }
 
 fn remove_wallpaper(app: &Rc<App>, scene: &str, workspace: &str) {
@@ -1997,6 +2422,82 @@ mod tests {
         assert_eq!(
             runner.calls(),
             ["loom-wallpaper scene playlist day interval 60"]
+        );
+    }
+
+    #[test]
+    fn several_picked_files_fill_the_playlist_and_clear_the_image() {
+        let mut draft = draft_with_playlist(&["/old.png"], 1);
+        draft.image = Some("/single.png".to_owned());
+        apply_picked_images(
+            &mut draft,
+            &[PathBuf::from("/a.png"), PathBuf::from("/b.png")],
+        );
+        assert_eq!(draft.image, None, "several files must clear the image");
+        assert_eq!(draft.images(), ["/old.png", "/a.png", "/b.png"]);
+
+        // Re-picking an existing image does not duplicate it.
+        apply_picked_images(
+            &mut draft,
+            &[PathBuf::from("/a.png"), PathBuf::from("/c.png")],
+        );
+        assert_eq!(draft.images(), ["/old.png", "/a.png", "/b.png", "/c.png"]);
+    }
+
+    #[test]
+    fn one_picked_file_sets_the_image() {
+        let mut draft = draft_with_playlist(&[], 1);
+        apply_picked_images(&mut draft, &[PathBuf::from("/only.png")]);
+        assert_eq!(draft.image.as_deref(), Some("/only.png"));
+
+        // Cancelling the picker leaves the draft alone.
+        apply_picked_images(&mut draft, &[]);
+        assert_eq!(draft.image.as_deref(), Some("/only.png"));
+    }
+
+    #[test]
+    fn reordering_a_playlist_persists_as_moves() {
+        let list = ["scene", "playlist", "day", "--for", "workspace:1", "list"];
+        let move_down = [
+            "scene",
+            "playlist",
+            "day",
+            "--for",
+            "workspace:1",
+            "move",
+            "2",
+            "1",
+        ];
+        let runner = ScriptedRunner::new()
+            .on(
+                "loom-wallpaper",
+                &list,
+                CommandResult::output(
+                    "loom-wallpaper",
+                    list,
+                    0,
+                    r#"{"scene":"day","target":"workspace:1","playlist":{"images":["/a.png","/b.png"],"interval_secs":1,"shuffle":false}}"#,
+                    "",
+                ),
+            )
+            .on(
+                "loom-wallpaper",
+                &move_down,
+                ok("loom-wallpaper", &move_down),
+            );
+        let saved = draft_with_playlist(&["/a.png", "/b.png"], 1);
+        let mut draft = saved.clone();
+        draft.target = "workspace:1".to_owned();
+        draft.move_image(0, 1);
+
+        let errors = apply_draft(&runner, "day", &saved, &draft, false, false);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(
+            runner.calls(),
+            [
+                "loom-wallpaper scene playlist day --for workspace:1 list",
+                "loom-wallpaper scene playlist day --for workspace:1 move 2 1"
+            ]
         );
     }
 

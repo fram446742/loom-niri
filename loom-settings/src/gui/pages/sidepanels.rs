@@ -9,11 +9,13 @@ use libadwaita as adw;
 use libadwaita::prelude::*;
 use loom_settings::integrations;
 use loom_settings::integrations::SidepanelsPanel;
+use serde_json::Value;
 
 use crate::gui::{App, widgets};
 
 pub fn build(app: &Rc<App>) -> gtk::Widget {
     let panels_page = widgets::preferences_page();
+    let rows_page = widgets::preferences_page();
     let layouts_page = widgets::preferences_page();
     let advanced_page = widgets::preferences_page();
     let path = integrations::sidepanels_path(None);
@@ -383,6 +385,9 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     for group in panels_editor(app, &path) {
         panels_page.add(&group);
     }
+    for group in rows_editor(app, &path) {
+        rows_page.add(&group);
+    }
 
     let (tabs, _stack) = widgets::tabs_with_stack(vec![
         (
@@ -391,6 +396,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             "sidebar-show-symbolic",
             panels_page.upcast(),
         ),
+        ("rows", "Rows", "view-list-symbolic", rows_page.upcast()),
         (
             "stack",
             "Window stack",
@@ -1008,6 +1014,745 @@ fn side_icon(side: &str) -> &'static str {
         "bottom" => "go-down-symbolic",
         _ => "go-previous-symbolic",
     }
+}
+
+/// The Rows tab: a panel selector, the selected panel's rows and one form for
+/// the selected row.
+///
+/// Every edit goes through the row writers, which patch the JSON file
+/// atomically and keep unknown fields; the list and form are then re-read from
+/// the file so they always show what was stored.
+fn rows_editor(app: &Rc<App>, path: &Path) -> Vec<adw::PreferencesGroup> {
+    let list = widgets::group(
+        "Rows",
+        Some("Select a panel, then a row, to edit it below."),
+    );
+    let form = widgets::group(
+        "Edit row",
+        Some("Saved fields are written to the config file with a timestamped backup."),
+    );
+    let config = match integrations::read_sidepanels_full(path) {
+        Ok(Some(config)) => config,
+        Ok(None) => {
+            list.add(&widgets::info_row(
+                "No config file",
+                "Use Init default config above to write one, then reload this page.",
+            ));
+            return vec![list];
+        }
+        Err(err) => {
+            let row = app.error_row("Cannot read configuration", &err.to_string());
+            row.add_css_class("error");
+            list.add(&row);
+            return vec![list];
+        }
+    };
+
+    let panel_combo = adw::ComboRow::new();
+    panel_combo.set_title("Panel");
+    panel_combo.set_subtitle("The panel whose rows are edited.");
+    list.add(&panel_combo);
+
+    let fields = RowFields::new(&form);
+
+    let add = gtk::Button::with_label("Add row");
+    let remove = gtk::Button::with_label("Remove row");
+    let up = gtk::Button::with_label("Row up");
+    let down = gtk::Button::with_label("Row down");
+    let actions_row = adw::ActionRow::new();
+    actions_row.set_title("Row actions");
+    actions_row.set_subtitle("Add, remove or reorder the selected row.");
+    let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    actions.set_valign(gtk::Align::Center);
+    for button in [&add, &remove, &up, &down] {
+        actions.append(button);
+    }
+    actions_row.add_suffix(&actions);
+    list.add(&actions_row);
+
+    let save_row = widgets::info_row(
+        "Save row",
+        "Write the changed fields; unchanged fields are left alone.",
+    );
+    let save = gtk::Button::with_label("Save row");
+    save.add_css_class("suggested-action");
+    save.set_valign(gtk::Align::Center);
+    save_row.add_suffix(&save);
+    form.add(&save_row);
+
+    let panels = config.panels;
+    let selected_panel = (!panels.is_empty()).then_some(0);
+    let selected_row = panels
+        .first()
+        .and_then(|panel| (!panel.rows.is_empty()).then_some(0));
+    let editor = Rc::new(RowsEditor {
+        app: app.clone(),
+        path: path.to_path_buf(),
+        panels: RefCell::new(panels),
+        panel: Cell::new(selected_panel),
+        row: Cell::new(selected_row),
+        updating: Cell::new(false),
+        panel_combo: panel_combo.clone(),
+        list: list.clone(),
+        list_rows: RefCell::new(Vec::new()),
+        actions_row,
+        fields,
+        remove: remove.clone(),
+        up: up.clone(),
+        down: down.clone(),
+    });
+    {
+        // The selector is owned by the editor through the list group, so its
+        // handler holds a weak handle to avoid a reference cycle.
+        let editor = Rc::downgrade(&editor);
+        panel_combo.connect_notify_local(Some("selected"), move |combo, _| {
+            if let Some(editor) = editor.upgrade() {
+                editor.choose_panel(combo.selected() as usize);
+            }
+        });
+    }
+    {
+        // Add and Save keep the editor alive; the reorder buttons are fields
+        // of the editor, so they use weak handles to avoid a reference cycle.
+        let editor = editor.clone();
+        add.connect_clicked(move |_| editor.add());
+    }
+    for (button, action) in [
+        (&remove, RowAction::Remove),
+        (&up, RowAction::Up),
+        (&down, RowAction::Down),
+    ] {
+        let editor = Rc::downgrade(&editor);
+        button.connect_clicked(move |_| {
+            let Some(editor) = editor.upgrade() else {
+                return;
+            };
+            match action {
+                RowAction::Remove => editor.remove(),
+                RowAction::Up => editor.move_by(-1),
+                RowAction::Down => editor.move_by(1),
+            }
+        });
+    }
+    {
+        let editor = editor.clone();
+        save.connect_clicked(move |_| editor.save());
+    }
+    editor.render();
+    vec![list, form]
+}
+
+/// One reorder action, so those buttons share a single connection loop.
+#[derive(Clone, Copy)]
+enum RowAction {
+    Remove,
+    Up,
+    Down,
+}
+
+/// Shared state of the row selector, list and form.
+struct RowsEditor {
+    app: Rc<App>,
+    path: PathBuf,
+    panels: RefCell<Vec<SidepanelsPanel>>,
+    panel: Cell<Option<usize>>,
+    row: Cell<Option<usize>>,
+    /// Set while the selector is updated from code, so its `selected` notify
+    /// does not re-enter the render.
+    updating: Cell<bool>,
+    panel_combo: adw::ComboRow,
+    list: adw::PreferencesGroup,
+    list_rows: RefCell<Vec<adw::ActionRow>>,
+    actions_row: adw::ActionRow,
+    fields: RowFields,
+    remove: gtk::Button,
+    up: gtk::Button,
+    down: gtk::Button,
+}
+
+impl RowsEditor {
+    fn render(self: &Rc<Self>) {
+        self.render_panel_combo();
+        self.render_list();
+        self.render_form();
+        self.update_actions();
+    }
+
+    /// A copy of the selected panel's rows; empty without a panel.
+    fn panel_rows(&self) -> Vec<Value> {
+        self.panel
+            .get()
+            .and_then(|index| {
+                self.panels
+                    .borrow()
+                    .get(index)
+                    .map(|panel| panel.rows.clone())
+            })
+            .unwrap_or_default()
+    }
+
+    fn render_panel_combo(&self) {
+        let titles: Vec<String> = self
+            .panels
+            .borrow()
+            .iter()
+            .enumerate()
+            .map(|(index, panel)| panel_title(index, panel))
+            .collect();
+        let texts: Vec<&str> = titles.iter().map(String::as_str).collect();
+        let model = gtk::StringList::new(&texts);
+        self.updating.set(true);
+        self.panel_combo.set_model(Some(&model));
+        if let Some(index) = self.panel.get().filter(|index| *index < titles.len()) {
+            self.panel_combo.set_selected(index as u32);
+        }
+        self.updating.set(false);
+    }
+
+    /// Rebuilds the row list from the selected panel's rows.
+    fn render_list(self: &Rc<Self>) {
+        for row in self.list_rows.borrow_mut().drain(..) {
+            self.list.remove(&row);
+        }
+        self.list.remove(&self.actions_row);
+        {
+            let rows = self.panel_rows();
+            for (index, row) in rows.iter().enumerate() {
+                let editor = Rc::downgrade(self);
+                let row_widget = widgets::action_row(
+                    &row_title(index, row),
+                    &row_summary(row),
+                    "view-list-symbolic",
+                    move || {
+                        if let Some(editor) = editor.upgrade() {
+                            editor.select_row(index);
+                        }
+                    },
+                );
+                if self.row.get() == Some(index) {
+                    row_widget.add_suffix(&widgets::pill("Editing", widgets::Tone::Ok));
+                }
+                self.list.add(&row_widget);
+                self.list_rows.borrow_mut().push(row_widget);
+            }
+        }
+        self.list.add(&self.actions_row);
+    }
+
+    /// Loads the selected row into the form (or empties it).
+    fn render_form(self: &Rc<Self>) {
+        let row = self
+            .row
+            .get()
+            .and_then(|index| self.panel_rows().get(index).cloned());
+        match row {
+            Some(row) => {
+                self.fields.set_sensitive(true);
+                self.fields.fill(&row);
+            }
+            None => {
+                self.fields.clear();
+                self.fields.set_sensitive(false);
+            }
+        }
+    }
+
+    fn update_actions(&self) {
+        let row = self.row.get();
+        let count = self.panel_rows().len();
+        self.remove.set_sensitive(row.is_some());
+        self.up.set_sensitive(row.is_some_and(|index| index > 0));
+        self.down
+            .set_sensitive(row.is_some_and(|index| index + 1 < count));
+    }
+
+    fn choose_panel(self: &Rc<Self>, index: usize) {
+        if self.updating.get() || self.panel.get() == Some(index) {
+            return;
+        }
+        if index >= self.panels.borrow().len() {
+            return;
+        }
+        self.panel.set(Some(index));
+        self.row.set((!self.panel_rows().is_empty()).then_some(0));
+        self.render_list();
+        self.render_form();
+        self.update_actions();
+    }
+
+    fn select_row(self: &Rc<Self>, index: usize) {
+        self.row.set(Some(index));
+        self.render_list();
+        self.render_form();
+        self.update_actions();
+    }
+
+    /// Re-reads the file and renders it, clamping both selections.
+    fn reload(self: &Rc<Self>) {
+        self.refresh_list();
+        self.render_form();
+    }
+
+    /// Re-reads the file into the selector and list only, leaving the form's
+    /// edits: a failed save uses this so nothing typed is discarded.
+    fn refresh_list(self: &Rc<Self>) {
+        match integrations::read_sidepanels_full(&self.path) {
+            Ok(Some(config)) => {
+                *self.panels.borrow_mut() = config.panels;
+                self.clamp();
+                self.render_panel_combo();
+                self.render_list();
+                self.update_actions();
+            }
+            Ok(None) => {
+                self.panels.borrow_mut().clear();
+                self.panel.set(None);
+                self.row.set(None);
+                self.render_panel_combo();
+                self.render_list();
+                self.update_actions();
+            }
+            Err(err) => self
+                .app
+                .report("Cannot read configuration", &err.to_string()),
+        }
+    }
+
+    fn clamp(&self) {
+        let panels = self.panels.borrow();
+        let panel = if panels.is_empty() {
+            None
+        } else {
+            Some(self.panel.get().unwrap_or(0).min(panels.len() - 1))
+        };
+        self.panel.set(panel);
+        let rows = panel.map(|index| panels[index].rows.len()).unwrap_or(0);
+        let row = if rows == 0 {
+            None
+        } else {
+            Some(self.row.get().unwrap_or(0).min(rows - 1))
+        };
+        self.row.set(row);
+    }
+
+    fn add(self: &Rc<Self>) {
+        let Some(panel) = self.panel.get() else {
+            self.app.toast("Select a panel first");
+            return;
+        };
+        // A row with neither a label nor a module is invalid, so the default
+        // carries a label the user can replace.
+        let row = serde_json::json!({"label": "New row"});
+        match integrations::add_row(&self.path, panel, &row) {
+            Ok(index) => {
+                self.row.set(Some(index));
+                self.reload();
+                self.app.toast(format!("Row {index} added"));
+            }
+            Err(err) => self.app.report("Cannot add row", &err.to_string()),
+        }
+    }
+
+    fn remove(self: &Rc<Self>) {
+        let (Some(panel), Some(row)) = (self.panel.get(), self.row.get()) else {
+            return;
+        };
+        match integrations::remove_row(&self.path, panel, row) {
+            Ok(()) => {
+                self.reload();
+                self.app.toast(format!("Row {row} removed"));
+            }
+            Err(err) => self.app.report("Cannot remove row", &err.to_string()),
+        }
+    }
+
+    fn move_by(self: &Rc<Self>, delta: isize) {
+        let (Some(panel), Some(row)) = (self.panel.get(), self.row.get()) else {
+            return;
+        };
+        let count = self.panel_rows().len();
+        let Some(target) = row
+            .checked_add_signed(delta)
+            .filter(|target| *target < count)
+        else {
+            return;
+        };
+        match integrations::move_row(&self.path, panel, row, target) {
+            Ok(()) => {
+                self.row.set(Some(target));
+                self.reload();
+                self.app.toast(format!("Row moved to {target}"));
+            }
+            Err(err) => self.app.report("Cannot move row", &err.to_string()),
+        }
+    }
+
+    fn save(self: &Rc<Self>) {
+        let (Some(panel), Some(index)) = (self.panel.get(), self.row.get()) else {
+            self.app.toast("Select a row first");
+            return;
+        };
+        let Some(row) = self.panel_rows().get(index).cloned() else {
+            return;
+        };
+        // Every value is validated before the first write, so an invalid field
+        // cannot leave a partially applied save behind.
+        let changes = match self.fields.changes(&row) {
+            Ok(changes) => changes,
+            Err(message) => {
+                self.app.report("Cannot save row", &message);
+                return;
+            }
+        };
+        if changes.is_empty() {
+            self.app.toast("Nothing changed");
+            return;
+        }
+        let mut saved = 0;
+        for change in changes {
+            let result = match &change {
+                RowChange::Scalar(field, value) => {
+                    integrations::set_row_field(&self.path, panel, index, field, value)
+                }
+                RowChange::Raw(field, json) => {
+                    integrations::set_row_raw(&self.path, panel, index, field, json)
+                }
+            };
+            match result {
+                Ok(()) => saved += 1,
+                Err(err) => {
+                    // Keep the form's edits: only the selector and list are
+                    // refreshed, so a retry compares against what was written.
+                    self.refresh_list();
+                    self.app.report("Cannot save row", &err.to_string());
+                    return;
+                }
+            }
+        }
+        self.reload();
+        self.app
+            .toast(format!("Row {index}: {saved} field(s) saved"));
+    }
+}
+
+/// One pending write: a scalar through `set_row_field` or structured JSON
+/// through `set_row_raw`.
+enum RowChange {
+    Scalar(&'static str, String),
+    Raw(&'static str, String),
+}
+
+/// The editable fields of one row, as fixed widgets updated on selection.
+struct RowFields {
+    rows: Vec<adw::PreferencesRow>,
+    label: adw::EntryRow,
+    icon: adw::EntryRow,
+    command: adw::EntryRow,
+    separator: adw::SwitchRow,
+    workspaces: adw::EntryRow,
+    apps: adw::EntryRow,
+    module: adw::EntryRow,
+    click: adw::EntryRow,
+    scroll_up: adw::EntryRow,
+    scroll_down: adw::EntryRow,
+}
+
+impl RowFields {
+    fn new(group: &adw::PreferencesGroup) -> Self {
+        let entry = |title: &str, subtitle: &str| {
+            let row = adw::EntryRow::new();
+            row.set_title(title);
+            row.set_tooltip_text(Some(subtitle));
+            group.add(&row);
+            row
+        };
+        let label = entry("Label", "Text drawn in the panel.");
+        let icon = entry("Icon", "Optional glyph drawn before the label.");
+        let command = entry("Command", "v1 click command; empty removes it.");
+        let separator = adw::SwitchRow::new();
+        separator.set_title("Separator");
+        separator.set_subtitle("Draw a divider instead of a label.");
+        group.add(&separator);
+        let workspaces = entry(
+            "Workspaces",
+            "Comma-separated names or a JSON array; empty shows everywhere.",
+        );
+        let apps = entry(
+            "Apps",
+            "Comma-separated app ids or a JSON array; empty shows for every app.",
+        );
+        let module = entry("Module", "Module spec as JSON, e.g. {\"kind\": \"clock\"}.");
+        let click = entry("Click", "Click action as JSON.");
+        let scroll_up = entry("Scroll up", "Scroll-up action as JSON.");
+        let scroll_down = entry("Scroll down", "Scroll-down action as JSON.");
+
+        let rows = vec![
+            label.clone().upcast::<adw::PreferencesRow>(),
+            icon.clone().upcast(),
+            command.clone().upcast(),
+            separator.clone().upcast(),
+            workspaces.clone().upcast(),
+            apps.clone().upcast(),
+            module.clone().upcast(),
+            click.clone().upcast(),
+            scroll_up.clone().upcast(),
+            scroll_down.clone().upcast(),
+        ];
+        Self {
+            rows,
+            label,
+            icon,
+            command,
+            separator,
+            workspaces,
+            apps,
+            module,
+            click,
+            scroll_up,
+            scroll_down,
+        }
+    }
+
+    fn set_sensitive(&self, sensitive: bool) {
+        for row in &self.rows {
+            row.set_sensitive(sensitive);
+        }
+    }
+
+    /// Empties every field, for when no row is selected.
+    fn clear(&self) {
+        self.label.set_text("");
+        self.icon.set_text("");
+        self.command.set_text("");
+        self.separator.set_active(false);
+        self.workspaces.set_text("");
+        self.apps.set_text("");
+        self.module.set_text("");
+        self.click.set_text("");
+        self.scroll_up.set_text("");
+        self.scroll_down.set_text("");
+    }
+
+    fn fill(&self, row: &Value) {
+        self.label.set_text(&string_field(row, "label"));
+        self.icon.set_text(&string_field(row, "icon"));
+        self.command.set_text(&string_field(row, "command"));
+        self.separator.set_active(
+            row.get("separator")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+        );
+        self.workspaces.set_text(&list_text(row.get("workspaces")));
+        self.apps.set_text(&list_text(row.get("apps")));
+        self.module.set_text(&raw_text(row.get("module")));
+        self.click.set_text(&raw_text(row.get("click")));
+        self.scroll_up.set_text(&raw_text(row.get("scroll_up")));
+        self.scroll_down.set_text(&raw_text(row.get("scroll_down")));
+    }
+
+    /// The `(field, value)` pairs that differ from the loaded row, or the first
+    /// validation error.
+    ///
+    /// Values are trimmed like the integration writer does. Every value is
+    /// checked here so a save is all-or-nothing.
+    fn changes(&self, row: &Value) -> Result<Vec<RowChange>, String> {
+        let mut changes = Vec::new();
+        push_scalar(
+            &mut changes,
+            "label",
+            string_field(row, "label"),
+            self.label.text().to_string(),
+        );
+        push_scalar(
+            &mut changes,
+            "icon",
+            string_field(row, "icon"),
+            self.icon.text().to_string(),
+        );
+        push_scalar(
+            &mut changes,
+            "command",
+            string_field(row, "command"),
+            self.command.text().to_string(),
+        );
+        push_scalar(
+            &mut changes,
+            "separator",
+            row.get("separator")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+                .to_string(),
+            self.separator.is_active().to_string(),
+        );
+
+        let workspaces = self.workspaces.text().to_string();
+        validate_list("workspaces", workspaces.trim())?;
+        push_scalar(
+            &mut changes,
+            "workspaces",
+            list_text(row.get("workspaces")),
+            workspaces,
+        );
+        let apps = self.apps.text().to_string();
+        validate_list("apps", apps.trim())?;
+        push_scalar(&mut changes, "apps", list_text(row.get("apps")), apps);
+
+        push_raw(
+            &mut changes,
+            "module",
+            raw_text(row.get("module")),
+            self.module.text().to_string(),
+        )?;
+        push_raw(
+            &mut changes,
+            "click",
+            raw_text(row.get("click")),
+            self.click.text().to_string(),
+        )?;
+        push_raw(
+            &mut changes,
+            "scroll_up",
+            raw_text(row.get("scroll_up")),
+            self.scroll_up.text().to_string(),
+        )?;
+        push_raw(
+            &mut changes,
+            "scroll_down",
+            raw_text(row.get("scroll_down")),
+            self.scroll_down.text().to_string(),
+        )?;
+        Ok(changes)
+    }
+}
+
+fn push_scalar(changes: &mut Vec<RowChange>, field: &'static str, old: String, new: String) {
+    let new = new.trim().to_owned();
+    if old != new {
+        changes.push(RowChange::Scalar(field, new));
+    }
+}
+
+/// A structured field: the text must parse as JSON before anything is written.
+/// Empty text (or `null`) removes the key.
+fn push_raw(
+    changes: &mut Vec<RowChange>,
+    field: &'static str,
+    old: String,
+    new: String,
+) -> Result<(), String> {
+    let new = new.trim().to_owned();
+    if old == new {
+        return Ok(());
+    }
+    if !new.is_empty() {
+        serde_json::from_str::<Value>(&new)
+            .map_err(|err| format!("`{field}` must be valid JSON: {err}"))?;
+    }
+    changes.push(RowChange::Raw(field, new));
+    Ok(())
+}
+
+/// Checks a `workspaces`/`apps` entry that looks like a JSON array, like the
+/// integration writer will.
+fn validate_list(field: &str, text: &str) -> Result<(), String> {
+    if !text.starts_with('[') {
+        return Ok(());
+    }
+    let value: Value = serde_json::from_str(text)
+        .map_err(|err| format!("`{field}` must be a JSON array of strings: {err}"))?;
+    let items = value
+        .as_array()
+        .ok_or_else(|| format!("`{field}` must be a JSON array of strings"))?;
+    if items.iter().any(|item| !item.is_string()) {
+        return Err(format!("`{field}` must contain only strings"));
+    }
+    Ok(())
+}
+
+fn string_field(row: &Value, field: &str) -> String {
+    row.get(field)
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned()
+}
+
+/// The text shown for a list field: its JSON array, or the stored value.
+fn list_text(value: Option<&Value>) -> String {
+    match value {
+        Some(Value::Array(items)) => serde_json::to_string(items).unwrap_or_default(),
+        Some(value) => value.to_string(),
+        None => String::new(),
+    }
+}
+
+/// The text shown for a structured field: compact JSON, empty when absent.
+fn raw_text(value: Option<&Value>) -> String {
+    value.map(Value::to_string).unwrap_or_default()
+}
+
+/// The module kind of a row, for the list summary.
+fn module_kind(row: &Value) -> Option<String> {
+    match row.get("module")? {
+        Value::Object(module) => Some(
+            module
+                .get("kind")
+                .and_then(Value::as_str)
+                .unwrap_or("custom")
+                .to_owned(),
+        ),
+        Value::String(kind) => Some(kind.clone()),
+        _ => None,
+    }
+}
+
+fn row_title(index: usize, row: &Value) -> String {
+    let label = string_field(row, "label");
+    let name = if !label.is_empty() {
+        label
+    } else if row
+        .get("separator")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        "Separator".to_owned()
+    } else if let Some(kind) = module_kind(row) {
+        format!("{kind} module")
+    } else {
+        "(empty)".to_owned()
+    };
+    format!("Row {index} · {name}")
+}
+
+fn row_summary(row: &Value) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if row
+        .get("separator")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        parts.push("separator".to_owned());
+    }
+    if let Some(kind) = module_kind(row) {
+        parts.push(format!("{kind} module"));
+    }
+    for (key, label) in [
+        ("click", "click"),
+        ("scroll_up", "scroll up"),
+        ("scroll_down", "scroll down"),
+    ] {
+        if row.get(key).is_some() {
+            parts.push(format!("{label} action"));
+        }
+    }
+    for (key, label) in [("workspaces", "workspace filter"), ("apps", "app filter")] {
+        if let Some(items) = row.get(key).and_then(Value::as_array) {
+            parts.push(format!("{label} ({})", items.len()));
+        }
+    }
+    if parts.is_empty() {
+        parts.push("no actions".to_owned());
+    }
+    parts.join(" · ")
 }
 
 /// Actions for the `loom-sidepanels-stack` window manager.

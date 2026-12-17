@@ -1902,6 +1902,7 @@ mod tests {
         duplicate_preset_names_disable_the_row();
         workspaces_page_builds();
         sidepanels_panels_tab();
+        sidepanels_rows_tab();
         displays_mirror_apply_reaches_the_monitor_cli();
         automation_plugins_group();
     }
@@ -2446,6 +2447,7 @@ window-shaders {
             &page,
             &[
                 ("panels", "Panels"),
+                ("rows", "Rows"),
                 ("stack", "Window stack"),
                 ("layouts", "Layouts"),
                 ("advanced", "Advanced"),
@@ -2648,6 +2650,186 @@ window-shaders {
         assert!(
             find_switch_row(&page, "Auto hide").is_none(),
             "a missing config must not show an empty editor"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The Side panels page's Rows tab lists a panel's rows, loads a row into
+    /// the form, and writes edits through the row integration helpers.
+    fn sidepanels_rows_tab() {
+        if !ensure_gtk() {
+            return;
+        }
+        let application = adw::Application::builder()
+            .application_id("org.loom.Settings.SidepanelsRowsTest")
+            .build();
+        let _ = application.register(None::<&gtk::gio::Cancellable>);
+        application.connect_activate(|_| {});
+        application.activate();
+
+        let dir = std::env::temp_dir().join(format!(
+            "loom-settings-sidepanels-rows-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let config_path = dir.join("config.json");
+        std::fs::copy(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sidepanels-config.json"),
+            &config_path,
+        )
+        .unwrap();
+
+        let app = {
+            let _env = EnvGuard::set("LOOM_SIDEPANELS_CONFIG", &config_path);
+            build_application(
+                &application,
+                dir.join("config.kdl"),
+                String::new(),
+                Arc::new(ScriptedRunner::new()) as Arc<dyn CommandRunner>,
+            )
+        };
+        let page = app
+            .stack
+            .child_by_name(Page::Sidepanels.name())
+            .expect("the Sidepanels page is not in the stack");
+
+        // The first panel's rows are listed with their summary.
+        assert!(
+            has_row_title(&page, "Row 0 · Workspaces"),
+            "the first row is not listed"
+        );
+        assert!(
+            has_row_title(&page, "Row 1 · Separator"),
+            "the separator row is not listed"
+        );
+        assert!(
+            has_row_subtitle(&page, "separator"),
+            "the separator summary is missing"
+        );
+
+        // Selecting another panel lists only that panel's rows.
+        let panel = find_combo_row(&page, "Panel").expect("the panel selector is missing");
+        panel.set_selected(1);
+        pump(60);
+        assert!(
+            has_row_title(&page, "Row 0 · Clock"),
+            "the second panel's row is not listed"
+        );
+        assert!(
+            !has_row_title(&page, "Row 0 · Workspaces"),
+            "the first panel's rows are still listed"
+        );
+        assert!(
+            has_row_subtitle(&page, "datetime module"),
+            "the module summary is missing"
+        );
+
+        // Selecting a row loads its fields into the form.
+        let row = find_row_with_title(&page, "Row 0 · Clock").expect("the row is not listed");
+        activate_row(&row);
+        pump(60);
+        for (title, text) in [("Label", "Clock"), ("Module", "datetime")] {
+            let entry = find_entry_row(&page, title)
+                .unwrap_or_else(|| panic!("the `{title}` entry is missing"));
+            assert!(
+                entry.text().contains(text),
+                "`{title}` did not load the row: {}",
+                entry.text()
+            );
+        }
+
+        // Editing the label keeps the module JSON and leaves the other panel
+        // alone.
+        let label = find_entry_row(&page, "Label").expect("the Label entry is missing");
+        label.set_text("Time");
+        click(&find_button(&page, "Save row").expect("Save row is missing"));
+        pump(60);
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&config_path).unwrap()).unwrap();
+        assert_eq!(
+            saved["panels"][1]["rows"][0]["label"],
+            serde_json::json!("Time"),
+            "Save did not write the label"
+        );
+        assert_eq!(
+            saved["panels"][1]["rows"][0]["module"],
+            serde_json::json!({"kind": "datetime", "interval_secs": 1}),
+            "the module JSON was lost"
+        );
+        assert_eq!(
+            saved["panels"][0]["rows"].as_array().unwrap().len(),
+            2,
+            "the other panel's rows were touched"
+        );
+
+        // Structured fields are saved as raw JSON.
+        let module = find_entry_row(&page, "Module").expect("the Module entry is missing");
+        module.set_text(r#"{"kind": "clock", "interval_secs": 5}"#);
+        click(&find_button(&page, "Save row").expect("Save row is missing"));
+        pump(60);
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&config_path).unwrap()).unwrap();
+        assert_eq!(
+            saved["panels"][1]["rows"][0]["module"],
+            serde_json::json!({"kind": "clock", "interval_secs": 5}),
+            "Save did not write the module"
+        );
+
+        // Add appends a row to the selected panel and updates the list.
+        click(&find_button(&page, "Add row").expect("Add row is missing"));
+        pump(60);
+        assert!(
+            has_row_title(&page, "Row 1 · New row"),
+            "Add row did not update the list"
+        );
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&config_path).unwrap()).unwrap();
+        assert_eq!(
+            saved["panels"][1]["rows"].as_array().unwrap().len(),
+            2,
+            "Add row did not write the row"
+        );
+
+        // Move up reorders the rows through the helper.
+        let row =
+            find_row_with_title(&page, "Row 1 · New row").expect("the added row is not listed");
+        activate_row(&row);
+        pump(60);
+        click(&find_button(&page, "Row up").expect("Row up is missing"));
+        pump(60);
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&config_path).unwrap()).unwrap();
+        assert_eq!(
+            saved["panels"][1]["rows"][0]["label"],
+            serde_json::json!("New row"),
+            "Move up did not move the row to the top"
+        );
+        assert_eq!(
+            saved["panels"][1]["rows"][1]["module"],
+            serde_json::json!({"kind": "clock", "interval_secs": 5}),
+            "Move up lost a row"
+        );
+
+        // Remove deletes the selected row and updates the list.
+        let row =
+            find_row_with_title(&page, "Row 0 · New row").expect("the moved row is not listed");
+        activate_row(&row);
+        pump(60);
+        click(&find_button(&page, "Remove row").expect("Remove row is missing"));
+        pump(60);
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&config_path).unwrap()).unwrap();
+        assert_eq!(
+            saved["panels"][1]["rows"].as_array().unwrap().len(),
+            1,
+            "Remove row did not write the file"
+        );
+        assert_eq!(
+            saved["panels"][1]["rows"][0]["label"],
+            serde_json::json!("Time"),
+            "Remove row removed the wrong row"
         );
 
         let _ = std::fs::remove_dir_all(&dir);

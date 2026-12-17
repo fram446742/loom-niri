@@ -2018,6 +2018,23 @@ pub fn wallpaper_playlist_move(
     )
 }
 
+/// Moves one image inside the scene-wide legacy playlist (no `--for`), so a
+/// reorder of the shared fallback edits it in place.
+pub fn wallpaper_playlist_legacy_move(
+    runner: &dyn CommandRunner,
+    scene: &str,
+    from: usize,
+    to: usize,
+) -> Result<Value, IntegrationError> {
+    let from = from.to_string();
+    let to = to.to_string();
+    tool_json(
+        runner,
+        Tool::Wallpaper,
+        &["scene", "playlist", scene, "move", &from, &to],
+    )
+}
+
 /// Edits the scene-wide legacy playlist (the one used when no target has its
 /// own).
 pub fn wallpaper_playlist_legacy(
@@ -6065,6 +6082,15 @@ mod tests {
                         "cleared": true,
                     }),
                 ),
+            )
+            .on(
+                "loom-wallpaper",
+                &["scene", "playlist", "night", "move", "2", "1"],
+                result(
+                    "loom-wallpaper",
+                    &["scene", "playlist", "night", "move", "2", "1"],
+                    &playlist,
+                ),
             );
 
         assert_eq!(
@@ -6104,6 +6130,10 @@ mod tests {
             true
         );
         assert_eq!(
+            wallpaper_playlist_legacy_move(&runner, "night", 2, 1).unwrap()["target"],
+            "workspace:1"
+        );
+        assert_eq!(
             runner.calls(),
             vec![
                 "loom-wallpaper scene set night workspace:1 /p.png",
@@ -6114,6 +6144,7 @@ mod tests {
                 "loom-wallpaper scene playlist night --for workspace:1 list",
                 "loom-wallpaper scene playlist night --for workspace:1 clear",
                 "loom-wallpaper scene playlist night clear",
+                "loom-wallpaper scene playlist night move 2 1",
             ]
         );
     }

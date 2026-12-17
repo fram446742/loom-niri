@@ -992,12 +992,34 @@ fn same_images(left: &[String], right: &[String]) -> bool {
     left == right
 }
 
-/// What a multi-file pick does to a draft: one file replaces the target image,
-/// several files are added to its playlist and clear the image.
+/// The images of a `scene playlist … list` JSON reply (a missing or null
+/// playlist has none).
+fn listed_images(value: &serde_json::Value) -> Vec<String> {
+    value
+        .get("playlist")
+        .filter(|playlist| !playlist.is_null())
+        .and_then(|playlist| playlist.get("images"))
+        .and_then(serde_json::Value::as_array)
+        .map(|images| {
+            images
+                .iter()
+                .filter_map(serde_json::Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// What a multi-file pick does to a draft: one file replaces the target image
+/// and clears its playlist, several files are added to the playlist and clear
+/// the image.
 fn apply_picked_images(draft: &mut WallpaperDraft, paths: &[PathBuf]) {
     match paths {
         [] => {}
-        [one] => draft.image = Some(one.display().to_string()),
+        [one] => {
+            draft.image = Some(one.display().to_string());
+            draft.playlist = None;
+        }
         many => {
             draft.image = None;
             for path in many {
@@ -1005,6 +1027,17 @@ fn apply_picked_images(draft: &mut WallpaperDraft, paths: &[PathBuf]) {
             }
         }
     }
+}
+
+/// Whether the draft has edits that a target switch would discard. A failed
+/// load has no baseline, so it is not treated as dirty.
+fn draft_is_dirty(
+    draft: &WallpaperDraft,
+    saved: Option<&WallpaperDraft>,
+    rules: &[RuleDraft],
+    saved_rules: &[RuleDraft],
+) -> bool {
+    saved.is_some_and(|saved| draft != saved) || rules != saved_rules
 }
 
 /// One time rule in the draft: the fields `scene rule add` takes.
@@ -1074,6 +1107,12 @@ fn apply_rules(
 /// A render callback stored behind a weak self-reference: a row mutates the
 /// draft and then asks the list to render itself again.
 type Rerender = Rc<RefCell<Option<Rc<dyn Fn()>>>>;
+
+/// Work a target row runs after its target is selected.
+type TargetAction = Rc<dyn Fn()>;
+
+/// Switches the edited target, confirming first when the draft is dirty.
+type WithTarget = Rc<dyn Fn(String, TargetAction)>;
 
 fn clear_rows(container: &gtk::ListBox) {
     while let Some(child) = container.first_child() {
@@ -1198,7 +1237,7 @@ fn apply_draft(
                 // Reconcile against what the target actually stores. A shared
                 // playlist has no target playlist by definition, so the base
                 // is empty and the draft is materialised as-is.
-                let base = if shared {
+                let target_base = if shared {
                     Vec::new()
                 } else {
                     match integrations::wallpaper_playlist(
@@ -1208,55 +1247,73 @@ fn apply_draft(
                         "list",
                         None,
                     ) {
-                        Ok(value) => value
-                            .get("playlist")
-                            .filter(|playlist| !playlist.is_null())
-                            .and_then(|playlist| playlist.get("images"))
-                            .and_then(serde_json::Value::as_array)
-                            .map(|images| {
-                                images
-                                    .iter()
-                                    .filter_map(serde_json::Value::as_str)
-                                    .map(str::to_owned)
-                                    .collect::<Vec<_>>()
-                            })
-                            .unwrap_or_default(),
+                        Ok(value) => listed_images(&value),
                         Err(err) => {
                             record("playlist list", Err(err));
                             Vec::new()
                         }
                     }
                 };
-                if !shared
-                    && base.len() == draft.images().len()
-                    && same_images(&base, &draft.images())
+                // A reorder of the shared fallback must move the legacy
+                // playlist, not copy it under the target.
+                let move_base = if shared {
+                    match integrations::wallpaper_playlist_legacy(runner, scene, "list", None) {
+                        Ok(value) => listed_images(&value),
+                        Err(err) => {
+                            record("playlist list", Err(err));
+                            Vec::new()
+                        }
+                    }
+                } else {
+                    target_base.clone()
+                };
+                if move_base.len() == draft.images().len()
+                    && same_images(&move_base, &draft.images())
                 {
                     // Same images, different order: persist it as moves so
                     // Up/Down does not replace the whole playlist.
-                    let mut working = base.clone();
+                    let mut working = move_base;
                     for (to, image) in draft.images().iter().enumerate() {
                         if working.get(to) == Some(image) {
                             continue;
                         }
                         if let Some(from) = working.iter().position(|existing| existing == image) {
-                            record(
-                                "playlist move",
+                            let result = if shared {
+                                integrations::wallpaper_playlist_legacy_move(
+                                    runner,
+                                    scene,
+                                    from + 1,
+                                    to + 1,
+                                )
+                            } else {
                                 integrations::wallpaper_playlist_move(
                                     runner,
                                     scene,
                                     &draft.target,
                                     from + 1,
                                     to + 1,
-                                ),
-                            );
-                            let moved = working.remove(from);
-                            working.insert(to, moved);
+                                )
+                            };
+                            // The local list follows the store only when the
+                            // command succeeded; a failed move stops the
+                            // reorder instead of issuing moves from a stale
+                            // order.
+                            match result {
+                                Ok(_) => {
+                                    let moved = working.remove(from);
+                                    working.insert(to, moved);
+                                }
+                                Err(err) => {
+                                    record("playlist move", Err(err));
+                                    break;
+                                }
+                            }
                         }
                     }
                 } else {
                     // Replace instead of patching so a move is persisted in
                     // its new order.
-                    for image in &base {
+                    for image in &target_base {
                         record(
                             "playlist remove",
                             integrations::wallpaper_playlist(
@@ -1391,6 +1448,83 @@ fn target_keys(
     }
     dedupe(&mut keys);
     keys
+}
+
+/// One assignment row: the title shown and the exact store key it writes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct TargetRow {
+    display: String,
+    key: String,
+}
+
+/// A stored key without a prefix is the legacy bare workspace key; `default`
+/// is the shared target, not a workspace named default.
+fn canonical_target(key: &str) -> String {
+    if key == SHARED_TARGET || key.contains(':') {
+        key.to_owned()
+    } else {
+        format!("workspace:{key}")
+    }
+}
+
+/// The stored keys that belong to the level the sharing switches show: the
+/// shared target, per-monitor, per-workspace or per workspace/monitor pair.
+/// Keys from another level stay in the store but are edited by switching the
+/// level.
+fn stored_keys_for_level(
+    keys: &[String],
+    same_workspaces: bool,
+    same_monitors: bool,
+) -> Vec<String> {
+    keys.iter()
+        .filter(|key| match (same_workspaces, same_monitors) {
+            (true, true) => key.as_str() == SHARED_TARGET,
+            (true, false) => key.starts_with("output:") && !key.contains("/workspace:"),
+            (false, true) => {
+                key.starts_with("workspace:")
+                    || (!key.contains(':') && key.as_str() != SHARED_TARGET)
+            }
+            (false, false) => key.starts_with("output:") && key.contains("/workspace:"),
+        })
+        .cloned()
+        .collect()
+}
+
+/// Stored targets first (a legacy bare key displays as its workspace row but
+/// keeps writing the exact stored key), then runtime targets with no row yet.
+fn target_rows(stored: &[String], runtime: &[String]) -> Vec<TargetRow> {
+    let mut rows: Vec<TargetRow> = Vec::new();
+    for key in stored {
+        let display = canonical_target(key);
+        if let Some(index) = rows.iter().position(|row| row.display == display) {
+            let existing = rows[index].clone();
+            if existing.key == *key {
+                continue;
+            }
+            // Both the bare and the prefixed key exist: keep both editable
+            // under distinct titles instead of hiding one.
+            rows[index].display = format!("{display} (legacy \"{}\")", existing.key);
+            rows.push(TargetRow {
+                display,
+                key: key.clone(),
+            });
+        } else {
+            rows.push(TargetRow {
+                display,
+                key: key.clone(),
+            });
+        }
+    }
+    for key in runtime {
+        let display = canonical_target(key);
+        if !rows.iter().any(|row| row.display == display) {
+            rows.push(TargetRow {
+                display,
+                key: key.clone(),
+            });
+        }
+    }
+    rows
 }
 
 /// A one-line summary of what a target stores, for the assignment rows.
@@ -1850,18 +1984,63 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> Vec<adw::Preferenc
         })
     };
 
+    // Switches the edited target. A dirty draft is confirmed first; switching
+    // to the target already selected never reloads (so Pick/Clear on that row
+    // keep the draft edits).
+    let with_target: WithTarget = {
+        let app = app.clone();
+        let selected_target = selected_target.clone();
+        let refresh = refresh.clone();
+        let draft = draft.clone();
+        let saved = saved.clone();
+        let rules = rules.clone();
+        let saved_rules = saved_rules.clone();
+        Rc::new(move |target, action| {
+            if *selected_target.borrow() == target {
+                action();
+                return;
+            }
+            let run: Rc<dyn Fn()> = {
+                let selected_target = selected_target.clone();
+                let refresh = refresh.clone();
+                let action = action.clone();
+                Rc::new(move || {
+                    *selected_target.borrow_mut() = target.clone();
+                    refresh();
+                    action();
+                })
+            };
+            let dirty = draft_is_dirty(
+                &draft.borrow(),
+                saved.borrow().as_ref(),
+                &rules.borrow(),
+                &saved_rules.borrow(),
+            );
+            if dirty {
+                let run = run.clone();
+                app.confirm(
+                    "Discard unsaved edits?",
+                    "The draft has unsaved changes. Switching targets reloads it from the store.",
+                    "Discard and switch",
+                    move || run(),
+                );
+            } else {
+                run();
+            }
+        })
+    };
+
     // Rebuilds the assignment rows for the sharing level. Rows only read the
     // store; Pick and Clear edit the draft like every other control.
     let render_targets: Rc<dyn Fn()> = {
         let app = app.clone();
         let current = current.clone();
-        let selected_target = selected_target.clone();
         let same_workspaces = same_workspaces.clone();
         let same_monitors = same_monitors.clone();
         let runtime = runtime.clone();
         let current_keys = current_keys.clone();
         let targets_list = targets_list.clone();
-        let refresh = refresh.clone();
+        let with_target = with_target.clone();
         let loaded = loaded.clone();
         let guard = guard.clone();
         let draft_state = draft.clone();
@@ -1869,30 +2048,37 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> Vec<adw::Preferenc
         let render_playlist = render_playlist.clone();
         Rc::new(move || {
             clear_rows(&targets_list);
-            let keys = target_keys(
+            let runtime_keys = target_keys(
                 same_workspaces.is_active(),
                 same_monitors.is_active(),
                 &runtime,
             );
-            *current_keys.borrow_mut() = keys.clone();
             let Some(scene) = current() else {
                 return;
             };
             let stored =
                 integrations::wallpaper_targets(app.runner.as_ref(), &scene).unwrap_or_default();
-            if keys.is_empty() {
+            let stored_keys: Vec<String> = stored.iter().map(|target| target.key.clone()).collect();
+            let stored_keys = stored_keys_for_level(
+                &stored_keys,
+                same_workspaces.is_active(),
+                same_monitors.is_active(),
+            );
+            let rows = target_rows(&stored_keys, &runtime_keys);
+            *current_keys.borrow_mut() = rows.iter().map(|row| row.key.clone()).collect();
+            if rows.is_empty() {
                 targets_list.append(&widgets::info_row(
                     "Targets",
                     "No runtime workspaces or outputs were reported.",
                 ));
             }
-            for key in keys {
+            for TargetRow { display, key } in rows {
                 let summary = stored
                     .iter()
                     .find(|target| target.key == key)
                     .map(target_summary)
                     .unwrap_or_else(|| "not set".to_owned());
-                let row = widgets::info_row(&key, &summary);
+                let row = widgets::info_row(&display, &summary);
                 row.set_activatable(true);
 
                 let pick = gtk::Button::with_label("Pick");
@@ -1900,26 +2086,34 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> Vec<adw::Preferenc
                 {
                     let app = app.clone();
                     let key = key.clone();
-                    let selected_target = selected_target.clone();
-                    let refresh = refresh.clone();
+                    let with_target = with_target.clone();
                     let loaded = loaded.clone();
                     let draft_state = draft_state.clone();
                     let guard = guard.clone();
                     let image_entry = image_entry.clone();
                     let render_playlist = render_playlist.clone();
                     pick.connect_clicked(move |_| {
-                        *selected_target.borrow_mut() = key.clone();
-                        refresh();
-                        if !loaded.get() {
-                            return;
-                        }
-                        let paths = pick_images(&app.window);
-                        if paths.is_empty() {
-                            return;
-                        }
-                        apply_picked_images(&mut draft_state.borrow_mut(), &paths);
-                        show_draft_image(&image_entry, &guard, &draft_state.borrow());
-                        render_playlist();
+                        let action: Rc<dyn Fn()> = {
+                            let app = app.clone();
+                            let loaded = loaded.clone();
+                            let draft_state = draft_state.clone();
+                            let guard = guard.clone();
+                            let image_entry = image_entry.clone();
+                            let render_playlist = render_playlist.clone();
+                            Rc::new(move || {
+                                if !loaded.get() {
+                                    return;
+                                }
+                                let paths = pick_images(&app.window);
+                                if paths.is_empty() {
+                                    return;
+                                }
+                                apply_picked_images(&mut draft_state.borrow_mut(), &paths);
+                                show_draft_image(&image_entry, &guard, &draft_state.borrow());
+                                render_playlist();
+                            })
+                        };
+                        with_target(key.clone(), action);
                     });
                 }
 
@@ -1927,25 +2121,32 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> Vec<adw::Preferenc
                 clear.set_valign(gtk::Align::Center);
                 {
                     let key = key.clone();
-                    let selected_target = selected_target.clone();
-                    let refresh = refresh.clone();
+                    let with_target = with_target.clone();
                     let loaded = loaded.clone();
                     let draft_state = draft_state.clone();
                     let guard = guard.clone();
                     let image_entry = image_entry.clone();
                     let render_playlist = render_playlist.clone();
                     clear.connect_clicked(move |_| {
-                        *selected_target.borrow_mut() = key.clone();
-                        refresh();
-                        if !loaded.get() {
-                            return;
-                        }
-                        let mut draft = draft_state.borrow_mut();
-                        draft.image = None;
-                        draft.playlist = None;
-                        drop(draft);
-                        show_draft_image(&image_entry, &guard, &draft_state.borrow());
-                        render_playlist();
+                        let action: Rc<dyn Fn()> = {
+                            let loaded = loaded.clone();
+                            let draft_state = draft_state.clone();
+                            let guard = guard.clone();
+                            let image_entry = image_entry.clone();
+                            let render_playlist = render_playlist.clone();
+                            Rc::new(move || {
+                                if !loaded.get() {
+                                    return;
+                                }
+                                let mut draft = draft_state.borrow_mut();
+                                draft.image = None;
+                                draft.playlist = None;
+                                drop(draft);
+                                show_draft_image(&image_entry, &guard, &draft_state.borrow());
+                                render_playlist();
+                            })
+                        };
+                        with_target(key.clone(), action);
                     });
                 }
 
@@ -1953,11 +2154,9 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> Vec<adw::Preferenc
                 row.add_suffix(&clear);
                 {
                     let key = key.clone();
-                    let selected_target = selected_target.clone();
-                    let refresh = refresh.clone();
+                    let with_target = with_target.clone();
                     row.connect_activated(move |_| {
-                        *selected_target.borrow_mut() = key.clone();
-                        refresh();
+                        with_target(key.clone(), Rc::new(|| {}));
                     });
                 }
                 targets_list.append(&row);
@@ -1969,15 +2168,13 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> Vec<adw::Preferenc
     // the first remaining target so the editor never edits a hidden one.
     for switch in [&same_workspaces, &same_monitors] {
         let render_targets = render_targets.clone();
-        let refresh = refresh.clone();
-        let selected_target = selected_target.clone();
         let current_keys = current_keys.clone();
+        let with_target = with_target.clone();
         switch.connect_active_notify(move |_| {
             render_targets();
             let first = current_keys.borrow().first().cloned();
             if let Some(first) = first {
-                *selected_target.borrow_mut() = first;
-                refresh();
+                with_target(first, Rc::new(|| {}));
             }
         });
     }
@@ -2445,14 +2642,129 @@ mod tests {
     }
 
     #[test]
-    fn one_picked_file_sets_the_image() {
-        let mut draft = draft_with_playlist(&[], 1);
+    fn one_picked_file_sets_the_image_and_clears_the_playlist() {
+        let mut draft = draft_with_playlist(&["/old.png"], 1);
         apply_picked_images(&mut draft, &[PathBuf::from("/only.png")]);
         assert_eq!(draft.image.as_deref(), Some("/only.png"));
+        assert!(
+            draft.images().is_empty(),
+            "one file must clear the playlist"
+        );
 
         // Cancelling the picker leaves the draft alone.
         apply_picked_images(&mut draft, &[]);
         assert_eq!(draft.image.as_deref(), Some("/only.png"));
+    }
+
+    #[test]
+    fn assignment_rows_union_stored_and_runtime_keys() {
+        let runtime = ["workspace:1".to_owned(), "workspace:2".to_owned()];
+        let rows = target_rows(
+            &[
+                "1".to_owned(),
+                "workspace:2".to_owned(),
+                "output:DP-9".to_owned(),
+                "output:DP-1/workspace:2".to_owned(),
+            ],
+            &runtime,
+        );
+        assert_eq!(
+            rows,
+            [
+                // A legacy bare key keeps its exact write key.
+                TargetRow {
+                    display: "workspace:1".to_owned(),
+                    key: "1".to_owned(),
+                },
+                TargetRow {
+                    display: "workspace:2".to_owned(),
+                    key: "workspace:2".to_owned(),
+                },
+                // Stored targets for absent outputs are still listed.
+                TargetRow {
+                    display: "output:DP-9".to_owned(),
+                    key: "output:DP-9".to_owned(),
+                },
+                TargetRow {
+                    display: "output:DP-1/workspace:2".to_owned(),
+                    key: "output:DP-1/workspace:2".to_owned(),
+                },
+            ]
+        );
+
+        // `default` is the shared target, not a workspace named default.
+        let rows = target_rows(&["default".to_owned()], &["default".to_owned()]);
+        assert_eq!(
+            rows,
+            [TargetRow {
+                display: "default".to_owned(),
+                key: "default".to_owned(),
+            }]
+        );
+
+        // When both forms exist neither is hidden.
+        let rows = target_rows(&["1".to_owned(), "workspace:1".to_owned()], &[]);
+        assert_eq!(
+            rows,
+            [
+                TargetRow {
+                    display: "workspace:1 (legacy \"1\")".to_owned(),
+                    key: "1".to_owned(),
+                },
+                TargetRow {
+                    display: "workspace:1".to_owned(),
+                    key: "workspace:1".to_owned(),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn each_sharing_level_sees_its_own_stored_keys() {
+        let keys = [
+            "default".to_owned(),
+            "output:DP-1".to_owned(),
+            "output:DP-1/workspace:2".to_owned(),
+            "workspace:1".to_owned(),
+            "1".to_owned(),
+        ];
+        assert_eq!(
+            stored_keys_for_level(&keys, true, true),
+            ["default".to_owned()]
+        );
+        assert_eq!(
+            stored_keys_for_level(&keys, true, false),
+            ["output:DP-1".to_owned()]
+        );
+        assert_eq!(
+            stored_keys_for_level(&keys, false, true),
+            ["workspace:1".to_owned(), "1".to_owned()]
+        );
+        assert_eq!(
+            stored_keys_for_level(&keys, false, false),
+            ["output:DP-1/workspace:2".to_owned()]
+        );
+    }
+
+    #[test]
+    fn a_draft_is_dirty_until_it_matches_the_saved_one() {
+        let saved = draft_with_playlist(&["/a.png"], 1);
+        assert!(!draft_is_dirty(&saved, Some(&saved), &[], &[]));
+
+        let mut edited = saved.clone();
+        edited.with_interval(60);
+        assert!(draft_is_dirty(&edited, Some(&saved), &[], &[]));
+
+        // Time rules count too.
+        let rule = RuleDraft {
+            start: "08:00".to_owned(),
+            end: "18:00".to_owned(),
+            image: "/day.png".to_owned(),
+        };
+        assert!(draft_is_dirty(&saved, Some(&saved), &[rule], &[]));
+
+        // A failed load has no baseline to discard.
+        assert!(!draft_is_dirty(&saved, None, &[], &[]));
     }
 
     #[test]
@@ -2492,6 +2804,88 @@ mod tests {
 
         let errors = apply_draft(&runner, "day", &saved, &draft, false, false);
         assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(
+            runner.calls(),
+            [
+                "loom-wallpaper scene playlist day --for workspace:1 list",
+                "loom-wallpaper scene playlist day --for workspace:1 move 2 1"
+            ]
+        );
+    }
+
+    #[test]
+    fn reordering_a_shared_playlist_moves_the_legacy_one() {
+        let list = ["scene", "playlist", "day", "list"];
+        let move_down = ["scene", "playlist", "day", "move", "2", "1"];
+        let runner = ScriptedRunner::new()
+            .on(
+                "loom-wallpaper",
+                &list,
+                CommandResult::output(
+                    "loom-wallpaper",
+                    list,
+                    0,
+                    r#"{"scene":"day","target":null,"playlist":{"images":["/a.png","/b.png"],"interval_secs":1,"shuffle":false}}"#,
+                    "",
+                ),
+            )
+            .on("loom-wallpaper", &move_down, ok("loom-wallpaper", &move_down));
+        let saved = draft_with_playlist(&["/a.png", "/b.png"], 1);
+        let mut draft = saved.clone();
+        draft.move_image(0, 1);
+
+        let errors = apply_draft(&runner, "day", &saved, &draft, true, false);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(
+            runner.calls(),
+            [
+                "loom-wallpaper scene playlist day list",
+                "loom-wallpaper scene playlist day move 2 1"
+            ],
+            "the shared reorder must move the legacy playlist in place"
+        );
+    }
+
+    #[test]
+    fn a_failed_move_does_not_update_the_local_order() {
+        let list = ["scene", "playlist", "day", "--for", "workspace:1", "list"];
+        let move_down = [
+            "scene",
+            "playlist",
+            "day",
+            "--for",
+            "workspace:1",
+            "move",
+            "2",
+            "1",
+        ];
+        let runner = ScriptedRunner::new()
+            .on(
+                "loom-wallpaper",
+                &list,
+                CommandResult::output(
+                    "loom-wallpaper",
+                    list,
+                    0,
+                    r#"{"scene":"day","target":"workspace:1","playlist":{"images":["/a.png","/b.png"],"interval_secs":1,"shuffle":false}}"#,
+                    "",
+                ),
+            )
+            .on(
+                "loom-wallpaper",
+                &move_down,
+                CommandResult::output("loom-wallpaper", move_down, 1, "", "move refused"),
+            );
+        let saved = draft_with_playlist(&["/a.png", "/b.png"], 1);
+        let mut draft = saved.clone();
+        draft.target = "workspace:1".to_owned();
+        draft.move_image(0, 1);
+
+        let errors = apply_draft(&runner, "day", &saved, &draft, false, false);
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(errors[0].contains("move refused"), "{errors:?}");
+        // One failed move stops the reorder; no move is computed from the
+        // unchanged local order.
         assert_eq!(
             runner.calls(),
             [

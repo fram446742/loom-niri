@@ -1681,6 +1681,18 @@ mod tests {
         button.emit_by_name::<()>("clicked", &[]);
     }
 
+    /// Clicks a button by label in any toplevel, including a presented alert
+    /// dialog. Returns whether the button was found.
+    fn click_toplevel_button(label: &str) -> bool {
+        for toplevel in gtk::Window::list_toplevels() {
+            if let Some(button) = find_button(&toplevel, label) {
+                click(&button);
+                return true;
+            }
+        }
+        false
+    }
+
     fn pump(milliseconds: u64) {
         let context = gtk::glib::MainContext::default();
         let deadline = std::time::Instant::now() + std::time::Duration::from_millis(milliseconds);
@@ -2689,6 +2701,10 @@ window-shaders {
                 "Save draft did not apply the interval: {:?}",
                 scripted.calls()
             );
+            // The scripted `scene show` still reports the old interval, so
+            // resync the baseline before switching targets.
+            click(&find_button(&wallpaper, "Revert draft").expect("Revert draft is missing"));
+            pump(60);
 
             // The sharing switches decide which target rows exist: with both
             // on there is one shared target, with both off one row per runtime
@@ -2722,8 +2738,9 @@ window-shaders {
                 "splitting workspaces must add a row per workspace"
             );
 
-            // Picking several files adds them to the playlist and clears the
-            // image; the dialog itself is substituted.
+            // One picked file sets the image and clears the playlist; several
+            // add to the playlist and clear the image. The dialog itself is
+            // substituted.
             let image_row =
                 find_entry_row(&wallpaper, "Image").expect("the target image row is missing");
             assert_eq!(
@@ -2733,6 +2750,21 @@ window-shaders {
             );
             let pick_row = find_row_with_title(&assignment, "workspace:1")
                 .expect("the first workspace target row is missing");
+            crate::gui::pages::wallpaper::set_test_picker(Some(Rc::new(|| {
+                vec![PathBuf::from("/tmp/single.png")]
+            })));
+            click(&find_button(pick_row.upcast_ref(), "Pick").expect("the Pick button is missing"));
+            pump(120);
+            assert_eq!(
+                image_row.text(),
+                "/tmp/single.png",
+                "one picked file did not set the image"
+            );
+            assert!(
+                !has_row_title(&wallpaper, "/home/user/Pictures/a.png"),
+                "one picked file must clear the playlist rows"
+            );
+
             crate::gui::pages::wallpaper::set_test_picker(Some(Rc::new(|| {
                 vec![
                     PathBuf::from("/tmp/picked-a.png"),
@@ -2754,6 +2786,43 @@ window-shaders {
                 );
             }
 
+            // Clear empties both kinds for the selected target.
+            click(
+                &find_button(pick_row.upcast_ref(), "Clear").expect("the Clear button is missing"),
+            );
+            pump(60);
+            assert_eq!(image_row.text(), "", "Clear did not empty the image");
+            assert!(
+                !has_row_title(&wallpaper, "/tmp/picked-a.png"),
+                "Clear did not empty the playlist rows"
+            );
+
+            // A dirty draft is not discarded by a target switch without a
+            // confirmation.
+            let interval = find_entry_row(&wallpaper, "Playlist interval (seconds)")
+                .expect("the playlist interval entry is missing");
+            interval.set_text("77");
+            pump(60);
+            let other_row = find_row_with_title(&assignment, "workspace:2")
+                .expect("the second workspace target row is missing");
+            other_row.emit_by_name::<()>("activated", &[]);
+            pump(60);
+            assert_eq!(
+                interval.text(),
+                "77",
+                "a target switch discarded the draft without confirmation"
+            );
+            assert!(
+                click_toplevel_button("Discard and switch"),
+                "the discard confirmation was not shown"
+            );
+            pump(60);
+            assert_eq!(
+                interval.text(),
+                "1",
+                "confirming the switch must reload the new target"
+            );
+
             same_monitors.set_active(false);
             pump(120);
             for key in ["output:DP-1/workspace:1", "output:eDP-1/workspace:2"] {
@@ -2763,6 +2832,11 @@ window-shaders {
                     "missing target row {key}"
                 );
             }
+            assert_eq!(
+                count_rows_titled(&assignment, "output:DP-1/workspace:2"),
+                1,
+                "a stored target with no runtime pair must still have a row"
+            );
             assert_eq!(
                 count_rows_titled(&assignment, "default"),
                 0,

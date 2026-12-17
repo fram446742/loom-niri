@@ -1736,6 +1736,9 @@ pub struct WallpaperTarget {
     pub key: String,
     pub image: Option<String>,
     pub playlist: Option<WallpaperPlaylist>,
+    /// The playlist shown is the scene-wide fallback, not one stored under
+    /// `key`; editing it must be explicit about affecting every target.
+    pub playlist_shared: bool,
 }
 
 pub fn wallpaper_status(runner: &dyn CommandRunner) -> Result<WallpaperStatus, IntegrationError> {
@@ -1919,18 +1922,18 @@ pub fn wallpaper_targets(
             let playlist = playlists
                 .and_then(|playlists| playlists.get(&key))
                 .map(parse_wallpaper_playlist)
-                .transpose()?
-                .or_else(|| {
-                    if key == "default" {
-                        legacy_playlist.clone()
-                    } else {
-                        None
-                    }
-                });
+                .transpose()?;
+            let legacy = if key == "default" {
+                legacy_playlist.clone()
+            } else {
+                None
+            };
+            let playlist_shared = playlist.is_none() && legacy.is_some();
             Ok(WallpaperTarget {
                 key,
                 image,
-                playlist,
+                playlist: playlist.or(legacy),
+                playlist_shared,
             })
         })
         .collect()
@@ -1991,6 +1994,37 @@ pub fn wallpaper_playlist(
     if let Some(arg) = arg {
         args.push(arg);
     }
+    tool_json(runner, Tool::Wallpaper, &args)
+}
+
+/// Edits the scene-wide legacy playlist (the one used when no target has its
+/// own).
+pub fn wallpaper_playlist_legacy(
+    runner: &dyn CommandRunner,
+    scene: &str,
+    verb: &str,
+    arg: Option<&str>,
+) -> Result<Value, IntegrationError> {
+    let mut args = vec!["scene", "playlist", scene, verb];
+    if let Some(arg) = arg {
+        args.push(arg);
+    }
+    tool_json(runner, Tool::Wallpaper, &args)
+}
+
+/// Removes one playlist: the target's own when `target` is set, otherwise the
+/// scene-wide legacy playlist.
+pub fn wallpaper_playlist_clear(
+    runner: &dyn CommandRunner,
+    scene: &str,
+    target: Option<&str>,
+) -> Result<Value, IntegrationError> {
+    let mut args = vec!["scene", "playlist", scene];
+    if let Some(target) = target {
+        args.push("--for");
+        args.push(target);
+    }
+    args.push("clear");
     tool_json(runner, Tool::Wallpaper, &args)
 }
 
@@ -5771,6 +5805,14 @@ mod tests {
                 shuffle: false,
             })
         );
+        assert!(
+            target("default").playlist_shared,
+            "the legacy fallback must be marked shared"
+        );
+        assert!(
+            !target("workspace:1").playlist_shared,
+            "a stored playlist is not shared"
+        );
         assert_eq!(
             target("workspace:1").image.as_deref(),
             Some("/home/user/Pictures/one.png")
@@ -5832,6 +5874,10 @@ mod tests {
                 interval_secs: 10,
                 shuffle: true,
             })
+        );
+        assert!(
+            !targets[0].playlist_shared,
+            "a stored playlist must win over the legacy one"
         );
     }
 
@@ -5931,6 +5977,46 @@ mod tests {
                         "playlist": null,
                     }),
                 ),
+            )
+            .on(
+                "loom-wallpaper",
+                &[
+                    "scene",
+                    "playlist",
+                    "night",
+                    "--for",
+                    "workspace:1",
+                    "clear",
+                ],
+                result(
+                    "loom-wallpaper",
+                    &[
+                        "scene",
+                        "playlist",
+                        "night",
+                        "--for",
+                        "workspace:1",
+                        "clear",
+                    ],
+                    &serde_json::json!({
+                        "scene": "night",
+                        "target": "workspace:1",
+                        "cleared": true,
+                    }),
+                ),
+            )
+            .on(
+                "loom-wallpaper",
+                &["scene", "playlist", "night", "clear"],
+                result(
+                    "loom-wallpaper",
+                    &["scene", "playlist", "night", "clear"],
+                    &serde_json::json!({
+                        "scene": "night",
+                        "target": null,
+                        "cleared": true,
+                    }),
+                ),
             );
 
         assert_eq!(
@@ -5958,6 +6044,14 @@ mod tests {
                 .is_null()
         );
         assert_eq!(
+            wallpaper_playlist_clear(&runner, "night", Some("workspace:1")).unwrap()["cleared"],
+            true
+        );
+        assert_eq!(
+            wallpaper_playlist_clear(&runner, "night", None).unwrap()["cleared"],
+            true
+        );
+        assert_eq!(
             runner.calls(),
             vec![
                 "loom-wallpaper scene set night workspace:1 /p.png",
@@ -5965,6 +6059,8 @@ mod tests {
                 "loom-wallpaper scene playlist night --for workspace:1 add /p.png",
                 "loom-wallpaper scene playlist night --for workspace:1 interval 60",
                 "loom-wallpaper scene playlist night --for workspace:1 list",
+                "loom-wallpaper scene playlist night --for workspace:1 clear",
+                "loom-wallpaper scene playlist night clear",
             ]
         );
     }

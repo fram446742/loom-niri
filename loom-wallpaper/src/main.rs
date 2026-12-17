@@ -32,6 +32,7 @@ fn usage() -> &'static str {
        scene playlist <scene> [--for <target>] list\n\
        scene playlist <scene> [--for <target>] interval <seconds>\n\
        scene playlist <scene> [--for <target>] shuffle <on|off>\n\
+       scene playlist <scene> [--for <target>] clear  Remove the playlist\n\
        scene rule <scene> add <HH:MM> <HH:MM> <image>\n\
        scene rule <scene> remove <index>   1-based index from `list`\n\
        scene rule <scene> list\n\
@@ -747,7 +748,7 @@ fn parse_playlist_args(
     }
     let verb = args
         .get(index)
-        .ok_or_else(|| "scene playlist needs add/remove/list/interval/shuffle".to_owned())?;
+        .ok_or_else(|| "scene playlist needs add/remove/list/interval/shuffle/clear".to_owned())?;
     if args[index + 1..].iter().any(|arg| arg == "--for") {
         return Err("--for must come before the playlist verb".to_owned());
     }
@@ -823,6 +824,18 @@ fn edit_playlist(
             let playlist = playlist_mut(edit_scene(store, scene)?, scene, target, true)?;
             playlist.shuffle = shuffle;
             Ok(playlist_json(scene, target, playlist))
+        }
+        "clear" => {
+            let stored = edit_scene(store, scene)?;
+            let removed = match target {
+                Some(target) => stored.playlists.remove(target),
+                None => stored.playlist.take(),
+            };
+            Ok(serde_json::json!({
+                "scene": scene,
+                "target": target,
+                "cleared": removed.is_some(),
+            }))
         }
         other => Err(format!("unknown playlist command `{other}`")),
     }
@@ -1377,6 +1390,39 @@ mod tests {
                 .images
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn playlist_clear_removes_the_target_or_the_legacy_playlist() {
+        let mut store = Store {
+            scenes: BTreeMap::from([("desk".into(), Scene::default())]),
+            ..Default::default()
+        };
+        edit_playlist(
+            &mut store,
+            "desk",
+            Some("output:DP-1"),
+            "add",
+            Some("/a.png"),
+        )
+        .unwrap();
+        edit_playlist(&mut store, "desk", None, "add", Some("/legacy.png")).unwrap();
+
+        let out = edit_playlist(&mut store, "desk", Some("output:DP-1"), "clear", None).unwrap();
+        assert_eq!(out["cleared"], true);
+        assert!(!store.scenes["desk"].playlists.contains_key("output:DP-1"));
+        assert!(
+            store.scenes["desk"].playlist.is_some(),
+            "clearing one target must keep the legacy playlist"
+        );
+
+        let out = edit_playlist(&mut store, "desk", None, "clear", None).unwrap();
+        assert_eq!(out["cleared"], true);
+        assert!(store.scenes["desk"].playlist.is_none());
+
+        // Clearing an absent playlist is a no-op, not an error.
+        let out = edit_playlist(&mut store, "desk", Some("output:DP-1"), "clear", None).unwrap();
+        assert_eq!(out["cleared"], false);
     }
 
     #[test]

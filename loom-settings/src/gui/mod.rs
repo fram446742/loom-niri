@@ -1631,6 +1631,22 @@ mod tests {
         None
     }
 
+    fn find_combo_row(widget: &gtk::Widget, title: &str) -> Option<adw::ComboRow> {
+        if let Some(row) = widget.downcast_ref::<adw::ComboRow>()
+            && row.title() == title
+        {
+            return Some(row.clone());
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            if let Some(row) = find_combo_row(&current, title) {
+                return Some(row);
+            }
+            child = current.next_sibling();
+        }
+        None
+    }
+
     fn find_dropdown(widget: &gtk::Widget) -> Option<gtk::DropDown> {
         if let Some(dropdown) = widget.downcast_ref::<gtk::DropDown>() {
             return Some(dropdown.clone());
@@ -2354,28 +2370,12 @@ window-shaders {
             )
             .on(
                 "loom-wallpaper",
-                &[
-                    "scene",
-                    "playlist",
-                    "day",
-                    "--for",
-                    "default",
-                    "interval",
-                    "60",
-                ],
+                &["scene", "playlist", "day", "interval", "60"],
                 CommandResult::output(
                     "loom-wallpaper",
-                    [
-                        "scene",
-                        "playlist",
-                        "day",
-                        "--for",
-                        "default",
-                        "interval",
-                        "60",
-                    ],
+                    ["scene", "playlist", "day", "interval", "60"],
                     0,
-                    r#"{"scene":"day","target":"default","playlist":{"images":["/home/user/Pictures/legacy.png"],"interval_secs":60,"shuffle":false}}"#,
+                    r#"{"scene":"day","target":null,"playlist":{"images":["/home/user/Pictures/legacy.png"],"interval_secs":60,"shuffle":false}}"#,
                     "",
                 ),
             )
@@ -2609,7 +2609,13 @@ window-shaders {
             );
 
             // The appearance editor edits a draft: an interval change stays
-            // local until Save, and Revert reloads the stored value.
+            // local until Save, and Revert reloads the stored value. The
+            // fixture's playlist only exists as the scene-wide fallback, so
+            // it must be labelled shared.
+            assert!(
+                has_row_title(&wallpaper, "Playlist (shared)"),
+                "the legacy fallback playlist is not labelled shared"
+            );
             let interval = find_entry_row(&wallpaper, "Playlist interval (seconds)")
                 .expect("the playlist interval entry is missing");
             assert_eq!(
@@ -2638,10 +2644,37 @@ window-shaders {
             click(&find_button(&wallpaper, "Save draft").expect("Save draft is missing"));
             pump(120);
             assert!(
-                scripted.calls().iter().any(|call| {
-                    call == "loom-wallpaper scene playlist day --for default interval 60"
-                }),
+                scripted
+                    .calls()
+                    .iter()
+                    .any(|call| call == "loom-wallpaper scene playlist day interval 60"),
                 "Save draft did not apply the interval: {:?}",
+                scripted.calls()
+            );
+
+            // A failed reload empties the editor, disables Save, and must not
+            // let the previous scene's draft be written to the new scene.
+            let scene_combo =
+                find_combo_row(&wallpaper, "Scene").expect("the Scene selector is missing");
+            scene_combo.set_selected(1);
+            pump(60);
+            assert_eq!(
+                interval.text(),
+                "",
+                "a failed load must empty the interval row"
+            );
+            let save = find_button(&wallpaper, "Save draft").expect("Save draft is missing");
+            assert!(
+                !save.is_sensitive(),
+                "Save must be disabled after a failed load"
+            );
+            let calls = scripted.calls().len();
+            click(&save);
+            pump(60);
+            assert_eq!(
+                scripted.calls().len(),
+                calls,
+                "Save wrote something after a failed load: {:?}",
                 scripted.calls()
             );
         }

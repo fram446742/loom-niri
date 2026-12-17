@@ -843,7 +843,7 @@ impl WallpaperDraft {
     fn load(
         runner: &dyn integrations::CommandRunner,
         scene: &str,
-    ) -> Result<(Self, Vec<RuleDraft>), integrations::IntegrationError> {
+    ) -> Result<SceneSnapshot, integrations::IntegrationError> {
         let target = integrations::wallpaper_targets(runner, scene)?
             .into_iter()
             .find(|target| target.key == SHARED_TARGET)
@@ -851,9 +851,15 @@ impl WallpaperDraft {
                 key: SHARED_TARGET.to_owned(),
                 image: None,
                 playlist: None,
+                playlist_shared: false,
             });
+        let playlist_shared = target.playlist_shared;
         let value = integrations::wallpaper_show(runner, scene)?;
-        Ok((Self::from_show(&value, target), rules_from_show(&value)))
+        Ok(SceneSnapshot {
+            draft: Self::from_show(&value, target),
+            rules: rules_from_show(&value),
+            playlist_shared,
+        })
     }
 
     fn from_show(value: &serde_json::Value, target: integrations::WallpaperTarget) -> Self {
@@ -944,6 +950,28 @@ impl WallpaperDraft {
     }
 }
 
+/// An unloaded draft: every widget is reset to this after a failed read.
+fn empty_draft() -> WallpaperDraft {
+    WallpaperDraft {
+        target: SHARED_TARGET.to_owned(),
+        image: None,
+        playlist: None,
+        fit: String::new(),
+        backdrop: None,
+        transition: None,
+        easing: String::new(),
+        random: false,
+    }
+}
+
+/// One read of a scene: the draftable fields, the time rules and whether the
+/// shown playlist is the scene-wide fallback.
+struct SceneSnapshot {
+    draft: WallpaperDraft,
+    rules: Vec<RuleDraft>,
+    playlist_shared: bool,
+}
+
 fn empty_playlist() -> integrations::WallpaperPlaylist {
     integrations::WallpaperPlaylist {
         images: Vec::new(),
@@ -1028,11 +1056,16 @@ fn clear_rows(container: &gtk::ListBox) {
 
 /// Applies the draft through the CLI in order, returning one message per
 /// failed step. A failed step does not stop the steps after it.
+///
+/// `shared` says the shown playlist is the scene-wide fallback and
+/// `clear_shared` says the user confirmed clearing it.
 fn apply_draft(
     runner: &dyn integrations::CommandRunner,
     scene: &str,
     saved: &WallpaperDraft,
     draft: &WallpaperDraft,
+    shared: bool,
+    clear_shared: bool,
 ) -> Vec<String> {
     let mut errors = Vec::new();
     let mut record =
@@ -1085,72 +1118,139 @@ fn apply_draft(
         record("image", result);
     }
 
+    let images_changed = draft.images() != saved.images();
+    let interval_changed = draft.interval() != saved.interval();
+    let shuffle_changed = draft.shuffle() != saved.shuffle();
+    let clearing = images_changed && draft.images().is_empty() && !saved.images().is_empty();
     let interval = draft.interval().to_string();
-    if draft.interval() != saved.interval() {
-        record(
-            "playlist interval",
-            integrations::wallpaper_playlist(
+
+    if clearing {
+        // Emptying a playlist that only exists as the scene-wide fallback is
+        // confirmed first and clears that fallback; anything else clears the
+        // target's own playlist.
+        let result = if shared {
+            clear_shared.then(|| integrations::wallpaper_playlist_clear(runner, scene, None))
+        } else {
+            Some(integrations::wallpaper_playlist_clear(
                 runner,
                 scene,
-                &draft.target,
-                "interval",
-                Some(&interval),
-            ),
-        );
-    }
-    if draft.shuffle() != saved.shuffle() {
-        record(
-            "playlist shuffle",
-            integrations::wallpaper_playlist(
-                runner,
-                scene,
-                &draft.target,
-                "shuffle",
-                Some(if draft.shuffle() { "on" } else { "off" }),
-            ),
-        );
-    }
-    if draft.images() != saved.images() {
-        // Reconcile against what the target actually stores: the scene-level
-        // playlist is only a fallback and removing from it would fail.
-        let base =
-            match integrations::wallpaper_playlist(runner, scene, &draft.target, "list", None) {
-                Ok(value) => value
-                    .get("playlist")
-                    .filter(|playlist| !playlist.is_null())
-                    .and_then(|playlist| playlist.get("images"))
-                    .and_then(serde_json::Value::as_array)
-                    .map(|images| {
-                        images
-                            .iter()
-                            .filter_map(serde_json::Value::as_str)
-                            .map(str::to_owned)
-                            .collect::<Vec<_>>()
-                    })
-                    .unwrap_or_default(),
-                Err(err) => {
-                    record("playlist list", Err(err));
-                    Vec::new()
-                }
-            };
-        // Replace instead of patching so a move is persisted in its new order.
-        for image in &base {
-            record(
-                "playlist remove",
-                integrations::wallpaper_playlist(
-                    runner,
-                    scene,
-                    &draft.target,
-                    "remove",
-                    Some(image),
-                ),
-            );
+                Some(&draft.target),
+            ))
+        };
+        if let Some(result) = result {
+            record("playlist clear", result);
         }
-        for image in &draft.images() {
-            record(
-                "playlist add",
-                integrations::wallpaper_playlist(runner, scene, &draft.target, "add", Some(image)),
-            );
+    } else if images_changed || interval_changed || shuffle_changed {
+        if shared && !images_changed {
+            // The shown playlist is the fallback: edit it in place instead of
+            // creating an empty target playlist that would shadow it.
+            if interval_changed {
+                record(
+                    "playlist interval",
+                    integrations::wallpaper_playlist_legacy(
+                        runner,
+                        scene,
+                        "interval",
+                        Some(&interval),
+                    ),
+                );
+            }
+            if shuffle_changed {
+                record(
+                    "playlist shuffle",
+                    integrations::wallpaper_playlist_legacy(
+                        runner,
+                        scene,
+                        "shuffle",
+                        Some(if draft.shuffle() { "on" } else { "off" }),
+                    ),
+                );
+            }
+        } else {
+            if images_changed {
+                // Reconcile against what the target actually stores. A shared
+                // playlist has no target playlist by definition, so the base
+                // is empty and the draft is materialised as-is.
+                let base = if shared {
+                    Vec::new()
+                } else {
+                    match integrations::wallpaper_playlist(
+                        runner,
+                        scene,
+                        &draft.target,
+                        "list",
+                        None,
+                    ) {
+                        Ok(value) => value
+                            .get("playlist")
+                            .filter(|playlist| !playlist.is_null())
+                            .and_then(|playlist| playlist.get("images"))
+                            .and_then(serde_json::Value::as_array)
+                            .map(|images| {
+                                images
+                                    .iter()
+                                    .filter_map(serde_json::Value::as_str)
+                                    .map(str::to_owned)
+                                    .collect::<Vec<_>>()
+                            })
+                            .unwrap_or_default(),
+                        Err(err) => {
+                            record("playlist list", Err(err));
+                            Vec::new()
+                        }
+                    }
+                };
+                // Replace instead of patching so a move is persisted in its
+                // new order.
+                for image in &base {
+                    record(
+                        "playlist remove",
+                        integrations::wallpaper_playlist(
+                            runner,
+                            scene,
+                            &draft.target,
+                            "remove",
+                            Some(image),
+                        ),
+                    );
+                }
+                for image in &draft.images() {
+                    record(
+                        "playlist add",
+                        integrations::wallpaper_playlist(
+                            runner,
+                            scene,
+                            &draft.target,
+                            "add",
+                            Some(image),
+                        ),
+                    );
+                }
+            }
+            if interval_changed {
+                record(
+                    "playlist interval",
+                    integrations::wallpaper_playlist(
+                        runner,
+                        scene,
+                        &draft.target,
+                        "interval",
+                        Some(&interval),
+                    ),
+                );
+            }
+            if shuffle_changed {
+                record(
+                    "playlist shuffle",
+                    integrations::wallpaper_playlist(
+                        runner,
+                        scene,
+                        &draft.target,
+                        "shuffle",
+                        Some(if draft.shuffle() { "on" } else { "off" }),
+                    ),
+                );
+            }
         }
     }
 
@@ -1181,6 +1281,10 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> adw::PreferencesGr
     let saved: Rc<RefCell<Option<WallpaperDraft>>> = Rc::new(RefCell::new(None));
     let rules: Rc<RefCell<Vec<RuleDraft>>> = Rc::new(RefCell::new(Vec::new()));
     let saved_rules: Rc<RefCell<Vec<RuleDraft>>> = Rc::new(RefCell::new(Vec::new()));
+    // A scene is loaded, so handlers may edit the draft and Save may run.
+    let loaded = Rc::new(Cell::new(false));
+    // The shown playlist is the scene-wide fallback.
+    let shared = Rc::new(Cell::new(false));
     let current: Rc<dyn Fn() -> Option<String>> = {
         let selection = selection.clone();
         Rc::new(move || selection.selected())
@@ -1218,6 +1322,8 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> adw::PreferencesGr
     easing.set_model(Some(&easing_model));
     group.add(&easing);
 
+    let playlist_source = widgets::info_row("Playlist", "none");
+    group.add(&playlist_source);
     let playlist_images = gtk::ListBox::new();
     playlist_images.set_selection_mode(gtk::SelectionMode::None);
     group.add(&playlist_images);
@@ -1247,6 +1353,12 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> adw::PreferencesGr
     let rule_image = adw::EntryRow::new();
     rule_image.set_title("Rule image");
     group.add(&rule_image);
+
+    // Kept as a handle so a failed scene read can disable it.
+    let save_button = gtk::Button::with_label("Save draft");
+    save_button.add_css_class("suggested-action");
+    save_button.set_valign(gtk::Align::Center);
+    save_button.set_sensitive(false);
 
     // Rebuilds the playlist rows from the draft; buttons mutate the draft and
     // ask for another render through a weak self-reference (no Rc cycle).
@@ -1368,11 +1480,15 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> adw::PreferencesGr
         render
     };
 
-    // Reloads the draft (and the list rows) from the store.
+    // Reloads the draft (and every row) from the store. A failed read empties
+    // the editor and keeps the guard set, so handlers cannot edit a stale
+    // draft and Save stays disabled until a read succeeds.
     let refresh: Rc<dyn Fn()> = {
         let app = app.clone();
         let current = current.clone();
         let guard = guard.clone();
+        let loaded = loaded.clone();
+        let shared = shared.clone();
         let draft_state = draft.clone();
         let saved_state = saved.clone();
         let rules_state = rules.clone();
@@ -1384,19 +1500,40 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> adw::PreferencesGr
         let easing = easing.clone();
         let playlist_interval = playlist_interval.clone();
         let shuffle = shuffle.clone();
+        let playlist_source = playlist_source.clone();
         let playlist_images = playlist_images.clone();
         let rules_list = rules_list.clone();
+        let save_button = save_button.clone();
         let render_playlist = render_playlist.clone();
         let render_rules = render_rules.clone();
         Rc::new(move || {
             let Some(scene) = current() else {
                 return;
             };
-            let (loaded, loaded_rules) = match WallpaperDraft::load(app.runner.as_ref(), &scene) {
-                Ok(loaded) => loaded,
+            let snapshot = match WallpaperDraft::load(app.runner.as_ref(), &scene) {
+                Ok(snapshot) => snapshot,
                 Err(err) => {
-                    // Degrade in place instead of opening a dialog while the
-                    // page is being built.
+                    loaded.set(false);
+                    shared.set(false);
+                    *draft_state.borrow_mut() = empty_draft();
+                    *saved_state.borrow_mut() = None;
+                    rules_state.borrow_mut().clear();
+                    saved_rules_state.borrow_mut().clear();
+                    // Keep the guard set: edits stay inert until a read
+                    // succeeds and Save is enabled again.
+                    guard.set(true);
+                    fit.set_selected(gtk::INVALID_LIST_POSITION);
+                    random.set_active(false);
+                    backdrop.set_text("");
+                    transition_ms.set_text("");
+                    easing.set_selected(gtk::INVALID_LIST_POSITION);
+                    playlist_interval.set_text("");
+                    shuffle.set_active(false);
+                    playlist_source.set_title("Playlist");
+                    playlist_source.set_subtitle(&gtk::glib::markup_escape_text(&format!(
+                        "unavailable: {err}"
+                    )));
+                    save_button.set_sensitive(false);
                     for (container, title) in [
                         (&playlist_images, "Playlist images"),
                         (&rules_list, "Time rules"),
@@ -1407,28 +1544,41 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> adw::PreferencesGr
                     return;
                 }
             };
+            let loaded_draft = snapshot.draft;
             guard.set(true);
             fit.set_selected(
                 FITS.iter()
-                    .position(|candidate| *candidate == loaded.fit)
+                    .position(|candidate| *candidate == loaded_draft.fit)
                     .unwrap_or(0) as u32,
             );
-            random.set_active(loaded.random);
-            backdrop.set_text(loaded.backdrop.as_deref().unwrap_or("none"));
-            transition_ms.set_text(loaded.transition.as_deref().unwrap_or("none"));
+            random.set_active(loaded_draft.random);
+            backdrop.set_text(loaded_draft.backdrop.as_deref().unwrap_or("none"));
+            transition_ms.set_text(loaded_draft.transition.as_deref().unwrap_or("none"));
             easing.set_selected(
                 EASINGS
                     .iter()
-                    .position(|candidate| *candidate == loaded.easing)
+                    .position(|candidate| *candidate == loaded_draft.easing)
                     .unwrap_or(3) as u32,
             );
-            playlist_interval.set_text(&loaded.interval().to_string());
-            shuffle.set_active(loaded.shuffle());
+            playlist_interval.set_text(&loaded_draft.interval().to_string());
+            shuffle.set_active(loaded_draft.shuffle());
             guard.set(false);
-            *draft_state.borrow_mut() = loaded.clone();
-            *saved_state.borrow_mut() = Some(loaded);
-            *rules_state.borrow_mut() = loaded_rules.clone();
-            *saved_rules_state.borrow_mut() = loaded_rules;
+            loaded.set(true);
+            shared.set(snapshot.playlist_shared);
+            if snapshot.playlist_shared {
+                playlist_source.set_title("Playlist (shared)");
+                playlist_source.set_subtitle(
+                    "The scene-wide fallback is shown; it applies to every target without its own playlist.",
+                );
+            } else {
+                playlist_source.set_title(&format!("Playlist ({})", loaded_draft.target));
+                playlist_source.set_subtitle("Stored for this target.");
+            }
+            *draft_state.borrow_mut() = loaded_draft.clone();
+            *saved_state.borrow_mut() = Some(loaded_draft);
+            *rules_state.borrow_mut() = snapshot.rules.clone();
+            *saved_rules_state.borrow_mut() = snapshot.rules;
+            save_button.set_sensitive(true);
             render_playlist();
             render_rules();
         })
@@ -1518,6 +1668,7 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> adw::PreferencesGr
     }
     {
         let app = app.clone();
+        let loaded = loaded.clone();
         let playlist_image = playlist_image.clone();
         let draft_state = draft.clone();
         let render_playlist = render_playlist.clone();
@@ -1527,6 +1678,9 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> adw::PreferencesGr
             "Add",
             false,
             move || {
+                if !loaded.get() {
+                    return;
+                }
                 let image = playlist_image.text().to_string();
                 let image = image.trim();
                 if image.is_empty() {
@@ -1540,6 +1694,7 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> adw::PreferencesGr
     }
     {
         let app = app.clone();
+        let loaded = loaded.clone();
         let rule_start = rule_start.clone();
         let rule_end = rule_end.clone();
         let rule_image = rule_image.clone();
@@ -1551,6 +1706,9 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> adw::PreferencesGr
             "Add",
             false,
             move || {
+                if !loaded.get() {
+                    return;
+                }
                 let start = rule_start.text().to_string();
                 let end = rule_end.text().to_string();
                 let image = rule_image.text().to_string();
@@ -1567,44 +1725,98 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> adw::PreferencesGr
             },
         ));
     }
-    {
+    let do_save: Rc<dyn Fn(bool)> = {
         let app = app.clone();
         let current = current.clone();
+        let loaded = loaded.clone();
+        let shared = shared.clone();
         let draft_state = draft.clone();
         let saved_state = saved.clone();
         let rules_state = rules.clone();
         let saved_rules_state = saved_rules.clone();
-        group.add(&widgets::button_row(
-            "Save draft",
-            "Applies every changed field through loom-wallpaper, in order.",
-            "Save draft",
-            true,
-            move || {
-                let Some(scene) = current() else {
-                    return;
-                };
-                let Some(saved) = saved_state.borrow().clone() else {
-                    return;
-                };
-                let draft = draft_state.borrow().clone();
-                let saved_rules = saved_rules_state.borrow().clone();
-                let rules = rules_state.borrow().clone();
-                let mut errors = apply_draft(app.runner.as_ref(), &scene, &saved, &draft);
-                errors.extend(apply_rules(
-                    app.runner.as_ref(),
-                    &scene,
-                    &saved_rules,
-                    &rules,
-                ));
-                if errors.is_empty() {
+        Rc::new(move |clear_shared: bool| {
+            if !loaded.get() {
+                return;
+            }
+            let Some(scene) = current() else {
+                return;
+            };
+            let Some(saved) = saved_state.borrow().clone() else {
+                return;
+            };
+            let draft = draft_state.borrow().clone();
+            let saved_rules = saved_rules_state.borrow().clone();
+            let rules = rules_state.borrow().clone();
+            let mut errors = apply_draft(
+                app.runner.as_ref(),
+                &scene,
+                &saved,
+                &draft,
+                shared.get(),
+                clear_shared,
+            );
+            errors.extend(apply_rules(
+                app.runner.as_ref(),
+                &scene,
+                &saved_rules,
+                &rules,
+            ));
+            // The baseline follows the store, not the draft: a partly applied
+            // save must not mark the whole draft as saved.
+            match WallpaperDraft::load(app.runner.as_ref(), &scene) {
+                Ok(snapshot) => {
+                    shared.set(snapshot.playlist_shared);
+                    *saved_state.borrow_mut() = Some(snapshot.draft);
+                    *saved_rules_state.borrow_mut() = snapshot.rules;
+                }
+                Err(_) if errors.is_empty() => {
                     *saved_state.borrow_mut() = Some(draft);
                     *saved_rules_state.borrow_mut() = rules;
-                    app.toast("Draft saved");
-                } else {
-                    app.report("Draft save failed", &errors.join("\n"));
                 }
-            },
-        ));
+                Err(_) => {}
+            }
+            if errors.is_empty() {
+                app.toast("Draft saved");
+            } else {
+                app.report("Draft save failed", &errors.join("\n"));
+            }
+        })
+    };
+    {
+        let save_row = widgets::info_row(
+            "Save draft",
+            "Applies every changed field through loom-wallpaper, in order.",
+        );
+        save_row.add_suffix(&save_button);
+        group.add(&save_row);
+
+        let app = app.clone();
+        let loaded = loaded.clone();
+        let shared = shared.clone();
+        let draft_state = draft.clone();
+        let saved_state = saved.clone();
+        let do_save = do_save.clone();
+        save_button.connect_clicked(move |_| {
+            if !loaded.get() {
+                return;
+            }
+            let draft = draft_state.borrow().clone();
+            let saved = saved_state.borrow().clone();
+            let clears_shared = shared.get()
+                && draft.images().is_empty()
+                && saved.as_ref().is_some_and(|saved| !saved.images().is_empty());
+            if clears_shared {
+                let do_save = do_save.clone();
+                app.confirm(
+                    "Clear the shared playlist?",
+                    "The scene-wide playlist is shown. Clearing it affects every target without its own playlist.",
+                    "Clear shared playlist",
+                    move || do_save(true),
+                );
+            } else {
+                do_save(false);
+            }
+        });
     }
     {
         let refresh = refresh.clone();
@@ -1719,7 +1931,74 @@ fn human_size(bytes: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::file_description;
+    use loom_settings::integrations::{CommandResult, ScriptedRunner, WallpaperPlaylist};
+
+    use super::*;
+
+    fn draft_with_playlist(images: &[&str], interval_secs: u64) -> WallpaperDraft {
+        WallpaperDraft {
+            target: SHARED_TARGET.to_owned(),
+            image: None,
+            playlist: Some(WallpaperPlaylist {
+                images: images.iter().map(|image| (*image).to_owned()).collect(),
+                interval_secs,
+                shuffle: false,
+            }),
+            fit: "cover".to_owned(),
+            backdrop: None,
+            transition: None,
+            easing: "in-out".to_owned(),
+            random: false,
+        }
+    }
+
+    fn ok(program: &str, args: &[&str]) -> CommandResult {
+        CommandResult::output(program, args.to_vec(), 0, "{}", "")
+    }
+
+    #[test]
+    fn clearing_a_shared_playlist_needs_confirmation_and_clears_the_legacy_one() {
+        let runner = ScriptedRunner::new().on(
+            "loom-wallpaper",
+            &["scene", "playlist", "day", "clear"],
+            ok("loom-wallpaper", &["scene", "playlist", "day", "clear"]),
+        );
+        let saved = draft_with_playlist(&["/legacy.png"], 1);
+        let mut draft = saved.clone();
+        draft.playlist = None;
+
+        // Without the confirmation nothing is written.
+        let errors = apply_draft(&runner, "day", &saved, &draft, true, false);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert!(runner.calls().is_empty(), "{:?}", runner.calls());
+
+        // Confirmed, the legacy playlist itself is cleared.
+        let errors = apply_draft(&runner, "day", &saved, &draft, true, true);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(runner.calls(), ["loom-wallpaper scene playlist day clear"]);
+    }
+
+    #[test]
+    fn interval_edits_on_a_shared_playlist_edit_the_legacy_playlist() {
+        let runner = ScriptedRunner::new().on(
+            "loom-wallpaper",
+            &["scene", "playlist", "day", "interval", "60"],
+            ok(
+                "loom-wallpaper",
+                &["scene", "playlist", "day", "interval", "60"],
+            ),
+        );
+        let saved = draft_with_playlist(&["/legacy.png"], 1);
+        let mut draft = saved.clone();
+        draft.with_interval(60);
+
+        let errors = apply_draft(&runner, "day", &saved, &draft, true, false);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(
+            runner.calls(),
+            ["loom-wallpaper scene playlist day interval 60"]
+        );
+    }
 
     #[test]
     fn picked_files_are_checked_before_use() {

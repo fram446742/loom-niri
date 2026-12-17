@@ -2843,12 +2843,41 @@ window-shaders {
                 "the shared target row must disappear when nothing is shared"
             );
 
-            // A failed reload empties the editor, disables Save, and must not
-            // let the previous scene's draft be written to the new scene.
+            // Switching the scene follows the same draft contract: cancel
+            // keeps the draft and the old selection, confirm discards it.
             let scene_combo =
                 find_combo_row(&wallpaper, "Scene").expect("the Scene selector is missing");
+            interval.set_text("55");
+            pump(60);
             scene_combo.set_selected(1);
             pump(60);
+            assert_eq!(
+                interval.text(),
+                "55",
+                "a scene switch discarded the draft without confirmation"
+            );
+            assert_eq!(
+                scene_combo.selected(),
+                0,
+                "a cancelled scene switch must put the selector back"
+            );
+            assert!(
+                click_toplevel_button("Cancel"),
+                "the scene discard confirmation was not shown"
+            );
+            pump(60);
+            assert_eq!(interval.text(), "55");
+            assert_eq!(scene_combo.selected(), 0);
+            scene_combo.set_selected(1);
+            pump(60);
+            assert!(
+                click_toplevel_button("Discard and switch"),
+                "the scene discard confirmation was not shown"
+            );
+            pump(120);
+
+            // The unscripted scene fails to load: the editor empties, Save is
+            // disabled, and the previous scene's draft is not written.
             assert_eq!(
                 interval.text(),
                 "",

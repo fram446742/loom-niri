@@ -1984,23 +1984,47 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> Vec<adw::Preferenc
         })
     };
 
-    // Switches the edited target. A dirty draft is confirmed first; switching
-    // to the target already selected never reloads (so Pick/Clear on that row
-    // keep the draft edits).
-    let with_target: WithTarget = {
+    // Runs an action, asking first when the draft has unsaved edits. Shared by
+    // target and scene switches so the draft contract is the same for both.
+    let confirm_dirty: Rc<dyn Fn(TargetAction)> = {
         let app = app.clone();
-        let selected_target = selected_target.clone();
-        let refresh = refresh.clone();
         let draft = draft.clone();
         let saved = saved.clone();
         let rules = rules.clone();
         let saved_rules = saved_rules.clone();
+        Rc::new(move |action| {
+            let dirty = draft_is_dirty(
+                &draft.borrow(),
+                saved.borrow().as_ref(),
+                &rules.borrow(),
+                &saved_rules.borrow(),
+            );
+            if dirty {
+                let action = action.clone();
+                app.confirm(
+                    "Discard unsaved edits?",
+                    "The draft has unsaved changes. Switching reloads it from the store.",
+                    "Discard and switch",
+                    move || action(),
+                );
+            } else {
+                action();
+            }
+        })
+    };
+
+    // Switches the edited target. Switching to the target already selected
+    // never reloads (so Pick/Clear on that row keep the draft edits).
+    let with_target: WithTarget = {
+        let selected_target = selected_target.clone();
+        let refresh = refresh.clone();
+        let confirm_dirty = confirm_dirty.clone();
         Rc::new(move |target, action| {
             if *selected_target.borrow() == target {
                 action();
                 return;
             }
-            let run: Rc<dyn Fn()> = {
+            let run: TargetAction = {
                 let selected_target = selected_target.clone();
                 let refresh = refresh.clone();
                 let action = action.clone();
@@ -2010,23 +2034,7 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> Vec<adw::Preferenc
                     action();
                 })
             };
-            let dirty = draft_is_dirty(
-                &draft.borrow(),
-                saved.borrow().as_ref(),
-                &rules.borrow(),
-                &saved_rules.borrow(),
-            );
-            if dirty {
-                let run = run.clone();
-                app.confirm(
-                    "Discard unsaved edits?",
-                    "The draft has unsaved changes. Switching targets reloads it from the store.",
-                    "Discard and switch",
-                    move || run(),
-                );
-            } else {
-                run();
-            }
+            confirm_dirty(run);
         })
     };
 
@@ -2445,13 +2453,44 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> Vec<adw::Preferenc
         let render_targets = render_targets.clone();
         let selected_target = selected_target.clone();
         let current_keys = current_keys.clone();
-        selection.combo.connect_selected_notify(move |_| {
-            render_targets();
-            let first = current_keys.borrow().first().cloned();
-            if let Some(first) = first {
-                *selected_target.borrow_mut() = first;
+        let confirm_dirty = confirm_dirty.clone();
+        // The combo is put back on the old scene until the dirty draft is
+        // confirmed, so the selector never lies about what the editor edits.
+        let committed = Rc::new(Cell::new(selection.combo.selected()));
+        let switching = Rc::new(Cell::new(false));
+        selection.combo.connect_selected_notify(move |combo| {
+            if switching.get() {
+                return;
             }
-            refresh();
+            let selected = combo.selected();
+            if selected == committed.get() {
+                return;
+            }
+            switching.set(true);
+            combo.set_selected(committed.get());
+            switching.set(false);
+
+            let action: TargetAction = {
+                let combo = combo.clone();
+                let switching = switching.clone();
+                let committed = committed.clone();
+                let refresh = refresh.clone();
+                let render_targets = render_targets.clone();
+                let selected_target = selected_target.clone();
+                let current_keys = current_keys.clone();
+                Rc::new(move || {
+                    committed.set(selected);
+                    switching.set(true);
+                    combo.set_selected(selected);
+                    switching.set(false);
+                    render_targets();
+                    if let Some(first) = current_keys.borrow().first().cloned() {
+                        *selected_target.borrow_mut() = first;
+                    }
+                    refresh();
+                })
+            };
+            confirm_dirty(action);
         });
     }
     render_targets();
@@ -2893,6 +2932,41 @@ mod tests {
                 "loom-wallpaper scene playlist day --for workspace:1 move 2 1"
             ]
         );
+    }
+
+    #[test]
+    fn a_failed_step_does_not_stop_the_later_ones() {
+        let fit = ["scene", "fit", "day", "contain"];
+        let random = ["scene", "random", "day", "on"];
+        let runner = ScriptedRunner::new()
+            .on(
+                "loom-wallpaper",
+                &fit,
+                CommandResult::output("loom-wallpaper", fit, 1, "", "fit refused"),
+            )
+            .on("loom-wallpaper", &random, ok("loom-wallpaper", &random));
+        let saved = draft_with_playlist(&[], 1);
+        let mut draft = saved.clone();
+        draft.fit = "contain".to_owned();
+        draft.random = true;
+
+        let errors = apply_draft(&runner, "day", &saved, &draft, false, false);
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(
+            errors[0].contains("fit") && errors[0].contains("fit refused"),
+            "the per-step error is missing: {errors:?}"
+        );
+        // The failed fit did not stop the random step.
+        assert_eq!(
+            runner.calls(),
+            [
+                "loom-wallpaper scene fit day contain",
+                "loom-wallpaper scene random day on"
+            ]
+        );
+        // A failed step does not roll the draft back.
+        assert_eq!(draft.fit, "contain");
+        assert!(draft.random);
     }
 
     #[test]

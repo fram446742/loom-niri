@@ -291,7 +291,7 @@ Behaviour:
 | 10-bit requested but no 10-bit `wl_shm` format | warning once, falls back to 8-bit |
 | Output removed | surface is dropped; the process keeps running |
 | Focused workspace changes (`watch`) | each output re-resolves its workspace image |
-| Output has no named workspace | scene `default` is used |
+| Output has no named workspace | the output target is used, then `default`, then the target/legacy playlists and finally the scene `default` |
 | Bars reserve an exclusive zone | wallpaper still covers the full output behind them |
 | Image file modified | re-decoded and re-rendered within a second (mtime+size) |
 | Image switches (workspace/playlist/time rule) | cross-fades when `transition` is set; immediate swap otherwise |

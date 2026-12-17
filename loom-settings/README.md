@@ -406,10 +406,11 @@ Everything below edits a **draft**: appearance (fit, backdrop, transition,
 easing, random), the playlist list (Up/Down/Remove, interval and shuffle) and the
 time rules (add/remove). Nothing is written until **Save draft**, which applies
 the changed fields through `loom-wallpaper` in order and reports each failed
-step; **Revert draft** reloads the scene and discards the draft. When a target has
-no playlist of its own, the editor shows the scene-wide legacy playlist as
-"shared" and reorders it in place; clearing it asks for confirmation because it
-affects every target without a playlist.
+step; **Revert draft** reloads the scene and discards the draft. When the
+`default` target has no playlist of its own, the editor shows the scene-wide
+legacy playlist as "shared" and reorders it in place; clearing it asks for
+confirmation because it affects every target without a playlist. Other target
+rows only show their own stored playlist.
 
 ### Audio mixer
 

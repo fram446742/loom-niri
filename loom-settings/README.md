@@ -145,7 +145,7 @@ catalog, so a bitmap would go stale). The layout is:
 | Wallpaper | active scene and backend; one scene selector (New/Duplicate/Rename/Delete); the draft editor with sharing switches, target rows, multi-image picking, playlist and time-rule lists and appearance; session bindings; preview/apply |
 | Audio | backend status, per-sink/source volume and mute with preview/apply, default sink, routing rules and stream apply/restore |
 | Side panels | config summary, validation, config path and open action, named layouts with a read-only `--check` preview, and panel details |
-| Automation | companion daemon/status and registry, rules explain/apply, idle and rotation policy status plus enable/disable, window marks, run history, and a custom dry-run/apply action |
+| Automation | companion daemon/status and registry, the Plugins group (list with enable/disable/reload and refresh), rules explain/apply, idle and rotation policy status plus enable/disable, window marks, run history, and a custom dry-run/apply action |
 | Services | installed companion CLIs and versions, loom-portal unit and `portals.conf` selection hint, Noctalia plugin source status, and a copyable diagnostics report |
 | About | versions, docs links, the editing/safety model, F1 and colour-scheme notes |
 
@@ -294,7 +294,7 @@ companion settings are copied into niri's config.
 | `loom-wallpaper` | `status` (active scene, scenes, backend), `scene list` and `scene show` (target images/playlists) | use a scene; edit a target's image or playlist from the Wallpaper draft; dry-run and real apply |
 | `loom-audio` | `status`, `sinks`, `sources`, `rules` | set the default sink; mixer volume/mute with preview/apply; dry-run and real apply/restore |
 | `loom-sidepanels` | `config.json` (`--config`, `$XDG_CONFIG_HOME`), named layouts | `--validate`, read-only `--check --profile <layout>`, open in `$VISUAL`/`$EDITOR` (never rewritten) |
-| `loom-companion` | `loom-companion describe`/`status`/`list`/`history`, `explain rules|windows`, `call idle|rotate status`, `call marks list` | dry-run an action with `--dry-run`; rules run, idle/rotate enable/disable and real calls require confirmation/`--apply` |
+| `loom-companion` | `loom-companion describe`/`status`/`list`/`history`, `explain rules|windows`, `call idle|rotate status`, `call marks list`, `call plugins list` | dry-run an action with `--dry-run`; rules run, idle/rotate enable/disable and real calls require confirmation/`--apply`; plugin enable/disable/reload from the Plugins group |
 | `loom-portal` | `systemctl --user is-active/is-enabled loom-portal`, `portals.conf` selection hint | none (read-only) |
 | Noctalia plugins | plugin source directory and manifests (or `--version`) | none (read-only) |
 | all | tool discovery | lists which CLIs are installed; missing tools render a note instead of failing |
@@ -420,6 +420,22 @@ is pressed; `Preview mixer` sends the same changes with `--dry-run`. Every
 change is a `loom-audio volume|mute <kind> <device> <value>` command, and the
 page shows the active backend. If `loom-audio` is missing, the page renders a
 note and no controls.
+
+### Automation plugins
+
+The Automation page's Daemon tab has a **Plugins** group for the plugins
+registered with `loom-companion`'s plugin manager. Each row is one plugin: the
+id as the title, `runtime: <runtime>` as the subtitle (or `runtime unknown`),
+and a state chip (`Loaded`, `Disabled` or `Failed: <message>`). **Enable**,
+**Disable** and **Reload** call
+`loom-companion call plugins <action> '{"id":"<id>"}'`; **Refresh** re-reads
+the list, and a successful action refreshes it too.
+
+The group only shows state and runs those actions; it never edits the
+companion's plugin configuration. Adding, removing or configuring a plugin
+happens in `loom-companion`'s own config, because the companion owns it. If the
+companion cannot be reached, the group shows a **Plugins unavailable** error
+row instead of an empty list.
 
 ## Supported syntax
 

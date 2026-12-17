@@ -3083,6 +3083,303 @@ pub fn parse_sidepanels(path: &Path, value: &Value) -> Result<SidepanelsConfig, 
     })
 }
 
+/// The version `loom-sidepanels` writes. Kept local so this crate does not
+/// depend on the app.
+const SIDEPANELS_CONFIG_VERSION: u32 = 2;
+
+/// A typed, read-only view of `loom-sidepanels/config.json`.
+///
+/// It mirrors the app's schema for the fields the settings GUI shows, without
+/// depending on the app. `theme` and `rows` stay raw JSON so unknown or future
+/// fields survive a read unchanged; nothing here rewrites the file.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SidepanelsConfigView {
+    pub version: u32,
+    pub enabled: bool,
+    pub active_profile: Option<String>,
+    pub outputs: BTreeMap<String, SidepanelsOverrides>,
+    pub panels: Vec<SidepanelsPanel>,
+    pub profiles: BTreeMap<String, Vec<SidepanelsPanel>>,
+    pub rules: Vec<SidepanelsRule>,
+}
+
+impl Default for SidepanelsConfigView {
+    /// What a missing file reads as: an empty v2 config, not the app's
+    /// built-in sample layout.
+    fn default() -> Self {
+        Self {
+            version: SIDEPANELS_CONFIG_VERSION,
+            enabled: true,
+            active_profile: None,
+            outputs: BTreeMap::new(),
+            panels: Vec::new(),
+            profiles: BTreeMap::new(),
+            rules: Vec::new(),
+        }
+    }
+}
+
+/// One panel, with the app's defaults filled in for omitted fields.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SidepanelsPanel {
+    pub output: Option<String>,
+    pub side: String,
+    pub width: u32,
+    pub margin: u32,
+    pub padding: u32,
+    pub row_height: u32,
+    pub title: String,
+    pub height: Option<u32>,
+    pub auto_hide: bool,
+    pub reveal: u32,
+    pub floating: bool,
+    /// Raw JSON: unknown theme keys are preserved.
+    pub theme: Value,
+    /// Raw JSON rows: every row field is preserved.
+    pub rows: Vec<Value>,
+}
+
+/// Per-output overrides (only the fields that were set are `Some`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SidepanelsOverrides {
+    pub side: Option<String>,
+    pub width: Option<u32>,
+    pub margin: Option<u32>,
+    pub padding: Option<u32>,
+    pub row_height: Option<u32>,
+    pub title: Option<String>,
+    /// Raw JSON: unknown theme keys are preserved.
+    pub theme: Value,
+}
+
+/// A context-aware show/hide/reorder rule for rows.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SidepanelsRule {
+    pub app: String,
+    pub workspace: Option<String>,
+    pub show: Vec<String>,
+    pub hide: Vec<String>,
+    pub order: Vec<String>,
+}
+
+/// Reads the full sidepanels config as a typed view.
+///
+/// A missing file reads as [`SidepanelsConfigView::default`]; malformed JSON
+/// or a wrong shape is an [`IntegrationError`]. A v1 file (a bare panel object)
+/// is wrapped in a single-panel view with `version` 1, like the app does.
+pub fn read_sidepanels_full(path: &Path) -> Result<SidepanelsConfigView, IntegrationError> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(SidepanelsConfigView::default());
+        }
+        Err(err) => {
+            return Err(IntegrationError::new(
+                Tool::Sidepanels,
+                format!("cannot read {}: {err}", path.display()),
+            ));
+        }
+    };
+    let value: Value = serde_json::from_slice(&bytes).map_err(|err| {
+        IntegrationError::new(
+            Tool::Sidepanels,
+            format!("cannot parse {}: {err}", path.display()),
+        )
+    })?;
+    parse_sidepanels_full(path, &value)
+}
+
+fn parse_sidepanels_full(
+    path: &Path,
+    value: &Value,
+) -> Result<SidepanelsConfigView, IntegrationError> {
+    let object = value.as_object().ok_or_else(|| {
+        IntegrationError::new(
+            Tool::Sidepanels,
+            format!("{} must contain a JSON object", path.display()),
+        )
+    })?;
+    // Same v1/v2 split as the app's `Config::from_slice`.
+    let v2 = [
+        "panels",
+        "profiles",
+        "layouts",
+        "version",
+        "enabled",
+        "outputs",
+        "rules",
+        "active_profile",
+    ]
+    .iter()
+    .any(|key| object.contains_key(*key));
+    if !v2 {
+        return Ok(SidepanelsConfigView {
+            version: 1,
+            panels: vec![sidepanels_panel(value)?],
+            ..SidepanelsConfigView::default()
+        });
+    }
+
+    let outputs = match object.get("outputs") {
+        Some(value) => as_object(value, Tool::Sidepanels, "outputs")?
+            .iter()
+            .map(|(output, overrides)| Ok((output.clone(), sidepanels_overrides(overrides)?)))
+            .collect::<Result<BTreeMap<_, _>, IntegrationError>>()?,
+        None => BTreeMap::new(),
+    };
+    let panels = match object.get("panels") {
+        Some(value) => as_array(value, Tool::Sidepanels, "panels")?
+            .iter()
+            .map(sidepanels_panel)
+            .collect::<Result<Vec<_>, _>>()?,
+        None => Vec::new(),
+    };
+    let profiles = match object.get("profiles").or_else(|| object.get("layouts")) {
+        Some(value) => as_object(value, Tool::Sidepanels, "profiles")?
+            .iter()
+            .map(|(name, panels)| {
+                let panels = as_array(panels, Tool::Sidepanels, "profile panels")?
+                    .iter()
+                    .map(sidepanels_panel)
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok((name.clone(), panels))
+            })
+            .collect::<Result<BTreeMap<_, _>, IntegrationError>>()?,
+        None => BTreeMap::new(),
+    };
+    let rules = match object.get("rules") {
+        Some(value) => as_array(value, Tool::Sidepanels, "rules")?
+            .iter()
+            .map(sidepanels_rule)
+            .collect::<Result<Vec<_>, _>>()?,
+        None => Vec::new(),
+    };
+    Ok(SidepanelsConfigView {
+        version: object
+            .get("version")
+            .and_then(Value::as_u64)
+            .unwrap_or(SIDEPANELS_CONFIG_VERSION as u64) as u32,
+        enabled: object
+            .get("enabled")
+            .and_then(Value::as_bool)
+            .unwrap_or(true),
+        active_profile: object
+            .get("active_profile")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        outputs,
+        panels,
+        profiles,
+        rules,
+    })
+}
+
+fn sidepanels_panel(value: &Value) -> Result<SidepanelsPanel, IntegrationError> {
+    let object = value.as_object().ok_or_else(|| {
+        IntegrationError::new(Tool::Sidepanels, "expected a JSON object for panel")
+    })?;
+    // Defaults mirror the app's `PanelConfig`.
+    let number = |key: &str, default: u32| {
+        object
+            .get(key)
+            .and_then(Value::as_u64)
+            .unwrap_or(default as u64) as u32
+    };
+    Ok(SidepanelsPanel {
+        output: object
+            .get("output")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        side: object
+            .get("side")
+            .and_then(Value::as_str)
+            .unwrap_or("left")
+            .to_owned(),
+        width: number("width", 260),
+        margin: number("margin", 8),
+        padding: number("padding", 12),
+        row_height: number("row_height", 34),
+        title: object
+            .get("title")
+            .and_then(Value::as_str)
+            .unwrap_or("LOOM")
+            .to_owned(),
+        height: object
+            .get("height")
+            .and_then(Value::as_u64)
+            .map(|height| height as u32),
+        auto_hide: object
+            .get("auto_hide")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        reveal: number("reveal", 6),
+        floating: object
+            .get("floating")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        theme: object.get("theme").cloned().unwrap_or(Value::Null),
+        rows: object
+            .get("rows")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default(),
+    })
+}
+
+fn sidepanels_overrides(value: &Value) -> Result<SidepanelsOverrides, IntegrationError> {
+    let object = value.as_object().ok_or_else(|| {
+        IntegrationError::new(
+            Tool::Sidepanels,
+            "expected a JSON object for output overrides",
+        )
+    })?;
+    let number = |key: &str| {
+        object
+            .get(key)
+            .and_then(Value::as_u64)
+            .map(|number| number as u32)
+    };
+    Ok(SidepanelsOverrides {
+        side: object
+            .get("side")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        width: number("width"),
+        margin: number("margin"),
+        padding: number("padding"),
+        row_height: number("row_height"),
+        title: object
+            .get("title")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        theme: object.get("theme").cloned().unwrap_or(Value::Null),
+    })
+}
+
+fn sidepanels_rule(value: &Value) -> Result<SidepanelsRule, IntegrationError> {
+    let object = value.as_object().ok_or_else(|| {
+        IntegrationError::new(Tool::Sidepanels, "expected a JSON object for rule")
+    })?;
+    let list = |key: &str| match object.get(key) {
+        Some(value) => string_list(value, Tool::Sidepanels, key),
+        None => Ok(Vec::new()),
+    };
+    Ok(SidepanelsRule {
+        app: object
+            .get("app")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned(),
+        workspace: object
+            .get("workspace")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        show: list("show")?,
+        hide: list("hide")?,
+        order: list("order")?,
+    })
+}
+
 /// Runs `loom-sidepanels --check --profile <name>` to print what a named
 /// layout would load without starting the daemon.
 pub fn check_sidepanels_layout(
@@ -6429,7 +6726,7 @@ mod tests {
         let path = Path::new("/tmp/panels.json");
         let v2 = parse_sidepanels(path, &fixture("sidepanels-config.json")).unwrap();
         assert_eq!(v2.version, 2);
-        assert_eq!(v2.panels.len(), 1);
+        assert_eq!(v2.panels.len(), 2);
         assert_eq!(v2.outputs, vec!["DP-1"]);
         assert_eq!(v2.panels[0].side, "left");
         assert_eq!(v2.panels[0].rows, 2);
@@ -6437,6 +6734,144 @@ mod tests {
             parse_sidepanels(path, &json!({"title": "OLD", "rows": [{"label": "Clock"}]})).unwrap();
         assert_eq!(v1.version, 1);
         assert_eq!(v1.panels[0].title, "OLD");
+    }
+
+    #[test]
+    fn reads_sidepanels_full_config() {
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sidepanels-config.json");
+        let view = read_sidepanels_full(&path).unwrap();
+        assert_eq!(view.version, 2);
+        assert!(view.enabled);
+        assert_eq!(view.active_profile.as_deref(), Some("compact"));
+
+        assert_eq!(view.outputs.len(), 1);
+        let overrides = view.outputs.get("DP-1").unwrap();
+        assert_eq!(overrides.side.as_deref(), Some("right"));
+        assert_eq!(overrides.width, Some(300));
+        assert_eq!(overrides.margin, Some(4));
+        assert_eq!(overrides.padding, Some(10));
+        assert_eq!(overrides.row_height, Some(28));
+        assert_eq!(overrides.title.as_deref(), Some("DP-1 PANEL"));
+        assert_eq!(overrides.theme, json!({"fg": "#ff0000"}));
+
+        assert_eq!(view.panels.len(), 2);
+        let first = &view.panels[0];
+        assert_eq!(first.output, None);
+        assert_eq!(first.side, "left");
+        assert_eq!(first.width, 260);
+        assert_eq!(first.margin, 8);
+        assert_eq!(first.padding, 12);
+        assert_eq!(first.row_height, 34);
+        assert_eq!(first.title, "LOOM");
+        assert_eq!(first.height, None);
+        assert!(!first.auto_hide);
+        assert_eq!(first.reveal, 6);
+        assert!(!first.floating);
+        assert_eq!(first.theme, Value::Null);
+        assert_eq!(
+            first.rows,
+            vec![json!({"label": "Workspaces"}), json!({"separator": true})]
+        );
+
+        let second = &view.panels[1];
+        assert_eq!(second.output.as_deref(), Some("HDMI-1"));
+        assert_eq!(second.side, "bottom");
+        assert_eq!(second.width, 480);
+        assert_eq!(second.margin, 0);
+        assert_eq!(second.padding, 6);
+        assert_eq!(second.row_height, 24);
+        assert_eq!(second.title, "BAR");
+        assert_eq!(second.height, Some(48));
+        assert!(second.auto_hide);
+        assert_eq!(second.reveal, 4);
+        assert!(second.floating);
+        assert_eq!(second.theme, json!({"bg": "#000000", "opacity": 0.8}));
+        assert_eq!(
+            second.rows,
+            vec![json!({
+                "label": "Clock",
+                "module": {"kind": "datetime", "interval_secs": 1}
+            })]
+        );
+
+        assert_eq!(view.profiles.len(), 1);
+        let profile = &view.profiles["compact"];
+        assert_eq!(profile.len(), 1);
+        assert_eq!(profile[0].side, "right");
+        assert_eq!(profile[0].width, 200);
+        assert_eq!(profile[0].title, "COMPACT");
+        assert_eq!(profile[0].rows, vec![json!({"label": "Volume"})]);
+
+        assert_eq!(view.rules.len(), 1);
+        let rule = &view.rules[0];
+        assert_eq!(rule.app, "firefox*");
+        assert_eq!(rule.workspace.as_deref(), Some("web"));
+        assert_eq!(rule.show, vec!["Workspaces", "#2"]);
+        assert_eq!(rule.hide, vec!["Clock"]);
+        assert_eq!(rule.order, vec!["#2", "Workspaces"]);
+    }
+
+    #[test]
+    fn sidepanels_full_missing_file_is_default() {
+        let path = std::env::temp_dir().join(format!(
+            "loom-settings-missing-sidepanels-{}.json",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&path);
+        let view = read_sidepanels_full(&path).unwrap();
+        assert_eq!(view, SidepanelsConfigView::default());
+        assert_eq!(view.version, 2);
+        assert!(view.enabled);
+        assert_eq!(view.active_profile, None);
+        assert!(view.outputs.is_empty());
+        assert!(view.panels.is_empty());
+        assert!(view.profiles.is_empty());
+        assert!(view.rules.is_empty());
+    }
+
+    #[test]
+    fn sidepanels_full_malformed_file_is_an_error() {
+        let dir = temp_dir("sidepanels-full");
+        let path = dir.join("config.json");
+
+        std::fs::write(&path, b"{ not json").unwrap();
+        let error = read_sidepanels_full(&path).unwrap_err();
+        assert_eq!(error.tool, "loom-sidepanels");
+        assert!(error.message.contains("cannot parse"));
+
+        std::fs::write(&path, br#"{"panels": {"not": "an array"}}"#).unwrap();
+        let error = read_sidepanels_full(&path).unwrap_err();
+        assert!(error.message.contains("panels"));
+
+        std::fs::write(&path, br#"{"panels": [42]}"#).unwrap();
+        let error = read_sidepanels_full(&path).unwrap_err();
+        assert!(error.message.contains("panel"));
+
+        std::fs::write(&path, br#"[]"#).unwrap();
+        let error = read_sidepanels_full(&path).unwrap_err();
+        assert!(error.message.contains("JSON object"));
+    }
+
+    #[test]
+    fn sidepanels_full_reads_v1_legacy_panel() {
+        let dir = temp_dir("sidepanels-full-v1");
+        let path = dir.join("config.json");
+        std::fs::write(
+            &path,
+            br#"{"title": "OLD", "rows": [{"label": "Clock"}], "width": 200}"#,
+        )
+        .unwrap();
+        let view = read_sidepanels_full(&path).unwrap();
+        assert_eq!(view.version, 1);
+        assert!(view.enabled);
+        assert_eq!(view.panels.len(), 1);
+        assert_eq!(view.panels[0].title, "OLD");
+        assert_eq!(view.panels[0].width, 200);
+        assert_eq!(view.panels[0].rows, vec![json!({"label": "Clock"})]);
+        assert!(view.outputs.is_empty());
+        assert!(view.profiles.is_empty());
+        assert!(view.rules.is_empty());
     }
 
     #[test]

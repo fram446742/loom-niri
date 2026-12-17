@@ -1,8 +1,22 @@
 {
   "version": 2,
+  "enabled": true,
+  "active_profile": "compact",
+  "future_field": {
+    "kept": true
+  },
   "outputs": {
     "DP-1": {
-      "width": 300
+      "side": "right",
+      "width": 300,
+      "margin": 4,
+      "padding": 10,
+      "row_height": 28,
+      "title": "DP-1 PANEL",
+      "theme": {
+        "fg": "#ff0000"
+      },
+      "future_override": 1
     }
   },
   "panels": [
@@ -21,6 +35,56 @@
           "separator": true
         }
       ]
+    },
+    {
+      "output": "HDMI-1",
+      "side": "bottom",
+      "width": 480,
+      "margin": 0,
+      "padding": 6,
+      "row_height": 24,
+      "title": "BAR",
+      "height": 48,
+      "auto_hide": true,
+      "reveal": 4,
+      "floating": true,
+      "theme": {
+        "bg": "#000000",
+        "opacity": 0.8
+      },
+      "future_panel": "kept",
+      "rows": [
+        {
+          "label": "Clock",
+          "module": {
+            "kind": "datetime",
+            "interval_secs": 1
+          }
+        }
+      ]
+    }
+  ],
+  "profiles": {
+    "compact": [
+      {
+        "side": "right",
+        "width": 200,
+        "title": "COMPACT",
+        "rows": [
+          {
+            "label": "Volume"
+          }
+        ]
+      }
+    ]
+  },
+  "rules": [
+    {
+      "app": "firefox*",
+      "workspace": "web",
+      "show": ["Workspaces", "#2"],
+      "hide": ["Clock"],
+      "order": ["#2", "Workspaces"]
     }
   ]
 }

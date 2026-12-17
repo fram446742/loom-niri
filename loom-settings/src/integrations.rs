@@ -3795,6 +3795,187 @@ pub fn set_stack_reserve(path: &Path, reserve: bool) -> Result<(), IntegrationEr
     write_stack_toml(path, &doc)
 }
 
+/// Edits one scalar field of panel `index` in `loom-sidepanels/config.json`,
+/// keeping every other key and value (including unknown/future ones).
+///
+/// The value is encoded from the field's type. `output` and `height` are
+/// optional: an empty value removes the key, which the app reads as "every
+/// output" / automatic height. `theme` and `rows` are structured and edited
+/// through their own editors.
+pub fn set_panel_field(
+    path: &Path,
+    index: usize,
+    field: &str,
+    value: &str,
+) -> Result<(), IntegrationError> {
+    // Encode first: an invalid value must not touch the file or leave a backup.
+    let encoded = encode_panel_field(field, value)?;
+    let mut config = read_bar_json(path)?;
+    ensure_bar_v2(&mut config);
+    let panel = panel_mut(&mut config, index)?;
+    match encoded {
+        Some(encoded) => {
+            panel.insert(field.to_owned(), encoded);
+        }
+        None => {
+            panel.remove(field);
+        }
+    }
+    write_bar_json(path, &config)
+}
+
+/// Appends a panel with the app's defaults and returns its index.
+pub fn add_panel(path: &Path) -> Result<usize, IntegrationError> {
+    let mut config = read_bar_json(path)?;
+    ensure_bar_v2(&mut config);
+    let panels = panels_array_mut(&mut config)?;
+    let index = panels.len();
+    panels.push(default_panel());
+    write_bar_json(path, &config)?;
+    Ok(index)
+}
+
+/// Removes panel `index`.
+pub fn remove_panel(path: &Path, index: usize) -> Result<(), IntegrationError> {
+    let mut config = read_bar_json(path)?;
+    ensure_bar_v2(&mut config);
+    let panels = panels_array_mut(&mut config)?;
+    let count = panels.len();
+    if index >= count {
+        return Err(panel_index_error(index, count));
+    }
+    panels.remove(index);
+    write_bar_json(path, &config)
+}
+
+/// Moves panel `from` to position `to` (the other panels shift).
+pub fn move_panel(path: &Path, from: usize, to: usize) -> Result<(), IntegrationError> {
+    let mut config = read_bar_json(path)?;
+    ensure_bar_v2(&mut config);
+    let panels = panels_array_mut(&mut config)?;
+    let count = panels.len();
+    if from >= count {
+        return Err(panel_index_error(from, count));
+    }
+    if to >= count {
+        return Err(panel_index_error(to, count));
+    }
+    if from == to {
+        return Ok(());
+    }
+    let panel = panels.remove(from);
+    panels.insert(to, panel);
+    write_bar_json(path, &config)
+}
+
+/// Encodes one editable panel field. `None` means "remove the key".
+fn encode_panel_field(field: &str, text: &str) -> Result<Option<Value>, IntegrationError> {
+    let text = text.trim();
+    let error = |message: String| IntegrationError::new(Tool::Sidepanels, message);
+    let encoded = match field {
+        // Optional fields: empty clears them.
+        "output" | "height" if text.is_empty() => return Ok(None),
+        "output" => Value::String(text.to_owned()),
+        "height" => Value::from(parse_panel_u32(field, text)?),
+        "side" => {
+            if !matches!(text, "left" | "right" | "top" | "bottom") {
+                return Err(error(format!(
+                    "`side` must be left, right, top or bottom, got `{text}`"
+                )));
+            }
+            Value::String(text.to_owned())
+        }
+        "title" => Value::String(text.to_owned()),
+        "width" | "margin" | "padding" | "row_height" | "reveal" => {
+            Value::from(parse_panel_u32(field, text)?)
+        }
+        "auto_hide" | "floating" => match text {
+            "true" => Value::Bool(true),
+            "false" => Value::Bool(false),
+            _ => {
+                return Err(error(format!(
+                    "`{field}` must be true or false, got `{text}`"
+                )));
+            }
+        },
+        "theme" | "rows" => {
+            return Err(error(format!(
+                "`{field}` is not a scalar panel field; edit it with its own editor"
+            )));
+        }
+        _ => {
+            return Err(error(format!(
+                "unknown panel field `{field}`; expected output, side, width, margin, padding, row_height, title, height, auto_hide, reveal or floating"
+            )));
+        }
+    };
+    Ok(Some(encoded))
+}
+
+fn parse_panel_u32(field: &str, text: &str) -> Result<u32, IntegrationError> {
+    text.parse::<u32>().map_err(|_| {
+        IntegrationError::new(
+            Tool::Sidepanels,
+            format!("`{field}` must be a 32-bit unsigned integer, got `{text}`"),
+        )
+    })
+}
+
+fn panel_index_error(index: usize, count: usize) -> IntegrationError {
+    IntegrationError::new(
+        Tool::Sidepanels,
+        format!("panel index {index} is out of range ({count} panels)"),
+    )
+}
+
+/// The top-level panel array, created empty when a v2 file omits it.
+fn panels_array_mut(value: &mut Value) -> Result<&mut Vec<Value>, IntegrationError> {
+    let object = value.as_object_mut().ok_or_else(|| {
+        IntegrationError::new(Tool::Sidepanels, "config must contain a JSON object")
+    })?;
+    object
+        .entry("panels")
+        .or_insert_with(|| Value::Array(Vec::new()));
+    object
+        .get_mut("panels")
+        .and_then(Value::as_array_mut)
+        .ok_or_else(|| IntegrationError::new(Tool::Sidepanels, "`panels` must be an array"))
+}
+
+fn panel_mut(
+    config: &mut Value,
+    index: usize,
+) -> Result<&mut serde_json::Map<String, Value>, IntegrationError> {
+    let panels = panels_array_mut(config)?;
+    let count = panels.len();
+    let panel = panels
+        .get_mut(index)
+        .ok_or_else(|| panel_index_error(index, count))?;
+    panel.as_object_mut().ok_or_else(|| {
+        IntegrationError::new(
+            Tool::Sidepanels,
+            format!("panel {index} must contain a JSON object"),
+        )
+    })
+}
+
+/// A new panel with the app's `PanelConfig` defaults spelled out, so the file
+/// stays readable without the GUI.
+fn default_panel() -> Value {
+    serde_json::json!({
+        "side": "left",
+        "width": 260,
+        "margin": 8,
+        "padding": 12,
+        "row_height": 34,
+        "title": "LOOM",
+        "auto_hide": false,
+        "reveal": 6,
+        "floating": false,
+        "rows": [],
+    })
+}
+
 /// Wraps a v1 bare-panel file in the v2 shape before adding top-level keys;
 /// otherwise serde would drop the panel fields when the file turns into a v2
 /// config.
@@ -6932,6 +7113,148 @@ mod tests {
         assert!(view.outputs.is_empty());
         assert!(view.profiles.is_empty());
         assert!(view.rules.is_empty());
+    }
+
+    #[test]
+    fn sidepanels_panel_writer_edits_scalars_and_keeps_unknown_fields() {
+        let dir = temp_dir("sidepanels-panel-writer");
+        let path = dir.join("config.json");
+        std::fs::write(
+            &path,
+            r#"{
+  "version": 2,
+  "enabled": true,
+  "future_top": {"kept": true},
+  "panels": [
+    {
+      "side": "left",
+      "title": "LOOM",
+      "future_panel": "kept",
+      "rows": [{"label": "Clock", "module": {"kind": "datetime"}}]
+    },
+    {"side": "bottom", "width": 480}
+  ]
+}"#,
+        )
+        .unwrap();
+
+        set_panel_field(&path, 0, "auto_hide", "true").unwrap();
+        set_panel_field(&path, 0, "width", "320").unwrap();
+        set_panel_field(&path, 0, "title", "BAR").unwrap();
+        set_panel_field(&path, 0, "side", "right").unwrap();
+        set_panel_field(&path, 0, "output", "HDMI-1").unwrap();
+        set_panel_field(&path, 0, "height", "48").unwrap();
+
+        let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(value["enabled"], true);
+        assert_eq!(value["future_top"]["kept"], true);
+        let panel = &value["panels"][0];
+        assert_eq!(panel["auto_hide"], true);
+        assert_eq!(panel["width"], 320);
+        assert_eq!(panel["title"], "BAR");
+        assert_eq!(panel["side"], "right");
+        assert_eq!(panel["output"], "HDMI-1");
+        assert_eq!(panel["height"], 48);
+        assert_eq!(panel["future_panel"], "kept");
+        assert_eq!(panel["rows"][0]["module"]["kind"], "datetime");
+        assert_eq!(value["panels"][1]["width"], 480);
+
+        // Clearing an optional field removes the key, which the app reads as
+        // `None` (every output / automatic height).
+        set_panel_field(&path, 0, "output", "  ").unwrap();
+        set_panel_field(&path, 0, "height", "").unwrap();
+        let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert!(value["panels"][0].get("output").is_none());
+        assert!(value["panels"][0].get("height").is_none());
+
+        let view = read_sidepanels_full(&path).unwrap().unwrap();
+        assert!(view.panels[0].auto_hide);
+        assert_eq!(view.panels[0].width, 320);
+        assert_eq!(view.panels[0].title, "BAR");
+        assert_eq!(view.panels[0].side, "right");
+        assert_eq!(view.panels[0].output, None);
+        assert_eq!(view.panels[0].height, None);
+
+        let backups = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().contains(".bak-"))
+            .count();
+        assert!(backups > 0, "edits must leave a timestamped backup");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sidepanels_panel_writer_rejects_unknown_fields_and_invalid_values() {
+        let dir = temp_dir("sidepanels-panel-writer-errors");
+        let path = dir.join("config.json");
+        let original = r#"{"version":2,"panels":[{"side":"left"}]}"#;
+        std::fs::write(&path, original).unwrap();
+
+        for (field, value) in [
+            ("bogus", "1"),
+            ("width", "wide"),
+            ("auto_hide", "maybe"),
+            ("side", "middle"),
+        ] {
+            let error = set_panel_field(&path, 0, field, value).unwrap_err();
+            assert_eq!(error.tool, "loom-sidepanels");
+            assert!(error.message.contains(field), "{field}: {}", error.message);
+        }
+        let error = set_panel_field(&path, 9, "width", "1").unwrap_err();
+        assert!(error.message.contains("out of range"), "{}", error.message);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+
+        // A missing file is reported like the other sidepanels writers.
+        let missing = dir.join("missing.json");
+        let error = set_panel_field(&missing, 0, "width", "1").unwrap_err();
+        assert!(error.message.contains("--init"), "{}", error.message);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sidepanels_panel_writer_adds_removes_and_moves_panels() {
+        let dir = temp_dir("sidepanels-panel-writer-list");
+        let path = dir.join("config.json");
+        std::fs::write(
+            &path,
+            r#"{"version":2,"future_top":1,"panels":[{"side":"left","title":"A"},{"side":"right","title":"B"}]}"#,
+        )
+        .unwrap();
+
+        let index = add_panel(&path).unwrap();
+        assert_eq!(index, 2);
+        let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(value["future_top"], 1);
+        assert_eq!(value["panels"].as_array().unwrap().len(), 3);
+        assert_eq!(value["panels"][2]["side"], "left");
+        assert_eq!(value["panels"][2]["width"], 260);
+        assert_eq!(value["panels"][2]["title"], "LOOM");
+
+        remove_panel(&path, 1).unwrap();
+        move_panel(&path, 1, 0).unwrap();
+        let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(value["panels"].as_array().unwrap().len(), 2);
+        assert_eq!(value["panels"][0]["title"], "LOOM");
+        assert_eq!(value["panels"][1]["title"], "A");
+
+        assert!(remove_panel(&path, 5).is_err());
+        assert!(move_panel(&path, 0, 5).is_err());
+        assert!(move_panel(&path, 5, 0).is_err());
+
+        // A v1 bare panel is wrapped before the list is edited.
+        let v1 = dir.join("v1.json");
+        std::fs::write(&v1, r#"{"side":"top","title":"OLD","rows":[]}"#).unwrap();
+        assert_eq!(add_panel(&v1).unwrap(), 1);
+        let value: Value = serde_json::from_slice(&std::fs::read(&v1).unwrap()).unwrap();
+        assert_eq!(value["version"], 2);
+        assert_eq!(value["panels"][0]["title"], "OLD");
+        assert_eq!(value["panels"][0]["side"], "top");
+        assert_eq!(value["panels"].as_array().unwrap().len(), 2);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

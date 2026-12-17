@@ -4102,6 +4102,68 @@ pub fn companion_adapter_set_enabled(
     companion_run(runner, namespace, action, None, dry_run)
 }
 
+/// One plugin registered with the companion's plugin manager.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct CompanionPlugin {
+    pub id: String,
+    pub state: String,
+    pub runtime: String,
+}
+
+/// Flattens the state enum into display text: `Loaded`, `Disabled` or
+/// `Failed: <message>`.
+fn plugin_state_text(state: &Value) -> String {
+    match state {
+        Value::String(text) => text.clone(),
+        Value::Object(entries) => entries
+            .iter()
+            .map(|(kind, detail)| format!("{kind}: {}", compact(detail)))
+            .collect::<Vec<_>>()
+            .join(", "),
+        other => compact(other),
+    }
+}
+
+/// Every plugin the companion knows about (`plugins.list`).
+pub fn companion_plugins(
+    runner: &dyn CommandRunner,
+) -> Result<Vec<CompanionPlugin>, IntegrationError> {
+    let value = companion_run(runner, "plugins", "list", None, false)?;
+    let plugins = value.get("plugins").ok_or_else(|| {
+        IntegrationError::new(Tool::Companion, "plugins list JSON has no `plugins`")
+    })?;
+    as_array(plugins, Tool::Companion, "plugins")?
+        .iter()
+        .map(|plugin| {
+            Ok(CompanionPlugin {
+                id: required_string(plugin, "id", Tool::Companion)?,
+                state: plugin
+                    .get("state")
+                    .map(plugin_state_text)
+                    .unwrap_or_default(),
+                runtime: plugin.get("runtime").map(compact).unwrap_or_default(),
+            })
+        })
+        .collect()
+}
+
+/// Enables, disables or reloads one plugin (`plugins.enable`, ...). Mutating;
+/// callers confirm first.
+pub fn companion_plugin_action(
+    runner: &dyn CommandRunner,
+    id: &str,
+    action: &str,
+) -> Result<Value, IntegrationError> {
+    if !matches!(action, "enable" | "disable" | "reload") {
+        return Err(IntegrationError::new(
+            Tool::Companion,
+            format!("unknown plugin action `{action}`"),
+        ));
+    }
+    let params = serde_json::json!({ "id": id }).to_string();
+    companion_run(runner, "plugins", action, Some(&params), false)
+}
+
 /// Window marks tracked by the companion (`marks.list`).
 pub fn companion_marks(runner: &dyn CommandRunner) -> Result<Value, IntegrationError> {
     companion_run(runner, "marks", "list", None, false)
@@ -7544,6 +7606,43 @@ mod tests {
                 .contains(&"loom-companion call idle enable".to_owned())
         );
         assert!(companion_adapter_set_enabled(&runner, "nope", true, false).is_err());
+    }
+
+    #[test]
+    fn parses_the_plugins_context() {
+        let runner = ScriptedRunner::new().on(
+            "loom-companion",
+            &["call", "plugins", "list"],
+            CommandResult::output(
+                "loom-companion",
+                vec!["call", "plugins", "list"],
+                0,
+                r#"{"kind":"ok","plugins":[{"id":"echo","state":"Loaded","runtime":"Service"},{"id":"boom","state":{"Failed":"timeout"},"runtime":"Compiled"}]}"#,
+                "",
+            ),
+        );
+        let plugins = companion_plugins(&runner).unwrap();
+        assert_eq!(plugins.len(), 2);
+        assert_eq!(plugins[0].id, "echo");
+        assert_eq!(plugins[1].state, "Failed: timeout");
+    }
+
+    #[test]
+    fn plugins_actions_send_the_id_as_params() {
+        let runner = ScriptedRunner::new().on(
+            "loom-companion",
+            &["call", "plugins", "enable", r#"{"id":"echo"}"#],
+            CommandResult::output(
+                "loom-companion",
+                vec!["call", "plugins", "enable", r#"{"id":"echo"}"#],
+                0,
+                r#"{"kind":"ok","id":"echo","enabled":true}"#,
+                "",
+            ),
+        );
+        let value = companion_plugin_action(&runner, "echo", "enable").unwrap();
+        assert_eq!(value["enabled"], true);
+        assert!(companion_plugin_action(&runner, "echo", "explode").is_err());
     }
 
     #[test]

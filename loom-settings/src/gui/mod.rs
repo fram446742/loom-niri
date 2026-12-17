@@ -1890,7 +1890,7 @@ mod tests {
                         "loom-companion",
                         list_args,
                         0,
-                        r#"{"kind":"ok","plugins":[{"id":"echo","state":"Loaded","runtime":"service"},{"id":"boom","state":{"Failed":"timeout"},"runtime":"compiled"}]}"#,
+                        r#"{"kind":"value","value":{"count":2,"plugins":[{"id":"echo","state":"Loaded","runtime":"service"},{"id":"boom","state":{"Failed":"timeout"},"runtime":"compiled"}]}}"#,
                         "",
                     ),
                 )
@@ -1901,7 +1901,7 @@ mod tests {
                         "loom-companion",
                         reload_args,
                         0,
-                        r#"{"kind":"ok","id":"echo","reloaded":true}"#,
+                        r#"{"kind":"value","value":{"id":"echo","reloaded":true}}"#,
                         "",
                     ),
                 ),
@@ -1939,8 +1939,39 @@ mod tests {
         );
         assert_labels(&group, &["Enable", "Disable", "Reload", "Refresh"]);
 
+        fn plugin_list_calls(runner: &ScriptedRunner) -> usize {
+            runner
+                .calls()
+                .iter()
+                .filter(|call| call.as_str() == "loom-companion call plugins list")
+                .count()
+        }
+
+        // Refresh re-reads the list from the companion.
+        let before = plugin_list_calls(&runner);
+        click(&find_button(&group, "Refresh").expect("the Refresh button is missing"));
+        pump(150);
+        assert_eq!(
+            plugin_list_calls(&runner),
+            before + 1,
+            "Refresh did not re-read the plugin list (calls: {:?})",
+            runner.calls()
+        );
+
+        // Reload asks first, then calls the companion.
+        let automation = app
+            .stack
+            .child_by_name(Page::Automation.name())
+            .expect("the Automation page is not in the stack");
+        let group = find_group(&automation, "Plugins").expect("the Plugins group is missing");
+        let group = group.upcast::<gtk::Widget>();
         let row = find_row_with_title(&group, "echo").expect("the echo row is missing");
         click(&find_button(row.upcast_ref(), "Reload").expect("the Reload button is missing"));
+        pump(60);
+        assert!(
+            click_toplevel_button("Reload plugin"),
+            "the plugin action confirmation was not shown"
+        );
         let expected = r#"loom-companion call plugins reload {"id":"echo"}"#;
         for _ in 0..100 {
             if runner.calls().iter().any(|call| call == expected) {

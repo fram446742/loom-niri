@@ -3879,6 +3879,10 @@ pub fn companion_namespace_list(
 
 /// Calls an action. `dry_run` adds loom-companion's `--dry-run`; mutating calls
 /// only happen when the caller explicitly asks for them.
+///
+/// The client prints the socket's `Response` envelope, so a successful call
+/// is unwrapped from `{"kind":"value","value":X}` to `X` and an error response
+/// forwards the daemon's `message` (the CLI also exits non-zero for it).
 pub fn companion_run(
     runner: &dyn CommandRunner,
     namespace: &str,
@@ -3894,8 +3898,14 @@ pub fn companion_run(
     if let Some(params) = params {
         args.push(params);
     }
-    let value = tool_json(runner, Tool::Companion, &args)?;
-    if value.get("kind").and_then(Value::as_str) == Some("error") {
+    let result = run_tool(runner, Tool::Companion, &args);
+    if !result.installed() {
+        return Err(IntegrationError::missing(Tool::Companion));
+    }
+    let parsed = serde_json::from_str::<Value>(&result.stdout);
+    if let Ok(value) = &parsed
+        && value.get("kind").and_then(Value::as_str) == Some("error")
+    {
         return Err(IntegrationError::new(
             Tool::Companion,
             value
@@ -3903,6 +3913,16 @@ pub fn companion_run(
                 .and_then(Value::as_str)
                 .unwrap_or("daemon returned an error"),
         ));
+    }
+    ensure_success(&result, Tool::Companion)?;
+    let value = parsed.map_err(|err| {
+        IntegrationError::new(
+            Tool::Companion,
+            format!("cannot parse the output as JSON: {err}"),
+        )
+    })?;
+    if value.get("kind").and_then(Value::as_str) == Some("value") {
+        return Ok(value.get("value").cloned().unwrap_or(Value::Null));
     }
     Ok(value)
 }
@@ -7617,7 +7637,7 @@ mod tests {
                 "loom-companion",
                 vec!["call", "plugins", "list"],
                 0,
-                r#"{"kind":"ok","plugins":[{"id":"echo","state":"Loaded","runtime":"Service"},{"id":"boom","state":{"Failed":"timeout"},"runtime":"Compiled"}]}"#,
+                r#"{"kind":"value","value":{"count":2,"plugins":[{"id":"echo","state":"Loaded","runtime":"Service"},{"id":"boom","state":{"Failed":"timeout"},"runtime":"Compiled"}]}}"#,
                 "",
             ),
         );
@@ -7636,13 +7656,37 @@ mod tests {
                 "loom-companion",
                 vec!["call", "plugins", "enable", r#"{"id":"echo"}"#],
                 0,
-                r#"{"kind":"ok","id":"echo","enabled":true}"#,
+                r#"{"kind":"value","value":{"id":"echo","enabled":true}}"#,
                 "",
             ),
         );
         let value = companion_plugin_action(&runner, "echo", "enable").unwrap();
         assert_eq!(value["enabled"], true);
         assert!(companion_plugin_action(&runner, "echo", "explode").is_err());
+    }
+
+    #[test]
+    fn companion_errors_forward_the_daemon_message() {
+        // The CLI exits non-zero for an error response; the daemon's message
+        // must still be surfaced instead of the raw pretty JSON.
+        let args = ["call", "plugins", "enable", r#"{"id":"nope"}"#];
+        let runner = ScriptedRunner::new().on(
+            "loom-companion",
+            &args,
+            CommandResult::output(
+                "loom-companion",
+                args,
+                1,
+                "{\n  \"kind\": \"error\",\n  \"message\": \"cannot enable plugin `nope`: unknown plugin `nope`\"\n}",
+                "",
+            ),
+        );
+        let err = companion_plugin_action(&runner, "nope", "enable").unwrap_err();
+        assert_eq!(err.tool, "loom-companion");
+        assert_eq!(
+            err.message,
+            "cannot enable plugin `nope`: unknown plugin `nope`"
+        );
     }
 
     #[test]
@@ -7655,7 +7699,7 @@ mod tests {
                     "loom-companion",
                     vec!["call", "windows", "list-sticky"],
                     0,
-                    r#"{"kind":"ok","sticky":[{"id":7,"title":"Term","app_id":"foot","sticky":true}]}"#,
+                    r#"{"kind":"value","value":{"sticky":[{"id":7,"title":"Term","app_id":"foot","sticky":true}]}}"#,
                     "",
                 ),
             )
@@ -7666,7 +7710,7 @@ mod tests {
                     "loom-companion",
                     vec!["call", "stage", "list"],
                     0,
-                    r#"{"kind":"ok","windows":[{"id":8,"title":"Chat","app_id":"fractal","staged":true}]}"#,
+                    r#"{"kind":"value","value":{"windows":[{"id":8,"title":"Chat","app_id":"fractal","staged":true}]}}"#,
                     "",
                 ),
             );

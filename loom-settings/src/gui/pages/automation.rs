@@ -397,16 +397,26 @@ fn plugin_row(app: &Rc<App>, plugin: &integrations::CompanionPlugin) -> adw::Act
         let app = app.clone();
         let id = plugin.id.clone();
         button.connect_clicked(move |_| {
-            let id = id.clone();
             let app = app.clone();
-            app.run_with_runner(
-                move |runner| integrations::companion_plugin_action(runner, &id, action),
-                move |app, result| match result {
-                    Ok(value) => {
-                        app.toast(format!("Plugin {action}: {}", format::pretty(&value)));
-                        app.rebuild_deferred();
-                    }
-                    Err(err) => app.report("Plugin action failed", &err.to_string()),
+            let id = id.clone();
+            let action_label = format!("{label} plugin");
+            app.clone().confirm(
+                &format!("{label} `{id}`?"),
+                "The companion owns the plugin configuration; this only calls its action.",
+                &action_label,
+                move || {
+                    let id = id.clone();
+                    let app = app.clone();
+                    app.run_with_runner(
+                        move |runner| integrations::companion_plugin_action(runner, &id, action),
+                        move |app, result| match result {
+                            Ok(value) => {
+                                app.toast(format!("Plugin {action}: {}", format::pretty(&value)));
+                                app.rebuild_deferred();
+                            }
+                            Err(err) => app.report("Plugin action failed", &err.to_string()),
+                        },
+                    );
                 },
             );
         });

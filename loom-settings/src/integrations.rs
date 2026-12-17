@@ -3104,8 +3104,9 @@ pub struct SidepanelsConfigView {
 }
 
 impl Default for SidepanelsConfigView {
-    /// What a missing file reads as: an empty v2 config, not the app's
-    /// built-in sample layout.
+    /// An empty v2 view, used for the v1 wrapper and by callers that need a
+    /// blank form. A missing file is `None`, not this: the app falls back to
+    /// its own built-in sample layout, which this crate does not duplicate.
     fn default() -> Self {
         Self {
             version: SIDEPANELS_CONFIG_VERSION,
@@ -3164,15 +3165,15 @@ pub struct SidepanelsRule {
 
 /// Reads the full sidepanels config as a typed view.
 ///
-/// A missing file reads as [`SidepanelsConfigView::default`]; malformed JSON
-/// or a wrong shape is an [`IntegrationError`]. A v1 file (a bare panel object)
-/// is wrapped in a single-panel view with `version` 1, like the app does.
-pub fn read_sidepanels_full(path: &Path) -> Result<SidepanelsConfigView, IntegrationError> {
+/// `None` means the file does not exist yet; the page offers to create the
+/// default config through `loom-sidepanels --init` instead of guessing it.
+/// Malformed JSON, a wrong shape or a wrong-typed field is an
+/// [`IntegrationError`]. A v1 file (a bare panel object) is wrapped in a
+/// single-panel view with `version` 1, like the app does.
+pub fn read_sidepanels_full(path: &Path) -> Result<Option<SidepanelsConfigView>, IntegrationError> {
     let bytes = match std::fs::read(path) {
         Ok(bytes) => bytes,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(SidepanelsConfigView::default());
-        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(err) => {
             return Err(IntegrationError::new(
                 Tool::Sidepanels,
@@ -3186,7 +3187,7 @@ pub fn read_sidepanels_full(path: &Path) -> Result<SidepanelsConfigView, Integra
             format!("cannot parse {}: {err}", path.display()),
         )
     })?;
-    parse_sidepanels_full(path, &value)
+    parse_sidepanels_full(path, &value).map(Some)
 }
 
 fn parse_sidepanels_full(
@@ -3255,18 +3256,9 @@ fn parse_sidepanels_full(
         None => Vec::new(),
     };
     Ok(SidepanelsConfigView {
-        version: object
-            .get("version")
-            .and_then(Value::as_u64)
-            .unwrap_or(SIDEPANELS_CONFIG_VERSION as u64) as u32,
-        enabled: object
-            .get("enabled")
-            .and_then(Value::as_bool)
-            .unwrap_or(true),
-        active_profile: object
-            .get("active_profile")
-            .and_then(Value::as_str)
-            .map(str::to_owned),
+        version: sidepanels_u32_or(object, "version", SIDEPANELS_CONFIG_VERSION)?,
+        enabled: sidepanels_bool_or(object, "enabled", true)?,
+        active_profile: sidepanels_string(object, "active_profile")?,
         outputs,
         panels,
         profiles,
@@ -3274,55 +3266,125 @@ fn parse_sidepanels_full(
     })
 }
 
+/// Reads an optional string field: absent or `null` is `None`, anything but a
+/// string is an error (the app's serde rejects it too).
+fn sidepanels_string(
+    object: &serde_json::Map<String, Value>,
+    key: &str,
+) -> Result<Option<String>, IntegrationError> {
+    match object.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => value
+            .as_str()
+            .map(|text| Some(text.to_owned()))
+            .ok_or_else(|| sidepanels_type_error(key, "a string")),
+    }
+}
+
+/// Reads a required string field with a default for an absent key. `null` is
+/// an error because the app's field is not optional.
+fn sidepanels_string_or(
+    object: &serde_json::Map<String, Value>,
+    key: &str,
+    default: &str,
+) -> Result<String, IntegrationError> {
+    match object.get(key) {
+        None => Ok(default.to_owned()),
+        Some(value) => value
+            .as_str()
+            .map(str::to_owned)
+            .ok_or_else(|| sidepanels_type_error(key, "a string")),
+    }
+}
+
+/// Reads one 32-bit unsigned integer. Negative, fractional, oversized numbers
+/// and non-numbers are errors.
+fn sidepanels_u32(key: &str, value: &Value) -> Result<u32, IntegrationError> {
+    value
+        .as_u64()
+        .and_then(|number| u32::try_from(number).ok())
+        .ok_or_else(|| sidepanels_type_error(key, "a 32-bit unsigned integer"))
+}
+
+fn sidepanels_u32_or(
+    object: &serde_json::Map<String, Value>,
+    key: &str,
+    default: u32,
+) -> Result<u32, IntegrationError> {
+    match object.get(key) {
+        None => Ok(default),
+        Some(value) => sidepanels_u32(key, value),
+    }
+}
+
+fn sidepanels_option_u32(
+    object: &serde_json::Map<String, Value>,
+    key: &str,
+) -> Result<Option<u32>, IntegrationError> {
+    match object.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => sidepanels_u32(key, value).map(Some),
+    }
+}
+
+fn sidepanels_bool_or(
+    object: &serde_json::Map<String, Value>,
+    key: &str,
+    default: bool,
+) -> Result<bool, IntegrationError> {
+    match object.get(key) {
+        None => Ok(default),
+        Some(value) => value
+            .as_bool()
+            .ok_or_else(|| sidepanels_type_error(key, "a boolean")),
+    }
+}
+
+/// Rows stay raw JSON, but the list itself must be an array like the app's.
+fn sidepanels_rows(
+    object: &serde_json::Map<String, Value>,
+) -> Result<Vec<Value>, IntegrationError> {
+    match object.get("rows") {
+        None => Ok(Vec::new()),
+        Some(Value::Array(rows)) => Ok(rows.clone()),
+        Some(_) => Err(sidepanels_type_error("rows", "an array")),
+    }
+}
+
+fn sidepanels_string_list(
+    object: &serde_json::Map<String, Value>,
+    key: &str,
+) -> Result<Vec<String>, IntegrationError> {
+    match object.get(key) {
+        None => Ok(Vec::new()),
+        Some(value) => string_list(value, Tool::Sidepanels, key),
+    }
+}
+
+fn sidepanels_type_error(key: &str, expected: &str) -> IntegrationError {
+    IntegrationError::new(Tool::Sidepanels, format!("`{key}` must be {expected}"))
+}
+
 fn sidepanels_panel(value: &Value) -> Result<SidepanelsPanel, IntegrationError> {
     let object = value.as_object().ok_or_else(|| {
         IntegrationError::new(Tool::Sidepanels, "expected a JSON object for panel")
     })?;
-    // Defaults mirror the app's `PanelConfig`.
-    let number = |key: &str, default: u32| {
-        object
-            .get(key)
-            .and_then(Value::as_u64)
-            .unwrap_or(default as u64) as u32
-    };
+    // Defaults mirror the app's `PanelConfig`; present fields must have the
+    // app's types or the whole file is rejected.
     Ok(SidepanelsPanel {
-        output: object
-            .get("output")
-            .and_then(Value::as_str)
-            .map(str::to_owned),
-        side: object
-            .get("side")
-            .and_then(Value::as_str)
-            .unwrap_or("left")
-            .to_owned(),
-        width: number("width", 260),
-        margin: number("margin", 8),
-        padding: number("padding", 12),
-        row_height: number("row_height", 34),
-        title: object
-            .get("title")
-            .and_then(Value::as_str)
-            .unwrap_or("LOOM")
-            .to_owned(),
-        height: object
-            .get("height")
-            .and_then(Value::as_u64)
-            .map(|height| height as u32),
-        auto_hide: object
-            .get("auto_hide")
-            .and_then(Value::as_bool)
-            .unwrap_or(false),
-        reveal: number("reveal", 6),
-        floating: object
-            .get("floating")
-            .and_then(Value::as_bool)
-            .unwrap_or(false),
+        output: sidepanels_string(object, "output")?,
+        side: sidepanels_string_or(object, "side", "left")?,
+        width: sidepanels_u32_or(object, "width", 260)?,
+        margin: sidepanels_u32_or(object, "margin", 8)?,
+        padding: sidepanels_u32_or(object, "padding", 12)?,
+        row_height: sidepanels_u32_or(object, "row_height", 34)?,
+        title: sidepanels_string_or(object, "title", "LOOM")?,
+        height: sidepanels_option_u32(object, "height")?,
+        auto_hide: sidepanels_bool_or(object, "auto_hide", false)?,
+        reveal: sidepanels_u32_or(object, "reveal", 6)?,
+        floating: sidepanels_bool_or(object, "floating", false)?,
         theme: object.get("theme").cloned().unwrap_or(Value::Null),
-        rows: object
-            .get("rows")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default(),
+        rows: sidepanels_rows(object)?,
     })
 }
 
@@ -3333,25 +3395,13 @@ fn sidepanels_overrides(value: &Value) -> Result<SidepanelsOverrides, Integratio
             "expected a JSON object for output overrides",
         )
     })?;
-    let number = |key: &str| {
-        object
-            .get(key)
-            .and_then(Value::as_u64)
-            .map(|number| number as u32)
-    };
     Ok(SidepanelsOverrides {
-        side: object
-            .get("side")
-            .and_then(Value::as_str)
-            .map(str::to_owned),
-        width: number("width"),
-        margin: number("margin"),
-        padding: number("padding"),
-        row_height: number("row_height"),
-        title: object
-            .get("title")
-            .and_then(Value::as_str)
-            .map(str::to_owned),
+        side: sidepanels_string(object, "side")?,
+        width: sidepanels_option_u32(object, "width")?,
+        margin: sidepanels_option_u32(object, "margin")?,
+        padding: sidepanels_option_u32(object, "padding")?,
+        row_height: sidepanels_option_u32(object, "row_height")?,
+        title: sidepanels_string(object, "title")?,
         theme: object.get("theme").cloned().unwrap_or(Value::Null),
     })
 }
@@ -3360,23 +3410,12 @@ fn sidepanels_rule(value: &Value) -> Result<SidepanelsRule, IntegrationError> {
     let object = value.as_object().ok_or_else(|| {
         IntegrationError::new(Tool::Sidepanels, "expected a JSON object for rule")
     })?;
-    let list = |key: &str| match object.get(key) {
-        Some(value) => string_list(value, Tool::Sidepanels, key),
-        None => Ok(Vec::new()),
-    };
     Ok(SidepanelsRule {
-        app: object
-            .get("app")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned(),
-        workspace: object
-            .get("workspace")
-            .and_then(Value::as_str)
-            .map(str::to_owned),
-        show: list("show")?,
-        hide: list("hide")?,
-        order: list("order")?,
+        app: sidepanels_string_or(object, "app", "")?,
+        workspace: sidepanels_string(object, "workspace")?,
+        show: sidepanels_string_list(object, "show")?,
+        hide: sidepanels_string_list(object, "hide")?,
+        order: sidepanels_string_list(object, "order")?,
     })
 }
 
@@ -6740,7 +6779,9 @@ mod tests {
     fn reads_sidepanels_full_config() {
         let path =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sidepanels-config.json");
-        let view = read_sidepanels_full(&path).unwrap();
+        let Some(view) = read_sidepanels_full(&path).unwrap() else {
+            panic!("fixture exists, so the view must be Some");
+        };
         assert_eq!(view.version, 2);
         assert!(view.enabled);
         assert_eq!(view.active_profile.as_deref(), Some("compact"));
@@ -6813,21 +6854,38 @@ mod tests {
     }
 
     #[test]
-    fn sidepanels_full_missing_file_is_default() {
+    fn sidepanels_full_missing_file_is_none() {
         let path = std::env::temp_dir().join(format!(
             "loom-settings-missing-sidepanels-{}.json",
             std::process::id()
         ));
         let _ = std::fs::remove_file(&path);
-        let view = read_sidepanels_full(&path).unwrap();
-        assert_eq!(view, SidepanelsConfigView::default());
-        assert_eq!(view.version, 2);
-        assert!(view.enabled);
-        assert_eq!(view.active_profile, None);
-        assert!(view.outputs.is_empty());
-        assert!(view.panels.is_empty());
-        assert!(view.profiles.is_empty());
-        assert!(view.rules.is_empty());
+        assert_eq!(read_sidepanels_full(&path).unwrap(), None);
+    }
+
+    #[test]
+    fn sidepanels_full_rejects_wrong_typed_fields() {
+        let dir = temp_dir("sidepanels-full-types");
+        let path = dir.join("config.json");
+
+        for (config, field) in [
+            (r#"{"panels": [{"width": "wide"}]}"#, "width"),
+            (r#"{"panels": [{"rows": {}}]}"#, "rows"),
+            (r#"{"panels": [{"height": -1}]}"#, "height"),
+            (r#"{"version": "2"}"#, "version"),
+            (r#"{"enabled": "yes"}"#, "enabled"),
+            (r#"{"outputs": {"DP-1": {"width": 1.5}}}"#, "width"),
+            (r#"{"rules": [{"app": 7}]}"#, "app"),
+        ] {
+            std::fs::write(&path, config).unwrap();
+            let error = read_sidepanels_full(&path).unwrap_err();
+            assert_eq!(error.tool, "loom-sidepanels");
+            assert!(
+                error.message.contains(field),
+                "{config}: expected `{field}` in {}",
+                error.message
+            );
+        }
     }
 
     #[test]
@@ -6862,7 +6920,9 @@ mod tests {
             br#"{"title": "OLD", "rows": [{"label": "Clock"}], "width": 200}"#,
         )
         .unwrap();
-        let view = read_sidepanels_full(&path).unwrap();
+        let Some(view) = read_sidepanels_full(&path).unwrap() else {
+            panic!("v1 file exists, so the view must be Some");
+        };
         assert_eq!(view.version, 1);
         assert!(view.enabled);
         assert_eq!(view.panels.len(), 1);

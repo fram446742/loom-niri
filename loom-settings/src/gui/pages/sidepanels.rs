@@ -629,6 +629,13 @@ impl PanelsEditor {
 
     /// Re-reads the file and renders it, clamping the selection.
     fn reload(self: &Rc<Self>) {
+        self.refresh_list();
+        self.render_form();
+    }
+
+    /// Re-reads the file into the list and actions only, leaving the form's
+    /// edits: a failed save uses this so nothing typed is discarded.
+    fn refresh_list(self: &Rc<Self>) {
         match integrations::read_sidepanels_full(&self.path) {
             Ok(Some(config)) => {
                 let count = config.panels.len();
@@ -639,12 +646,14 @@ impl PanelsEditor {
                     Some(self.selected.get().unwrap_or(0).min(count - 1))
                 };
                 self.selected.set(selected);
-                self.render();
+                self.render_list();
+                self.update_actions();
             }
             Ok(None) => {
                 self.panels.borrow_mut().clear();
                 self.selected.set(None);
-                self.render();
+                self.render_list();
+                self.update_actions();
             }
             Err(err) => self
                 .app
@@ -705,7 +714,15 @@ impl PanelsEditor {
         let Some(panel) = self.panels.borrow().get(index).cloned() else {
             return;
         };
-        let changes = self.fields.changes(&panel);
+        // Every value is validated before the first write, so an invalid field
+        // cannot leave a partially applied save behind.
+        let changes = match self.fields.changes(&panel) {
+            Ok(changes) => changes,
+            Err(message) => {
+                self.app.report("Cannot save panel", &message);
+                return;
+            }
+        };
         if changes.is_empty() {
             self.app.toast("Nothing changed");
             return;
@@ -715,8 +732,10 @@ impl PanelsEditor {
             match integrations::set_panel_field(&self.path, index, field, &value) {
                 Ok(()) => saved += 1,
                 Err(err) => {
+                    // Keep the form's edits: only the list is refreshed, so a
+                    // retry compares against what was actually written.
+                    self.refresh_list();
                     self.app.report("Cannot save panel", &err.to_string());
-                    self.reload();
                     return;
                 }
             }
@@ -835,11 +854,20 @@ impl PanelFields {
     }
 
     fn fill(&self, panel: &SidepanelsPanel) {
-        let side = SIDES
-            .iter()
-            .position(|side| *side == panel.side)
-            .unwrap_or(0);
-        self.side.set_selected(side as u32);
+        // An unrecognized side is kept as an extra choice instead of being
+        // shown as Left: it is only rewritten when the user picks another one.
+        let mut sides: Vec<String> = SIDES.iter().map(|side| (*side).to_owned()).collect();
+        let position = match SIDES.iter().position(|side| *side == panel.side) {
+            Some(position) => position,
+            None => {
+                sides.push(format!("{} (unknown)", panel.side));
+                SIDES.len()
+            }
+        };
+        let texts: Vec<&str> = sides.iter().map(String::as_str).collect();
+        let model = gtk::StringList::new(&texts);
+        self.side.set_model(Some(&model));
+        self.side.set_selected(position as u32);
         self.width.set_text(&panel.width.to_string());
         self.margin.set_text(&panel.margin.to_string());
         self.padding.set_text(&panel.padding.to_string());
@@ -858,11 +886,13 @@ impl PanelFields {
             .set_text(panel.output.as_deref().unwrap_or_default());
     }
 
-    /// The `(field, value)` pairs that differ from the loaded panel.
+    /// The `(field, value)` pairs that differ from the loaded panel, or the
+    /// first validation error.
     ///
     /// Values are trimmed like the integration writer does, so a difference
-    /// that would not survive the write is not reported.
-    fn changes(&self, panel: &SidepanelsPanel) -> Vec<(&'static str, String)> {
+    /// that would not survive the write is not reported. Every value is
+    /// checked here so a save is all-or-nothing.
+    fn changes(&self, panel: &SidepanelsPanel) -> Result<Vec<(&'static str, String)>, String> {
         let mut changes = Vec::new();
         let mut push = |field: &'static str, old: String, new: String| {
             let new = new.trim().to_owned();
@@ -870,10 +900,12 @@ impl PanelFields {
                 changes.push((field, new));
             }
         };
-        let side = SIDES
-            .get(self.side.selected() as usize)
-            .copied()
-            .unwrap_or("left");
+        // Index 4 is the unknown-side entry, which stands for the loaded side.
+        let selected = self.side.selected() as usize;
+        let side = match SIDES.get(selected) {
+            Some(side) => *side,
+            None => panel.side.as_str(),
+        };
         push("side", panel.side.clone(), side.to_owned());
         push(
             "width",
@@ -924,7 +956,27 @@ impl PanelFields {
             panel.output.clone().unwrap_or_default(),
             self.output.text().to_string(),
         );
-        changes
+        for (field, value) in &changes {
+            match *field {
+                "side" if !SIDES.contains(&value.as_str()) => {
+                    return Err(format!(
+                        "`side` must be left, right, top or bottom, got `{value}`"
+                    ));
+                }
+                "width" | "margin" | "padding" | "row_height" | "reveal" => {
+                    value.parse::<u32>().map_err(|_| {
+                        format!("`{field}` must be a 32-bit unsigned integer, got `{value}`")
+                    })?;
+                }
+                "height" if !value.is_empty() => {
+                    value.parse::<u32>().map_err(|_| {
+                        format!("`height` must be a 32-bit unsigned integer, got `{value}`")
+                    })?;
+                }
+                _ => {}
+            }
+        }
+        Ok(changes)
     }
 }
 

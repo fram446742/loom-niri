@@ -2518,6 +2518,45 @@ window-shaders {
             "the other panel was touched"
         );
 
+        // An invalid width writes nothing: the side change before it must not
+        // be applied either, and the form keeps both edits.
+        let backups = || {
+            std::fs::read_dir(&dir)
+                .unwrap()
+                .filter(|entry| {
+                    entry
+                        .as_ref()
+                        .unwrap()
+                        .file_name()
+                        .to_string_lossy()
+                        .contains(".bak-")
+                })
+                .count()
+        };
+        let before_backups = backups();
+        let before_file = std::fs::read(&config_path).unwrap();
+        side.set_selected(0);
+        let width = find_entry_row(&page, "Width").expect("the Width entry is missing");
+        width.set_text("not a number");
+        click(&find_button(&page, "Save panel").expect("Save panel is missing"));
+        pump(60);
+        assert_eq!(
+            std::fs::read(&config_path).unwrap(),
+            before_file,
+            "an invalid width partially saved the panel"
+        );
+        assert_eq!(backups(), before_backups, "an invalid width wrote a backup");
+        assert_eq!(
+            width.text(),
+            "not a number",
+            "the form was reloaded and lost the edits"
+        );
+        assert_eq!(
+            side.selected(),
+            0,
+            "the form was reloaded and lost the side edit"
+        );
+
         // Add appends a panel and updates the list.
         click(&find_button(&page, "Add panel").expect("Add panel is missing"));
         pump(60);
@@ -2534,6 +2573,55 @@ window-shaders {
         assert!(
             !has_row_title(&page, "Panel 2"),
             "Remove panel did not update the list"
+        );
+
+        // An unrecognized side is shown as unknown and is not rewritten by an
+        // unrelated save.
+        let unknown_path = dir.join("unknown-side.json");
+        let mut value: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&config_path).unwrap()).unwrap();
+        value["panels"][1]["side"] = serde_json::json!("botom");
+        value["panels"][1]["auto_hide"] = serde_json::json!(true);
+        std::fs::write(&unknown_path, serde_json::to_vec_pretty(&value).unwrap()).unwrap();
+        let app = {
+            let _env = EnvGuard::set("LOOM_SIDEPANELS_CONFIG", &unknown_path);
+            build_application(
+                &application,
+                dir.join("config.kdl"),
+                String::new(),
+                Arc::new(ScriptedRunner::new()) as Arc<dyn CommandRunner>,
+            )
+        };
+        let page = app
+            .stack
+            .child_by_name(Page::Sidepanels.name())
+            .expect("the Sidepanels page is not in the stack");
+        let row = find_row_with_title(&page, "Panel 1 · BAR").expect("panel 1 is not listed");
+        activate_row(&row);
+        pump(60);
+        let side = find_combo_row(&page, "Side").expect("the side choice is missing");
+        assert_eq!(
+            side.selected(),
+            4,
+            "an unknown side is not shown as unknown"
+        );
+        let auto_hide =
+            find_switch_row(&page, "Auto hide").expect("the auto-hide switch is missing");
+        assert!(auto_hide.is_active(), "the panel's auto-hide is not shown");
+        auto_hide.set_active(false);
+        click(&find_button(&page, "Save panel").expect("Save panel is missing"));
+        pump(60);
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&unknown_path).unwrap()).unwrap();
+        assert_eq!(
+            saved["panels"][1]["side"],
+            serde_json::json!("botom"),
+            "an unrelated save rewrote the unknown side"
+        );
+        assert_eq!(
+            saved["panels"][1]["auto_hide"],
+            serde_json::json!(false),
+            "the auto-hide edit was not saved"
         );
 
         // A missing config is not an empty editor: the page offers to create

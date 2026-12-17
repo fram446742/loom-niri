@@ -4121,6 +4121,375 @@ fn row_mut(
     })
 }
 
+// --- Output overrides, profiles and rules ---------------------------------
+
+/// A non-empty, trimmed connector or profile name.
+fn config_name(kind: &str, name: &str) -> Result<String, IntegrationError> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(IntegrationError::new(
+            Tool::Sidepanels,
+            format!("{kind} name must not be empty"),
+        ));
+    }
+    Ok(name.to_owned())
+}
+
+/// Encodes one editable output-override field. `None` means "remove the key".
+fn encode_output_override_field(
+    field: &str,
+    text: &str,
+) -> Result<Option<Value>, IntegrationError> {
+    let text = text.trim();
+    let error = |message: String| IntegrationError::new(Tool::Sidepanels, message);
+    let encoded = match field {
+        "side" => {
+            if !matches!(text, "left" | "right" | "top" | "bottom") {
+                return Err(error(format!(
+                    "`side` must be left, right, top or bottom, got `{text}`"
+                )));
+            }
+            Value::String(text.to_owned())
+        }
+        "title" => {
+            if text.is_empty() {
+                return Ok(None);
+            }
+            Value::String(text.to_owned())
+        }
+        "width" | "margin" | "padding" | "row_height" => Value::from(parse_panel_u32(field, text)?),
+        "theme" => {
+            if text.is_empty() {
+                return Ok(None);
+            }
+            let theme: Value = serde_json::from_str(text)
+                .map_err(|err| error(format!("`theme` must be a JSON object: {err}")))?;
+            if !theme.is_object() {
+                return Err(error("`theme` must be a JSON object".to_owned()));
+            }
+            theme
+        }
+        _ => {
+            return Err(error(format!(
+                "unknown output override field `{field}`; expected side, width, margin, padding, row_height, title or theme"
+            )));
+        }
+    };
+    Ok(Some(encoded))
+}
+
+/// Edits one field of the per-output override for `output`.
+///
+/// `side` must be left/right/top/bottom, the size fields are 32-bit unsigned
+/// integers, `title` is text and `theme` is a JSON object of theme overrides.
+/// An empty `title` or `theme` removes that key. Unknown fields are rejected.
+pub fn set_output_override(
+    path: &Path,
+    output: &str,
+    field: &str,
+    value: &str,
+) -> Result<(), IntegrationError> {
+    // Encode first: an invalid value must not touch the file or leave a backup.
+    let encoded = encode_output_override_field(field, value)?;
+    let output = config_name("output", output)?;
+    let mut config = read_bar_json(path)?;
+    ensure_bar_v2(&mut config);
+    let overrides = output_override_mut(&mut config, &output)?;
+    match encoded {
+        Some(encoded) => {
+            overrides.insert(field.to_owned(), encoded);
+        }
+        None => {
+            overrides.remove(field);
+        }
+    }
+    write_bar_json(path, &config)
+}
+
+/// Removes every override for `output`.
+pub fn remove_output_override(path: &Path, output: &str) -> Result<(), IntegrationError> {
+    let output = config_name("output", output)?;
+    let mut config = read_bar_json(path)?;
+    ensure_bar_v2(&mut config);
+    let outputs = outputs_object_mut(&mut config)?;
+    if outputs.remove(&output).is_none() {
+        return Err(IntegrationError::new(
+            Tool::Sidepanels,
+            format!("output `{output}` has no overrides"),
+        ));
+    }
+    write_bar_json(path, &config)
+}
+
+fn outputs_object_mut(
+    config: &mut Value,
+) -> Result<&mut serde_json::Map<String, Value>, IntegrationError> {
+    let object = config.as_object_mut().ok_or_else(|| {
+        IntegrationError::new(Tool::Sidepanels, "config must contain a JSON object")
+    })?;
+    object
+        .entry("outputs")
+        .or_insert_with(|| Value::Object(serde_json::Map::new()));
+    object
+        .get_mut("outputs")
+        .and_then(Value::as_object_mut)
+        .ok_or_else(|| IntegrationError::new(Tool::Sidepanels, "`outputs` must be a JSON object"))
+}
+
+fn output_override_mut<'a>(
+    config: &'a mut Value,
+    output: &str,
+) -> Result<&'a mut serde_json::Map<String, Value>, IntegrationError> {
+    let outputs = outputs_object_mut(config)?;
+    outputs
+        .entry(output.to_owned())
+        .or_insert_with(|| Value::Object(serde_json::Map::new()));
+    outputs
+        .get_mut(output)
+        .and_then(Value::as_object_mut)
+        .ok_or_else(|| {
+            IntegrationError::new(
+                Tool::Sidepanels,
+                format!("output `{output}` overrides must be a JSON object"),
+            )
+        })
+}
+
+/// The key a file already uses for profiles, so the `profiles`/`layouts`
+/// alias pair (which the app rejects when both are present) is never
+/// duplicated.
+fn profiles_key(config: &Value) -> &'static str {
+    if config.get("profiles").is_some() {
+        "profiles"
+    } else if config.get("layouts").is_some() {
+        "layouts"
+    } else {
+        "profiles"
+    }
+}
+
+fn profiles_object_mut(
+    config: &mut Value,
+) -> Result<&mut serde_json::Map<String, Value>, IntegrationError> {
+    let key = profiles_key(config);
+    let object = config.as_object_mut().ok_or_else(|| {
+        IntegrationError::new(Tool::Sidepanels, "config must contain a JSON object")
+    })?;
+    object
+        .entry(key)
+        .or_insert_with(|| Value::Object(serde_json::Map::new()));
+    object
+        .get_mut(key)
+        .and_then(Value::as_object_mut)
+        .ok_or_else(|| {
+            IntegrationError::new(Tool::Sidepanels, format!("`{key}` must be a JSON object"))
+        })
+}
+
+fn profile_exists(name: &str) -> IntegrationError {
+    IntegrationError::new(Tool::Sidepanels, format!("profile `{name}` already exists"))
+}
+
+fn profile_missing(name: &str) -> IntegrationError {
+    IntegrationError::new(Tool::Sidepanels, format!("profile `{name}` does not exist"))
+}
+
+/// Creates a profile from the current default layout.
+pub fn create_profile(path: &Path, name: &str) -> Result<(), IntegrationError> {
+    let name = config_name("profile", name)?;
+    let mut config = read_bar_json(path)?;
+    ensure_bar_v2(&mut config);
+    let panels = config
+        .get("panels")
+        .cloned()
+        .unwrap_or_else(|| Value::Array(Vec::new()));
+    let profiles = profiles_object_mut(&mut config)?;
+    if profiles.contains_key(&name) {
+        return Err(profile_exists(&name));
+    }
+    profiles.insert(name, panels);
+    write_bar_json(path, &config)
+}
+
+/// Renames a profile, keeping its panels and (when it was active) its
+/// `active_profile` selection.
+pub fn rename_profile(path: &Path, from: &str, to: &str) -> Result<(), IntegrationError> {
+    let from = config_name("profile", from)?;
+    let to = config_name("profile", to)?;
+    let mut config = read_bar_json(path)?;
+    ensure_bar_v2(&mut config);
+    {
+        let profiles = profiles_object_mut(&mut config)?;
+        if !profiles.contains_key(&from) {
+            return Err(profile_missing(&from));
+        }
+        if from == to {
+            return Ok(());
+        }
+        if profiles.contains_key(&to) {
+            return Err(profile_exists(&to));
+        }
+        let panels = profiles
+            .remove(&from)
+            .unwrap_or_else(|| Value::Array(Vec::new()));
+        profiles.insert(to.clone(), panels);
+    }
+    if config.get("active_profile").and_then(Value::as_str) == Some(from.as_str()) {
+        config["active_profile"] = Value::String(to);
+    }
+    write_bar_json(path, &config)
+}
+
+/// Deletes a profile and clears `active_profile` when it pointed at it.
+pub fn delete_profile(path: &Path, name: &str) -> Result<(), IntegrationError> {
+    let name = config_name("profile", name)?;
+    let mut config = read_bar_json(path)?;
+    ensure_bar_v2(&mut config);
+    let removed = profiles_object_mut(&mut config)?.remove(&name).is_some();
+    if !removed {
+        return Err(profile_missing(&name));
+    }
+    if config.get("active_profile").and_then(Value::as_str) == Some(name.as_str())
+        && let Some(object) = config.as_object_mut()
+    {
+        object.remove("active_profile");
+    }
+    write_bar_json(path, &config)
+}
+
+/// Marks an existing profile as the config's default (`active_profile`).
+pub fn activate_profile(path: &Path, name: &str) -> Result<(), IntegrationError> {
+    let name = config_name("profile", name)?;
+    let mut config = read_bar_json(path)?;
+    ensure_bar_v2(&mut config);
+    if !profiles_object_mut(&mut config)?.contains_key(&name) {
+        return Err(profile_missing(&name));
+    }
+    config["active_profile"] = Value::String(name);
+    write_bar_json(path, &config)
+}
+
+fn rules_array_mut(value: &mut Value) -> Result<&mut Vec<Value>, IntegrationError> {
+    let object = value.as_object_mut().ok_or_else(|| {
+        IntegrationError::new(Tool::Sidepanels, "config must contain a JSON object")
+    })?;
+    object
+        .entry("rules")
+        .or_insert_with(|| Value::Array(Vec::new()));
+    object
+        .get_mut("rules")
+        .and_then(Value::as_array_mut)
+        .ok_or_else(|| IntegrationError::new(Tool::Sidepanels, "`rules` must be an array"))
+}
+
+fn rule_index_error(index: usize, count: usize) -> IntegrationError {
+    IntegrationError::new(
+        Tool::Sidepanels,
+        format!("rule index {index} is out of range ({count} rules)"),
+    )
+}
+
+fn rule_mut(
+    config: &mut Value,
+    index: usize,
+) -> Result<&mut serde_json::Map<String, Value>, IntegrationError> {
+    let rules = rules_array_mut(config)?;
+    let count = rules.len();
+    let rule = rules
+        .get_mut(index)
+        .ok_or_else(|| rule_index_error(index, count))?;
+    rule.as_object_mut().ok_or_else(|| {
+        IntegrationError::new(
+            Tool::Sidepanels,
+            format!("rule {index} must contain a JSON object"),
+        )
+    })
+}
+
+/// Appends an empty rule and returns its index.
+pub fn add_rule(path: &Path) -> Result<usize, IntegrationError> {
+    let mut config = read_bar_json(path)?;
+    ensure_bar_v2(&mut config);
+    let rules = rules_array_mut(&mut config)?;
+    let index = rules.len();
+    rules.push(serde_json::json!({
+        "app": "",
+        "show": [],
+        "hide": [],
+        "order": [],
+    }));
+    write_bar_json(path, &config)?;
+    Ok(index)
+}
+
+/// Removes rule `index`.
+pub fn remove_rule(path: &Path, index: usize) -> Result<(), IntegrationError> {
+    let mut config = read_bar_json(path)?;
+    ensure_bar_v2(&mut config);
+    let rules = rules_array_mut(&mut config)?;
+    let count = rules.len();
+    if index >= count {
+        return Err(rule_index_error(index, count));
+    }
+    rules.remove(index);
+    write_bar_json(path, &config)
+}
+
+/// Encodes one editable rule field. `None` means "remove the key".
+fn encode_rule_field(field: &str, text: &str) -> Result<Option<Value>, IntegrationError> {
+    let text = text.trim();
+    let error = |message: String| IntegrationError::new(Tool::Sidepanels, message);
+    let encoded = match field {
+        // `app` is a plain string: empty matches every app.
+        "app" => Value::String(text.to_owned()),
+        "workspace" => {
+            if text.is_empty() {
+                return Ok(None);
+            }
+            Value::String(text.to_owned())
+        }
+        "show" | "hide" | "order" => {
+            if text.is_empty() {
+                return Ok(None);
+            }
+            let list = parse_row_string_list(field, text)?;
+            if list.is_empty() {
+                return Ok(None);
+            }
+            Value::Array(list)
+        }
+        _ => {
+            return Err(error(format!(
+                "unknown rule field `{field}`; expected app, workspace, show, hide or order"
+            )));
+        }
+    };
+    Ok(Some(encoded))
+}
+
+/// Edits one field of rule `index`. `show`, `hide` and `order` accept a JSON
+/// string array or a comma-separated list.
+pub fn set_rule_field(
+    path: &Path,
+    index: usize,
+    field: &str,
+    value: &str,
+) -> Result<(), IntegrationError> {
+    let encoded = encode_rule_field(field, value)?;
+    let mut config = read_bar_json(path)?;
+    ensure_bar_v2(&mut config);
+    let rule = rule_mut(&mut config, index)?;
+    match encoded {
+        Some(encoded) => {
+            rule.insert(field.to_owned(), encoded);
+        }
+        None => {
+            rule.remove(field);
+        }
+    }
+    write_bar_json(path, &config)
+}
+
 /// Encodes one editable panel field. `None` means "remove the key".
 fn encode_panel_field(field: &str, text: &str) -> Result<Option<Value>, IntegrationError> {
     let text = text.trim();
@@ -7726,6 +8095,318 @@ mod tests {
         // A missing file is reported like the other sidepanels writers.
         let missing = dir.join("missing.json");
         let error = set_row_field(&missing, 0, 0, "label", "A").unwrap_err();
+        assert!(error.message.contains("--init"), "{}", error.message);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sidepanels_output_writer_sets_and_removes_overrides() {
+        let dir = temp_dir("sidepanels-output-writer");
+        let path = dir.join("config.json");
+        std::fs::write(
+            &path,
+            r#"{
+  "version": 2,
+  "enabled": true,
+  "future_top": {"kept": true},
+  "outputs": {
+    "DP-1": {"width": 300, "future_override": "kept"},
+    "HDMI-1": {"side": "right"}
+  },
+  "panels": [{"side": "left"}]
+}"#,
+        )
+        .unwrap();
+
+        set_output_override(&path, "DP-1", "side", "bottom").unwrap();
+        set_output_override(&path, "DP-1", "width", "420").unwrap();
+        set_output_override(&path, "DP-1", "margin", "4").unwrap();
+        set_output_override(&path, "DP-1", "padding", "10").unwrap();
+        set_output_override(&path, "DP-1", "row_height", "30").unwrap();
+        set_output_override(&path, "DP-1", "title", "MAIN").unwrap();
+        set_output_override(
+            &path,
+            "DP-1",
+            "theme",
+            r##"{"bg": "#000000", "opacity": 0.8}"##,
+        )
+        .unwrap();
+
+        let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(value["enabled"], true);
+        assert_eq!(value["future_top"]["kept"], true);
+        let overrides = &value["outputs"]["DP-1"];
+        assert_eq!(overrides["side"], "bottom");
+        assert_eq!(overrides["width"], 420);
+        assert_eq!(overrides["margin"], 4);
+        assert_eq!(overrides["padding"], 10);
+        assert_eq!(overrides["row_height"], 30);
+        assert_eq!(overrides["title"], "MAIN");
+        assert_eq!(overrides["theme"], json!({"bg": "#000000", "opacity": 0.8}));
+        // Unknown fields and the other outputs survive.
+        assert_eq!(overrides["future_override"], "kept");
+        assert_eq!(value["outputs"]["HDMI-1"]["side"], "right");
+
+        // Optional fields are removed by an empty value.
+        set_output_override(&path, "DP-1", "title", "  ").unwrap();
+        set_output_override(&path, "DP-1", "theme", "").unwrap();
+        let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert!(value["outputs"]["DP-1"].get("title").is_none());
+        assert!(value["outputs"]["DP-1"].get("theme").is_none());
+
+        // The typed view reads the edited file.
+        let view = read_sidepanels_full(&path).unwrap().unwrap();
+        let overrides = &view.outputs["DP-1"];
+        assert_eq!(overrides.side.as_deref(), Some("bottom"));
+        assert_eq!(overrides.width, Some(420));
+        assert_eq!(overrides.margin, Some(4));
+        assert_eq!(overrides.padding, Some(10));
+        assert_eq!(overrides.row_height, Some(30));
+        assert_eq!(overrides.title, None);
+
+        remove_output_override(&path, "HDMI-1").unwrap();
+        let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert!(value["outputs"].get("HDMI-1").is_none());
+        assert!(value["outputs"].get("DP-1").is_some());
+
+        let backups = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().contains(".bak-"))
+            .count();
+        assert!(backups > 0, "edits must leave a timestamped backup");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sidepanels_profile_writer_creates_renames_activates_and_deletes() {
+        let dir = temp_dir("sidepanels-profile-writer");
+        let path = dir.join("config.json");
+        std::fs::write(
+            &path,
+            r#"{
+  "version": 2,
+  "future_top": 1,
+  "panels": [{"side": "left", "title": "DEFAULT"}],
+  "profiles": {
+    "compact": [{"side": "left", "title": "C"}],
+    "bar": [{"side": "top", "title": "B"}]
+  },
+  "active_profile": "compact"
+}"#,
+        )
+        .unwrap();
+
+        create_profile(&path, "wide").unwrap();
+        let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(value["future_top"], 1);
+        // The new profile starts from the current default layout.
+        assert_eq!(
+            value["profiles"]["wide"],
+            json!([{"side": "left", "title": "DEFAULT"}])
+        );
+
+        // Duplicate names (and blank names) are rejected.
+        let error = create_profile(&path, "wide").unwrap_err();
+        assert_eq!(error.tool, "loom-sidepanels");
+        assert!(
+            error.message.contains("already exists"),
+            "{}",
+            error.message
+        );
+        let error = create_profile(&path, "compact").unwrap_err();
+        assert!(
+            error.message.contains("already exists"),
+            "{}",
+            error.message
+        );
+        let error = create_profile(&path, "  ").unwrap_err();
+        assert!(error.message.contains("name"), "{}", error.message);
+
+        rename_profile(&path, "wide", "ultrawide").unwrap();
+        let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert!(value["profiles"].get("wide").is_none());
+        assert_eq!(value["profiles"]["ultrawide"][0]["title"], "DEFAULT");
+
+        // Renaming onto an existing name or from a missing one is an error.
+        let error = rename_profile(&path, "ultrawide", "compact").unwrap_err();
+        assert!(
+            error.message.contains("already exists"),
+            "{}",
+            error.message
+        );
+        let error = rename_profile(&path, "missing", "other").unwrap_err();
+        assert!(
+            error.message.contains("does not exist"),
+            "{}",
+            error.message
+        );
+
+        // Renaming the active profile keeps it active under the new name.
+        rename_profile(&path, "compact", "small").unwrap();
+        let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(value["active_profile"], "small");
+        assert!(value["profiles"].get("compact").is_none());
+
+        activate_profile(&path, "bar").unwrap();
+        let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(value["active_profile"], "bar");
+        let error = activate_profile(&path, "nope").unwrap_err();
+        assert!(
+            error.message.contains("does not exist"),
+            "{}",
+            error.message
+        );
+
+        delete_profile(&path, "bar").unwrap();
+        let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert!(value["profiles"].get("bar").is_none());
+        // Deleting the active profile clears the default instead of dangling.
+        assert!(value.get("active_profile").is_none());
+        let error = delete_profile(&path, "bar").unwrap_err();
+        assert!(
+            error.message.contains("does not exist"),
+            "{}",
+            error.message
+        );
+
+        // A file using the `layouts` alias keeps that key: the app rejects a
+        // file that has both `profiles` and `layouts`.
+        let alias = dir.join("alias.json");
+        std::fs::write(
+            &alias,
+            r#"{"version":2,"layouts":{"a":[{"side":"left"}]},"panels":[]}"#,
+        )
+        .unwrap();
+        create_profile(&alias, "b").unwrap();
+        let value: Value = serde_json::from_slice(&std::fs::read(&alias).unwrap()).unwrap();
+        assert!(value.get("profiles").is_none());
+        assert_eq!(value["layouts"]["b"], json!([]));
+        let view = read_sidepanels_full(&alias).unwrap().unwrap();
+        assert_eq!(view.profiles.len(), 2);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sidepanels_rule_writer_adds_removes_and_sets_fields() {
+        let dir = temp_dir("sidepanels-rule-writer");
+        let path = dir.join("config.json");
+        std::fs::write(
+            &path,
+            r#"{
+  "version": 2,
+  "future_top": true,
+  "rules": [
+    {"app": "firefox*", "workspace": "web", "show": ["Workspaces"], "hide": [], "order": [], "future_rule": 1}
+  ],
+  "panels": []
+}"#,
+        )
+        .unwrap();
+
+        let index = add_rule(&path).unwrap();
+        assert_eq!(index, 1);
+        let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(value["future_top"], true);
+        assert_eq!(value["rules"][1]["app"], "");
+        assert_eq!(value["rules"][1]["show"], json!([]));
+        assert_eq!(value["rules"][1]["hide"], json!([]));
+        assert_eq!(value["rules"][1]["order"], json!([]));
+
+        set_rule_field(&path, 1, "app", "kitty").unwrap();
+        set_rule_field(&path, 1, "workspace", "term").unwrap();
+        set_rule_field(&path, 1, "show", "Workspaces, #2").unwrap();
+        set_rule_field(&path, 1, "hide", r#"["Clock", "Volume"]"#).unwrap();
+        set_rule_field(&path, 1, "order", "Volume, Clock").unwrap();
+
+        let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let rule = &value["rules"][1];
+        assert_eq!(rule["app"], "kitty");
+        assert_eq!(rule["workspace"], "term");
+        assert_eq!(rule["show"], json!(["Workspaces", "#2"]));
+        assert_eq!(rule["hide"], json!(["Clock", "Volume"]));
+        assert_eq!(rule["order"], json!(["Volume", "Clock"]));
+        // The other rule and its unknown fields survive.
+        assert_eq!(value["rules"][0]["future_rule"], 1);
+        assert_eq!(value["rules"][0]["show"], json!(["Workspaces"]));
+
+        // Empty list fields drop the key, which the app reads as empty.
+        set_rule_field(&path, 1, "workspace", " ").unwrap();
+        set_rule_field(&path, 1, "show", "").unwrap();
+        set_rule_field(&path, 1, "hide", "[]").unwrap();
+        let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert!(value["rules"][1].get("workspace").is_none());
+        assert!(value["rules"][1].get("show").is_none());
+        assert!(value["rules"][1].get("hide").is_none());
+
+        // The typed view still reads the edited file.
+        let view = read_sidepanels_full(&path).unwrap().unwrap();
+        assert_eq!(view.rules.len(), 2);
+        assert_eq!(view.rules[1].app, "kitty");
+        assert_eq!(view.rules[1].order, vec!["Volume", "Clock"]);
+
+        remove_rule(&path, 0).unwrap();
+        let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(value["rules"].as_array().unwrap().len(), 1);
+        assert_eq!(value["rules"][0]["app"], "kitty");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sidepanels_config_writers_reject_invalid_input_and_keep_the_file() {
+        let dir = temp_dir("sidepanels-config-writer-errors");
+        let path = dir.join("config.json");
+        let original = r#"{"version":2,"outputs":{"DP-1":{}},"profiles":{"a":[]},"rules":[{"app":"x"}],"panels":[]}"#;
+        std::fs::write(&path, original).unwrap();
+
+        for (field, value) in [("bogus", "1"), ("width", "wide"), ("side", "middle")] {
+            let error = set_output_override(&path, "DP-1", field, value).unwrap_err();
+            assert_eq!(error.tool, "loom-sidepanels");
+            assert!(error.message.contains(field), "{field}: {}", error.message);
+        }
+        let error = set_output_override(&path, "DP-1", "theme", "[1]").unwrap_err();
+        assert!(error.message.contains("theme"), "{}", error.message);
+        let error = remove_output_override(&path, "missing").unwrap_err();
+        assert!(error.message.contains("missing"), "{}", error.message);
+
+        for (field, value) in [
+            ("bogus", "1"),
+            ("show", r#"["ok", 2]"#),
+            ("hide", "[not json"),
+        ] {
+            let error = set_rule_field(&path, 0, field, value).unwrap_err();
+            assert_eq!(error.tool, "loom-sidepanels");
+            assert!(error.message.contains(field), "{field}: {}", error.message);
+        }
+        let error = set_rule_field(&path, 9, "app", "x").unwrap_err();
+        assert!(error.message.contains("out of range"), "{}", error.message);
+        let error = remove_rule(&path, 9).unwrap_err();
+        assert!(error.message.contains("out of range"), "{}", error.message);
+
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+
+        // Wrong container types are reported, not silently replaced.
+        for (config, tag) in [
+            (r#"{"version":2,"outputs":[],"panels":[]}"#, "outputs"),
+            (r#"{"version":2,"profiles":[],"panels":[]}"#, "profiles"),
+            (r#"{"version":2,"rules":{},"panels":[]}"#, "rules"),
+        ] {
+            std::fs::write(&path, config).unwrap();
+            let error = match tag {
+                "outputs" => set_output_override(&path, "DP-1", "width", "1").unwrap_err(),
+                "profiles" => create_profile(&path, "x").unwrap_err(),
+                _ => add_rule(&path).unwrap_err(),
+            };
+            assert!(error.message.contains(tag), "{tag}: {}", error.message);
+        }
+
+        // A missing file is reported like the other sidepanels writers.
+        let missing = dir.join("missing.json");
+        let error = create_profile(&missing, "x").unwrap_err();
         assert!(error.message.contains("--init"), "{}", error.message);
 
         let _ = std::fs::remove_dir_all(&dir);

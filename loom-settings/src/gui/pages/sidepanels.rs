@@ -1,6 +1,7 @@
 //! Side panels: config summary, validation and named layouts.
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -8,7 +9,7 @@ use gtk4 as gtk;
 use libadwaita as adw;
 use libadwaita::prelude::*;
 use loom_settings::integrations;
-use loom_settings::integrations::SidepanelsPanel;
+use loom_settings::integrations::{SidepanelsOverrides, SidepanelsPanel, SidepanelsRule};
 use serde_json::Value;
 
 use crate::gui::{App, widgets};
@@ -16,6 +17,9 @@ use crate::gui::{App, widgets};
 pub fn build(app: &Rc<App>) -> gtk::Widget {
     let panels_page = widgets::preferences_page();
     let rows_page = widgets::preferences_page();
+    let outputs_page = widgets::preferences_page();
+    let profiles_page = widgets::preferences_page();
+    let rules_page = widgets::preferences_page();
     let layouts_page = widgets::preferences_page();
     let advanced_page = widgets::preferences_page();
     let path = integrations::sidepanels_path(None);
@@ -388,6 +392,13 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     for group in rows_editor(app, &path) {
         rows_page.add(&group);
     }
+    outputs_editor(app, &path, &outputs_page);
+    for group in profiles_editor(app, &path) {
+        profiles_page.add(&group);
+    }
+    for group in rules_editor(app, &path) {
+        rules_page.add(&group);
+    }
 
     let (tabs, _stack) = widgets::tabs_with_stack(vec![
         (
@@ -397,6 +408,24 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             panels_page.upcast(),
         ),
         ("rows", "Rows", "view-list-symbolic", rows_page.upcast()),
+        (
+            "outputs",
+            "Outputs",
+            "video-display-symbolic",
+            outputs_page.upcast(),
+        ),
+        (
+            "profiles",
+            "Profiles",
+            "view-grid-symbolic",
+            profiles_page.upcast(),
+        ),
+        (
+            "rules",
+            "Rules",
+            "view-filter-symbolic",
+            rules_page.upcast(),
+        ),
         (
             "stack",
             "Window stack",
@@ -1753,6 +1782,1048 @@ fn row_summary(row: &Value) -> String {
         parts.push("no actions".to_owned());
     }
     parts.join(" · ")
+}
+
+/// The connector choices of an output form. The first leaves the stored side
+/// unchanged: the output writer cannot unset it.
+const OUTPUT_SIDES: [&str; 5] = ["(unset)", "left", "right", "top", "bottom"];
+
+/// The text shown for an output override's raw `theme`: compact JSON, empty
+/// when the key is absent (`Null`, the view's default).
+fn theme_text(theme: &Value) -> String {
+    if theme.is_null() {
+        String::new()
+    } else {
+        theme.to_string()
+    }
+}
+
+/// The Outputs tab: one form per output override.
+///
+/// Every form saves only its changed fields through the output writer and can
+/// remove all overrides for its output. The forms are built from the file once;
+/// a saved form compares the next save against what was written.
+fn outputs_editor(app: &Rc<App>, path: &Path, page: &adw::PreferencesPage) {
+    let config = match integrations::read_sidepanels_full(path) {
+        Ok(Some(config)) => config,
+        Ok(None) => {
+            let group = widgets::group("Outputs", Some("Per-output panel overrides."));
+            group.add(&widgets::info_row(
+                "No config file",
+                "Use Init default config above to write one, then reload this page.",
+            ));
+            page.add(&group);
+            return;
+        }
+        Err(err) => {
+            let group = widgets::group("Outputs", Some("Per-output panel overrides."));
+            let row = app.error_row("Cannot read configuration", &err.to_string());
+            row.add_css_class("error");
+            group.add(&row);
+            page.add(&group);
+            return;
+        }
+    };
+    if config.outputs.is_empty() {
+        let group = widgets::group(
+            "Outputs",
+            Some("Per-output panel overrides, keyed by connector name."),
+        );
+        group.add(&widgets::info_row(
+            "No output overrides",
+            "Add an entry under `outputs` in the Advanced JSON editor to override a panel per output.",
+        ));
+        page.add(&group);
+        return;
+    }
+    for (output, overrides) in config.outputs {
+        page.add(&output_form(app, path, page, &output, overrides));
+    }
+}
+
+/// One output's override form, with Save and Remove actions.
+fn output_form(
+    app: &Rc<App>,
+    path: &Path,
+    page: &adw::PreferencesPage,
+    output: &str,
+    overrides: SidepanelsOverrides,
+) -> adw::PreferencesGroup {
+    let group = widgets::group(
+        &format!("Output {output}"),
+        Some("Applied to every panel on this output."),
+    );
+    let fields = OutputFields::new(&group, &overrides);
+    let baseline = Rc::new(RefCell::new(overrides));
+
+    let actions = adw::ActionRow::new();
+    actions.set_title("Output actions");
+    actions.set_subtitle("Save the changed fields, or remove every override for this output.");
+    let save = gtk::Button::with_label("Save output");
+    save.add_css_class("suggested-action");
+    save.set_valign(gtk::Align::Center);
+    let remove = gtk::Button::with_label("Remove output");
+    remove.set_valign(gtk::Align::Center);
+    let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    buttons.set_valign(gtk::Align::Center);
+    buttons.append(&remove);
+    buttons.append(&save);
+    actions.add_suffix(&buttons);
+    group.add(&actions);
+
+    {
+        // The group and its page contain this button, so the closure holds
+        // weak handles to both to avoid a reference cycle.
+        let app = app.clone();
+        let path = path.to_path_buf();
+        let output = output.to_owned();
+        let group = group.downgrade();
+        let page = page.downgrade();
+        remove.connect_clicked(move |_| {
+            let app = app.clone();
+            let path = path.clone();
+            let output = output.clone();
+            let group = group.clone();
+            let page = page.clone();
+            app.clone().confirm(
+                "Remove the output overrides?",
+                &format!(
+                    "Every override for {output} is deleted from {}; the panels themselves are not changed.",
+                    path.display()
+                ),
+                "Remove overrides",
+                move || match integrations::remove_output_override(&path, &output) {
+                    Ok(()) => {
+                        if let (Some(group), Some(page)) = (group.upgrade(), page.upgrade()) {
+                            page.remove(&group);
+                        }
+                        app.toast(format!("Output {output} overrides removed"));
+                    }
+                    Err(err) => app.report("Cannot remove output overrides", &err.to_string()),
+                },
+            );
+        });
+    }
+    {
+        let app = app.clone();
+        let path = path.to_path_buf();
+        let output = output.to_owned();
+        save.connect_clicked(move |_| {
+            let changes = match fields.changes(&baseline.borrow()) {
+                Ok(changes) => changes,
+                Err(message) => {
+                    app.report("Cannot save output", &message);
+                    return;
+                }
+            };
+            if changes.is_empty() {
+                app.toast("Nothing changed");
+                return;
+            }
+            let mut saved = 0;
+            for (field, value) in changes {
+                match integrations::set_output_override(&path, &output, field, &value) {
+                    Ok(()) => saved += 1,
+                    Err(err) => {
+                        app.report("Cannot save output", &err.to_string());
+                        return;
+                    }
+                }
+            }
+            // The next save must compare against what is stored now, not the
+            // values this form was built with.
+            if let Ok(Some(config)) = integrations::read_sidepanels_full(&path)
+                && let Some(overrides) = config.outputs.get(&output)
+            {
+                *baseline.borrow_mut() = overrides.clone();
+            }
+            app.toast(format!("Output {output}: {saved} field(s) saved"));
+        });
+    }
+    group
+}
+
+/// The editable fields of one output override.
+struct OutputFields {
+    /// The side combo's entries: [`OUTPUT_SIDES`], plus the stored side when it
+    /// is not one of them, so an unknown value is kept instead of rewritten.
+    choices: Vec<String>,
+    side: adw::ComboRow,
+    width: adw::EntryRow,
+    margin: adw::EntryRow,
+    padding: adw::EntryRow,
+    row_height: adw::EntryRow,
+    title: adw::EntryRow,
+    theme: adw::EntryRow,
+}
+
+impl OutputFields {
+    fn new(group: &adw::PreferencesGroup, overrides: &SidepanelsOverrides) -> Self {
+        let side = adw::ComboRow::new();
+        side.set_title("Side");
+        side.set_subtitle("Docked edge on this output; (unset) keeps the panel's own.");
+        let mut choices: Vec<String> = OUTPUT_SIDES
+            .iter()
+            .map(|choice| (*choice).to_owned())
+            .collect();
+        let selected = match overrides.side.as_deref() {
+            Some(stored) => match OUTPUT_SIDES.iter().position(|choice| *choice == stored) {
+                Some(position) => position as u32,
+                None => {
+                    choices.push(format!("{stored} (unknown)"));
+                    (choices.len() - 1) as u32
+                }
+            },
+            None => 0,
+        };
+        let texts: Vec<&str> = choices.iter().map(String::as_str).collect();
+        let model = gtk::StringList::new(&texts);
+        side.set_model(Some(&model));
+        side.set_selected(selected);
+        group.add(&side);
+
+        let entry = |title: &str, subtitle: &str, text: String| {
+            let row = adw::EntryRow::new();
+            row.set_title(title);
+            row.set_tooltip_text(Some(subtitle));
+            row.set_text(&text);
+            group.add(&row);
+            row
+        };
+        let number = |value: Option<u32>| value.map(|value| value.to_string()).unwrap_or_default();
+        let width = entry(
+            "Width",
+            "Reserved width in pixels; empty keeps the panel's.",
+            number(overrides.width),
+        );
+        let margin = entry(
+            "Margin",
+            "Outer margin in pixels; empty keeps the panel's.",
+            number(overrides.margin),
+        );
+        let padding = entry(
+            "Padding",
+            "Inner padding in pixels; empty keeps the panel's.",
+            number(overrides.padding),
+        );
+        let row_height = entry(
+            "Row height",
+            "Height of one row in pixels; empty keeps the panel's.",
+            number(overrides.row_height),
+        );
+        let title = entry(
+            "Title",
+            "Panel title on this output; empty removes the override.",
+            overrides.title.clone().unwrap_or_default(),
+        );
+        let theme = entry(
+            "Theme",
+            "Theme overrides as a JSON object; empty removes them.",
+            theme_text(&overrides.theme),
+        );
+        Self {
+            choices,
+            side,
+            width,
+            margin,
+            padding,
+            row_height,
+            title,
+            theme,
+        }
+    }
+
+    /// The `(field, value)` pairs that differ from the stored override, or the
+    /// first validation error.
+    ///
+    /// Every value is checked before the first write, so a save never applies
+    /// half of the form.
+    fn changes(
+        &self,
+        overrides: &SidepanelsOverrides,
+    ) -> Result<Vec<(&'static str, String)>, String> {
+        let mut changes = Vec::new();
+        match self
+            .choices
+            .get(self.side.selected() as usize)
+            .map(String::as_str)
+        {
+            Some("(unset)") => {
+                if overrides.side.is_some() {
+                    return Err(
+                        "`side` cannot be unset here; remove it in the JSON editor".to_owned()
+                    );
+                }
+            }
+            Some(choice) => {
+                let choice = choice.strip_suffix(" (unknown)").unwrap_or(choice);
+                if overrides.side.as_deref() != Some(choice) {
+                    changes.push(("side", choice.to_owned()));
+                }
+            }
+            None => {}
+        }
+        let mut push_number =
+            |field: &'static str, old: Option<u32>, entry: &adw::EntryRow| -> Result<(), String> {
+                let text = entry.text().trim().to_owned();
+                if text.is_empty() {
+                    if old.is_some() {
+                        return Err(format!(
+                            "`{field}` cannot be cleared here; remove it in the JSON editor"
+                        ));
+                    }
+                    return Ok(());
+                }
+                let value: u32 = text.parse().map_err(|_| {
+                    format!("`{field}` must be a 32-bit unsigned integer, got `{text}`")
+                })?;
+                if old != Some(value) {
+                    changes.push((field, text));
+                }
+                Ok(())
+            };
+        push_number("width", overrides.width, &self.width)?;
+        push_number("margin", overrides.margin, &self.margin)?;
+        push_number("padding", overrides.padding, &self.padding)?;
+        push_number("row_height", overrides.row_height, &self.row_height)?;
+
+        let title = self.title.text().trim().to_owned();
+        if overrides.title.as_deref().unwrap_or("") != title.as_str() {
+            changes.push(("title", title));
+        }
+        let theme = self.theme.text().trim().to_owned();
+        if theme_text(&overrides.theme) != theme {
+            if !theme.is_empty() {
+                let value: Value = serde_json::from_str(&theme)
+                    .map_err(|err| format!("`theme` must be valid JSON: {err}"))?;
+                if !value.is_object() {
+                    return Err("`theme` must be a JSON object".to_owned());
+                }
+            }
+            changes.push(("theme", theme));
+        }
+        Ok(changes)
+    }
+}
+
+#[derive(Clone, Copy)]
+enum ProfileAction {
+    Rename,
+    Activate,
+    Delete,
+}
+
+/// The Profiles tab: the named layouts, with create, rename, activate and
+/// delete.
+///
+/// The list is re-read from the file after every change. Activate writes the
+/// config default (`active_profile`) only; the running layout is switched from
+/// the Layouts tab.
+fn profiles_editor(app: &Rc<App>, path: &Path) -> Vec<adw::PreferencesGroup> {
+    let list = widgets::group(
+        "Profiles",
+        Some("Named panel layouts. Select one to rename, activate or delete it."),
+    );
+    let form = widgets::group(
+        "Edit profile",
+        Some("Changes are written to the config file with a timestamped backup."),
+    );
+    let create = widgets::group(
+        "New profile",
+        Some("A new profile starts from the default panels."),
+    );
+    let config = match integrations::read_sidepanels_full(path) {
+        Ok(Some(config)) => config,
+        Ok(None) => {
+            list.add(&widgets::info_row(
+                "No config file",
+                "Use Init default config above to write one, then reload this page.",
+            ));
+            return vec![list];
+        }
+        Err(err) => {
+            let row = app.error_row("Cannot read configuration", &err.to_string());
+            row.add_css_class("error");
+            list.add(&row);
+            return vec![list];
+        }
+    };
+
+    let name = adw::EntryRow::new();
+    name.set_title("Name");
+    name.set_tooltip_text(Some("New name for the selected profile (Rename)."));
+    form.add(&name);
+
+    let actions_row = adw::ActionRow::new();
+    actions_row.set_title("Profile actions");
+    actions_row.set_subtitle(
+        "Activate sets the config default; apply it from the Layouts tab to switch the running layout.",
+    );
+    let rename = gtk::Button::with_label("Rename");
+    let activate = gtk::Button::with_label("Activate");
+    let delete = gtk::Button::with_label("Delete");
+    let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    actions.set_valign(gtk::Align::Center);
+    for button in [&rename, &activate, &delete] {
+        actions.append(button);
+    }
+    actions_row.add_suffix(&actions);
+    form.add(&actions_row);
+
+    let new_name = adw::EntryRow::new();
+    new_name.set_title("New profile");
+    new_name.set_tooltip_text(Some("Name for the created profile."));
+    create.add(&new_name);
+    let create_row = widgets::info_row(
+        "Create profile",
+        "Copy the default panels into a new profile.",
+    );
+    let create_button = gtk::Button::with_label("Create profile");
+    create_button.add_css_class("suggested-action");
+    create_button.set_valign(gtk::Align::Center);
+    create_row.add_suffix(&create_button);
+    create.add(&create_row);
+
+    let selected = config.profiles.keys().next().cloned();
+    let editor = Rc::new(ProfilesEditor {
+        app: app.clone(),
+        path: path.to_path_buf(),
+        profiles: RefCell::new(config.profiles),
+        active: RefCell::new(config.active_profile),
+        selected: RefCell::new(selected),
+        list: list.clone(),
+        list_rows: RefCell::new(Vec::new()),
+        name,
+        rename,
+        activate,
+        delete,
+    });
+    {
+        // The create group is not owned by the editor, so this closure may
+        // keep it alive; the rows and buttons it owns use weak handles.
+        let editor = editor.clone();
+        let new_name = new_name.clone();
+        create_button.connect_clicked(move |_| editor.create(&new_name.text()));
+    }
+    for (button, action) in [
+        (&editor.rename, ProfileAction::Rename),
+        (&editor.activate, ProfileAction::Activate),
+        (&editor.delete, ProfileAction::Delete),
+    ] {
+        let editor = Rc::downgrade(&editor);
+        button.connect_clicked(move |_| {
+            let Some(editor) = editor.upgrade() else {
+                return;
+            };
+            match action {
+                ProfileAction::Rename => editor.rename_selected(),
+                ProfileAction::Activate => editor.activate_selected(),
+                ProfileAction::Delete => editor.delete_selected(),
+            }
+        });
+    }
+    editor.render();
+    vec![list, form, create]
+}
+
+/// Shared state of the profile list and form.
+struct ProfilesEditor {
+    app: Rc<App>,
+    path: PathBuf,
+    profiles: RefCell<BTreeMap<String, Vec<SidepanelsPanel>>>,
+    active: RefCell<Option<String>>,
+    selected: RefCell<Option<String>>,
+    list: adw::PreferencesGroup,
+    list_rows: RefCell<Vec<adw::ActionRow>>,
+    name: adw::EntryRow,
+    rename: gtk::Button,
+    activate: gtk::Button,
+    delete: gtk::Button,
+}
+
+impl ProfilesEditor {
+    fn render(self: &Rc<Self>) {
+        self.render_list();
+        self.render_form();
+    }
+
+    /// Rebuilds the profile rows from the stored profiles.
+    fn render_list(self: &Rc<Self>) {
+        for row in self.list_rows.borrow_mut().drain(..) {
+            self.list.remove(&row);
+        }
+        let entries: Vec<(String, usize)> = self
+            .profiles
+            .borrow()
+            .iter()
+            .map(|(name, panels)| (name.clone(), panels.len()))
+            .collect();
+        for (name, panels) in entries {
+            let editor = Rc::downgrade(self);
+            let selected_name = name.clone();
+            let row = widgets::action_row(
+                &format!("Profile {name}"),
+                &format!("{panels} panel(s)"),
+                "view-grid-symbolic",
+                move || {
+                    if let Some(editor) = editor.upgrade() {
+                        editor.select(&selected_name);
+                    }
+                },
+            );
+            if self.active.borrow().as_deref() == Some(name.as_str()) {
+                row.add_suffix(&widgets::pill("Active", widgets::Tone::Ok));
+            }
+            if self.selected.borrow().as_deref() == Some(name.as_str()) {
+                row.add_suffix(&widgets::pill("Editing", widgets::Tone::Neutral));
+            }
+            self.list.add(&row);
+            self.list_rows.borrow_mut().push(row);
+        }
+    }
+
+    fn render_form(&self) {
+        let selected = self.selected.borrow().clone();
+        self.name.set_text(selected.as_deref().unwrap_or_default());
+        for button in [&self.rename, &self.activate, &self.delete] {
+            button.set_sensitive(selected.is_some());
+        }
+    }
+
+    fn select(self: &Rc<Self>, name: &str) {
+        *self.selected.borrow_mut() = Some(name.to_owned());
+        self.render();
+    }
+
+    /// Re-reads the file and renders it, clamping the selection.
+    fn reload(self: &Rc<Self>) {
+        match integrations::read_sidepanels_full(&self.path) {
+            Ok(Some(config)) => {
+                *self.profiles.borrow_mut() = config.profiles;
+                *self.active.borrow_mut() = config.active_profile;
+                let current = self.selected.borrow().clone();
+                let selected = current
+                    .filter(|name| self.profiles.borrow().contains_key(name))
+                    .or_else(|| self.profiles.borrow().keys().next().cloned());
+                *self.selected.borrow_mut() = selected;
+                self.render();
+            }
+            Ok(None) => {
+                self.profiles.borrow_mut().clear();
+                *self.active.borrow_mut() = None;
+                *self.selected.borrow_mut() = None;
+                self.render();
+            }
+            Err(err) => self
+                .app
+                .report("Cannot read configuration", &err.to_string()),
+        }
+    }
+
+    fn rename_selected(self: &Rc<Self>) {
+        let Some(old) = self.selected.borrow().clone() else {
+            self.app.toast("Select a profile first");
+            return;
+        };
+        let new = self.name.text().trim().to_owned();
+        if new == old {
+            self.app.toast("Nothing changed");
+            return;
+        }
+        match integrations::rename_profile(&self.path, &old, &new) {
+            Ok(()) => {
+                *self.selected.borrow_mut() = Some(new.clone());
+                self.reload();
+                self.app.toast(format!("Profile renamed to {new}"));
+            }
+            Err(err) => self.app.report("Cannot rename profile", &err.to_string()),
+        }
+    }
+
+    fn activate_selected(self: &Rc<Self>) {
+        let Some(name) = self.selected.borrow().clone() else {
+            self.app.toast("Select a profile first");
+            return;
+        };
+        match integrations::activate_profile(&self.path, &name) {
+            Ok(()) => {
+                self.reload();
+                self.app.toast(format!(
+                    "Profile {name} is now the config default; apply it from the Layouts tab"
+                ));
+            }
+            Err(err) => self.app.report("Cannot activate profile", &err.to_string()),
+        }
+    }
+
+    fn delete_selected(self: &Rc<Self>) {
+        let Some(name) = self.selected.borrow().clone() else {
+            self.app.toast("Select a profile first");
+            return;
+        };
+        let app = self.app.clone();
+        let editor = Rc::downgrade(self);
+        let path = self.path.clone();
+        self.app.clone().confirm(
+            "Delete the profile?",
+            &format!(
+                "Profile {name} is removed from {}; its panels are deleted.",
+                path.display()
+            ),
+            "Delete profile",
+            move || match integrations::delete_profile(&path, &name) {
+                Ok(()) => {
+                    if let Some(editor) = editor.upgrade() {
+                        *editor.selected.borrow_mut() = None;
+                        editor.reload();
+                    }
+                    app.toast(format!("Profile {name} deleted"));
+                }
+                Err(err) => app.report("Cannot delete profile", &err.to_string()),
+            },
+        );
+    }
+
+    fn create(self: &Rc<Self>, name: &str) {
+        let name = name.trim().to_owned();
+        match integrations::create_profile(&self.path, &name) {
+            Ok(()) => {
+                *self.selected.borrow_mut() = Some(name.clone());
+                self.reload();
+                self.app.toast(format!("Profile {name} created"));
+            }
+            Err(err) => self.app.report("Cannot create profile", &err.to_string()),
+        }
+    }
+}
+
+/// The show/hide/order list of a rule as text: its JSON array, or empty.
+fn rule_list_text(items: &[String]) -> String {
+    if items.is_empty() {
+        String::new()
+    } else {
+        serde_json::to_string(items).unwrap_or_default()
+    }
+}
+
+fn rule_title(index: usize, rule: &SidepanelsRule) -> String {
+    let app = if rule.app.is_empty() {
+        "(any app)"
+    } else {
+        rule.app.as_str()
+    };
+    format!("Rule {index} · {app}")
+}
+
+fn rule_summary(rule: &SidepanelsRule) -> String {
+    let mut parts = Vec::new();
+    if let Some(workspace) = &rule.workspace {
+        parts.push(format!("workspace {workspace}"));
+    }
+    for (label, items) in [
+        ("show", &rule.show),
+        ("hide", &rule.hide),
+        ("order", &rule.order),
+    ] {
+        if !items.is_empty() {
+            parts.push(format!("{label} {}", items.len()));
+        }
+    }
+    if parts.is_empty() {
+        parts.push("matches every app".to_owned());
+    }
+    parts.join(" · ")
+}
+
+/// The Rules tab: a rule list and one form for the selected rule.
+///
+/// Every edit goes through the rule writers, which patch the JSON file
+/// atomically and keep unknown fields; the list and form are then re-read from
+/// the file so they always show what was stored.
+fn rules_editor(app: &Rc<App>, path: &Path) -> Vec<adw::PreferencesGroup> {
+    let list = widgets::group(
+        "Rules",
+        Some("Show, hide or reorder rows per app or workspace. Select a rule to edit it."),
+    );
+    let form = widgets::group(
+        "Edit rule",
+        Some("Saved fields are written to the config file with a timestamped backup."),
+    );
+    let config = match integrations::read_sidepanels_full(path) {
+        Ok(Some(config)) => config,
+        Ok(None) => {
+            list.add(&widgets::info_row(
+                "No config file",
+                "Use Init default config above to write one, then reload this page.",
+            ));
+            return vec![list];
+        }
+        Err(err) => {
+            let row = app.error_row("Cannot read configuration", &err.to_string());
+            row.add_css_class("error");
+            list.add(&row);
+            return vec![list];
+        }
+    };
+
+    let fields = RuleFields::new(&form);
+
+    let add = gtk::Button::with_label("Add rule");
+    let remove = gtk::Button::with_label("Remove rule");
+    let actions_row = adw::ActionRow::new();
+    actions_row.set_title("Rule actions");
+    actions_row.set_subtitle("Add a rule or remove the selected one.");
+    let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    actions.set_valign(gtk::Align::Center);
+    for button in [&add, &remove] {
+        actions.append(button);
+    }
+    actions_row.add_suffix(&actions);
+    list.add(&actions_row);
+
+    let save_row = widgets::info_row(
+        "Save rule",
+        "Write the changed fields; unchanged fields are left alone.",
+    );
+    let save = gtk::Button::with_label("Save rule");
+    save.add_css_class("suggested-action");
+    save.set_valign(gtk::Align::Center);
+    save_row.add_suffix(&save);
+    form.add(&save_row);
+
+    let rules = config.rules;
+    let selected = (!rules.is_empty()).then_some(0);
+    let editor = Rc::new(RulesEditor {
+        app: app.clone(),
+        path: path.to_path_buf(),
+        rules: RefCell::new(rules),
+        selected: Cell::new(selected),
+        list: list.clone(),
+        list_rows: RefCell::new(Vec::new()),
+        actions_row,
+        fields,
+        remove: remove.clone(),
+    });
+    {
+        // Add and Save keep the editor alive; the remove button is a field of
+        // the editor, so it holds a weak handle to avoid a reference cycle.
+        let editor = editor.clone();
+        add.connect_clicked(move |_| editor.add());
+    }
+    {
+        let editor = Rc::downgrade(&editor);
+        remove.connect_clicked(move |_| {
+            let Some(editor) = editor.upgrade() else {
+                return;
+            };
+            editor.remove();
+        });
+    }
+    {
+        let editor = editor.clone();
+        save.connect_clicked(move |_| editor.save());
+    }
+    editor.render();
+    vec![list, form]
+}
+
+/// Shared state of the rule list and form.
+struct RulesEditor {
+    app: Rc<App>,
+    path: PathBuf,
+    rules: RefCell<Vec<SidepanelsRule>>,
+    selected: Cell<Option<usize>>,
+    list: adw::PreferencesGroup,
+    list_rows: RefCell<Vec<adw::ActionRow>>,
+    actions_row: adw::ActionRow,
+    fields: RuleFields,
+    remove: gtk::Button,
+}
+
+impl RulesEditor {
+    fn render(self: &Rc<Self>) {
+        self.render_list();
+        self.render_form();
+        self.update_actions();
+    }
+
+    /// Rebuilds the rule rows from the stored rules.
+    fn render_list(self: &Rc<Self>) {
+        for row in self.list_rows.borrow_mut().drain(..) {
+            self.list.remove(&row);
+        }
+        self.list.remove(&self.actions_row);
+        {
+            let rules = self.rules.borrow();
+            for (index, rule) in rules.iter().enumerate() {
+                let editor = Rc::downgrade(self);
+                let row = widgets::action_row(
+                    &rule_title(index, rule),
+                    &rule_summary(rule),
+                    "view-filter-symbolic",
+                    move || {
+                        if let Some(editor) = editor.upgrade() {
+                            editor.select(index);
+                        }
+                    },
+                );
+                if self.selected.get() == Some(index) {
+                    row.add_suffix(&widgets::pill("Editing", widgets::Tone::Ok));
+                }
+                self.list.add(&row);
+                self.list_rows.borrow_mut().push(row);
+            }
+        }
+        self.list.add(&self.actions_row);
+    }
+
+    /// Loads the selected rule into the form (or empties it).
+    fn render_form(&self) {
+        let rule = self
+            .selected
+            .get()
+            .and_then(|index| self.rules.borrow().get(index).cloned());
+        match rule {
+            Some(rule) => {
+                self.fields.set_sensitive(true);
+                self.fields.fill(&rule);
+            }
+            None => {
+                self.fields.clear();
+                self.fields.set_sensitive(false);
+            }
+        }
+    }
+
+    fn update_actions(&self) {
+        self.remove.set_sensitive(self.selected.get().is_some());
+    }
+
+    fn select(self: &Rc<Self>, index: usize) {
+        self.selected.set(Some(index));
+        self.render();
+    }
+
+    /// Re-reads the file and renders it, clamping the selection.
+    fn reload(self: &Rc<Self>) {
+        self.refresh_list();
+        self.render_form();
+    }
+
+    /// Re-reads the file into the list and actions only, leaving the form's
+    /// edits: a failed save uses this so nothing typed is discarded.
+    fn refresh_list(self: &Rc<Self>) {
+        match integrations::read_sidepanels_full(&self.path) {
+            Ok(Some(config)) => {
+                let count = config.rules.len();
+                *self.rules.borrow_mut() = config.rules;
+                let selected = if count == 0 {
+                    None
+                } else {
+                    Some(self.selected.get().unwrap_or(0).min(count - 1))
+                };
+                self.selected.set(selected);
+                self.render_list();
+                self.update_actions();
+            }
+            Ok(None) => {
+                self.rules.borrow_mut().clear();
+                self.selected.set(None);
+                self.render_list();
+                self.update_actions();
+            }
+            Err(err) => self
+                .app
+                .report("Cannot read configuration", &err.to_string()),
+        }
+    }
+
+    fn add(self: &Rc<Self>) {
+        match integrations::add_rule(&self.path) {
+            Ok(index) => {
+                self.selected.set(Some(index));
+                self.reload();
+                self.app.toast(format!("Rule {index} added"));
+            }
+            Err(err) => self.app.report("Cannot add rule", &err.to_string()),
+        }
+    }
+
+    fn remove(self: &Rc<Self>) {
+        let Some(index) = self.selected.get() else {
+            return;
+        };
+        match integrations::remove_rule(&self.path, index) {
+            Ok(()) => {
+                self.selected.set(None);
+                self.reload();
+                self.app.toast(format!("Rule {index} removed"));
+            }
+            Err(err) => self.app.report("Cannot remove rule", &err.to_string()),
+        }
+    }
+
+    fn save(self: &Rc<Self>) {
+        let Some(index) = self.selected.get() else {
+            self.app.toast("Select a rule first");
+            return;
+        };
+        let Some(rule) = self.rules.borrow().get(index).cloned() else {
+            return;
+        };
+        // Every value is validated before the first write, so an invalid field
+        // cannot leave a partially applied save behind.
+        let changes = match self.fields.changes(&rule) {
+            Ok(changes) => changes,
+            Err(message) => {
+                self.app.report("Cannot save rule", &message);
+                return;
+            }
+        };
+        if changes.is_empty() {
+            self.app.toast("Nothing changed");
+            return;
+        }
+        let mut saved = 0;
+        for (field, value) in changes {
+            match integrations::set_rule_field(&self.path, index, field, &value) {
+                Ok(()) => saved += 1,
+                Err(err) => {
+                    // Keep the form's edits: only the list is refreshed, so a
+                    // retry compares against what was actually written.
+                    self.refresh_list();
+                    self.app.report("Cannot save rule", &err.to_string());
+                    return;
+                }
+            }
+        }
+        self.reload();
+        self.app
+            .toast(format!("Rule {index}: {saved} field(s) saved"));
+    }
+}
+
+/// The editable fields of one rule, as fixed widgets updated on selection.
+struct RuleFields {
+    rows: Vec<adw::PreferencesRow>,
+    app: adw::EntryRow,
+    workspace: adw::EntryRow,
+    show: adw::EntryRow,
+    hide: adw::EntryRow,
+    order: adw::EntryRow,
+}
+
+impl RuleFields {
+    fn new(group: &adw::PreferencesGroup) -> Self {
+        let entry = |title: &str, subtitle: &str| {
+            let row = adw::EntryRow::new();
+            row.set_title(title);
+            row.set_tooltip_text(Some(subtitle));
+            group.add(&row);
+            row
+        };
+        let app = entry("App", "App id or glob; empty matches every app.");
+        let workspace = entry(
+            "Workspace",
+            "Workspace name; empty matches every workspace.",
+        );
+        let show = entry(
+            "Show",
+            "Rows to show: comma-separated names or a JSON array; empty removes the key.",
+        );
+        let hide = entry(
+            "Hide",
+            "Rows to hide: comma-separated names or a JSON array; empty removes the key.",
+        );
+        let order = entry(
+            "Order",
+            "Row order: comma-separated names or a JSON array; empty removes the key.",
+        );
+        let rows = vec![
+            app.clone().upcast::<adw::PreferencesRow>(),
+            workspace.clone().upcast(),
+            show.clone().upcast(),
+            hide.clone().upcast(),
+            order.clone().upcast(),
+        ];
+        Self {
+            rows,
+            app,
+            workspace,
+            show,
+            hide,
+            order,
+        }
+    }
+
+    fn set_sensitive(&self, sensitive: bool) {
+        for row in &self.rows {
+            row.set_sensitive(sensitive);
+        }
+    }
+
+    /// Empties every field, for when no rule is selected.
+    fn clear(&self) {
+        for entry in [
+            &self.app,
+            &self.workspace,
+            &self.show,
+            &self.hide,
+            &self.order,
+        ] {
+            entry.set_text("");
+        }
+    }
+
+    fn fill(&self, rule: &SidepanelsRule) {
+        self.app.set_text(&rule.app);
+        self.workspace
+            .set_text(rule.workspace.as_deref().unwrap_or_default());
+        self.show.set_text(&rule_list_text(&rule.show));
+        self.hide.set_text(&rule_list_text(&rule.hide));
+        self.order.set_text(&rule_list_text(&rule.order));
+    }
+
+    /// The `(field, value)` pairs that differ from the loaded rule, or the
+    /// first validation error.
+    fn changes(&self, rule: &SidepanelsRule) -> Result<Vec<(&'static str, String)>, String> {
+        let mut changes = Vec::new();
+        push_change(
+            &mut changes,
+            "app",
+            rule.app.clone(),
+            self.app.text().to_string(),
+        );
+        push_change(
+            &mut changes,
+            "workspace",
+            rule.workspace.clone().unwrap_or_default(),
+            self.workspace.text().to_string(),
+        );
+        for (field, old, entry) in [
+            ("show", rule_list_text(&rule.show), &self.show),
+            ("hide", rule_list_text(&rule.hide), &self.hide),
+            ("order", rule_list_text(&rule.order), &self.order),
+        ] {
+            let text = entry.text().trim().to_owned();
+            validate_list(field, &text)?;
+            push_change(&mut changes, field, old, text);
+        }
+        Ok(changes)
+    }
+}
+
+/// Records a trimmed field when it differs from the stored text.
+fn push_change(
+    changes: &mut Vec<(&'static str, String)>,
+    field: &'static str,
+    old: String,
+    new: String,
+) {
+    let new = new.trim().to_owned();
+    if old != new {
+        changes.push((field, new));
+    }
 }
 
 /// Actions for the `loom-sidepanels-stack` window manager.

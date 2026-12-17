@@ -1903,6 +1903,9 @@ mod tests {
         workspaces_page_builds();
         sidepanels_panels_tab();
         sidepanels_rows_tab();
+        sidepanels_outputs_tab();
+        sidepanels_profiles_tab();
+        sidepanels_rules_tab();
         displays_mirror_apply_reaches_the_monitor_cli();
         automation_plugins_group();
     }
@@ -2448,6 +2451,9 @@ window-shaders {
             &[
                 ("panels", "Panels"),
                 ("rows", "Rows"),
+                ("outputs", "Outputs"),
+                ("profiles", "Profiles"),
+                ("rules", "Rules"),
                 ("stack", "Window stack"),
                 ("layouts", "Layouts"),
                 ("advanced", "Advanced"),
@@ -2830,6 +2836,468 @@ window-shaders {
             saved["panels"][1]["rows"][0]["label"],
             serde_json::json!("Time"),
             "Remove row removed the wrong row"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The Side panels page's Outputs tab shows one form per output override,
+    /// saves individual fields through the integration and removes an output.
+    fn sidepanels_outputs_tab() {
+        if !ensure_gtk() {
+            return;
+        }
+        let application = adw::Application::builder()
+            .application_id("org.loom.Settings.SidepanelsOutputsTest")
+            .build();
+        let _ = application.register(None::<&gtk::gio::Cancellable>);
+        application.connect_activate(|_| {});
+        application.activate();
+
+        let dir = std::env::temp_dir().join(format!(
+            "loom-settings-sidepanels-outputs-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let config_path = dir.join("config.json");
+        std::fs::copy(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sidepanels-config.json"),
+            &config_path,
+        )
+        .unwrap();
+
+        let app = {
+            let _env = EnvGuard::set("LOOM_SIDEPANELS_CONFIG", &config_path);
+            build_application(
+                &application,
+                dir.join("config.kdl"),
+                String::new(),
+                Arc::new(ScriptedRunner::new()) as Arc<dyn CommandRunner>,
+            )
+        };
+        let page = app
+            .stack
+            .child_by_name(Page::Sidepanels.name())
+            .expect("the Sidepanels page is not in the stack");
+        let form = find_group(&page, "Output DP-1")
+            .expect("the DP-1 output form is missing")
+            .upcast::<gtk::Widget>();
+
+        // Every stored override is loaded into the form.
+        let side = find_combo_row(&form, "Side").expect("the side choice is missing");
+        assert_eq!(side.selected(), 2, "the stored right side was not selected");
+        for (title, text) in [
+            ("Width", "300"),
+            ("Margin", "4"),
+            ("Padding", "10"),
+            ("Row height", "28"),
+            ("Title", "DP-1 PANEL"),
+        ] {
+            let entry = find_entry_row(&form, title)
+                .unwrap_or_else(|| panic!("the `{title}` entry is missing"));
+            assert_eq!(entry.text(), text, "`{title}` did not load the override");
+        }
+        let theme = find_entry_row(&form, "Theme").expect("the theme entry is missing");
+        assert!(
+            theme.text().contains("\"fg\""),
+            "the theme was not loaded: {}",
+            theme.text()
+        );
+
+        // Saving writes only the changed field; unknown siblings survive.
+        let width = find_entry_row(&form, "Width").expect("the Width entry is missing");
+        width.set_text("320");
+        click(&find_button(&form, "Save output").expect("Save output is missing"));
+        pump(60);
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&config_path).unwrap()).unwrap();
+        assert_eq!(
+            saved["outputs"]["DP-1"]["width"],
+            serde_json::json!(320),
+            "Save did not write the width"
+        );
+        assert_eq!(
+            saved["outputs"]["DP-1"]["future_override"],
+            serde_json::json!(1),
+            "an unknown override field was lost"
+        );
+        assert_eq!(
+            saved["outputs"]["DP-1"]["theme"]["fg"],
+            serde_json::json!("#ff0000"),
+            "the theme was lost"
+        );
+        assert_eq!(
+            saved["future_field"]["kept"],
+            serde_json::json!(true),
+            "an unknown top-level field was lost"
+        );
+
+        // An empty title removes the key.
+        let title = find_entry_row(&form, "Title").expect("the Title entry is missing");
+        title.set_text("");
+        click(&find_button(&form, "Save output").expect("Save output is missing"));
+        pump(60);
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&config_path).unwrap()).unwrap();
+        assert!(
+            saved["outputs"]["DP-1"].get("title").is_none(),
+            "an empty title did not remove the key"
+        );
+
+        // An invalid width writes nothing, not even the side change made
+        // before it, and the form keeps both edits.
+        side.set_selected(1);
+        width.set_text("not a number");
+        let before = std::fs::read(&config_path).unwrap();
+        click(&find_button(&form, "Save output").expect("Save output is missing"));
+        pump(60);
+        assert_eq!(
+            std::fs::read(&config_path).unwrap(),
+            before,
+            "an invalid width partially saved the override"
+        );
+        assert_eq!(
+            width.text(),
+            "not a number",
+            "the form lost its edits after a failed save"
+        );
+        assert_eq!(side.selected(), 1, "the form lost the side edit");
+
+        // Remove deletes every override for the output after confirming.
+        click(&find_button(&form, "Remove output").expect("Remove output is missing"));
+        pump(60);
+        assert!(
+            click_toplevel_button("Remove overrides"),
+            "the remove confirmation was not shown"
+        );
+        pump(60);
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&config_path).unwrap()).unwrap();
+        assert!(
+            saved["outputs"].get("DP-1").is_none(),
+            "Remove output kept the overrides"
+        );
+
+        // An unrecognized side is shown as unknown and is not rewritten by an
+        // unrelated save.
+        let unknown_path = dir.join("unknown-side.json");
+        let mut value: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(
+                PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                    .join("tests/fixtures/sidepanels-config.json"),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        value["outputs"]["DP-1"]["side"] = serde_json::json!("center");
+        std::fs::write(&unknown_path, serde_json::to_vec_pretty(&value).unwrap()).unwrap();
+        let app = {
+            let _env = EnvGuard::set("LOOM_SIDEPANELS_CONFIG", &unknown_path);
+            build_application(
+                &application,
+                dir.join("config.kdl"),
+                String::new(),
+                Arc::new(ScriptedRunner::new()) as Arc<dyn CommandRunner>,
+            )
+        };
+        let page = app
+            .stack
+            .child_by_name(Page::Sidepanels.name())
+            .expect("the Sidepanels page is not in the stack");
+        let form = find_group(&page, "Output DP-1")
+            .expect("the DP-1 output form is missing")
+            .upcast::<gtk::Widget>();
+        let side = find_combo_row(&form, "Side").expect("the side choice is missing");
+        assert_eq!(
+            side.selected(),
+            5,
+            "an unknown side is not shown as unknown"
+        );
+        let width = find_entry_row(&form, "Width").expect("the Width entry is missing");
+        width.set_text("301");
+        click(&find_button(&form, "Save output").expect("Save output is missing"));
+        pump(60);
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&unknown_path).unwrap()).unwrap();
+        assert_eq!(
+            saved["outputs"]["DP-1"]["side"],
+            serde_json::json!("center"),
+            "an unrelated save rewrote the unknown side"
+        );
+        assert_eq!(
+            saved["outputs"]["DP-1"]["width"],
+            serde_json::json!(301),
+            "the width edit was not saved"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The Side panels page's Profiles tab lists the profiles and creates,
+    /// renames, activates and deletes them through the integration.
+    fn sidepanels_profiles_tab() {
+        if !ensure_gtk() {
+            return;
+        }
+        let application = adw::Application::builder()
+            .application_id("org.loom.Settings.SidepanelsProfilesTest")
+            .build();
+        let _ = application.register(None::<&gtk::gio::Cancellable>);
+        application.connect_activate(|_| {});
+        application.activate();
+
+        let dir = std::env::temp_dir().join(format!(
+            "loom-settings-sidepanels-profiles-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let config_path = dir.join("config.json");
+        std::fs::copy(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sidepanels-config.json"),
+            &config_path,
+        )
+        .unwrap();
+
+        let app = {
+            let _env = EnvGuard::set("LOOM_SIDEPANELS_CONFIG", &config_path);
+            build_application(
+                &application,
+                dir.join("config.kdl"),
+                String::new(),
+                Arc::new(ScriptedRunner::new()) as Arc<dyn CommandRunner>,
+            )
+        };
+        let page = app
+            .stack
+            .child_by_name(Page::Sidepanels.name())
+            .expect("the Sidepanels page is not in the stack");
+        assert!(
+            has_row_title(&page, "Profile compact"),
+            "the fixture profile is not listed"
+        );
+        assert!(
+            has_row_subtitle(&page, "1 panel"),
+            "the profile panel count is missing"
+        );
+        assert!(
+            has_label_text(&page, "Active"),
+            "the active profile is not marked"
+        );
+
+        // Selecting a profile loads it into the form.
+        let row = find_row_with_title(&page, "Profile compact").expect("the profile is not listed");
+        activate_row(&row);
+        pump(60);
+        let name = find_entry_row(&page, "Name").expect("the profile name entry is missing");
+        assert_eq!(name.text(), "compact", "the selected profile did not load");
+
+        // Rename keeps the panels and follows the active selection.
+        name.set_text("dense");
+        click(&find_button(&page, "Rename").expect("Rename is missing"));
+        pump(60);
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&config_path).unwrap()).unwrap();
+        assert!(
+            saved["profiles"].get("compact").is_none(),
+            "the old profile name survived"
+        );
+        assert_eq!(
+            saved["profiles"]["dense"][0]["title"],
+            serde_json::json!("COMPACT"),
+            "the renamed profile lost its panels"
+        );
+        assert_eq!(
+            saved["active_profile"],
+            serde_json::json!("dense"),
+            "the active selection did not follow the rename"
+        );
+        assert!(
+            has_row_title(&page, "Profile dense"),
+            "the list did not update after the rename"
+        );
+
+        // Create seeds a profile from the default panels and selects it.
+        let new_name =
+            find_entry_row(&page, "New profile").expect("the new-profile entry is missing");
+        new_name.set_text("wide");
+        click(&find_button(&page, "Create profile").expect("Create profile is missing"));
+        pump(60);
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&config_path).unwrap()).unwrap();
+        assert_eq!(
+            saved["profiles"]["wide"].as_array().map(Vec::len),
+            Some(2),
+            "the new profile was not seeded from the default panels"
+        );
+        assert!(
+            has_row_title(&page, "Profile wide"),
+            "the created profile is not listed"
+        );
+        assert_eq!(name.text(), "wide", "the created profile is not selected");
+
+        // Activate writes the config default; the running layout is applied
+        // from the Layouts tab.
+        click(&find_button(&page, "Activate").expect("Activate is missing"));
+        pump(60);
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&config_path).unwrap()).unwrap();
+        assert_eq!(
+            saved["active_profile"],
+            serde_json::json!("wide"),
+            "Activate did not set active_profile"
+        );
+
+        // Delete confirms first and clears the active selection.
+        click(&find_button(&page, "Delete").expect("Delete is missing"));
+        pump(60);
+        assert!(
+            click_toplevel_button("Delete profile"),
+            "the delete confirmation was not shown"
+        );
+        pump(60);
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&config_path).unwrap()).unwrap();
+        assert!(
+            saved["profiles"].get("wide").is_none(),
+            "Delete profile kept the profile"
+        );
+        assert!(
+            saved.get("active_profile").is_none(),
+            "the deleted active profile was not cleared"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The Side panels page's Rules tab lists the rules, loads one into the
+    /// form, and adds, saves and removes rules through the integration.
+    fn sidepanels_rules_tab() {
+        if !ensure_gtk() {
+            return;
+        }
+        let application = adw::Application::builder()
+            .application_id("org.loom.Settings.SidepanelsRulesTest")
+            .build();
+        let _ = application.register(None::<&gtk::gio::Cancellable>);
+        application.connect_activate(|_| {});
+        application.activate();
+
+        let dir = std::env::temp_dir().join(format!(
+            "loom-settings-sidepanels-rules-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let config_path = dir.join("config.json");
+        std::fs::copy(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sidepanels-config.json"),
+            &config_path,
+        )
+        .unwrap();
+
+        let app = {
+            let _env = EnvGuard::set("LOOM_SIDEPANELS_CONFIG", &config_path);
+            build_application(
+                &application,
+                dir.join("config.kdl"),
+                String::new(),
+                Arc::new(ScriptedRunner::new()) as Arc<dyn CommandRunner>,
+            )
+        };
+        let page = app
+            .stack
+            .child_by_name(Page::Sidepanels.name())
+            .expect("the Sidepanels page is not in the stack");
+        assert!(
+            has_row_title(&page, "Rule 0 · firefox*"),
+            "the fixture rule is not listed"
+        );
+        assert!(
+            has_row_subtitle(&page, "workspace web"),
+            "the rule summary is incomplete"
+        );
+
+        // Selecting a rule loads every field into the form.
+        let row = find_row_with_title(&page, "Rule 0 · firefox*").expect("the rule is not listed");
+        activate_row(&row);
+        pump(60);
+        for (title, text) in [
+            ("App", "firefox*"),
+            ("Workspace", "web"),
+            ("Show", r##"["Workspaces","#2"]"##),
+            ("Hide", r#"["Clock"]"#),
+            ("Order", r##"["#2","Workspaces"]"##),
+        ] {
+            let entry = find_entry_row(&page, title)
+                .unwrap_or_else(|| panic!("the `{title}` entry is missing"));
+            assert_eq!(entry.text(), text, "`{title}` did not load the rule");
+        }
+
+        // Saving the app keeps the other fields.
+        let app_entry = find_entry_row(&page, "App").expect("the App entry is missing");
+        app_entry.set_text("kitty");
+        click(&find_button(&page, "Save rule").expect("Save rule is missing"));
+        pump(60);
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&config_path).unwrap()).unwrap();
+        assert_eq!(
+            saved["rules"][0]["app"],
+            serde_json::json!("kitty"),
+            "Save did not write the app"
+        );
+        assert_eq!(
+            saved["rules"][0]["workspace"],
+            serde_json::json!("web"),
+            "the workspace was lost"
+        );
+        assert_eq!(
+            saved["rules"][0]["show"],
+            serde_json::json!(["Workspaces", "#2"]),
+            "the show list was lost"
+        );
+
+        // List fields also accept a comma-separated list.
+        let show = find_entry_row(&page, "Show").expect("the Show entry is missing");
+        show.set_text("Clock, Volume");
+        click(&find_button(&page, "Save rule").expect("Save rule is missing"));
+        pump(60);
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&config_path).unwrap()).unwrap();
+        assert_eq!(
+            saved["rules"][0]["show"],
+            serde_json::json!(["Clock", "Volume"]),
+            "a comma list was not written as an array"
+        );
+
+        // Add appends a rule, selects it, and Remove deletes it.
+        click(&find_button(&page, "Add rule").expect("Add rule is missing"));
+        pump(60);
+        assert!(
+            has_row_title(&page, "Rule 1 · (any app)"),
+            "Add rule did not update the list"
+        );
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&config_path).unwrap()).unwrap();
+        assert_eq!(
+            saved["rules"].as_array().map(Vec::len),
+            Some(2),
+            "Add rule did not write the rule"
+        );
+        click(&find_button(&page, "Remove rule").expect("Remove rule is missing"));
+        pump(60);
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&config_path).unwrap()).unwrap();
+        assert_eq!(
+            saved["rules"].as_array().map(Vec::len),
+            Some(1),
+            "Remove rule did not write the file"
+        );
+        assert_eq!(
+            saved["rules"][0]["app"],
+            serde_json::json!("kitty"),
+            "Remove rule removed the wrong rule"
         );
 
         let _ = std::fs::remove_dir_all(&dir);

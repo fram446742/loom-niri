@@ -3824,6 +3824,29 @@ pub fn set_panel_field(
     write_bar_json(path, &config)
 }
 
+/// Applies several panel field edits in one read/patch/write.
+///
+/// Every value is encoded before the file is touched, so an invalid field
+/// writes nothing and leaves no backup. The fields have the same meaning as in
+/// [`set_panel_field`], and one call leaves exactly one backup.
+pub fn apply_panel_fields(
+    path: &Path,
+    index: usize,
+    fields: &[(&str, &str)],
+) -> Result<(), IntegrationError> {
+    let encoded = fields
+        .iter()
+        .map(|(field, value)| {
+            encode_panel_field(field, value).map(|encoded| ((*field).to_owned(), encoded))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut config = read_bar_json(path)?;
+    ensure_bar_v2(&mut config);
+    let panel = panel_mut(&mut config, index)?;
+    apply_encoded(panel, encoded);
+    write_bar_json(path, &config)
+}
+
 /// Appends a panel with the app's defaults and returns its index.
 pub fn add_panel(path: &Path) -> Result<usize, IntegrationError> {
     let mut config = read_bar_json(path)?;
@@ -3968,18 +3991,7 @@ pub fn set_row_raw(
     json: &str,
 ) -> Result<(), IntegrationError> {
     let field = canonical_row_raw_field(field)?;
-    let text = json.trim();
-    let encoded = if text.is_empty() {
-        None
-    } else {
-        let value: Value = serde_json::from_str(text).map_err(|err| {
-            IntegrationError::new(
-                Tool::Sidepanels,
-                format!("`{field}` must be valid JSON: {err}"),
-            )
-        })?;
-        if value.is_null() { None } else { Some(value) }
-    };
+    let encoded = encode_row_raw(field, json)?;
     let mut config = read_bar_json(path)?;
     ensure_bar_v2(&mut config);
     let row_object = row_mut(&mut config, panel, row)?;
@@ -3992,6 +4004,55 @@ pub fn set_row_raw(
         }
     }
     write_bar_json(path, &config)
+}
+
+/// Applies several row edits in one read/patch/write.
+///
+/// Scalar fields are encoded like [`set_row_field`] and
+/// `module`/`click`/`scroll_up`/`scroll_down` like [`set_row_raw`]. Every value
+/// is encoded before the file is touched, so an invalid field writes nothing
+/// and leaves no backup; one call leaves exactly one backup.
+pub fn apply_row_fields(
+    path: &Path,
+    panel: usize,
+    row: usize,
+    fields: &[(&str, &str)],
+) -> Result<(), IntegrationError> {
+    let encoded = fields
+        .iter()
+        .map(|(field, value)| encode_row_edit(field, value))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut config = read_bar_json(path)?;
+    ensure_bar_v2(&mut config);
+    let row_object = row_mut(&mut config, panel, row)?;
+    apply_encoded(row_object, encoded);
+    write_bar_json(path, &config)
+}
+
+/// Encodes one row edit, whether it is a scalar or a structured field.
+fn encode_row_edit(field: &str, text: &str) -> Result<(String, Option<Value>), IntegrationError> {
+    match field {
+        "module" | "click" | "scroll_up" | "scroll_down" | "scroll-up" | "scroll-down" => {
+            let field = canonical_row_raw_field(field)?;
+            Ok((field.to_owned(), encode_row_raw(field, text)?))
+        }
+        _ => Ok((field.to_owned(), encode_row_field(field, text)?)),
+    }
+}
+
+/// Encodes raw row JSON text; empty or `null` means "remove the key".
+fn encode_row_raw(field: &str, json: &str) -> Result<Option<Value>, IntegrationError> {
+    let text = json.trim();
+    if text.is_empty() {
+        return Ok(None);
+    }
+    let value: Value = serde_json::from_str(text).map_err(|err| {
+        IntegrationError::new(
+            Tool::Sidepanels,
+            format!("`{field}` must be valid JSON: {err}"),
+        )
+    })?;
+    Ok(if value.is_null() { None } else { Some(value) })
 }
 
 /// Encodes one editable scalar row field. `None` means "remove the key".
@@ -4203,6 +4264,29 @@ pub fn set_output_override(
             overrides.remove(field);
         }
     }
+    write_bar_json(path, &config)
+}
+
+/// Applies several override edits for `output` in one read/patch/write.
+///
+/// Every value is encoded before the file is touched, so an invalid field
+/// writes nothing and leaves no backup; one call leaves exactly one backup.
+pub fn apply_output_override_fields(
+    path: &Path,
+    output: &str,
+    fields: &[(&str, &str)],
+) -> Result<(), IntegrationError> {
+    let encoded = fields
+        .iter()
+        .map(|(field, value)| {
+            encode_output_override_field(field, value).map(|encoded| ((*field).to_owned(), encoded))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let output = config_name("output", output)?;
+    let mut config = read_bar_json(path)?;
+    ensure_bar_v2(&mut config);
+    let overrides = output_override_mut(&mut config, &output)?;
+    apply_encoded(overrides, encoded);
     write_bar_json(path, &config)
 }
 
@@ -4490,6 +4574,28 @@ pub fn set_rule_field(
     write_bar_json(path, &config)
 }
 
+/// Applies several rule field edits in one read/patch/write.
+///
+/// Every value is encoded before the file is touched, so an invalid field
+/// writes nothing and leaves no backup; one call leaves exactly one backup.
+pub fn apply_rule_fields(
+    path: &Path,
+    index: usize,
+    fields: &[(&str, &str)],
+) -> Result<(), IntegrationError> {
+    let encoded = fields
+        .iter()
+        .map(|(field, value)| {
+            encode_rule_field(field, value).map(|encoded| ((*field).to_owned(), encoded))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut config = read_bar_json(path)?;
+    ensure_bar_v2(&mut config);
+    let rule = rule_mut(&mut config, index)?;
+    apply_encoded(rule, encoded);
+    write_bar_json(path, &config)
+}
+
 /// Encodes one editable panel field. `None` means "remove the key".
 fn encode_panel_field(field: &str, text: &str) -> Result<Option<Value>, IntegrationError> {
     let text = text.trim();
@@ -4669,6 +4775,23 @@ fn read_stack_toml(path: &Path) -> Result<toml_edit::DocumentMut, IntegrationErr
             format!("cannot parse {}: {err}", path.display()),
         )
     })
+}
+
+/// Patches encoded field edits into one JSON object (`None` removes the key).
+fn apply_encoded(
+    object: &mut serde_json::Map<String, Value>,
+    encoded: Vec<(String, Option<Value>)>,
+) {
+    for (field, value) in encoded {
+        match value {
+            Some(value) => {
+                object.insert(field, value);
+            }
+            None => {
+                object.remove(&field);
+            }
+        }
+    }
 }
 
 fn write_bar_json(path: &Path, value: &Value) -> Result<(), IntegrationError> {
@@ -8352,6 +8475,133 @@ mod tests {
         let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(value["rules"].as_array().unwrap().len(), 1);
         assert_eq!(value["rules"][0]["app"], "kitty");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sidepanels_batch_writers_patch_every_field_in_one_write() {
+        let dir = temp_dir("sidepanels-batch-writers");
+        let path = dir.join("config.json");
+        std::fs::write(
+            &path,
+            r#"{
+  "version": 2,
+  "future_top": 1,
+  "panels": [
+    {
+      "side": "left",
+      "width": 260,
+      "title": "OLD",
+      "future_panel": "kept",
+      "rows": [{"label": "Clock", "module": {"kind": "datetime"}, "future_row": true}]
+    }
+  ],
+  "outputs": {"DP-1": {"width": 300, "future_override": 1}},
+  "rules": [{"app": "firefox*", "future_rule": "kept"}]
+}"#,
+        )
+        .unwrap();
+
+        apply_panel_fields(
+            &path,
+            0,
+            &[("title", "BAR"), ("width", "320"), ("auto_hide", "true")],
+        )
+        .unwrap();
+        apply_row_fields(
+            &path,
+            0,
+            0,
+            &[
+                ("label", "Time"),
+                ("module", r#"{"kind": "clock", "interval_secs": 5}"#),
+                ("separator", "true"),
+            ],
+        )
+        .unwrap();
+        apply_output_override_fields(&path, "DP-1", &[("side", "right"), ("title", "MAIN")])
+            .unwrap();
+        apply_rule_fields(&path, 0, &[("workspace", "web"), ("show", "Clock,Volume")]).unwrap();
+
+        let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(value["future_top"], 1);
+        let panel = &value["panels"][0];
+        assert_eq!(panel["title"], "BAR");
+        assert_eq!(panel["width"], 320);
+        assert_eq!(panel["auto_hide"], true);
+        assert_eq!(panel["future_panel"], "kept");
+        let row = &panel["rows"][0];
+        assert_eq!(row["label"], "Time");
+        assert_eq!(row["module"], json!({"kind": "clock", "interval_secs": 5}));
+        assert_eq!(row["separator"], true);
+        assert_eq!(row["future_row"], true);
+        assert_eq!(value["outputs"]["DP-1"]["side"], "right");
+        assert_eq!(value["outputs"]["DP-1"]["title"], "MAIN");
+        assert_eq!(value["outputs"]["DP-1"]["width"], 300);
+        assert_eq!(value["outputs"]["DP-1"]["future_override"], 1);
+        assert_eq!(value["rules"][0]["app"], "firefox*");
+        assert_eq!(value["rules"][0]["workspace"], "web");
+        assert_eq!(value["rules"][0]["show"], json!(["Clock", "Volume"]));
+        assert_eq!(value["rules"][0]["future_rule"], "kept");
+
+        // The typed view reads the result.
+        let view = read_sidepanels_full(&path).unwrap().unwrap();
+        assert_eq!(view.panels[0].title, "BAR");
+        assert_eq!(view.panels[0].rows[0]["module"]["kind"], "clock");
+        assert_eq!(view.rules[0].show, vec!["Clock", "Volume"]);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sidepanels_multi_field_save_keeps_the_pre_save_backup() {
+        let dir = temp_dir("sidepanels-batch-backup");
+        let path = dir.join("config.json");
+        let original = r#"{"version":2,"panels":[{"side":"left","width":260,"title":"OLD"}]}"#;
+        std::fs::write(&path, original).unwrap();
+
+        apply_panel_fields(
+            &path,
+            0,
+            &[("title", "NEW"), ("width", "320"), ("auto_hide", "true")],
+        )
+        .unwrap();
+
+        let backups = || -> Vec<std::path::PathBuf> {
+            std::fs::read_dir(&dir)
+                .unwrap()
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(|path| {
+                    path.file_name()
+                        .is_some_and(|name| name.to_string_lossy().contains(".bak-"))
+                })
+                .collect()
+        };
+        let saved = backups();
+        assert_eq!(
+            saved.len(),
+            1,
+            "a three-field save must create exactly one backup"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&saved[0]).unwrap(),
+            original,
+            "the backup must be the file as it was before the save"
+        );
+
+        // An invalid field writes nothing and leaves the existing backup alone.
+        let before = std::fs::read_to_string(&path).unwrap();
+        let error =
+            apply_panel_fields(&path, 0, &[("title", "OTHER"), ("width", "wide")]).unwrap_err();
+        assert!(error.message.contains("width"), "{}", error.message);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+        assert_eq!(
+            backups().len(),
+            1,
+            "a rejected save must not create a backup"
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }

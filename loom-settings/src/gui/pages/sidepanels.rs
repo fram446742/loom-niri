@@ -762,22 +762,24 @@ impl PanelsEditor {
             self.app.toast("Nothing changed");
             return;
         }
-        let mut saved = 0;
-        for (field, value) in changes {
-            match integrations::set_panel_field(&self.path, index, field, &value) {
-                Ok(()) => saved += 1,
-                Err(err) => {
-                    // Keep the form's edits: only the list is refreshed, so a
-                    // retry compares against what was actually written.
-                    self.refresh_list();
-                    self.app.report("Cannot save panel", &err.to_string());
-                    return;
-                }
+        // One write for the whole save, so one backup holds the pre-save file.
+        let fields: Vec<(&str, &str)> = changes
+            .iter()
+            .map(|(field, value)| (*field, value.as_str()))
+            .collect();
+        match integrations::apply_panel_fields(&self.path, index, &fields) {
+            Ok(()) => {
+                self.reload();
+                self.app
+                    .toast(format!("Panel {index}: {} field(s) saved", fields.len()));
+            }
+            Err(err) => {
+                // Keep the form's edits: only the list is refreshed, so a
+                // retry compares against what was actually written.
+                self.refresh_list();
+                self.app.report("Cannot save panel", &err.to_string());
             }
         }
-        self.reload();
-        self.app
-            .toast(format!("Panel {index}: {saved} field(s) saved"));
     }
 }
 
@@ -1437,35 +1439,33 @@ impl RowsEditor {
             self.app.toast("Nothing changed");
             return;
         }
-        let mut saved = 0;
-        for change in changes {
-            let result = match &change {
-                RowChange::Scalar(field, value) => {
-                    integrations::set_row_field(&self.path, panel, index, field, value)
+        // One write for the whole save, so one backup holds the pre-save file.
+        let fields: Vec<(&str, &str)> = changes
+            .iter()
+            .map(|change| match change {
+                RowChange::Scalar(field, value) | RowChange::Raw(field, value) => {
+                    (*field, value.as_str())
                 }
-                RowChange::Raw(field, json) => {
-                    integrations::set_row_raw(&self.path, panel, index, field, json)
-                }
-            };
-            match result {
-                Ok(()) => saved += 1,
-                Err(err) => {
-                    // Keep the form's edits: only the selector and list are
-                    // refreshed, so a retry compares against what was written.
-                    self.refresh_list();
-                    self.app.report("Cannot save row", &err.to_string());
-                    return;
-                }
+            })
+            .collect();
+        match integrations::apply_row_fields(&self.path, panel, index, &fields) {
+            Ok(()) => {
+                self.reload();
+                self.app
+                    .toast(format!("Row {index}: {} field(s) saved", fields.len()));
+            }
+            Err(err) => {
+                // Keep the form's edits: only the selector and list are
+                // refreshed, so a retry compares against what was written.
+                self.refresh_list();
+                self.app.report("Cannot save row", &err.to_string());
             }
         }
-        self.reload();
-        self.app
-            .toast(format!("Row {index}: {saved} field(s) saved"));
     }
 }
 
-/// One pending write: a scalar through `set_row_field` or structured JSON
-/// through `set_row_raw`.
+/// One pending row edit: a scalar field or structured JSON text, both applied
+/// by `apply_row_fields`.
 enum RowChange {
     Scalar(&'static str, String),
     Raw(&'static str, String),
@@ -1920,15 +1920,15 @@ fn output_form(
                 app.toast("Nothing changed");
                 return;
             }
-            let mut saved = 0;
-            for (field, value) in changes {
-                match integrations::set_output_override(&path, &output, field, &value) {
-                    Ok(()) => saved += 1,
-                    Err(err) => {
-                        app.report("Cannot save output", &err.to_string());
-                        return;
-                    }
-                }
+            // One write for the whole save, so one backup holds the pre-save
+            // file.
+            let fields: Vec<(&str, &str)> = changes
+                .iter()
+                .map(|(field, value)| (*field, value.as_str()))
+                .collect();
+            if let Err(err) = integrations::apply_output_override_fields(&path, &output, &fields) {
+                app.report("Cannot save output", &err.to_string());
+                return;
             }
             // The next save must compare against what is stored now, not the
             // values this form was built with.
@@ -1937,7 +1937,7 @@ fn output_form(
             {
                 *baseline.borrow_mut() = overrides.clone();
             }
-            app.toast(format!("Output {output}: {saved} field(s) saved"));
+            app.toast(format!("Output {output}: {} field(s) saved", fields.len()));
         });
     }
     group
@@ -2684,22 +2684,24 @@ impl RulesEditor {
             self.app.toast("Nothing changed");
             return;
         }
-        let mut saved = 0;
-        for (field, value) in changes {
-            match integrations::set_rule_field(&self.path, index, field, &value) {
-                Ok(()) => saved += 1,
-                Err(err) => {
-                    // Keep the form's edits: only the list is refreshed, so a
-                    // retry compares against what was actually written.
-                    self.refresh_list();
-                    self.app.report("Cannot save rule", &err.to_string());
-                    return;
-                }
+        // One write for the whole save, so one backup holds the pre-save file.
+        let fields: Vec<(&str, &str)> = changes
+            .iter()
+            .map(|(field, value)| (*field, value.as_str()))
+            .collect();
+        match integrations::apply_rule_fields(&self.path, index, &fields) {
+            Ok(()) => {
+                self.reload();
+                self.app
+                    .toast(format!("Rule {index}: {} field(s) saved", fields.len()));
+            }
+            Err(err) => {
+                // Keep the form's edits: only the list is refreshed, so a
+                // retry compares against what was actually written.
+                self.refresh_list();
+                self.app.report("Cannot save rule", &err.to_string());
             }
         }
-        self.reload();
-        self.app
-            .toast(format!("Rule {index}: {saved} field(s) saved"));
     }
 }
 

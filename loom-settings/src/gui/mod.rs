@@ -2503,31 +2503,9 @@ window-shaders {
         let floating = find_switch_row(&page, "Floating").expect("the floating switch is missing");
         assert!(floating.is_active(), "the fixture's floating is not shown");
 
-        // Editing a switch and saving writes only that field, through the
-        // integration (unknown sibling fields survive).
-        auto_hide.set_active(false);
-        click(&find_button(&page, "Save panel").expect("Save panel is missing"));
-        pump(60);
-        let saved: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(&config_path).unwrap()).unwrap();
-        assert_eq!(
-            saved["panels"][1]["auto_hide"],
-            serde_json::json!(false),
-            "Save did not write auto_hide"
-        );
-        assert_eq!(
-            saved["panels"][1]["future_panel"],
-            serde_json::json!("kept"),
-            "an unknown panel field was lost"
-        );
-        assert_eq!(
-            saved["panels"][0]["title"],
-            serde_json::json!("LOOM"),
-            "the other panel was touched"
-        );
-
-        // An invalid width writes nothing: the side change before it must not
-        // be applied either, and the form keeps both edits.
+        // A save with several changed fields writes them in one go, through
+        // the integration (unknown sibling fields survive), and leaves exactly
+        // one backup holding the file as it was before the save.
         let backups = || {
             std::fs::read_dir(&dir)
                 .unwrap()
@@ -2541,6 +2519,61 @@ window-shaders {
                 })
                 .count()
         };
+        let before_file = std::fs::read(&config_path).unwrap();
+        auto_hide.set_active(false);
+        find_entry_row(&page, "Width")
+            .expect("the Width entry is missing")
+            .set_text("500");
+        find_entry_row(&page, "Margin")
+            .expect("the Margin entry is missing")
+            .set_text("2");
+        click(&find_button(&page, "Save panel").expect("Save panel is missing"));
+        pump(60);
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&config_path).unwrap()).unwrap();
+        assert_eq!(
+            saved["panels"][1]["auto_hide"],
+            serde_json::json!(false),
+            "Save did not write auto_hide"
+        );
+        assert_eq!(
+            saved["panels"][1]["width"],
+            serde_json::json!(500),
+            "Save did not write width"
+        );
+        assert_eq!(
+            saved["panels"][1]["margin"],
+            serde_json::json!(2),
+            "Save did not write margin"
+        );
+        assert_eq!(
+            saved["panels"][1]["future_panel"],
+            serde_json::json!("kept"),
+            "an unknown panel field was lost"
+        );
+        assert_eq!(
+            saved["panels"][0]["title"],
+            serde_json::json!("LOOM"),
+            "the other panel was touched"
+        );
+        assert_eq!(
+            backups(),
+            1,
+            "a three-field save must create exactly one backup"
+        );
+        let backup = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .find(|entry| entry.file_name().to_string_lossy().contains(".bak-"))
+            .expect("no backup was written");
+        assert_eq!(
+            std::fs::read(backup.path()).unwrap(),
+            before_file,
+            "the backup must be the file as it was before the save"
+        );
+
+        // An invalid width writes nothing: the side change before it must not
+        // be applied either, and the form keeps both edits.
         let before_backups = backups();
         let before_file = std::fs::read(&config_path).unwrap();
         side.set_selected(0);

@@ -144,7 +144,7 @@ catalog, so a bitmap would go stale). The layout is:
 | Workspaces | Appearance tab: named `workspace` blocks with their `hidden` and `open-on-output` settings and layout overrides, plus add/remove; Bindings tab: a read-only runtime workspace list from `niri msg --json workspaces` |
 | Wallpaper | active scene and backend; one scene selector (New/Duplicate/Rename/Delete); the draft editor with sharing switches, target rows, multi-image picking, playlist and time-rule lists and appearance; session bindings; preview/apply |
 | Audio | backend status, per-sink/source volume and mute with preview/apply, default sink, routing rules and stream apply/restore |
-| Side panels | config summary, validation, config path and open action, named layouts with a read-only `--check` preview, and panel details |
+| Side panels | config summary, validation, config path and open action, enable/reserve switches, named layouts with a read-only `--check` preview, and the full config editor in five tabs (Panels, Rows, Outputs, Profiles, Rules) plus Window stack, Layouts and Advanced (raw JSON); see [Side panels editor](#side-panels-editor) |
 | Automation | companion daemon/status and registry, the Plugins group (list with enable/disable/reload and refresh), rules explain/apply, idle and rotation policy status plus enable/disable, window marks, run history, and a custom dry-run/apply action |
 | Services | installed companion CLIs and versions, loom-portal unit and `portals.conf` selection hint, Noctalia plugin source status, and a copyable diagnostics report |
 | About | versions, docs links, the editing/safety model, F1 and colour-scheme notes |
@@ -155,8 +155,10 @@ Tabs remember their last selection. For screenshots and integration runs,
 `sidepanels`, `automation`, `services`, `about`) and `LOOM_SETTINGS_TAB`
 selects a tab by name: `layout`, `input`, `outputs`, `animations` or `misc` on
 Compositor; `global`, `region`, `decoration`, `outputs` or `presets` on
-Shaders; `appearance` or `bindings` on Workspaces. Each stack applies the name
-only when it has a tab with that name and ignores it otherwise. The old
+Shaders; `appearance` or `bindings` on Workspaces; `panels`, `rows`, `outputs`,
+`profiles`, `rules`, `stack`, `layouts` or `advanced` on Side panels. Each
+stack applies the name only when it has a tab with that name and ignores it
+otherwise. The old
 Compositor tab names (`appearance`, `rules`, `theme`, `advanced`) are gone;
 `appearance` now names the Workspaces tab.
 
@@ -171,8 +173,10 @@ Values present in the config are loaded; changing a row and pressing **Save**
 patches only those lines. **Preview** shows the diff without writing. **Reload**
 re-reads the file, rebuilds every page, and reports structural/round-trip
 validation errors. Companion pages use the same explicit split: their own dry
-run where the CLI supports one, otherwise a confirmation dialog. Another app's
-config is never rewritten; see [Other apps (integrations)](#other-apps-integrations).
+run where the CLI supports one, otherwise a confirmation dialog. No companion
+config is rewritten silently: `loom-sidepanels`' JSON is edited only through
+its explicit tabs (atomic writes with a backup), and every other app changes
+through its own CLI; see [Other apps (integrations)](#other-apps-integrations).
 
 Config path: `$LOOM_SETTINGS_CONFIG`, then `$NIRI_CONFIG`, then
 `$XDG_CONFIG_HOME/niri/config.kdl`, then `~/.config/niri/config.kdl`.
@@ -283,8 +287,9 @@ entries are set one by one.
 
 `loom-settings` is also the unified frontend for the companion apps, but it
 never owns their data. It reads each app's JSON output or config file, shows it
-in the GTK window, and shells out to the app's own CLI for changes. No
-companion settings are copied into niri's config.
+in the GTK window, and shells out to the app's own CLI for changes (except
+`loom-sidepanels`, whose own JSON config the Side panels page edits in place).
+No companion settings are copied into niri's config.
 
 | App | Read | Safe actions |
 | --- | --- | --- |
@@ -293,7 +298,7 @@ companion settings are copied into niri's config.
 | `loom-session` | `list`/`show` contexts (workspaces, windows, outputs), `history list` | `explain` preview, restore/activate, explicit capture |
 | `loom-wallpaper` | `status` (active scene, scenes, backend), `scene list` and `scene show` (target images/playlists) | use a scene; edit a target's image or playlist from the Wallpaper draft; dry-run and real apply |
 | `loom-audio` | `status`, `sinks`, `sources`, `rules` | set the default sink; mixer volume/mute with preview/apply; dry-run and real apply/restore |
-| `loom-sidepanels` | `config.json` (`--config`, `$XDG_CONFIG_HOME`), named layouts | `--validate`, read-only `--check --profile <layout>`, open in `$VISUAL`/`$EDITOR` (never rewritten) |
+| `loom-sidepanels` | `config.json` (`--config`, `$XDG_CONFIG_HOME`), named layouts, session state | `--validate`, read-only `--check --profile <layout>`, open in `$VISUAL`/`$EDITOR`, and edit the config in the [Panels, Rows, Outputs, Profiles and Rules tabs](#side-panels-editor) (atomic, backed up) |
 | `loom-companion` | `loom-companion describe`/`status`/`list`/`history`, `explain rules|windows`, `call idle|rotate status`, `call marks list`, `call plugins list` | dry-run an action with `--dry-run`; rules run, idle/rotate enable/disable and real calls require confirmation/`--apply`; plugin enable/disable/reload from the Plugins group |
 | `loom-portal` | `systemctl --user is-active/is-enabled loom-portal`, `portals.conf` selection hint | none (read-only) |
 | Noctalia plugins | plugin source directory and manifests (or `--version`) | none (read-only) |
@@ -420,6 +425,30 @@ is pressed; `Preview mixer` sends the same changes with `--dry-run`. Every
 change is a `loom-audio volume|mute <kind> <device> <value>` command, and the
 page shows the active backend. If `loom-audio` is missing, the page renders a
 note and no controls.
+
+### Side panels editor
+
+The Side panels page edits `loom-sidepanels`' own JSON config (v2, or a v1 bare
+panel object read as one panel) in place. The app still owns the file: a save
+patches only the keys that changed, keeps unknown fields, writes through a
+temporary file after a timestamped backup, and checks every value before the
+first write, so a bad value writes nothing. `loom-sidepanels --validate` is
+available from the page, and `Open` hands the file to `$VISUAL`/`$EDITOR`.
+
+| Tab | What it edits |
+| --- | --- |
+| Panels | `enabled` (Bar enabled) and `floating` on the top-level panels (Bar reserve), the panel list with a side/title/output/size summary, and one form per selected panel: `side`, `width`, `margin`, `padding`, `row_height`, `height`, `title`, `auto_hide`, `reveal`, `floating`, `output`, with Add/Remove/Move up/Move down and Save |
+| Rows | a panel selector and that panel's rows (label/module summary), Add/Remove/Move up/Move down, and per row `label`, `icon`, `command`, `separator`, `workspaces`, `apps` plus the JSON fields `module`, `click`, `scroll_up`, `scroll_down` |
+| Outputs | one form per `outputs` entry: `side`, `width`, `margin`, `padding`, `row_height`, `title`, `theme` (JSON), and remove |
+| Profiles | the `profiles` (or `layouts`) entries: select, rename, activate (writes `active_profile`), delete, and create from the default panels |
+| Rules | the rule list with Add/Remove and per rule `app`, `workspace`, `show`, `hide`, `order` (comma-separated names or a JSON array; empty removes the key) |
+| Window stack | the floating stack's actions (`toggle-window`, `send`, `flip`, `focus`, `reorder`, `close`, `toggle-visibility`) |
+| Layouts | preview a named layout with the read-only `--check`, apply it to the running daemon, and clear the remembered profile |
+| Advanced | the raw config and session-state JSON editors, tray diagnostics, and the config/state paths |
+
+Panel `theme` is not a scalar field: edit it in the Advanced JSON editor, like
+any value the structured tabs do not show. An unknown `side` is shown as
+`<value> (unknown)` and kept until another side is picked.
 
 ### Automation plugins
 

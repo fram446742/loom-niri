@@ -268,6 +268,27 @@ This loads as a one-panel config with `version: 1`. `--init` writes v2.
 Colours accept `#rgb`, `#rrggbb` and `#rrggbbaa`. `theme.opacity` (0.0–1.0)
 multiplies the background alpha, on top of any alpha in `theme.bg`.
 
+### Editing from loom-settings
+
+`loom-settings`' Side panels page edits this file directly, and every field is
+reachable from the page: the five structured tabs mirror the sections above,
+and the Advanced tab holds the rest as raw JSON.
+
+| Tab | Fields |
+| --- | --- |
+| Panels | `enabled`, the top-level panels' `floating`, and per panel `output`, `side`, `width`, `margin`, `padding`, `row_height`, `height`, `title`, `auto_hide`, `reveal`, `floating` (with add/remove/reorder) |
+| Rows | per row `label`, `icon`, `command`, `separator`, `workspaces`, `apps`, `module`, `click`, `scroll_up`, `scroll_down` (with add/remove/reorder) |
+| Outputs | per `outputs` entry `side`, `width`, `margin`, `padding`, `row_height`, `title`, `theme` (and remove) |
+| Profiles | `profiles`/`layouts` entries and `active_profile`: create, rename, activate, delete |
+| Rules | per rule `app`, `workspace`, `show`, `hide`, `order` |
+
+`version` and panel `theme` objects are not form fields; edit them as JSON in
+the Advanced tab, which also holds the whole file and the session state. A save
+patches only the changed keys, keeps unknown fields, backs up the previous file
+(`config.json.bak-<millis>`) and replaces it atomically; invalid values are
+rejected before anything is written. `loom-sidepanels` remains the authority:
+`--validate` (also available from the page) is the schema check.
+
 ## Interaction
 
 - **Left click** a row runs its `click` action (or legacy `command`).

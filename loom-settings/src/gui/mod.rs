@@ -1740,6 +1740,46 @@ mod tests {
         }
     }
 
+    /// Sets an environment variable for one scope and restores it afterwards.
+    ///
+    /// The Sidepanels and Services pages resolve their config path from the
+    /// environment when they are built, so a widget test points them at a
+    /// fixture instead of the real user config.
+    struct EnvGuard {
+        key: &'static str,
+        previous: Option<std::ffi::OsString>,
+    }
+
+    impl EnvGuard {
+        fn set(key: &'static str, value: impl AsRef<std::ffi::OsStr>) -> Self {
+            let previous = std::env::var_os(key);
+            // SAFETY: no other test reads this variable; it is only read by
+            // the pages built on this thread while the guard is alive.
+            unsafe { std::env::set_var(key, value) };
+            Self { key, previous }
+        }
+    }
+
+    impl Drop for EnvGuard {
+        fn drop(&mut self) {
+            // SAFETY: see `EnvGuard::set`.
+            unsafe {
+                match &self.previous {
+                    Some(value) => std::env::set_var(self.key, value),
+                    None => std::env::remove_var(self.key),
+                }
+            }
+        }
+    }
+
+    /// Emits the `activated` signal of a panel list row.
+    fn activate_row(row: &adw::PreferencesRow) {
+        let row = row
+            .downcast_ref::<adw::ActionRow>()
+            .expect("the row is not an ActionRow");
+        adw::prelude::ActionRowExt::activate(row);
+    }
+
     fn has_group_title(widget: &gtk::Widget, title: &str) -> bool {
         if let Some(group) = widget.downcast_ref::<adw::PreferencesGroup>()
             && group.title() == title
@@ -1861,6 +1901,7 @@ mod tests {
         shader_preset_remove_targets_the_owning_file();
         duplicate_preset_names_disable_the_row();
         workspaces_page_builds();
+        sidepanels_panels_tab();
         displays_mirror_apply_reaches_the_monitor_cli();
         automation_plugins_group();
     }
@@ -2357,6 +2398,170 @@ window-shaders {
             before + 1,
             "Refresh did not re-read the runtime workspaces"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The Side panels page's Panels tab lists the config panels, loads every
+    /// scalar into the form, and writes edits through the integration.
+    fn sidepanels_panels_tab() {
+        if !ensure_gtk() {
+            return;
+        }
+        let application = adw::Application::builder()
+            .application_id("org.loom.Settings.SidepanelsTest")
+            .build();
+        let _ = application.register(None::<&gtk::gio::Cancellable>);
+        application.connect_activate(|_| {});
+        application.activate();
+
+        let dir = std::env::temp_dir().join(format!(
+            "loom-settings-sidepanels-panels-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let config_path = dir.join("config.json");
+        std::fs::copy(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sidepanels-config.json"),
+            &config_path,
+        )
+        .unwrap();
+
+        // The app resolves its own config path from the environment, so point
+        // it at the fixture only while the pages are built.
+        let app = {
+            let _env = EnvGuard::set("LOOM_SIDEPANELS_CONFIG", &config_path);
+            build_application(
+                &application,
+                dir.join("config.kdl"),
+                String::new(),
+                Arc::new(ScriptedRunner::new()) as Arc<dyn CommandRunner>,
+            )
+        };
+        let page = app
+            .stack
+            .child_by_name(Page::Sidepanels.name())
+            .expect("the Sidepanels page is not in the stack");
+        assert_view_stack_pages(
+            &page,
+            &[
+                ("panels", "Panels"),
+                ("stack", "Window stack"),
+                ("layouts", "Layouts"),
+                ("advanced", "Advanced"),
+            ],
+        );
+
+        // Both fixture panels are listed with their summary.
+        assert!(
+            has_row_title(&page, "Panel 0 · LOOM"),
+            "the first fixture panel is not listed"
+        );
+        assert!(
+            has_row_title(&page, "Panel 1 · BAR"),
+            "the second fixture panel is not listed"
+        );
+        assert!(
+            has_row_subtitle(&page, "bottom edge · HDMI-1 · 480×48 px"),
+            "the panel summary is incomplete"
+        );
+
+        // Selecting a panel loads every scalar into the form.
+        let row = find_row_with_title(&page, "Panel 1 · BAR").expect("panel 1 is not listed");
+        activate_row(&row);
+        pump(60);
+        let side = find_combo_row(&page, "Side").expect("the side choice is missing");
+        assert_eq!(side.selected(), 3, "the bottom side was not selected");
+        for (title, text) in [
+            ("Width", "480"),
+            ("Margin", "0"),
+            ("Padding", "6"),
+            ("Row height", "24"),
+            ("Height", "48"),
+            ("Title", "BAR"),
+            ("Reveal", "4"),
+            ("Output", "HDMI-1"),
+        ] {
+            let entry = find_entry_row(&page, title)
+                .unwrap_or_else(|| panic!("the `{title}` entry is missing"));
+            assert_eq!(entry.text(), text, "`{title}` did not load the panel");
+        }
+        let auto_hide =
+            find_switch_row(&page, "Auto hide").expect("the auto-hide switch is missing");
+        assert!(
+            auto_hide.is_active(),
+            "the fixture's auto-hide is not shown"
+        );
+        let floating = find_switch_row(&page, "Floating").expect("the floating switch is missing");
+        assert!(floating.is_active(), "the fixture's floating is not shown");
+
+        // Editing a switch and saving writes only that field, through the
+        // integration (unknown sibling fields survive).
+        auto_hide.set_active(false);
+        click(&find_button(&page, "Save panel").expect("Save panel is missing"));
+        pump(60);
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&config_path).unwrap()).unwrap();
+        assert_eq!(
+            saved["panels"][1]["auto_hide"],
+            serde_json::json!(false),
+            "Save did not write auto_hide"
+        );
+        assert_eq!(
+            saved["panels"][1]["future_panel"],
+            serde_json::json!("kept"),
+            "an unknown panel field was lost"
+        );
+        assert_eq!(
+            saved["panels"][0]["title"],
+            serde_json::json!("LOOM"),
+            "the other panel was touched"
+        );
+
+        // Add appends a panel and updates the list.
+        click(&find_button(&page, "Add panel").expect("Add panel is missing"));
+        pump(60);
+        assert!(
+            has_row_title(&page, "Panel 2"),
+            "Add panel did not update the list"
+        );
+        // Remove deletes the selected panel and updates the list.
+        let row = find_row_with_title(&page, "Panel 2").expect("the added panel is not listed");
+        activate_row(&row);
+        pump(60);
+        click(&find_button(&page, "Remove panel").expect("Remove panel is missing"));
+        pump(60);
+        assert!(
+            !has_row_title(&page, "Panel 2"),
+            "Remove panel did not update the list"
+        );
+
+        // A missing config is not an empty editor: the page offers to create
+        // one with the existing Init action.
+        let missing = dir.join("missing.json");
+        let app = {
+            let _env = EnvGuard::set("LOOM_SIDEPANELS_CONFIG", &missing);
+            build_application(
+                &application,
+                dir.join("config.kdl"),
+                String::new(),
+                Arc::new(ScriptedRunner::new()) as Arc<dyn CommandRunner>,
+            )
+        };
+        let page = app
+            .stack
+            .child_by_name(Page::Sidepanels.name())
+            .expect("the Sidepanels page is not in the stack");
+        assert!(
+            has_row_title(&page, "No config file"),
+            "a missing config is not reported"
+        );
+        assert_labels(&page, &["Init"]);
+        assert!(
+            find_switch_row(&page, "Auto hide").is_none(),
+            "a missing config must not show an empty editor"
+        );
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -1,11 +1,14 @@
 //! Side panels: config summary, validation and named layouts.
 
+use std::cell::{Cell, RefCell};
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use gtk4 as gtk;
 use libadwaita as adw;
 use libadwaita::prelude::*;
 use loom_settings::integrations;
+use loom_settings::integrations::SidepanelsPanel;
 
 use crate::gui::{App, widgets};
 
@@ -377,42 +380,11 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     advanced_page.add(&config_json);
     advanced_page.add(&state_json);
 
-    let panels_group = widgets::group(
-        "Panels",
-        Some("Read-only summary of every panel in the active config."),
-    );
-    match config {
-        Some(config) if !config.panels.is_empty() => {
-            for (index, panel) in config.panels.iter().enumerate() {
-                let title = if panel.title.is_empty() {
-                    format!("Panel {index}")
-                } else {
-                    format!("{} · panel {index}", panel.title)
-                };
-                panels_group.add(&widgets::info_row(
-                    &title,
-                    &format!(
-                        "{} edge, width {}, on {}, {} row(s)",
-                        panel.side,
-                        panel.width,
-                        panel.output.as_deref().unwrap_or("*"),
-                        panel.rows
-                    ),
-                ));
-            }
-        }
-        Some(_) => panels_group.add(&widgets::info_row(
-            "No config panels",
-            "The built-in default bar is used when no config file exists.",
-        )),
-        None => panels_group.add(&widgets::info_row(
-            "Config unreadable",
-            "Fix the JSON file, then refresh this page.",
-        )),
+    for group in panels_editor(app, &path) {
+        panels_page.add(&group);
     }
-    panels_page.add(&panels_group);
 
-    widgets::tabs(vec![
+    let (tabs, _stack) = widgets::tabs_with_stack(vec![
         (
             "panels",
             "Panels",
@@ -437,7 +409,8 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             "applications-engineering-symbolic",
             advanced_page.upcast(),
         ),
-    ])
+    ]);
+    tabs
 }
 
 /// A row with a suffix switch and a change callback.
@@ -454,6 +427,535 @@ where
     });
     row.add_suffix(&switch);
     row
+}
+
+/// The sides a panel can be docked to, in choice-row order.
+const SIDES: [&str; 4] = ["left", "right", "top", "bottom"];
+
+/// The Panels tab: a selectable panel list and one form for the selected panel.
+///
+/// Every edit goes through the integration writers, which patch the JSON file
+/// atomically and keep unknown fields; the list and form are then re-read from
+/// the file so they always show what was stored.
+fn panels_editor(app: &Rc<App>, path: &Path) -> Vec<adw::PreferencesGroup> {
+    let list = widgets::group("Panels", Some("Select a panel to edit it below."));
+    let form = widgets::group(
+        "Edit panel",
+        Some("Saved fields are written to the config file with a timestamped backup."),
+    );
+    let config = match integrations::read_sidepanels_full(path) {
+        Ok(Some(config)) => config,
+        Ok(None) => {
+            list.add(&widgets::info_row(
+                "No config file",
+                "Use Init default config above to write one, then reload this page.",
+            ));
+            return vec![list];
+        }
+        Err(err) => {
+            let row = app.error_row("Cannot read configuration", &err.to_string());
+            row.add_css_class("error");
+            list.add(&row);
+            return vec![list];
+        }
+    };
+
+    let fields = PanelFields::new(&form);
+
+    let add = gtk::Button::with_label("Add panel");
+    let remove = gtk::Button::with_label("Remove panel");
+    let up = gtk::Button::with_label("Move up");
+    let down = gtk::Button::with_label("Move down");
+    let actions_row = adw::ActionRow::new();
+    actions_row.set_title("Panel actions");
+    actions_row.set_subtitle("Add, remove or reorder the selected panel.");
+    let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    actions.set_valign(gtk::Align::Center);
+    for button in [&add, &remove, &up, &down] {
+        actions.append(button);
+    }
+    actions_row.add_suffix(&actions);
+    list.add(&actions_row);
+
+    let save_row = widgets::info_row(
+        "Save panel",
+        "Write the changed fields; unchanged fields are left alone.",
+    );
+    let save = gtk::Button::with_label("Save panel");
+    save.add_css_class("suggested-action");
+    save.set_valign(gtk::Align::Center);
+    save_row.add_suffix(&save);
+    form.add(&save_row);
+
+    let panels = config.panels;
+    let selected = (!panels.is_empty()).then_some(0);
+    let editor = Rc::new(PanelsEditor {
+        app: app.clone(),
+        path: path.to_path_buf(),
+        panels: RefCell::new(panels),
+        selected: Cell::new(selected),
+        list: list.clone(),
+        list_rows: RefCell::new(Vec::new()),
+        actions_row,
+        fields,
+        remove: remove.clone(),
+        up: up.clone(),
+        down: down.clone(),
+    });
+    {
+        // The Add and Save buttons are not owned by the editor, so their
+        // closures can keep it alive; the list and the reorder buttons are,
+        // so they hold weak handles to avoid a reference cycle.
+        let editor = editor.clone();
+        add.connect_clicked(move |_| editor.add());
+    }
+    for (button, action) in [
+        (&remove, PanelAction::Remove),
+        (&up, PanelAction::Up),
+        (&down, PanelAction::Down),
+    ] {
+        let editor = Rc::downgrade(&editor);
+        button.connect_clicked(move |_| {
+            let Some(editor) = editor.upgrade() else {
+                return;
+            };
+            match action {
+                PanelAction::Remove => editor.remove(),
+                PanelAction::Up => editor.move_by(-1),
+                PanelAction::Down => editor.move_by(1),
+            }
+        });
+    }
+    {
+        let editor = editor.clone();
+        save.connect_clicked(move |_| editor.save());
+    }
+    editor.render();
+    vec![list, form]
+}
+
+/// One reorder action, so those buttons share a single connection loop.
+#[derive(Clone, Copy)]
+enum PanelAction {
+    Remove,
+    Up,
+    Down,
+}
+
+/// Shared state of the panel list and form.
+struct PanelsEditor {
+    app: Rc<App>,
+    path: PathBuf,
+    panels: RefCell<Vec<SidepanelsPanel>>,
+    selected: Cell<Option<usize>>,
+    list: adw::PreferencesGroup,
+    list_rows: RefCell<Vec<adw::ActionRow>>,
+    actions_row: adw::ActionRow,
+    fields: PanelFields,
+    remove: gtk::Button,
+    up: gtk::Button,
+    down: gtk::Button,
+}
+
+impl PanelsEditor {
+    fn render(self: &Rc<Self>) {
+        self.render_list();
+        self.render_form();
+        self.update_actions();
+    }
+
+    /// Rebuilds the panel rows from the stored panels.
+    fn render_list(self: &Rc<Self>) {
+        for row in self.list_rows.borrow_mut().drain(..) {
+            self.list.remove(&row);
+        }
+        self.list.remove(&self.actions_row);
+        {
+            let panels = self.panels.borrow();
+            for (index, panel) in panels.iter().enumerate() {
+                let editor = Rc::downgrade(self);
+                let row = widgets::action_row(
+                    &panel_title(index, panel),
+                    &panel_summary(panel),
+                    side_icon(&panel.side),
+                    move || {
+                        if let Some(editor) = editor.upgrade() {
+                            editor.select(index);
+                        }
+                    },
+                );
+                if self.selected.get() == Some(index) {
+                    row.add_suffix(&widgets::pill("Editing", widgets::Tone::Ok));
+                }
+                self.list.add(&row);
+                self.list_rows.borrow_mut().push(row);
+            }
+        }
+        self.list.add(&self.actions_row);
+    }
+
+    /// Loads the selected panel into the form (or empties it).
+    fn render_form(self: &Rc<Self>) {
+        let panel = self
+            .selected
+            .get()
+            .and_then(|index| self.panels.borrow().get(index).cloned());
+        match panel {
+            Some(panel) => {
+                self.fields.set_sensitive(true);
+                self.fields.fill(&panel);
+            }
+            None => {
+                self.fields.clear();
+                self.fields.set_sensitive(false);
+            }
+        }
+    }
+
+    fn update_actions(&self) {
+        let selected = self.selected.get();
+        let count = self.panels.borrow().len();
+        self.remove.set_sensitive(selected.is_some());
+        self.up
+            .set_sensitive(selected.is_some_and(|index| index > 0));
+        self.down
+            .set_sensitive(selected.is_some_and(|index| index + 1 < count));
+    }
+
+    fn select(self: &Rc<Self>, index: usize) {
+        self.selected.set(Some(index));
+        self.render();
+    }
+
+    /// Re-reads the file and renders it, clamping the selection.
+    fn reload(self: &Rc<Self>) {
+        match integrations::read_sidepanels_full(&self.path) {
+            Ok(Some(config)) => {
+                let count = config.panels.len();
+                *self.panels.borrow_mut() = config.panels;
+                let selected = if count == 0 {
+                    None
+                } else {
+                    Some(self.selected.get().unwrap_or(0).min(count - 1))
+                };
+                self.selected.set(selected);
+                self.render();
+            }
+            Ok(None) => {
+                self.panels.borrow_mut().clear();
+                self.selected.set(None);
+                self.render();
+            }
+            Err(err) => self
+                .app
+                .report("Cannot read configuration", &err.to_string()),
+        }
+    }
+
+    fn add(self: &Rc<Self>) {
+        match integrations::add_panel(&self.path) {
+            Ok(index) => {
+                self.selected.set(Some(index));
+                self.reload();
+                self.app.toast(format!("Panel {index} added"));
+            }
+            Err(err) => self.app.report("Cannot add panel", &err.to_string()),
+        }
+    }
+
+    fn remove(self: &Rc<Self>) {
+        let Some(index) = self.selected.get() else {
+            return;
+        };
+        match integrations::remove_panel(&self.path, index) {
+            Ok(()) => {
+                self.reload();
+                self.app.toast(format!("Panel {index} removed"));
+            }
+            Err(err) => self.app.report("Cannot remove panel", &err.to_string()),
+        }
+    }
+
+    fn move_by(self: &Rc<Self>, delta: isize) {
+        let Some(index) = self.selected.get() else {
+            return;
+        };
+        let count = self.panels.borrow().len();
+        let Some(target) = index
+            .checked_add_signed(delta)
+            .filter(|target| *target < count)
+        else {
+            return;
+        };
+        match integrations::move_panel(&self.path, index, target) {
+            Ok(()) => {
+                self.selected.set(Some(target));
+                self.reload();
+                self.app.toast(format!("Panel moved to {target}"));
+            }
+            Err(err) => self.app.report("Cannot move panel", &err.to_string()),
+        }
+    }
+
+    fn save(self: &Rc<Self>) {
+        let Some(index) = self.selected.get() else {
+            self.app.toast("Select a panel first");
+            return;
+        };
+        let Some(panel) = self.panels.borrow().get(index).cloned() else {
+            return;
+        };
+        let changes = self.fields.changes(&panel);
+        if changes.is_empty() {
+            self.app.toast("Nothing changed");
+            return;
+        }
+        let mut saved = 0;
+        for (field, value) in changes {
+            match integrations::set_panel_field(&self.path, index, field, &value) {
+                Ok(()) => saved += 1,
+                Err(err) => {
+                    self.app.report("Cannot save panel", &err.to_string());
+                    self.reload();
+                    return;
+                }
+            }
+        }
+        self.reload();
+        self.app
+            .toast(format!("Panel {index}: {saved} field(s) saved"));
+    }
+}
+
+/// The scalar fields of one panel, as fixed widgets updated on selection.
+struct PanelFields {
+    rows: Vec<adw::PreferencesRow>,
+    side: adw::ComboRow,
+    width: adw::EntryRow,
+    margin: adw::EntryRow,
+    padding: adw::EntryRow,
+    row_height: adw::EntryRow,
+    height: adw::EntryRow,
+    title: adw::EntryRow,
+    auto_hide: adw::SwitchRow,
+    reveal: adw::EntryRow,
+    floating: adw::SwitchRow,
+    output: adw::EntryRow,
+}
+
+impl PanelFields {
+    fn new(group: &adw::PreferencesGroup) -> Self {
+        let side = adw::ComboRow::new();
+        side.set_title("Side");
+        side.set_subtitle("Edge the panel is docked to.");
+        let model = gtk::StringList::new(&SIDES);
+        side.set_model(Some(&model));
+        group.add(&side);
+
+        let entry = |title: &str, subtitle: &str, digits: bool| {
+            let row = adw::EntryRow::new();
+            row.set_title(title);
+            row.set_tooltip_text(Some(subtitle));
+            if digits {
+                row.set_input_purpose(gtk::InputPurpose::Digits);
+            }
+            group.add(&row);
+            row
+        };
+        let width = entry("Width", "Reserved width in pixels.", true);
+        let margin = entry("Margin", "Outer margin in pixels.", true);
+        let padding = entry("Padding", "Inner padding in pixels.", true);
+        let row_height = entry("Row height", "Height of one row in pixels.", true);
+        let height = entry("Height", "Empty uses the automatic height.", true);
+        let title = entry("Title", "Shown at the top of the panel.", false);
+        let reveal = entry(
+            "Reveal",
+            "Pixels shown while the panel is auto-hidden.",
+            true,
+        );
+        let output = entry("Output", "Empty applies to every output.", false);
+
+        let auto_hide = adw::SwitchRow::new();
+        auto_hide.set_title("Auto hide");
+        auto_hide.set_subtitle("Hide until the pointer reaches the edge.");
+        group.add(&auto_hide);
+        let floating = adw::SwitchRow::new();
+        floating.set_title("Floating");
+        floating.set_subtitle("Overlay windows instead of reserving space.");
+        group.add(&floating);
+
+        let rows = vec![
+            side.clone().upcast::<adw::PreferencesRow>(),
+            width.clone().upcast(),
+            margin.clone().upcast(),
+            padding.clone().upcast(),
+            row_height.clone().upcast(),
+            height.clone().upcast(),
+            title.clone().upcast(),
+            auto_hide.clone().upcast(),
+            reveal.clone().upcast(),
+            floating.clone().upcast(),
+            output.clone().upcast(),
+        ];
+        Self {
+            rows,
+            side,
+            width,
+            margin,
+            padding,
+            row_height,
+            height,
+            title,
+            auto_hide,
+            reveal,
+            floating,
+            output,
+        }
+    }
+
+    fn set_sensitive(&self, sensitive: bool) {
+        for row in &self.rows {
+            row.set_sensitive(sensitive);
+        }
+    }
+
+    /// Empties every field, for when no panel is selected.
+    fn clear(&self) {
+        self.side.set_selected(0);
+        self.width.set_text("");
+        self.margin.set_text("");
+        self.padding.set_text("");
+        self.row_height.set_text("");
+        self.height.set_text("");
+        self.title.set_text("");
+        self.auto_hide.set_active(false);
+        self.reveal.set_text("");
+        self.floating.set_active(false);
+        self.output.set_text("");
+    }
+
+    fn fill(&self, panel: &SidepanelsPanel) {
+        let side = SIDES
+            .iter()
+            .position(|side| *side == panel.side)
+            .unwrap_or(0);
+        self.side.set_selected(side as u32);
+        self.width.set_text(&panel.width.to_string());
+        self.margin.set_text(&panel.margin.to_string());
+        self.padding.set_text(&panel.padding.to_string());
+        self.row_height.set_text(&panel.row_height.to_string());
+        self.height.set_text(
+            &panel
+                .height
+                .map(|height| height.to_string())
+                .unwrap_or_default(),
+        );
+        self.title.set_text(&panel.title);
+        self.auto_hide.set_active(panel.auto_hide);
+        self.reveal.set_text(&panel.reveal.to_string());
+        self.floating.set_active(panel.floating);
+        self.output
+            .set_text(panel.output.as_deref().unwrap_or_default());
+    }
+
+    /// The `(field, value)` pairs that differ from the loaded panel.
+    ///
+    /// Values are trimmed like the integration writer does, so a difference
+    /// that would not survive the write is not reported.
+    fn changes(&self, panel: &SidepanelsPanel) -> Vec<(&'static str, String)> {
+        let mut changes = Vec::new();
+        let mut push = |field: &'static str, old: String, new: String| {
+            let new = new.trim().to_owned();
+            if old != new {
+                changes.push((field, new));
+            }
+        };
+        let side = SIDES
+            .get(self.side.selected() as usize)
+            .copied()
+            .unwrap_or("left");
+        push("side", panel.side.clone(), side.to_owned());
+        push(
+            "width",
+            panel.width.to_string(),
+            self.width.text().to_string(),
+        );
+        push(
+            "margin",
+            panel.margin.to_string(),
+            self.margin.text().to_string(),
+        );
+        push(
+            "padding",
+            panel.padding.to_string(),
+            self.padding.text().to_string(),
+        );
+        push(
+            "row_height",
+            panel.row_height.to_string(),
+            self.row_height.text().to_string(),
+        );
+        push(
+            "height",
+            panel
+                .height
+                .map(|height| height.to_string())
+                .unwrap_or_default(),
+            self.height.text().to_string(),
+        );
+        push("title", panel.title.clone(), self.title.text().to_string());
+        push(
+            "auto_hide",
+            panel.auto_hide.to_string(),
+            self.auto_hide.is_active().to_string(),
+        );
+        push(
+            "reveal",
+            panel.reveal.to_string(),
+            self.reveal.text().to_string(),
+        );
+        push(
+            "floating",
+            panel.floating.to_string(),
+            self.floating.is_active().to_string(),
+        );
+        push(
+            "output",
+            panel.output.clone().unwrap_or_default(),
+            self.output.text().to_string(),
+        );
+        changes
+    }
+}
+
+fn panel_title(index: usize, panel: &SidepanelsPanel) -> String {
+    if panel.title.is_empty() {
+        format!("Panel {index}")
+    } else {
+        format!("Panel {index} · {}", panel.title)
+    }
+}
+
+fn panel_summary(panel: &SidepanelsPanel) -> String {
+    let output = panel.output.as_deref().unwrap_or("all outputs");
+    let size = match panel.height {
+        Some(height) => format!("{}×{} px", panel.width, height),
+        None => format!("{} px wide", panel.width),
+    };
+    format!(
+        "{} edge · {output} · {size} · {} row(s)",
+        panel.side,
+        panel.rows.len()
+    )
+}
+
+fn side_icon(side: &str) -> &'static str {
+    match side {
+        "right" => "go-next-symbolic",
+        "top" => "go-up-symbolic",
+        "bottom" => "go-down-symbolic",
+        _ => "go-previous-symbolic",
+    }
 }
 
 /// Actions for the `loom-sidepanels-stack` window manager.

@@ -3868,6 +3868,259 @@ pub fn move_panel(path: &Path, from: usize, to: usize) -> Result<(), Integration
     write_bar_json(path, &config)
 }
 
+/// Appends `row` to panel `panel` in `loom-sidepanels/config.json` and returns
+/// its index.
+///
+/// `row` must be a JSON object; it is stored as given so unknown/future row
+/// fields survive.
+pub fn add_row(path: &Path, panel: usize, row: &Value) -> Result<usize, IntegrationError> {
+    if !row.is_object() {
+        return Err(IntegrationError::new(
+            Tool::Sidepanels,
+            "a row must be a JSON object",
+        ));
+    }
+    let mut config = read_bar_json(path)?;
+    ensure_bar_v2(&mut config);
+    let rows = rows_array_mut(&mut config, panel)?;
+    let index = rows.len();
+    rows.push(row.clone());
+    write_bar_json(path, &config)?;
+    Ok(index)
+}
+
+/// Removes row `row` from panel `panel`.
+pub fn remove_row(path: &Path, panel: usize, row: usize) -> Result<(), IntegrationError> {
+    let mut config = read_bar_json(path)?;
+    ensure_bar_v2(&mut config);
+    let rows = rows_array_mut(&mut config, panel)?;
+    let count = rows.len();
+    if row >= count {
+        return Err(row_index_error(row, count));
+    }
+    rows.remove(row);
+    write_bar_json(path, &config)
+}
+
+/// Moves row `from` to position `to` inside panel `panel` (the other rows
+/// shift).
+pub fn move_row(path: &Path, panel: usize, from: usize, to: usize) -> Result<(), IntegrationError> {
+    let mut config = read_bar_json(path)?;
+    ensure_bar_v2(&mut config);
+    let rows = rows_array_mut(&mut config, panel)?;
+    let count = rows.len();
+    if from >= count {
+        return Err(row_index_error(from, count));
+    }
+    if to >= count {
+        return Err(row_index_error(to, count));
+    }
+    if from == to {
+        return Ok(());
+    }
+    let row = rows.remove(from);
+    rows.insert(to, row);
+    write_bar_json(path, &config)
+}
+
+/// Edits one scalar field of row `row` in panel `panel`, keeping every other
+/// key and value (including `module`, actions and unknown/future fields).
+///
+/// `icon`, `command`, `workspaces` and `apps` are optional: an empty value
+/// removes the key, which the app reads as "not set". `workspaces` and `apps`
+/// accept a JSON array or a comma-separated list. `module`, `click`,
+/// `scroll_up` and `scroll_down` are structured and edited with
+/// [`set_row_raw`].
+pub fn set_row_field(
+    path: &Path,
+    panel: usize,
+    row: usize,
+    field: &str,
+    value: &str,
+) -> Result<(), IntegrationError> {
+    // Encode first: an invalid value must not touch the file or leave a backup.
+    let encoded = encode_row_field(field, value)?;
+    let mut config = read_bar_json(path)?;
+    ensure_bar_v2(&mut config);
+    let row_object = row_mut(&mut config, panel, row)?;
+    match encoded {
+        Some(encoded) => {
+            row_object.insert(field.to_owned(), encoded);
+        }
+        None => {
+            row_object.remove(field);
+        }
+    }
+    write_bar_json(path, &config)
+}
+
+/// Sets `module`, `click`, `scroll_up` or `scroll_down` from raw JSON text.
+///
+/// The text must be valid JSON; it is stored as parsed so the GUI can edit the
+/// app's structured fields without duplicating their schema here. Empty text
+/// (or `null`) removes the key. `scroll-up`/`scroll-down` are accepted as
+/// aliases for the file's `scroll_up`/`scroll_down` keys.
+pub fn set_row_raw(
+    path: &Path,
+    panel: usize,
+    row: usize,
+    field: &str,
+    json: &str,
+) -> Result<(), IntegrationError> {
+    let field = canonical_row_raw_field(field)?;
+    let text = json.trim();
+    let encoded = if text.is_empty() {
+        None
+    } else {
+        let value: Value = serde_json::from_str(text).map_err(|err| {
+            IntegrationError::new(
+                Tool::Sidepanels,
+                format!("`{field}` must be valid JSON: {err}"),
+            )
+        })?;
+        if value.is_null() { None } else { Some(value) }
+    };
+    let mut config = read_bar_json(path)?;
+    ensure_bar_v2(&mut config);
+    let row_object = row_mut(&mut config, panel, row)?;
+    match encoded {
+        Some(encoded) => {
+            row_object.insert(field.to_owned(), encoded);
+        }
+        None => {
+            row_object.remove(field);
+        }
+    }
+    write_bar_json(path, &config)
+}
+
+/// Encodes one editable scalar row field. `None` means "remove the key".
+fn encode_row_field(field: &str, text: &str) -> Result<Option<Value>, IntegrationError> {
+    let text = text.trim();
+    let error = |message: String| IntegrationError::new(Tool::Sidepanels, message);
+    let encoded = match field {
+        // Optional fields: empty clears them.
+        "icon" | "command" if text.is_empty() => return Ok(None),
+        "icon" | "command" => Value::String(text.to_owned()),
+        // `label` is a plain string with a default, so empty is a real value.
+        "label" => Value::String(text.to_owned()),
+        "separator" => match text {
+            "true" => Value::Bool(true),
+            "false" => Value::Bool(false),
+            _ => {
+                return Err(error(format!(
+                    "`separator` must be true or false, got `{text}`"
+                )));
+            }
+        },
+        "workspaces" | "apps" => {
+            if text.is_empty() {
+                return Ok(None);
+            }
+            let list = parse_row_string_list(field, text)?;
+            if list.is_empty() {
+                return Ok(None);
+            }
+            Value::Array(list)
+        }
+        "module" | "click" | "scroll_up" | "scroll_down" | "scroll-up" | "scroll-down" => {
+            return Err(error(format!(
+                "`{field}` is not a scalar row field; edit it as JSON with set_row_raw"
+            )));
+        }
+        _ => {
+            return Err(error(format!(
+                "unknown row field `{field}`; expected label, icon, command, separator, workspaces or apps"
+            )));
+        }
+    };
+    Ok(Some(encoded))
+}
+
+/// Parses a `workspaces`/`apps` list: a JSON array of strings or a
+/// comma-separated list.
+fn parse_row_string_list(field: &str, text: &str) -> Result<Vec<Value>, IntegrationError> {
+    let error = |message: String| IntegrationError::new(Tool::Sidepanels, message);
+    if text.starts_with('[') {
+        let value: Value = serde_json::from_str(text)
+            .map_err(|err| error(format!("`{field}` must be a JSON array of strings: {err}")))?;
+        let items = value
+            .as_array()
+            .ok_or_else(|| error(format!("`{field}` must be a JSON array of strings")))?;
+        return items
+            .iter()
+            .map(|item| {
+                item.as_str()
+                    .map(|item| Value::String(item.to_owned()))
+                    .ok_or_else(|| error(format!("`{field}` must contain only strings")))
+            })
+            .collect();
+    }
+    Ok(text
+        .split(',')
+        .map(str::trim)
+        .filter(|item| !item.is_empty())
+        .map(|item| Value::String(item.to_owned()))
+        .collect())
+}
+
+fn canonical_row_raw_field(field: &str) -> Result<&'static str, IntegrationError> {
+    match field {
+        "module" => Ok("module"),
+        "click" => Ok("click"),
+        "scroll_up" | "scroll-up" => Ok("scroll_up"),
+        "scroll_down" | "scroll-down" => Ok("scroll_down"),
+        _ => Err(IntegrationError::new(
+            Tool::Sidepanels,
+            format!(
+                "unknown structured row field `{field}`; expected module, click, scroll-up or scroll-down"
+            ),
+        )),
+    }
+}
+
+fn row_index_error(index: usize, count: usize) -> IntegrationError {
+    IntegrationError::new(
+        Tool::Sidepanels,
+        format!("row index {index} is out of range ({count} rows)"),
+    )
+}
+
+/// The `rows` array of panel `panel`, created empty when the panel omits it.
+fn rows_array_mut(config: &mut Value, panel: usize) -> Result<&mut Vec<Value>, IntegrationError> {
+    let object = panel_mut(config, panel)?;
+    object
+        .entry("rows")
+        .or_insert_with(|| Value::Array(Vec::new()));
+    object
+        .get_mut("rows")
+        .and_then(Value::as_array_mut)
+        .ok_or_else(|| {
+            IntegrationError::new(
+                Tool::Sidepanels,
+                format!("panel {panel} `rows` must be an array"),
+            )
+        })
+}
+
+fn row_mut(
+    config: &mut Value,
+    panel: usize,
+    row: usize,
+) -> Result<&mut serde_json::Map<String, Value>, IntegrationError> {
+    let rows = rows_array_mut(config, panel)?;
+    let count = rows.len();
+    let value = rows
+        .get_mut(row)
+        .ok_or_else(|| row_index_error(row, count))?;
+    value.as_object_mut().ok_or_else(|| {
+        IntegrationError::new(
+            Tool::Sidepanels,
+            format!("row {row} must contain a JSON object"),
+        )
+    })
+}
+
 /// Encodes one editable panel field. `None` means "remove the key".
 fn encode_panel_field(field: &str, text: &str) -> Result<Option<Value>, IntegrationError> {
     let text = text.trim();
@@ -7253,6 +7506,227 @@ mod tests {
         assert_eq!(value["panels"][0]["title"], "OLD");
         assert_eq!(value["panels"][0]["side"], "top");
         assert_eq!(value["panels"].as_array().unwrap().len(), 2);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sidepanels_row_writer_edits_scalars_and_keeps_structured_fields() {
+        let dir = temp_dir("sidepanels-row-writer");
+        let path = dir.join("config.json");
+        std::fs::write(
+            &path,
+            r#"{
+  "version": 2,
+  "future_top": {"kept": true},
+  "panels": [
+    {
+      "side": "left",
+      "rows": [
+        {
+          "label": "Clock",
+          "module": {"kind": "clock", "interval_secs": 1},
+          "click": {"niri": "focus-workspace-down"},
+          "future_row": "kept"
+        },
+        {"label": "Volume"}
+      ]
+    },
+    {"side": "bottom", "rows": []}
+  ]
+}"#,
+        )
+        .unwrap();
+
+        set_row_field(&path, 0, 0, "label", "Time").unwrap();
+        set_row_field(&path, 0, 0, "icon", "clock").unwrap();
+        set_row_field(&path, 0, 0, "command", "notify-send hi").unwrap();
+        set_row_field(&path, 0, 0, "separator", "true").unwrap();
+        set_row_field(&path, 0, 0, "workspaces", "web, code").unwrap();
+        set_row_field(&path, 0, 0, "apps", r#"["firefox", "kitty*"]"#).unwrap();
+
+        let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(value["future_top"]["kept"], true);
+        let row = &value["panels"][0]["rows"][0];
+        assert_eq!(row["label"], "Time");
+        assert_eq!(row["icon"], "clock");
+        assert_eq!(row["command"], "notify-send hi");
+        assert_eq!(row["separator"], true);
+        assert_eq!(row["workspaces"], json!(["web", "code"]));
+        assert_eq!(row["apps"], json!(["firefox", "kitty*"]));
+        // Structured and unknown fields survive a scalar edit.
+        assert_eq!(row["module"]["kind"], "clock");
+        assert_eq!(row["click"]["niri"], "focus-workspace-down");
+        assert_eq!(row["future_row"], "kept");
+        assert_eq!(value["panels"][0]["rows"][1]["label"], "Volume");
+        assert_eq!(value["panels"][1]["rows"], json!([]));
+
+        // Optional scalar fields are removed by an empty value.
+        set_row_field(&path, 0, 0, "icon", "  ").unwrap();
+        set_row_field(&path, 0, 0, "command", "").unwrap();
+        set_row_field(&path, 0, 0, "workspaces", " , ").unwrap();
+        set_row_field(&path, 0, 0, "apps", "[]").unwrap();
+        let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let row = &value["panels"][0]["rows"][0];
+        assert!(row.get("icon").is_none());
+        assert!(row.get("command").is_none());
+        assert!(row.get("workspaces").is_none());
+        assert!(row.get("apps").is_none());
+        assert_eq!(row["module"]["kind"], "clock");
+
+        // The typed view can still read the edited file.
+        let view = read_sidepanels_full(&path).unwrap().unwrap();
+        assert_eq!(view.panels[0].rows[0]["label"], "Time");
+        assert_eq!(view.panels[0].rows[0]["module"]["kind"], "clock");
+
+        let backups = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().contains(".bak-"))
+            .count();
+        assert!(backups > 0, "edits must leave a timestamped backup");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sidepanels_row_writer_edits_structured_fields_as_raw_json() {
+        let dir = temp_dir("sidepanels-row-raw");
+        let path = dir.join("config.json");
+        std::fs::write(
+            &path,
+            r#"{"version":2,"panels":[{"rows":[{"label":"Clock"}]}]}"#,
+        )
+        .unwrap();
+
+        set_row_raw(
+            &path,
+            0,
+            0,
+            "module",
+            r#"{"kind":"clock","interval_secs":5}"#,
+        )
+        .unwrap();
+        set_row_raw(&path, 0, 0, "click", r#"{"niri":"focus-workspace-down"}"#).unwrap();
+        set_row_raw(&path, 0, 0, "scroll-up", r#"{"niri":"focus-workspace-up"}"#).unwrap();
+        set_row_raw(&path, 0, 0, "scroll_down", r#""wpctl set-volume 5%-""#).unwrap();
+
+        let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let row = &value["panels"][0]["rows"][0];
+        assert_eq!(row["label"], "Clock");
+        assert_eq!(row["module"], json!({"kind": "clock", "interval_secs": 5}));
+        assert_eq!(row["click"], json!({"niri": "focus-workspace-down"}));
+        assert_eq!(row["scroll_up"], json!({"niri": "focus-workspace-up"}));
+        assert_eq!(row["scroll_down"], "wpctl set-volume 5%-");
+
+        // Empty JSON clears the key.
+        set_row_raw(&path, 0, 0, "module", "  ").unwrap();
+        let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert!(value["panels"][0]["rows"][0].get("module").is_none());
+
+        // Invalid JSON leaves the file untouched.
+        let original = std::fs::read_to_string(&path).unwrap();
+        let error = set_row_raw(&path, 0, 0, "click", "{not json").unwrap_err();
+        assert_eq!(error.tool, "loom-sidepanels");
+        assert!(error.message.contains("click"), "{}", error.message);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sidepanels_row_writer_adds_removes_and_moves_rows() {
+        let dir = temp_dir("sidepanels-row-writer-list");
+        let path = dir.join("config.json");
+        std::fs::write(
+            &path,
+            r#"{"version":2,"future_top":1,"panels":[{"side":"left","rows":[{"label":"A"},{"label":"B"}]}]}"#,
+        )
+        .unwrap();
+
+        let index = add_row(
+            &path,
+            0,
+            &json!({"label": "NEW", "module": {"kind": "clock"}}),
+        )
+        .unwrap();
+        assert_eq!(index, 2);
+        let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(value["future_top"], 1);
+        assert_eq!(value["panels"][0]["rows"].as_array().unwrap().len(), 3);
+        assert_eq!(value["panels"][0]["rows"][2]["label"], "NEW");
+        assert_eq!(value["panels"][0]["rows"][2]["module"]["kind"], "clock");
+
+        remove_row(&path, 0, 1).unwrap();
+        move_row(&path, 0, 1, 0).unwrap();
+        let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(value["panels"][0]["rows"].as_array().unwrap().len(), 2);
+        assert_eq!(value["panels"][0]["rows"][0]["label"], "NEW");
+        assert_eq!(value["panels"][0]["rows"][1]["label"], "A");
+
+        assert!(remove_row(&path, 0, 5).is_err());
+        assert!(move_row(&path, 0, 0, 5).is_err());
+        assert!(move_row(&path, 0, 5, 0).is_err());
+        assert!(add_row(&path, 5, &json!({})).is_err());
+
+        // A panel without rows gets an empty list on first add.
+        let bare = dir.join("bare.json");
+        std::fs::write(&bare, r#"{"version":2,"panels":[{"side":"top"}]}"#).unwrap();
+        assert_eq!(add_row(&bare, 0, &json!({"label": "X"})).unwrap(), 0);
+
+        // A v1 bare panel is wrapped before its rows are edited.
+        let v1 = dir.join("v1.json");
+        std::fs::write(
+            &v1,
+            r#"{"side":"top","title":"OLD","rows":[{"label":"Clock"}]}"#,
+        )
+        .unwrap();
+        set_row_field(&v1, 0, 0, "label", "Time").unwrap();
+        let value: Value = serde_json::from_slice(&std::fs::read(&v1).unwrap()).unwrap();
+        assert_eq!(value["version"], 2);
+        assert_eq!(value["panels"][0]["title"], "OLD");
+        assert_eq!(value["panels"][0]["rows"][0]["label"], "Time");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sidepanels_row_writer_rejects_unknown_fields_and_invalid_values() {
+        let dir = temp_dir("sidepanels-row-writer-errors");
+        let path = dir.join("config.json");
+        let original = r#"{"version":2,"panels":[{"rows":[{"label":"A"}]}]}"#;
+        std::fs::write(&path, original).unwrap();
+
+        for (field, value) in [
+            ("bogus", "1"),
+            ("separator", "maybe"),
+            ("workspaces", r#"["ok", 2]"#),
+            ("apps", "[not json"),
+        ] {
+            let error = set_row_field(&path, 0, 0, field, value).unwrap_err();
+            assert_eq!(error.tool, "loom-sidepanels");
+            assert!(error.message.contains(field), "{field}: {}", error.message);
+        }
+        // Structured fields are edited as raw JSON, not as scalars.
+        let error = set_row_field(&path, 0, 0, "module", "clock").unwrap_err();
+        assert!(error.message.contains("set_row_raw"), "{}", error.message);
+        let error = set_row_raw(&path, 0, 0, "label", r#""A""#).unwrap_err();
+        assert!(error.message.contains("label"), "{}", error.message);
+        let error = set_row_field(&path, 0, 9, "label", "A").unwrap_err();
+        assert!(error.message.contains("out of range"), "{}", error.message);
+        let error = set_row_field(&path, 9, 0, "label", "A").unwrap_err();
+        assert!(error.message.contains("out of range"), "{}", error.message);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+
+        // A row that is not an object is rejected by add_row before writing.
+        let error = add_row(&path, 0, &json!("not a row")).unwrap_err();
+        assert!(error.message.contains("object"), "{}", error.message);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+
+        // A missing file is reported like the other sidepanels writers.
+        let missing = dir.join("missing.json");
+        let error = set_row_field(&missing, 0, 0, "label", "A").unwrap_err();
+        assert!(error.message.contains("--init"), "{}", error.message);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

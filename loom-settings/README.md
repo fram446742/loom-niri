@@ -240,6 +240,11 @@ Every command accepts `--config PATH`, `--dry-run` and `--raw`. Mutations print
 deterministic JSON containing `changed`, `dry_run`, the patched `text`, the
 backup path (or `null`) and a unified `diff`.
 
+Bash, fish and zsh completions for `loom-settingsctl` are generated from
+`packaging/completions/specs/loom-settingsctl.json`; add a command or option
+there and regenerate with `--bin loom-settingsctl` (see
+[Shell completions](../docs/PACKAGING.md#shell-completions)).
+
 `validate` exits non-zero when the KDL is malformed (unclosed block, unexpected
 `}`, unterminated string or block comment) or when a catalog value would not
 round-trip byte-for-byte.

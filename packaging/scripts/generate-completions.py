@@ -3,11 +3,33 @@
 
 The companion CLIs parse their arguments by hand, so the completion trees are
 declared instead of being derived from clap. Each binary is described by one
-JSON spec under packaging/completions/specs/<bin>.json: a nested command tree
-where every command carries its own options, optional value names and choices.
-Run this script after adding a command or option; the
-generated files are committed under packaging/completions and installed by the
-split packages.
+JSON spec under packaging/completions/specs/<bin>.json, named after the
+binary (the file stem must equal "bin"):
+
+    {
+      "bin": "loomctl",
+      "about": "One entry point for the Loom tools",
+      "options": [Option],              # global options of the root
+      "commands": [Command]
+    }
+
+    Option  = {"name": str, "value": str|null, "choices": [str]|null,
+               "about": str}
+    Command = {"name": str, "about": str, "options": [Option],
+               "commands": [Command], "files": bool}
+
+"name" is the long option without its leading dashes. "value" names the
+argument (--path PATH); "choices" lists the accepted words and implies a value
+when none is given. "files" (default false) marks a command whose positional
+argument is a path, so the shell offers file names. Options and commands are
+deduped by name, and nothing is inherited: repeat an option on every command
+that accepts it.
+
+To add a command or option, edit only that binary's JSON spec, then run
+--bin <bin> to regenerate its three files (or no flag for every binary).
+--check renders everything in memory and exits non-zero on a stale or orphan
+file, so it is the CI gate. The generated files are committed under
+packaging/completions and installed by the split packages.
 
 Usage: python3 packaging/scripts/generate-completions.py [--bin NAME] [--check]
 """

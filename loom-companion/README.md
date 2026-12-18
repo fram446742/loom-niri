@@ -382,11 +382,13 @@ do not declare a `stage` named workspace; staged windows are restored from the
 lot (see `stage.pick`).
 
 Settings GUI status: the automation page lists live sticky, staged and
-scratchpad windows and can toggle or assign them. There are no GUI rows yet for
-the new configuration: the `scratchpads` section and `sticky-follow` are
-**pending** in the settings GUI, as is a window-trigger editor and the picker
-menu option. Until the owning settings tasks add them, the CLI and config
-paths above are the supported way to set them.
+scratchpad windows and can toggle or assign them. `sticky-follow` has a settings
+GUI row (`overview.sticky-follow` in `loom-settings`, also reachable as
+`loom-settingsctl get/set`). The companion-side options are still **pending** in
+the settings GUI: the `scratchpads` section, a window-trigger editor and the
+picker menu option are edited through the raw JSON editor and the action
+registry for v1. Until the owning settings tasks add dedicated editors, the CLI
+and config paths above are the supported way to set them.
 
 ## Rules and run-or-raise (Phase B)
 

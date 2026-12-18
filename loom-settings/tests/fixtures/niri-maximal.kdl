@@ -402,6 +402,7 @@ overview {
             match app-id="mpv,celluloid" floating=true
         }
     }
+    sticky-follow "focused"
 }
 
 grid-overview {

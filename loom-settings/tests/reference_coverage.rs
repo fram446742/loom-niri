@@ -277,6 +277,7 @@ const EXPECTED_PATHS: &[&str] = &[
     "overview.sticky-strip.placement",
     "overview.sticky-strip.order",
     "overview.sticky-strip.custom-order.match",
+    "overview.sticky-follow",
     "grid-overview.gap",
     "grid-overview.padding",
     "grid-overview.min-scale",

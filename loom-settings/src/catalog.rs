@@ -2351,6 +2351,13 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Raw,
         section: "Overview / Sticky strip",
     },
+    SettingSpec {
+        path: "overview.sticky-follow",
+        label: "Sticky windows follow",
+        help: "`focused` makes sticky windows follow the focused output; `own-output` keeps them on the output they were made sticky on.",
+        kind: Kind::Choice(&["focused", "own-output"]),
+        section: "Overview",
+    },
     // ----------------------------------------------------------- grid overview
     SettingSpec {
         path: "grid-overview.gap",

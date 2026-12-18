@@ -262,8 +262,10 @@ fn reconcile_plugins(
     if errors.is_empty() {
         Ok(count)
     } else {
+        // Keep the count in the error: the reload report is discarded when
+        // this fails, so this is the only place the applied entries survive.
         Err(format!(
-            "the plugins section was only partly applied:\n- {}",
+            "the plugins section was only partly applied ({count} entries applied):\n- {}",
             errors.join("\n- ")
         ))
     }
@@ -1268,6 +1270,7 @@ mod tests {
         )]);
         let error = reconcile_plugins(&mut manager, &mut owned, &conflicting).unwrap_err();
         assert!(error.contains("outside the plugins config"), "{error}");
+        assert!(error.contains("0 entries applied"), "{error}");
         assert!(registry.shared_handle().contains("builtin"));
         assert!(!owned.contains("builtin"));
         reconcile_plugins(&mut manager, &mut owned, &BTreeMap::new()).unwrap();

@@ -12,8 +12,11 @@
 //! `stage.pick` (or `stage.restore` with `pick: true`) runs the configured
 //! `menu` command over the staged windows and restores the selection. The
 //! command is bounded by `timeout_ms`, and an empty stage lot returns before
-//! any menu process is started. The bounded menu helpers are shared with
-//! `windows.pick-minimized`, which lists a different set of windows.
+//! any menu process is started. Without a menu command the picker falls back
+//! to a numbered prompt on stdin; the daemon has no terminal, so stdin is empty
+//! and that prompt behaves as a cancel - configure `menu` for headless use.
+//! The bounded menu helpers are shared with `windows.pick-minimized`, which
+//! lists a different set of windows.
 
 use std::io::Write;
 use std::time::Duration;
@@ -189,6 +192,15 @@ impl Stage {
         if params.get("pick").and_then(Value::as_bool) == Some(true) {
             self.pick(params)
         } else {
+            // A plain restore is id-based; silently ignoring picker options
+            // would look like they were honoured.
+            if params.get("menu").is_some() || params.get("timeout_ms").is_some() {
+                return Err(
+                    "`menu`/`timeout_ms` only apply to `stage.pick` or `restore` with \
+                     `pick: true`"
+                        .to_owned(),
+                );
+            }
             self.activate(params)
         }
     }
@@ -666,6 +678,34 @@ mod tests {
             requests[0],
             Request::Action(Action::MinimizeWindow { id: Some(10) })
         ));
+    }
+
+    #[test]
+    fn menu_lines_never_contain_control_characters() {
+        // A window title is attacker-controlled text: a newline or tab in it
+        // must not split one entry into several menu entries.
+        let snapshot = json!({ "title": "evil\n10\tinjected", "app_id": "app\tid" });
+        let line = menu_line(7, Some(&snapshot));
+        assert!(line.starts_with("7\t"), "{line:?}");
+        assert!(!line.contains('\n'), "{line:?}");
+        assert_eq!(line.matches('\t').count(), 1, "{line:?}");
+        assert!(line.contains("evil 10 injected"), "{line:?}");
+        assert!(line.contains("app id"), "{line:?}");
+    }
+
+    #[test]
+    fn restore_rejects_picker_options_without_pick() {
+        let dir = temp_dir("restore-menu");
+        let parking = Parking::load(dir.join("parking.json")).unwrap();
+        let stage = Stage::new(parking, Compositor::at(dir.join("unused.sock")));
+        let error = stage
+            .call("restore", &json!({ "window": 10, "menu": "true" }))
+            .unwrap_err();
+        assert!(error.contains("pick"), "{error}");
+        let error = stage
+            .call("restore", &json!({ "window": 10, "timeout_ms": 5 }))
+            .unwrap_err();
+        assert!(error.contains("pick"), "{error}");
     }
 
     #[test]

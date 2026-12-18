@@ -71,9 +71,20 @@ impl Context for Nsticky {
             ActionInfo::new("stage.remove", "Alias of `stage.activate`")
                 .with_params([ParamInfo::integer("window", true, "staged window id")])
                 .with_permissions(&["niri"]),
-            ActionInfo::new("stage.restore", "Alias of `stage.activate`")
-                .with_params([ParamInfo::integer("window", true, "staged window id")])
-                .with_permissions(&["niri"]),
+            ActionInfo::new(
+                "stage.restore",
+                "Alias of `stage.activate`, or of `stage.pick` when no `window` is given",
+            )
+            .with_params([
+                ParamInfo::integer("window", false, "staged window id; omit to pick one"),
+                ParamInfo::string("menu", false, "menu command for the picker"),
+                ParamInfo::integer(
+                    "timeout_ms",
+                    false,
+                    "bound for the menu command in milliseconds",
+                ),
+            ])
+            .with_permissions(&["niri"]),
             ActionInfo::new("stage.toggle-active", "Alias of `stage.toggle`")
                 .with_params([ParamInfo::integer("window", false, "window id")])
                 .with_permissions(&["niri"]),
@@ -123,7 +134,16 @@ impl Context for Nsticky {
             "sticky.toggle-active" => self.windows.call("toggle-sticky", params),
             "sticky.list" => self.windows.call("list-sticky", params),
             "stage.add" => self.stage.call("stage", params),
-            "stage.remove" | "stage.restore" => self.stage.call("activate", params),
+            "stage.remove" => self.stage.call("activate", params),
+            // nsticky's `stage restore` is selector-driven: with an explicit
+            // window it activates it, without one it opens the picker.
+            "stage.restore" => {
+                if params.get("window").is_some() {
+                    self.stage.call("activate", params)
+                } else {
+                    self.stage.call("pick", params)
+                }
+            }
             "stage.toggle-active" => self.stage.call("toggle", params),
             "stage.list" => self.stage.call("list", params),
             "scratchpad.add" => self.scratchpad.call("assign", params),
@@ -282,6 +302,46 @@ mod tests {
             canalical_parking.lot(crate::STAGE_LOT),
             alias_parking.lot(crate::STAGE_LOT)
         );
+    }
+
+    #[test]
+    fn stage_restore_picks_a_window_when_no_id_is_given() {
+        let dir = temp_dir("stage-restore-pick");
+        let parking = companion_parking::Parking::load(dir.join("parking.json")).unwrap();
+        seed(&parking);
+        let socket = dir.join("niri.sock");
+        // One minimize for the stage, one unminimize for the restore.
+        let server = fake_niri(&socket, 2);
+        let nsticky = context(parking.clone(), &socket);
+        nsticky.call("stage.add", &json!({ "window": 10 })).unwrap();
+
+        let restored = nsticky
+            .call("stage.restore", &json!({ "menu": "sed -n 1p" }))
+            .unwrap();
+        assert_eq!(restored["window"], 10);
+        assert_eq!(restored["activated"], true);
+        assert!(parking.lot(crate::STAGE_LOT).is_empty());
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn stage_restore_with_a_window_still_activates_it() {
+        let dir = temp_dir("stage-restore-id");
+        let parking = companion_parking::Parking::load(dir.join("parking.json")).unwrap();
+        seed(&parking);
+        let socket = dir.join("niri.sock");
+        let server = fake_niri(&socket, 2);
+        let nsticky = context(parking.clone(), &socket);
+        nsticky.call("stage.add", &json!({ "window": 10 })).unwrap();
+
+        // No menu is run for an id-based restore.
+        let restored = nsticky
+            .call("stage.restore", &json!({ "window": 10, "menu": "false" }))
+            .unwrap();
+        assert_eq!(restored["window"], 10);
+        assert_eq!(restored["activated"], true);
+        assert!(parking.lot(crate::STAGE_LOT).is_empty());
+        server.join().unwrap();
     }
 
     #[test]

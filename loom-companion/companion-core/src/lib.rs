@@ -621,17 +621,13 @@ impl PluginManifest {
             problems.push("plugin version is empty".to_owned());
         }
         for pattern in &self.permissions.actions {
-            if pattern.is_empty() || pattern.chars().any(char::is_whitespace) {
-                problems.push(format!(
-                    "action permission `{pattern}` is empty or contains whitespace"
-                ));
+            if let Some(problem) = permission_pattern_problem(pattern) {
+                problems.push(format!("action permission `{pattern}` {problem}"));
             }
         }
         for pattern in &self.permissions.events {
-            if pattern.is_empty() || pattern.chars().any(char::is_whitespace) {
-                problems.push(format!(
-                    "event permission `{pattern}` is empty or contains whitespace"
-                ));
+            if let Some(problem) = permission_pattern_problem(pattern) {
+                problems.push(format!("event permission `{pattern}` {problem}"));
             }
         }
         problems
@@ -655,11 +651,33 @@ impl PluginManifest {
 }
 
 /// Matches an exact value or a prefix when `pattern` ends in `*`.
+///
+/// An empty pattern matches nothing: permissions are fail-closed, so a
+/// missing pattern must never grant a value.
 pub fn pattern_matches(pattern: &str, value: &str) -> bool {
+    if pattern.is_empty() {
+        return false;
+    }
     match pattern.strip_suffix('*') {
         Some(prefix) => value.starts_with(prefix),
         None => pattern == value,
     }
+}
+
+/// Returns why `pattern` is not a usable permission pattern, if it is not.
+///
+/// Patterns are an exact value or a prefix ending in one `*`. Anything else
+/// (empty, whitespace, a star in the middle) would silently grant nothing, so
+/// validation rejects it instead of leaving the user with a plugin that loads
+/// but exposes no action.
+pub fn permission_pattern_problem(pattern: &str) -> Option<String> {
+    if pattern.is_empty() || pattern.chars().any(char::is_whitespace) {
+        return Some("is empty or contains whitespace".to_owned());
+    }
+    if pattern.strip_suffix('*').unwrap_or(pattern).contains('*') {
+        return Some("has a `*` that is not at the end".to_owned());
+    }
+    None
 }
 
 /// Lifecycle state of a plugin known to the host.
@@ -678,6 +696,14 @@ pub struct PluginStatus {
     pub version: String,
     pub runtime: PluginRuntime,
     pub state: PluginState,
+    /// Whether the plugin is enabled. A disabled plugin is never loaded, even
+    /// when a bare `load` is requested. Defaults to true for older reports.
+    #[serde(default = "default_enabled")]
+    pub enabled: bool,
+}
+
+fn default_enabled() -> bool {
+    true
 }
 
 /// A single step of an automation sequence.
@@ -1459,6 +1485,12 @@ mod tests {
         });
         assert!(matches!(response, Response::Value { .. }), "{response:?}");
         assert!(handle.contains("plain"));
+
+        // The handle's call path must not hold the lock either.
+        assert_eq!(
+            handle.call("reentrant", "anything", &Value::Null).unwrap(),
+            Value::Null
+        );
     }
 
     #[test]
@@ -1892,6 +1924,31 @@ mod tests {
         assert!(pattern_matches("echo.*", "echo.ping"));
         assert!(pattern_matches("*", "anything"));
         assert!(!pattern_matches("echo.*", "echos.ping"));
+        // An empty pattern grants nothing, not even the empty value.
+        assert!(!pattern_matches("", ""));
+        assert!(!pattern_matches("", "echo.ping"));
+    }
+
+    #[test]
+    fn a_star_in_the_middle_of_a_pattern_is_rejected() {
+        let manifest = PluginManifest {
+            id: "echo".into(),
+            name: "Echo".into(),
+            version: "0.1.0".into(),
+            runtime: PluginRuntime::Compiled,
+            permissions: PluginPermissions {
+                actions: vec!["echo.*.say".into()],
+                events: vec!["window*foo".into()],
+                ..Default::default()
+            },
+        };
+        let problems = manifest.validate();
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        assert!(problems[0].contains("not at the end"), "{problems:?}");
+        assert!(problems[1].contains("not at the end"), "{problems:?}");
+        // A mid-pattern star grants nothing, so matching stays literal.
+        assert!(!manifest.allows_action("echo.anything.say"));
+        assert!(!manifest.allows_event("windowfoo"));
     }
 
     #[test]
@@ -1908,10 +1965,17 @@ mod tests {
             },
         };
         let problems = manifest.validate();
-        assert_eq!(problems.len(), 6, "{problems:?}");
-        assert!(problems.iter().any(|problem| problem.contains("id")));
-        assert!(problems.iter().any(|problem| problem.contains("name")));
-        assert!(problems.iter().any(|problem| problem.contains("version")));
+        assert_eq!(
+            problems,
+            vec![
+                "plugin id is empty",
+                "plugin name is empty",
+                "plugin version is empty",
+                "action permission `` is empty or contains whitespace",
+                "action permission `echo ping` is empty or contains whitespace",
+                "event permission `bad topic` is empty or contains whitespace",
+            ]
+        );
         // Valid patterns are not reported.
         assert!(!problems.iter().any(|problem| problem.contains("window.*")));
     }
@@ -1925,5 +1989,10 @@ mod tests {
         assert_eq!(manifest.runtime, PluginRuntime::Service);
         assert_eq!(manifest.permissions, PluginPermissions::default());
         assert!(!manifest.permissions.spawn);
+        // Default permissions are fail-closed: nothing is granted.
+        assert!(manifest.permissions.actions.is_empty());
+        assert!(manifest.permissions.events.is_empty());
+        assert!(!manifest.allows_action("echo.anything"));
+        assert!(!manifest.allows_event("anything"));
     }
 }

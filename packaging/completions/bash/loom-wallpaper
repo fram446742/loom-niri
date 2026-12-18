@@ -15,7 +15,7 @@ _loom_wallpaper() {
             continue
         fi
         case "$word" in
-            --socket|--backend|--session) skip=1; continue ;;
+            --socket|--session|--backend|--for) skip=1; continue ;;
         esac
         case "$path|$word" in
             '|scene') path=scene ;;
@@ -28,6 +28,9 @@ _loom_wallpaper() {
             '|status') path=status ;;
             'scene|set') path='scene set' ;;
             'scene|unset') path='scene unset' ;;
+            'scene|create') path='scene create' ;;
+            'scene|rename') path='scene rename' ;;
+            'scene|duplicate') path='scene duplicate' ;;
             'scene|use') path='scene use' ;;
             'scene|disable') path='scene disable' ;;
             'scene|session') path='scene session' ;;
@@ -47,8 +50,130 @@ _loom_wallpaper() {
         esac
     done
 
+    case "$path|$prev" in
+        '|--backend')
+            COMPREPLY=($(compgen -W 'auto native command' -- "$cur"))
+            return 0
+            ;;
+        'scene|--backend')
+            COMPREPLY=($(compgen -W 'auto native command' -- "$cur"))
+            return 0
+            ;;
+        'scene set|--backend')
+            COMPREPLY=($(compgen -W 'auto native command' -- "$cur"))
+            return 0
+            ;;
+        'scene unset|--backend')
+            COMPREPLY=($(compgen -W 'auto native command' -- "$cur"))
+            return 0
+            ;;
+        'scene create|--backend')
+            COMPREPLY=($(compgen -W 'auto native command' -- "$cur"))
+            return 0
+            ;;
+        'scene rename|--backend')
+            COMPREPLY=($(compgen -W 'auto native command' -- "$cur"))
+            return 0
+            ;;
+        'scene duplicate|--backend')
+            COMPREPLY=($(compgen -W 'auto native command' -- "$cur"))
+            return 0
+            ;;
+        'scene use|--backend')
+            COMPREPLY=($(compgen -W 'auto native command' -- "$cur"))
+            return 0
+            ;;
+        'scene disable|--backend')
+            COMPREPLY=($(compgen -W 'auto native command' -- "$cur"))
+            return 0
+            ;;
+        'scene session|--backend')
+            COMPREPLY=($(compgen -W 'auto native command' -- "$cur"))
+            return 0
+            ;;
+        'scene fit|--backend')
+            COMPREPLY=($(compgen -W 'auto native command' -- "$cur"))
+            return 0
+            ;;
+        'scene backdrop|--backend')
+            COMPREPLY=($(compgen -W 'auto native command' -- "$cur"))
+            return 0
+            ;;
+        'scene color|--backend')
+            COMPREPLY=($(compgen -W 'auto native command' -- "$cur"))
+            return 0
+            ;;
+        'scene icc|--backend')
+            COMPREPLY=($(compgen -W 'auto native command' -- "$cur"))
+            return 0
+            ;;
+        'scene playlist|--backend')
+            COMPREPLY=($(compgen -W 'auto native command' -- "$cur"))
+            return 0
+            ;;
+        'scene rule|--backend')
+            COMPREPLY=($(compgen -W 'auto native command' -- "$cur"))
+            return 0
+            ;;
+        'scene transition|--backend')
+            COMPREPLY=($(compgen -W 'auto native command' -- "$cur"))
+            return 0
+            ;;
+        'scene random|--backend')
+            COMPREPLY=($(compgen -W 'auto native command' -- "$cur"))
+            return 0
+            ;;
+        'scene list|--backend')
+            COMPREPLY=($(compgen -W 'auto native command' -- "$cur"))
+            return 0
+            ;;
+        'scene show|--backend')
+            COMPREPLY=($(compgen -W 'auto native command' -- "$cur"))
+            return 0
+            ;;
+        'scene export|--backend')
+            COMPREPLY=($(compgen -W 'auto native command' -- "$cur"))
+            return 0
+            ;;
+        'scene import|--backend')
+            COMPREPLY=($(compgen -W 'auto native command' -- "$cur"))
+            return 0
+            ;;
+        'scene delete|--backend')
+            COMPREPLY=($(compgen -W 'auto native command' -- "$cur"))
+            return 0
+            ;;
+        'enable|--backend')
+            COMPREPLY=($(compgen -W 'auto native command' -- "$cur"))
+            return 0
+            ;;
+        'disable|--backend')
+            COMPREPLY=($(compgen -W 'auto native command' -- "$cur"))
+            return 0
+            ;;
+        'fallback|--backend')
+            COMPREPLY=($(compgen -W 'auto native command' -- "$cur"))
+            return 0
+            ;;
+        'apply|--backend')
+            COMPREPLY=($(compgen -W 'auto native command' -- "$cur"))
+            return 0
+            ;;
+        'stop|--backend')
+            COMPREPLY=($(compgen -W 'auto native command' -- "$cur"))
+            return 0
+            ;;
+        'watch|--backend')
+            COMPREPLY=($(compgen -W 'auto native command' -- "$cur"))
+            return 0
+            ;;
+        'status|--backend')
+            COMPREPLY=($(compgen -W 'auto native command' -- "$cur"))
+            return 0
+            ;;
+    esac
     case "$prev" in
-        --socket|--backend|--session)
+        --socket|--session|--for)
             COMPREPLY=($(compgen -f -- "$cur"))
             return 0
             ;;
@@ -56,85 +181,94 @@ _loom_wallpaper() {
     if [[ $cur == -* ]]; then
         case "$path" in
             '')
-                COMPREPLY=($(compgen -W '--socket --backend --dry-run --session --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --session --backend --dry-run --help --version' -- "$cur"))
                 ;;
             scene)
-                COMPREPLY=($(compgen -W '--socket --backend --dry-run --session --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --session --backend --dry-run --help --version' -- "$cur"))
                 ;;
             'scene set')
-                COMPREPLY=($(compgen -W '--socket --backend --dry-run --session --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --session --backend --dry-run --help --version' -- "$cur"))
                 ;;
             'scene unset')
-                COMPREPLY=($(compgen -W '--socket --backend --dry-run --session --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --session --backend --dry-run --help --version' -- "$cur"))
+                ;;
+            'scene create')
+                COMPREPLY=($(compgen -W '--socket --session --backend --dry-run --help --version' -- "$cur"))
+                ;;
+            'scene rename')
+                COMPREPLY=($(compgen -W '--socket --session --backend --dry-run --help --version' -- "$cur"))
+                ;;
+            'scene duplicate')
+                COMPREPLY=($(compgen -W '--socket --session --backend --dry-run --help --version' -- "$cur"))
                 ;;
             'scene use')
-                COMPREPLY=($(compgen -W '--socket --backend --dry-run --session --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --session --backend --dry-run --help --version' -- "$cur"))
                 ;;
             'scene disable')
-                COMPREPLY=($(compgen -W '--socket --backend --dry-run --session --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --session --backend --dry-run --help --version' -- "$cur"))
                 ;;
             'scene session')
-                COMPREPLY=($(compgen -W '--socket --backend --dry-run --session --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --session --backend --dry-run --help --version' -- "$cur"))
                 ;;
             'scene fit')
-                COMPREPLY=($(compgen -W '--socket --backend --dry-run --session --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --session --backend --dry-run --help --version' -- "$cur"))
                 ;;
             'scene backdrop')
-                COMPREPLY=($(compgen -W '--socket --backend --dry-run --session --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --session --backend --dry-run --help --version' -- "$cur"))
                 ;;
             'scene color')
-                COMPREPLY=($(compgen -W '--socket --backend --dry-run --session --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --session --backend --dry-run --help --version' -- "$cur"))
                 ;;
             'scene icc')
-                COMPREPLY=($(compgen -W '--socket --backend --dry-run --session --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --session --backend --dry-run --help --version' -- "$cur"))
                 ;;
             'scene playlist')
-                COMPREPLY=($(compgen -W '--socket --backend --dry-run --session --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --session --backend --dry-run --help --version --for' -- "$cur"))
                 ;;
             'scene rule')
-                COMPREPLY=($(compgen -W '--socket --backend --dry-run --session --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --session --backend --dry-run --help --version' -- "$cur"))
                 ;;
             'scene transition')
-                COMPREPLY=($(compgen -W '--socket --backend --dry-run --session --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --session --backend --dry-run --help --version' -- "$cur"))
                 ;;
             'scene random')
-                COMPREPLY=($(compgen -W '--socket --backend --dry-run --session --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --session --backend --dry-run --help --version' -- "$cur"))
                 ;;
             'scene list')
-                COMPREPLY=($(compgen -W '--socket --backend --dry-run --session --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --session --backend --dry-run --help --version' -- "$cur"))
                 ;;
             'scene show')
-                COMPREPLY=($(compgen -W '--socket --backend --dry-run --session --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --session --backend --dry-run --help --version' -- "$cur"))
                 ;;
             'scene export')
-                COMPREPLY=($(compgen -W '--socket --backend --dry-run --session --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --session --backend --dry-run --help --version' -- "$cur"))
                 ;;
             'scene import')
-                COMPREPLY=($(compgen -W '--socket --backend --dry-run --session --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --session --backend --dry-run --help --version' -- "$cur"))
                 ;;
             'scene delete')
-                COMPREPLY=($(compgen -W '--socket --backend --dry-run --session --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --session --backend --dry-run --help --version' -- "$cur"))
                 ;;
             enable)
-                COMPREPLY=($(compgen -W '--socket --backend --dry-run --session --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --session --backend --dry-run --help --version' -- "$cur"))
                 ;;
             disable)
-                COMPREPLY=($(compgen -W '--socket --backend --dry-run --session --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --session --backend --dry-run --help --version' -- "$cur"))
                 ;;
             fallback)
-                COMPREPLY=($(compgen -W '--socket --backend --dry-run --session --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --session --backend --dry-run --help --version' -- "$cur"))
                 ;;
             apply)
-                COMPREPLY=($(compgen -W '--socket --backend --dry-run --session --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --session --backend --dry-run --help --version' -- "$cur"))
                 ;;
             stop)
-                COMPREPLY=($(compgen -W '--socket --backend --dry-run --session --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --session --backend --dry-run --help --version' -- "$cur"))
                 ;;
             watch)
-                COMPREPLY=($(compgen -W '--socket --backend --dry-run --session --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --session --backend --dry-run --help --version' -- "$cur"))
                 ;;
             status)
-                COMPREPLY=($(compgen -W '--socket --backend --dry-run --session --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --session --backend --dry-run --help --version' -- "$cur"))
                 ;;
         esac
         return 0
@@ -145,12 +279,21 @@ _loom_wallpaper() {
             COMPREPLY=($(compgen -W 'scene enable disable fallback apply stop watch status' -- "$cur"))
             ;;
         scene)
-            COMPREPLY=($(compgen -W 'set unset use disable session fit backdrop color icc playlist rule transition random list show export import delete' -- "$cur"))
+            COMPREPLY=($(compgen -W 'set unset create rename duplicate use disable session fit backdrop color icc playlist rule transition random list show export import delete' -- "$cur"))
             ;;
         'scene set')
             COMPREPLY=($(compgen -f -- "$cur"))
             ;;
         'scene unset')
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        'scene create')
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        'scene rename')
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        'scene duplicate')
             COMPREPLY=($(compgen -f -- "$cur"))
             ;;
         'scene use')

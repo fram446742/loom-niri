@@ -28,6 +28,7 @@ loom-shot annotate --list-ops
   --clear-log             Delete log and baseline; keep the current image
   --list-ops              List supported operations and syntax
   --json                  Print JSON (results are JSON by default)
+  --help, -h              Show this help
 
   Operations are validated and rendered in memory before the image is
   replaced, so a failing batch writes nothing. The log lives next to the image

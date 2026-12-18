@@ -19,9 +19,9 @@ _loom_monitor() {
             '|show') path=show ;;
             '|save') path=save ;;
             '|apply') path=apply ;;
+            '|restore') path=restore ;;
             '|confirm') path=confirm ;;
             '|cancel') path=cancel ;;
-            '|restore') path=restore ;;
             '|delete') path=delete ;;
             '|migrate') path=migrate ;;
             '|position') path=position ;;
@@ -29,6 +29,7 @@ _loom_monitor() {
             '|mirror') path=mirror ;;
             '|rules') path=rules ;;
             '|watch') path=watch ;;
+            '|help') path=help ;;
             'mirror|set') path='mirror set' ;;
             'mirror|clear') path='mirror clear' ;;
             'rules|list') path='rules list' ;;
@@ -111,46 +112,47 @@ _loom_monitor() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --state
-                    --rules-file
-                    --plan
-                    --json
-                    --dry-run
-                    --once
-                    --confirm-timeout
-                    --pending
-                    --profile
-                    --priority
-                    --match-name
-                    --make
-                    --model
-                    --serial
-                    --output
-                    --mirror-of
-                    --debounce-ms
-                    --poll-ms
-                    --cooldown-ms
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Profile store (default\: $XDG_STATE_HOME/loom-monitor/profiles.json)'
+                    '--rules-file:Rules store (default\: rules.json beside the state)'
+                    '--plan:Position plan for `arrange` (@file or - for stdin)'
+                    '--confirm-timeout:Roll back unless `confirm` runs within SECONDS'
+                    '--pending:Pending confirmation file'
+                    '--profile:Profile for watch, rules add or mirror'
+                    '--priority:Rule priority (higher wins)'
+                    '--match-name:Rule output match\: connector name'
+                    '--make:Rule output match\: make'
+                    '--model:Rule output match\: model'
+                    '--serial:Rule output match\: serial'
+                    '--output:Filter rules explain; mirror target output'
+                    '--mirror-of:Output whose content is mirrored'
+                    '--debounce-ms:Watch debounce in milliseconds (default\: 500)'
+                    '--poll-ms:Watch poll interval in milliseconds (default\: 1000)'
+                    '--cooldown-ms:Watch cooldown in milliseconds (default\: 3000)'
+                    '--json:Machine-readable JSON envelope output'
+                    '--dry-run:Plan without changing the compositor'
+                    '--once:Evaluate watch once and exit'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
                 commands=(
-                    list
-                    show
-                    save
-                    apply
-                    confirm
-                    cancel
-                    restore
-                    delete
-                    migrate
-                    position
-                    arrange
-                    mirror
-                    rules
-                    watch
+                    'list:List saved profiles'
+                    'show:Print a profile'
+                    'save:Snapshot current outputs into a profile'
+                    'apply:Apply a profile (stores __previous first)'
+                    'restore:Re-apply __previous'
+                    'confirm:Keep the pending apply'
+                    'cancel:Roll back the pending apply'
+                    'delete:Delete a profile'
+                    'migrate:Rewrite all profiles and rules in schema v2'
+                    'position:Print current positions, or move one output'
+                    'arrange:Apply logical positions from a JSON plan'
+                    'mirror:Store a mirror relationship and sync wl-mirror'
+                    'rules:List, edit, explain or apply output rules'
+                    'watch:Watch outputs and apply a profile or the rules'
+                    'help:Show this help'
                 )
                 _describe 'command' commands
             fi
@@ -226,28 +228,28 @@ _loom_monitor() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --state
-                    --rules-file
-                    --plan
-                    --json
-                    --dry-run
-                    --once
-                    --confirm-timeout
-                    --pending
-                    --profile
-                    --priority
-                    --match-name
-                    --make
-                    --model
-                    --serial
-                    --output
-                    --mirror-of
-                    --debounce-ms
-                    --poll-ms
-                    --cooldown-ms
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Profile store (default\: $XDG_STATE_HOME/loom-monitor/profiles.json)'
+                    '--rules-file:Rules store (default\: rules.json beside the state)'
+                    '--plan:Position plan for `arrange` (@file or - for stdin)'
+                    '--confirm-timeout:Roll back unless `confirm` runs within SECONDS'
+                    '--pending:Pending confirmation file'
+                    '--profile:Profile for watch, rules add or mirror'
+                    '--priority:Rule priority (higher wins)'
+                    '--match-name:Rule output match\: connector name'
+                    '--make:Rule output match\: make'
+                    '--model:Rule output match\: model'
+                    '--serial:Rule output match\: serial'
+                    '--output:Filter rules explain; mirror target output'
+                    '--mirror-of:Output whose content is mirrored'
+                    '--debounce-ms:Watch debounce in milliseconds (default\: 500)'
+                    '--poll-ms:Watch poll interval in milliseconds (default\: 1000)'
+                    '--cooldown-ms:Watch cooldown in milliseconds (default\: 3000)'
+                    '--json:Machine-readable JSON envelope output'
+                    '--dry-run:Plan without changing the compositor'
+                    '--once:Evaluate watch once and exit'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -325,28 +327,28 @@ _loom_monitor() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --state
-                    --rules-file
-                    --plan
-                    --json
-                    --dry-run
-                    --once
-                    --confirm-timeout
-                    --pending
-                    --profile
-                    --priority
-                    --match-name
-                    --make
-                    --model
-                    --serial
-                    --output
-                    --mirror-of
-                    --debounce-ms
-                    --poll-ms
-                    --cooldown-ms
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Profile store (default\: $XDG_STATE_HOME/loom-monitor/profiles.json)'
+                    '--rules-file:Rules store (default\: rules.json beside the state)'
+                    '--plan:Position plan for `arrange` (@file or - for stdin)'
+                    '--confirm-timeout:Roll back unless `confirm` runs within SECONDS'
+                    '--pending:Pending confirmation file'
+                    '--profile:Profile for watch, rules add or mirror'
+                    '--priority:Rule priority (higher wins)'
+                    '--match-name:Rule output match\: connector name'
+                    '--make:Rule output match\: make'
+                    '--model:Rule output match\: model'
+                    '--serial:Rule output match\: serial'
+                    '--output:Filter rules explain; mirror target output'
+                    '--mirror-of:Output whose content is mirrored'
+                    '--debounce-ms:Watch debounce in milliseconds (default\: 500)'
+                    '--poll-ms:Watch poll interval in milliseconds (default\: 1000)'
+                    '--cooldown-ms:Watch cooldown in milliseconds (default\: 3000)'
+                    '--json:Machine-readable JSON envelope output'
+                    '--dry-run:Plan without changing the compositor'
+                    '--once:Evaluate watch once and exit'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -424,28 +426,28 @@ _loom_monitor() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --state
-                    --rules-file
-                    --plan
-                    --json
-                    --dry-run
-                    --once
-                    --confirm-timeout
-                    --pending
-                    --profile
-                    --priority
-                    --match-name
-                    --make
-                    --model
-                    --serial
-                    --output
-                    --mirror-of
-                    --debounce-ms
-                    --poll-ms
-                    --cooldown-ms
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Profile store (default\: $XDG_STATE_HOME/loom-monitor/profiles.json)'
+                    '--rules-file:Rules store (default\: rules.json beside the state)'
+                    '--plan:Position plan for `arrange` (@file or - for stdin)'
+                    '--confirm-timeout:Roll back unless `confirm` runs within SECONDS'
+                    '--pending:Pending confirmation file'
+                    '--profile:Profile for watch, rules add or mirror'
+                    '--priority:Rule priority (higher wins)'
+                    '--match-name:Rule output match\: connector name'
+                    '--make:Rule output match\: make'
+                    '--model:Rule output match\: model'
+                    '--serial:Rule output match\: serial'
+                    '--output:Filter rules explain; mirror target output'
+                    '--mirror-of:Output whose content is mirrored'
+                    '--debounce-ms:Watch debounce in milliseconds (default\: 500)'
+                    '--poll-ms:Watch poll interval in milliseconds (default\: 1000)'
+                    '--cooldown-ms:Watch cooldown in milliseconds (default\: 3000)'
+                    '--json:Machine-readable JSON envelope output'
+                    '--dry-run:Plan without changing the compositor'
+                    '--once:Evaluate watch once and exit'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -523,226 +525,28 @@ _loom_monitor() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --state
-                    --rules-file
-                    --plan
-                    --json
-                    --dry-run
-                    --once
-                    --confirm-timeout
-                    --pending
-                    --profile
-                    --priority
-                    --match-name
-                    --make
-                    --model
-                    --serial
-                    --output
-                    --mirror-of
-                    --debounce-ms
-                    --poll-ms
-                    --cooldown-ms
-                    --help
-                    --version
-                )
-                _describe 'option' options
-            else
-                _files
-            fi
-            ;;
-        confirm)
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --state ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --rules-file ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --plan ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --confirm-timeout ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --pending ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --profile ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --priority ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --match-name ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --make ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --model ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --serial ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --output ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --mirror-of ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --debounce-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --cooldown-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT]} == -* ]]; then
-                options=(
-                    --socket
-                    --state
-                    --rules-file
-                    --plan
-                    --json
-                    --dry-run
-                    --once
-                    --confirm-timeout
-                    --pending
-                    --profile
-                    --priority
-                    --match-name
-                    --make
-                    --model
-                    --serial
-                    --output
-                    --mirror-of
-                    --debounce-ms
-                    --poll-ms
-                    --cooldown-ms
-                    --help
-                    --version
-                )
-                _describe 'option' options
-            else
-                _files
-            fi
-            ;;
-        cancel)
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --state ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --rules-file ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --plan ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --confirm-timeout ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --pending ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --profile ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --priority ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --match-name ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --make ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --model ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --serial ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --output ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --mirror-of ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --debounce-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --cooldown-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT]} == -* ]]; then
-                options=(
-                    --socket
-                    --state
-                    --rules-file
-                    --plan
-                    --json
-                    --dry-run
-                    --once
-                    --confirm-timeout
-                    --pending
-                    --profile
-                    --priority
-                    --match-name
-                    --make
-                    --model
-                    --serial
-                    --output
-                    --mirror-of
-                    --debounce-ms
-                    --poll-ms
-                    --cooldown-ms
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Profile store (default\: $XDG_STATE_HOME/loom-monitor/profiles.json)'
+                    '--rules-file:Rules store (default\: rules.json beside the state)'
+                    '--plan:Position plan for `arrange` (@file or - for stdin)'
+                    '--confirm-timeout:Roll back unless `confirm` runs within SECONDS'
+                    '--pending:Pending confirmation file'
+                    '--profile:Profile for watch, rules add or mirror'
+                    '--priority:Rule priority (higher wins)'
+                    '--match-name:Rule output match\: connector name'
+                    '--make:Rule output match\: make'
+                    '--model:Rule output match\: model'
+                    '--serial:Rule output match\: serial'
+                    '--output:Filter rules explain; mirror target output'
+                    '--mirror-of:Output whose content is mirrored'
+                    '--debounce-ms:Watch debounce in milliseconds (default\: 500)'
+                    '--poll-ms:Watch poll interval in milliseconds (default\: 1000)'
+                    '--cooldown-ms:Watch cooldown in milliseconds (default\: 3000)'
+                    '--json:Machine-readable JSON envelope output'
+                    '--dry-run:Plan without changing the compositor'
+                    '--once:Evaluate watch once and exit'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -820,28 +624,226 @@ _loom_monitor() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --state
-                    --rules-file
-                    --plan
-                    --json
-                    --dry-run
-                    --once
-                    --confirm-timeout
-                    --pending
-                    --profile
-                    --priority
-                    --match-name
-                    --make
-                    --model
-                    --serial
-                    --output
-                    --mirror-of
-                    --debounce-ms
-                    --poll-ms
-                    --cooldown-ms
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Profile store (default\: $XDG_STATE_HOME/loom-monitor/profiles.json)'
+                    '--rules-file:Rules store (default\: rules.json beside the state)'
+                    '--plan:Position plan for `arrange` (@file or - for stdin)'
+                    '--confirm-timeout:Roll back unless `confirm` runs within SECONDS'
+                    '--pending:Pending confirmation file'
+                    '--profile:Profile for watch, rules add or mirror'
+                    '--priority:Rule priority (higher wins)'
+                    '--match-name:Rule output match\: connector name'
+                    '--make:Rule output match\: make'
+                    '--model:Rule output match\: model'
+                    '--serial:Rule output match\: serial'
+                    '--output:Filter rules explain; mirror target output'
+                    '--mirror-of:Output whose content is mirrored'
+                    '--debounce-ms:Watch debounce in milliseconds (default\: 500)'
+                    '--poll-ms:Watch poll interval in milliseconds (default\: 1000)'
+                    '--cooldown-ms:Watch cooldown in milliseconds (default\: 3000)'
+                    '--json:Machine-readable JSON envelope output'
+                    '--dry-run:Plan without changing the compositor'
+                    '--once:Evaluate watch once and exit'
+                    '--help:Show this help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        confirm)
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --state ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --rules-file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --plan ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --confirm-timeout ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pending ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --match-name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --make ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --model ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --serial ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --output ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mirror-of ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --debounce-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --cooldown-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Profile store (default\: $XDG_STATE_HOME/loom-monitor/profiles.json)'
+                    '--rules-file:Rules store (default\: rules.json beside the state)'
+                    '--plan:Position plan for `arrange` (@file or - for stdin)'
+                    '--confirm-timeout:Roll back unless `confirm` runs within SECONDS'
+                    '--pending:Pending confirmation file'
+                    '--profile:Profile for watch, rules add or mirror'
+                    '--priority:Rule priority (higher wins)'
+                    '--match-name:Rule output match\: connector name'
+                    '--make:Rule output match\: make'
+                    '--model:Rule output match\: model'
+                    '--serial:Rule output match\: serial'
+                    '--output:Filter rules explain; mirror target output'
+                    '--mirror-of:Output whose content is mirrored'
+                    '--debounce-ms:Watch debounce in milliseconds (default\: 500)'
+                    '--poll-ms:Watch poll interval in milliseconds (default\: 1000)'
+                    '--cooldown-ms:Watch cooldown in milliseconds (default\: 3000)'
+                    '--json:Machine-readable JSON envelope output'
+                    '--dry-run:Plan without changing the compositor'
+                    '--once:Evaluate watch once and exit'
+                    '--help:Show this help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        cancel)
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --state ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --rules-file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --plan ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --confirm-timeout ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pending ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --match-name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --make ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --model ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --serial ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --output ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mirror-of ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --debounce-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --cooldown-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Profile store (default\: $XDG_STATE_HOME/loom-monitor/profiles.json)'
+                    '--rules-file:Rules store (default\: rules.json beside the state)'
+                    '--plan:Position plan for `arrange` (@file or - for stdin)'
+                    '--confirm-timeout:Roll back unless `confirm` runs within SECONDS'
+                    '--pending:Pending confirmation file'
+                    '--profile:Profile for watch, rules add or mirror'
+                    '--priority:Rule priority (higher wins)'
+                    '--match-name:Rule output match\: connector name'
+                    '--make:Rule output match\: make'
+                    '--model:Rule output match\: model'
+                    '--serial:Rule output match\: serial'
+                    '--output:Filter rules explain; mirror target output'
+                    '--mirror-of:Output whose content is mirrored'
+                    '--debounce-ms:Watch debounce in milliseconds (default\: 500)'
+                    '--poll-ms:Watch poll interval in milliseconds (default\: 1000)'
+                    '--cooldown-ms:Watch cooldown in milliseconds (default\: 3000)'
+                    '--json:Machine-readable JSON envelope output'
+                    '--dry-run:Plan without changing the compositor'
+                    '--once:Evaluate watch once and exit'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -919,28 +921,28 @@ _loom_monitor() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --state
-                    --rules-file
-                    --plan
-                    --json
-                    --dry-run
-                    --once
-                    --confirm-timeout
-                    --pending
-                    --profile
-                    --priority
-                    --match-name
-                    --make
-                    --model
-                    --serial
-                    --output
-                    --mirror-of
-                    --debounce-ms
-                    --poll-ms
-                    --cooldown-ms
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Profile store (default\: $XDG_STATE_HOME/loom-monitor/profiles.json)'
+                    '--rules-file:Rules store (default\: rules.json beside the state)'
+                    '--plan:Position plan for `arrange` (@file or - for stdin)'
+                    '--confirm-timeout:Roll back unless `confirm` runs within SECONDS'
+                    '--pending:Pending confirmation file'
+                    '--profile:Profile for watch, rules add or mirror'
+                    '--priority:Rule priority (higher wins)'
+                    '--match-name:Rule output match\: connector name'
+                    '--make:Rule output match\: make'
+                    '--model:Rule output match\: model'
+                    '--serial:Rule output match\: serial'
+                    '--output:Filter rules explain; mirror target output'
+                    '--mirror-of:Output whose content is mirrored'
+                    '--debounce-ms:Watch debounce in milliseconds (default\: 500)'
+                    '--poll-ms:Watch poll interval in milliseconds (default\: 1000)'
+                    '--cooldown-ms:Watch cooldown in milliseconds (default\: 3000)'
+                    '--json:Machine-readable JSON envelope output'
+                    '--dry-run:Plan without changing the compositor'
+                    '--once:Evaluate watch once and exit'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -1018,28 +1020,28 @@ _loom_monitor() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --state
-                    --rules-file
-                    --plan
-                    --json
-                    --dry-run
-                    --once
-                    --confirm-timeout
-                    --pending
-                    --profile
-                    --priority
-                    --match-name
-                    --make
-                    --model
-                    --serial
-                    --output
-                    --mirror-of
-                    --debounce-ms
-                    --poll-ms
-                    --cooldown-ms
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Profile store (default\: $XDG_STATE_HOME/loom-monitor/profiles.json)'
+                    '--rules-file:Rules store (default\: rules.json beside the state)'
+                    '--plan:Position plan for `arrange` (@file or - for stdin)'
+                    '--confirm-timeout:Roll back unless `confirm` runs within SECONDS'
+                    '--pending:Pending confirmation file'
+                    '--profile:Profile for watch, rules add or mirror'
+                    '--priority:Rule priority (higher wins)'
+                    '--match-name:Rule output match\: connector name'
+                    '--make:Rule output match\: make'
+                    '--model:Rule output match\: model'
+                    '--serial:Rule output match\: serial'
+                    '--output:Filter rules explain; mirror target output'
+                    '--mirror-of:Output whose content is mirrored'
+                    '--debounce-ms:Watch debounce in milliseconds (default\: 500)'
+                    '--poll-ms:Watch poll interval in milliseconds (default\: 1000)'
+                    '--cooldown-ms:Watch cooldown in milliseconds (default\: 3000)'
+                    '--json:Machine-readable JSON envelope output'
+                    '--dry-run:Plan without changing the compositor'
+                    '--once:Evaluate watch once and exit'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -1117,28 +1119,28 @@ _loom_monitor() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --state
-                    --rules-file
-                    --plan
-                    --json
-                    --dry-run
-                    --once
-                    --confirm-timeout
-                    --pending
-                    --profile
-                    --priority
-                    --match-name
-                    --make
-                    --model
-                    --serial
-                    --output
-                    --mirror-of
-                    --debounce-ms
-                    --poll-ms
-                    --cooldown-ms
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Profile store (default\: $XDG_STATE_HOME/loom-monitor/profiles.json)'
+                    '--rules-file:Rules store (default\: rules.json beside the state)'
+                    '--plan:Position plan for `arrange` (@file or - for stdin)'
+                    '--confirm-timeout:Roll back unless `confirm` runs within SECONDS'
+                    '--pending:Pending confirmation file'
+                    '--profile:Profile for watch, rules add or mirror'
+                    '--priority:Rule priority (higher wins)'
+                    '--match-name:Rule output match\: connector name'
+                    '--make:Rule output match\: make'
+                    '--model:Rule output match\: model'
+                    '--serial:Rule output match\: serial'
+                    '--output:Filter rules explain; mirror target output'
+                    '--mirror-of:Output whose content is mirrored'
+                    '--debounce-ms:Watch debounce in milliseconds (default\: 500)'
+                    '--poll-ms:Watch poll interval in milliseconds (default\: 1000)'
+                    '--cooldown-ms:Watch cooldown in milliseconds (default\: 3000)'
+                    '--json:Machine-readable JSON envelope output'
+                    '--dry-run:Plan without changing the compositor'
+                    '--once:Evaluate watch once and exit'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -1216,28 +1218,28 @@ _loom_monitor() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --state
-                    --rules-file
-                    --plan
-                    --json
-                    --dry-run
-                    --once
-                    --confirm-timeout
-                    --pending
-                    --profile
-                    --priority
-                    --match-name
-                    --make
-                    --model
-                    --serial
-                    --output
-                    --mirror-of
-                    --debounce-ms
-                    --poll-ms
-                    --cooldown-ms
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Profile store (default\: $XDG_STATE_HOME/loom-monitor/profiles.json)'
+                    '--rules-file:Rules store (default\: rules.json beside the state)'
+                    '--plan:Position plan for `arrange` (@file or - for stdin)'
+                    '--confirm-timeout:Roll back unless `confirm` runs within SECONDS'
+                    '--pending:Pending confirmation file'
+                    '--profile:Profile for watch, rules add or mirror'
+                    '--priority:Rule priority (higher wins)'
+                    '--match-name:Rule output match\: connector name'
+                    '--make:Rule output match\: make'
+                    '--model:Rule output match\: model'
+                    '--serial:Rule output match\: serial'
+                    '--output:Filter rules explain; mirror target output'
+                    '--mirror-of:Output whose content is mirrored'
+                    '--debounce-ms:Watch debounce in milliseconds (default\: 500)'
+                    '--poll-ms:Watch poll interval in milliseconds (default\: 1000)'
+                    '--cooldown-ms:Watch cooldown in milliseconds (default\: 3000)'
+                    '--json:Machine-readable JSON envelope output'
+                    '--dry-run:Plan without changing the compositor'
+                    '--once:Evaluate watch once and exit'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -1315,34 +1317,34 @@ _loom_monitor() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --state
-                    --rules-file
-                    --plan
-                    --json
-                    --dry-run
-                    --once
-                    --confirm-timeout
-                    --pending
-                    --profile
-                    --priority
-                    --match-name
-                    --make
-                    --model
-                    --serial
-                    --output
-                    --mirror-of
-                    --debounce-ms
-                    --poll-ms
-                    --cooldown-ms
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Profile store (default\: $XDG_STATE_HOME/loom-monitor/profiles.json)'
+                    '--rules-file:Rules store (default\: rules.json beside the state)'
+                    '--plan:Position plan for `arrange` (@file or - for stdin)'
+                    '--confirm-timeout:Roll back unless `confirm` runs within SECONDS'
+                    '--pending:Pending confirmation file'
+                    '--profile:Profile for watch, rules add or mirror'
+                    '--priority:Rule priority (higher wins)'
+                    '--match-name:Rule output match\: connector name'
+                    '--make:Rule output match\: make'
+                    '--model:Rule output match\: model'
+                    '--serial:Rule output match\: serial'
+                    '--output:Filter rules explain; mirror target output'
+                    '--mirror-of:Output whose content is mirrored'
+                    '--debounce-ms:Watch debounce in milliseconds (default\: 500)'
+                    '--poll-ms:Watch poll interval in milliseconds (default\: 1000)'
+                    '--cooldown-ms:Watch cooldown in milliseconds (default\: 3000)'
+                    '--json:Machine-readable JSON envelope output'
+                    '--dry-run:Plan without changing the compositor'
+                    '--once:Evaluate watch once and exit'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
                 commands=(
-                    set
-                    clear
+                    'set:Store that an output mirrors another, then sync'
+                    'clear:Remove the stored mirror for an output'
                 )
                 _describe 'command' commands
             fi
@@ -1418,28 +1420,28 @@ _loom_monitor() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --state
-                    --rules-file
-                    --plan
-                    --json
-                    --dry-run
-                    --once
-                    --confirm-timeout
-                    --pending
-                    --profile
-                    --priority
-                    --match-name
-                    --make
-                    --model
-                    --serial
-                    --output
-                    --mirror-of
-                    --debounce-ms
-                    --poll-ms
-                    --cooldown-ms
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Profile store (default\: $XDG_STATE_HOME/loom-monitor/profiles.json)'
+                    '--rules-file:Rules store (default\: rules.json beside the state)'
+                    '--plan:Position plan for `arrange` (@file or - for stdin)'
+                    '--confirm-timeout:Roll back unless `confirm` runs within SECONDS'
+                    '--pending:Pending confirmation file'
+                    '--profile:Profile for watch, rules add or mirror'
+                    '--priority:Rule priority (higher wins)'
+                    '--match-name:Rule output match\: connector name'
+                    '--make:Rule output match\: make'
+                    '--model:Rule output match\: model'
+                    '--serial:Rule output match\: serial'
+                    '--output:Filter rules explain; mirror target output'
+                    '--mirror-of:Output whose content is mirrored'
+                    '--debounce-ms:Watch debounce in milliseconds (default\: 500)'
+                    '--poll-ms:Watch poll interval in milliseconds (default\: 1000)'
+                    '--cooldown-ms:Watch cooldown in milliseconds (default\: 3000)'
+                    '--json:Machine-readable JSON envelope output'
+                    '--dry-run:Plan without changing the compositor'
+                    '--once:Evaluate watch once and exit'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -1517,28 +1519,28 @@ _loom_monitor() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --state
-                    --rules-file
-                    --plan
-                    --json
-                    --dry-run
-                    --once
-                    --confirm-timeout
-                    --pending
-                    --profile
-                    --priority
-                    --match-name
-                    --make
-                    --model
-                    --serial
-                    --output
-                    --mirror-of
-                    --debounce-ms
-                    --poll-ms
-                    --cooldown-ms
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Profile store (default\: $XDG_STATE_HOME/loom-monitor/profiles.json)'
+                    '--rules-file:Rules store (default\: rules.json beside the state)'
+                    '--plan:Position plan for `arrange` (@file or - for stdin)'
+                    '--confirm-timeout:Roll back unless `confirm` runs within SECONDS'
+                    '--pending:Pending confirmation file'
+                    '--profile:Profile for watch, rules add or mirror'
+                    '--priority:Rule priority (higher wins)'
+                    '--match-name:Rule output match\: connector name'
+                    '--make:Rule output match\: make'
+                    '--model:Rule output match\: model'
+                    '--serial:Rule output match\: serial'
+                    '--output:Filter rules explain; mirror target output'
+                    '--mirror-of:Output whose content is mirrored'
+                    '--debounce-ms:Watch debounce in milliseconds (default\: 500)'
+                    '--poll-ms:Watch poll interval in milliseconds (default\: 1000)'
+                    '--cooldown-ms:Watch cooldown in milliseconds (default\: 3000)'
+                    '--json:Machine-readable JSON envelope output'
+                    '--dry-run:Plan without changing the compositor'
+                    '--once:Evaluate watch once and exit'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -1616,37 +1618,37 @@ _loom_monitor() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --state
-                    --rules-file
-                    --plan
-                    --json
-                    --dry-run
-                    --once
-                    --confirm-timeout
-                    --pending
-                    --profile
-                    --priority
-                    --match-name
-                    --make
-                    --model
-                    --serial
-                    --output
-                    --mirror-of
-                    --debounce-ms
-                    --poll-ms
-                    --cooldown-ms
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Profile store (default\: $XDG_STATE_HOME/loom-monitor/profiles.json)'
+                    '--rules-file:Rules store (default\: rules.json beside the state)'
+                    '--plan:Position plan for `arrange` (@file or - for stdin)'
+                    '--confirm-timeout:Roll back unless `confirm` runs within SECONDS'
+                    '--pending:Pending confirmation file'
+                    '--profile:Profile for watch, rules add or mirror'
+                    '--priority:Rule priority (higher wins)'
+                    '--match-name:Rule output match\: connector name'
+                    '--make:Rule output match\: make'
+                    '--model:Rule output match\: model'
+                    '--serial:Rule output match\: serial'
+                    '--output:Filter rules explain; mirror target output'
+                    '--mirror-of:Output whose content is mirrored'
+                    '--debounce-ms:Watch debounce in milliseconds (default\: 500)'
+                    '--poll-ms:Watch poll interval in milliseconds (default\: 1000)'
+                    '--cooldown-ms:Watch cooldown in milliseconds (default\: 3000)'
+                    '--json:Machine-readable JSON envelope output'
+                    '--dry-run:Plan without changing the compositor'
+                    '--once:Evaluate watch once and exit'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
                 commands=(
-                    list
-                    add
-                    remove
-                    explain
-                    apply
+                    'list:List rules (default for `rules`)'
+                    'add:Add a rule for a profile'
+                    'remove:Delete a rule'
+                    'explain:Explain which rule wins and the planned actions'
+                    'apply:Apply the winning rule for each output'
                 )
                 _describe 'command' commands
             fi
@@ -1722,28 +1724,28 @@ _loom_monitor() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --state
-                    --rules-file
-                    --plan
-                    --json
-                    --dry-run
-                    --once
-                    --confirm-timeout
-                    --pending
-                    --profile
-                    --priority
-                    --match-name
-                    --make
-                    --model
-                    --serial
-                    --output
-                    --mirror-of
-                    --debounce-ms
-                    --poll-ms
-                    --cooldown-ms
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Profile store (default\: $XDG_STATE_HOME/loom-monitor/profiles.json)'
+                    '--rules-file:Rules store (default\: rules.json beside the state)'
+                    '--plan:Position plan for `arrange` (@file or - for stdin)'
+                    '--confirm-timeout:Roll back unless `confirm` runs within SECONDS'
+                    '--pending:Pending confirmation file'
+                    '--profile:Profile for watch, rules add or mirror'
+                    '--priority:Rule priority (higher wins)'
+                    '--match-name:Rule output match\: connector name'
+                    '--make:Rule output match\: make'
+                    '--model:Rule output match\: model'
+                    '--serial:Rule output match\: serial'
+                    '--output:Filter rules explain; mirror target output'
+                    '--mirror-of:Output whose content is mirrored'
+                    '--debounce-ms:Watch debounce in milliseconds (default\: 500)'
+                    '--poll-ms:Watch poll interval in milliseconds (default\: 1000)'
+                    '--cooldown-ms:Watch cooldown in milliseconds (default\: 3000)'
+                    '--json:Machine-readable JSON envelope output'
+                    '--dry-run:Plan without changing the compositor'
+                    '--once:Evaluate watch once and exit'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -1821,28 +1823,28 @@ _loom_monitor() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --state
-                    --rules-file
-                    --plan
-                    --json
-                    --dry-run
-                    --once
-                    --confirm-timeout
-                    --pending
-                    --profile
-                    --priority
-                    --match-name
-                    --make
-                    --model
-                    --serial
-                    --output
-                    --mirror-of
-                    --debounce-ms
-                    --poll-ms
-                    --cooldown-ms
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Profile store (default\: $XDG_STATE_HOME/loom-monitor/profiles.json)'
+                    '--rules-file:Rules store (default\: rules.json beside the state)'
+                    '--plan:Position plan for `arrange` (@file or - for stdin)'
+                    '--confirm-timeout:Roll back unless `confirm` runs within SECONDS'
+                    '--pending:Pending confirmation file'
+                    '--profile:Profile for watch, rules add or mirror'
+                    '--priority:Rule priority (higher wins)'
+                    '--match-name:Rule output match\: connector name'
+                    '--make:Rule output match\: make'
+                    '--model:Rule output match\: model'
+                    '--serial:Rule output match\: serial'
+                    '--output:Filter rules explain; mirror target output'
+                    '--mirror-of:Output whose content is mirrored'
+                    '--debounce-ms:Watch debounce in milliseconds (default\: 500)'
+                    '--poll-ms:Watch poll interval in milliseconds (default\: 1000)'
+                    '--cooldown-ms:Watch cooldown in milliseconds (default\: 3000)'
+                    '--json:Machine-readable JSON envelope output'
+                    '--dry-run:Plan without changing the compositor'
+                    '--once:Evaluate watch once and exit'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -1920,28 +1922,28 @@ _loom_monitor() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --state
-                    --rules-file
-                    --plan
-                    --json
-                    --dry-run
-                    --once
-                    --confirm-timeout
-                    --pending
-                    --profile
-                    --priority
-                    --match-name
-                    --make
-                    --model
-                    --serial
-                    --output
-                    --mirror-of
-                    --debounce-ms
-                    --poll-ms
-                    --cooldown-ms
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Profile store (default\: $XDG_STATE_HOME/loom-monitor/profiles.json)'
+                    '--rules-file:Rules store (default\: rules.json beside the state)'
+                    '--plan:Position plan for `arrange` (@file or - for stdin)'
+                    '--confirm-timeout:Roll back unless `confirm` runs within SECONDS'
+                    '--pending:Pending confirmation file'
+                    '--profile:Profile for watch, rules add or mirror'
+                    '--priority:Rule priority (higher wins)'
+                    '--match-name:Rule output match\: connector name'
+                    '--make:Rule output match\: make'
+                    '--model:Rule output match\: model'
+                    '--serial:Rule output match\: serial'
+                    '--output:Filter rules explain; mirror target output'
+                    '--mirror-of:Output whose content is mirrored'
+                    '--debounce-ms:Watch debounce in milliseconds (default\: 500)'
+                    '--poll-ms:Watch poll interval in milliseconds (default\: 1000)'
+                    '--cooldown-ms:Watch cooldown in milliseconds (default\: 3000)'
+                    '--json:Machine-readable JSON envelope output'
+                    '--dry-run:Plan without changing the compositor'
+                    '--once:Evaluate watch once and exit'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -2019,28 +2021,28 @@ _loom_monitor() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --state
-                    --rules-file
-                    --plan
-                    --json
-                    --dry-run
-                    --once
-                    --confirm-timeout
-                    --pending
-                    --profile
-                    --priority
-                    --match-name
-                    --make
-                    --model
-                    --serial
-                    --output
-                    --mirror-of
-                    --debounce-ms
-                    --poll-ms
-                    --cooldown-ms
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Profile store (default\: $XDG_STATE_HOME/loom-monitor/profiles.json)'
+                    '--rules-file:Rules store (default\: rules.json beside the state)'
+                    '--plan:Position plan for `arrange` (@file or - for stdin)'
+                    '--confirm-timeout:Roll back unless `confirm` runs within SECONDS'
+                    '--pending:Pending confirmation file'
+                    '--profile:Profile for watch, rules add or mirror'
+                    '--priority:Rule priority (higher wins)'
+                    '--match-name:Rule output match\: connector name'
+                    '--make:Rule output match\: make'
+                    '--model:Rule output match\: model'
+                    '--serial:Rule output match\: serial'
+                    '--output:Filter rules explain; mirror target output'
+                    '--mirror-of:Output whose content is mirrored'
+                    '--debounce-ms:Watch debounce in milliseconds (default\: 500)'
+                    '--poll-ms:Watch poll interval in milliseconds (default\: 1000)'
+                    '--cooldown-ms:Watch cooldown in milliseconds (default\: 3000)'
+                    '--json:Machine-readable JSON envelope output'
+                    '--dry-run:Plan without changing the compositor'
+                    '--once:Evaluate watch once and exit'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -2118,28 +2120,28 @@ _loom_monitor() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --state
-                    --rules-file
-                    --plan
-                    --json
-                    --dry-run
-                    --once
-                    --confirm-timeout
-                    --pending
-                    --profile
-                    --priority
-                    --match-name
-                    --make
-                    --model
-                    --serial
-                    --output
-                    --mirror-of
-                    --debounce-ms
-                    --poll-ms
-                    --cooldown-ms
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Profile store (default\: $XDG_STATE_HOME/loom-monitor/profiles.json)'
+                    '--rules-file:Rules store (default\: rules.json beside the state)'
+                    '--plan:Position plan for `arrange` (@file or - for stdin)'
+                    '--confirm-timeout:Roll back unless `confirm` runs within SECONDS'
+                    '--pending:Pending confirmation file'
+                    '--profile:Profile for watch, rules add or mirror'
+                    '--priority:Rule priority (higher wins)'
+                    '--match-name:Rule output match\: connector name'
+                    '--make:Rule output match\: make'
+                    '--model:Rule output match\: model'
+                    '--serial:Rule output match\: serial'
+                    '--output:Filter rules explain; mirror target output'
+                    '--mirror-of:Output whose content is mirrored'
+                    '--debounce-ms:Watch debounce in milliseconds (default\: 500)'
+                    '--poll-ms:Watch poll interval in milliseconds (default\: 1000)'
+                    '--cooldown-ms:Watch cooldown in milliseconds (default\: 3000)'
+                    '--json:Machine-readable JSON envelope output'
+                    '--dry-run:Plan without changing the compositor'
+                    '--once:Evaluate watch once and exit'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -2217,28 +2219,127 @@ _loom_monitor() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --state
-                    --rules-file
-                    --plan
-                    --json
-                    --dry-run
-                    --once
-                    --confirm-timeout
-                    --pending
-                    --profile
-                    --priority
-                    --match-name
-                    --make
-                    --model
-                    --serial
-                    --output
-                    --mirror-of
-                    --debounce-ms
-                    --poll-ms
-                    --cooldown-ms
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Profile store (default\: $XDG_STATE_HOME/loom-monitor/profiles.json)'
+                    '--rules-file:Rules store (default\: rules.json beside the state)'
+                    '--plan:Position plan for `arrange` (@file or - for stdin)'
+                    '--confirm-timeout:Roll back unless `confirm` runs within SECONDS'
+                    '--pending:Pending confirmation file'
+                    '--profile:Profile for watch, rules add or mirror'
+                    '--priority:Rule priority (higher wins)'
+                    '--match-name:Rule output match\: connector name'
+                    '--make:Rule output match\: make'
+                    '--model:Rule output match\: model'
+                    '--serial:Rule output match\: serial'
+                    '--output:Filter rules explain; mirror target output'
+                    '--mirror-of:Output whose content is mirrored'
+                    '--debounce-ms:Watch debounce in milliseconds (default\: 500)'
+                    '--poll-ms:Watch poll interval in milliseconds (default\: 1000)'
+                    '--cooldown-ms:Watch cooldown in milliseconds (default\: 3000)'
+                    '--json:Machine-readable JSON envelope output'
+                    '--dry-run:Plan without changing the compositor'
+                    '--once:Evaluate watch once and exit'
+                    '--help:Show this help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        help)
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --state ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --rules-file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --plan ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --confirm-timeout ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pending ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --match-name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --make ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --model ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --serial ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --output ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mirror-of ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --debounce-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --cooldown-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Profile store (default\: $XDG_STATE_HOME/loom-monitor/profiles.json)'
+                    '--rules-file:Rules store (default\: rules.json beside the state)'
+                    '--plan:Position plan for `arrange` (@file or - for stdin)'
+                    '--confirm-timeout:Roll back unless `confirm` runs within SECONDS'
+                    '--pending:Pending confirmation file'
+                    '--profile:Profile for watch, rules add or mirror'
+                    '--priority:Rule priority (higher wins)'
+                    '--match-name:Rule output match\: connector name'
+                    '--make:Rule output match\: make'
+                    '--model:Rule output match\: model'
+                    '--serial:Rule output match\: serial'
+                    '--output:Filter rules explain; mirror target output'
+                    '--mirror-of:Output whose content is mirrored'
+                    '--debounce-ms:Watch debounce in milliseconds (default\: 500)'
+                    '--poll-ms:Watch poll interval in milliseconds (default\: 1000)'
+                    '--cooldown-ms:Watch cooldown in milliseconds (default\: 3000)'
+                    '--json:Machine-readable JSON envelope output'
+                    '--dry-run:Plan without changing the compositor'
+                    '--once:Evaluate watch once and exit'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else

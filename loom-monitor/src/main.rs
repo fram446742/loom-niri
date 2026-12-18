@@ -16,48 +16,80 @@ const DEFAULT_POLL_MS: u64 = 1_000;
 const DEFAULT_COOLDOWN_MS: u64 = 3_000;
 
 fn usage() -> &'static str {
-    "loom-monitor [options] <command>\n\n\
-     Commands:\n\
-       list                         List saved profiles\n\
-       show <name>                  Print a profile\n\
-       save <name> [output...]      Snapshot current outputs into <name>\n\
-       apply <name> [--dry-run]     Apply <name> (stores __previous first)\n\
-       restore [--dry-run]          Re-apply __previous\n\
-       confirm                      Keep the last --confirm-timeout apply\n\
-       cancel                       Roll back the last --confirm-timeout apply\n\
-       position                     Print current logical output geometry\n\
-       position <output> <x> <y>    Move one output (stores __previous first)\n\
-       arrange --plan JSON          Apply logical positions from a JSON plan\n\
-       mirror set --profile P --output O --mirror-of S [--dry-run]\n\
-                                    Store that O mirrors S, then sync wl-mirror\n\
-       mirror clear --profile P --output O\n\
-                                    Remove the stored mirror for O\n\
-       delete <name>                Delete a profile\n\
-       migrate                      Rewrite all profiles in schema v2\n\
-       rules list                   List rules\n\
-       rules add <name> --profile P [--priority N] [match flags]\n\
-       rules remove <name>          Delete a rule\n\
-       rules explain [--output O]   Explain which rule wins and the planned actions\n\
-       rules apply [--dry-run]      Apply the winning rule for each output\n\
-       watch [--once]               Watch outputs, apply --profile or the rules\n\n\
-     Options:\n\
-       --socket PATH                niri IPC socket (default $NIRI_SOCKET)\n\
-       --state PATH                 profile store (default $XDG_STATE_HOME/loom-monitor/profiles.json)\n\
-       --rules-file PATH            rules store (sibling rules.json by default)\n\
-       --plan JSON                  Position plan for `arrange` (`@file` or `-` for stdin)\n\
-       --confirm-timeout SECS       Roll back unless `confirm` runs within SECS\n\
-       --json                       Machine-readable JSON envelope output\n\
-       --dry-run                    Plan without changing the compositor\n\
-       --once                       Evaluate watch once and exit\n\
-       --profile NAME               Profile for watch, rules add or mirror\n\
-       --priority N                 Rule priority (higher wins)\n\
-       --match-name NAME            Rule/profile output connector match\n\
-       --make NAME --model NAME --serial NAME   Rule output matches\n\
-       --output NAME                Filter rules explain; mirror target output\n\
-       --mirror-of SOURCE           Output whose content is mirrored\n\
-       --debounce-ms N --poll-ms N --cooldown-ms N   Watch timings\n\n\
-     Socket defaults to $NIRI_SOCKET; state to $XDG_STATE_HOME/loom-monitor/.\n\
-     `mirror` uses wl-mirror from PATH; set LOOM_MONITOR_WL_MIRROR to override."
+    "loom-monitor [options] <command>
+
+Profiles:
+  list                         List saved profiles
+  show <name>                  Print a profile
+  save <name> [output...]      Snapshot current outputs into <name>
+  apply <name>                 Apply <name> (stores __previous first)
+  restore                      Re-apply __previous
+  delete <name>                Delete a profile
+  migrate                      Rewrite all profiles and rules in schema v2
+
+Layout:
+  position                     Print current logical output geometry
+  position <output> <x> <y>    Move one output (stores __previous first)
+  arrange --plan JSON          Apply logical positions from a JSON plan
+  mirror set --profile P --output O --mirror-of S
+                               Store that O mirrors S, then sync wl-mirror
+  mirror clear --profile P --output O
+                               Remove the stored mirror for O
+
+Safe apply:
+  apply <name> --confirm-timeout SECS
+                               Roll back unless `confirm` runs within SECS
+  confirm                      Keep the pending apply
+  cancel                       Roll back the pending apply
+
+Rules:
+  rules list                   List rules (default for `rules`)
+  rules add <name> --profile P [--priority N] [match flags]
+                               Add a rule; match flags are --match-name,
+                               --make, --model and --serial
+  rules remove <name>          Delete a rule
+  rules explain [--output O]   Explain which rule wins and the planned actions
+  rules apply                  Apply the winning rule for each output
+
+Watch:
+  watch [--once]               Watch outputs and apply --profile or the rules
+
+Other:
+  help                         Show this help
+
+Options:
+  --socket PATH                niri IPC socket (default: $NIRI_SOCKET)
+  --state PATH                 Profile store (default: $XDG_STATE_HOME/loom-monitor/profiles.json)
+  --rules-file PATH            Rules store (default: rules.json beside the state)
+  --plan JSON                  Position plan for `arrange` (@file or - for stdin)
+  --confirm-timeout SECS       Roll back unless `confirm` runs within SECS
+  --pending PATH               Pending confirmation file
+  --profile NAME               Profile for watch, rules add or mirror
+  --priority N                 Rule priority (higher wins)
+  --match-name NAME            Rule output match: connector name
+  --make NAME                  Rule output match: make
+  --model NAME                 Rule output match: model
+  --serial NAME                Rule output match: serial
+  --output NAME                Filter rules explain; mirror target output
+  --mirror-of SOURCE           Output whose content is mirrored
+  --debounce-ms N              Watch debounce in milliseconds (default 500)
+  --poll-ms N                  Watch poll interval in milliseconds (default 1000)
+  --cooldown-ms N              Watch cooldown in milliseconds (default 3000)
+  --json                       Machine-readable JSON envelope output
+  --dry-run                    Plan without changing the compositor
+  --once                       Evaluate watch once and exit
+  --help, -h                   Show this help
+  --version, -V                Print the version
+
+State defaults to $XDG_STATE_HOME/loom-monitor/ (profiles.json, rules.json,
+watch.lock). `mirror` uses wl-mirror from PATH; set LOOM_MONITOR_WL_MIRROR to
+override.
+
+Examples:
+  loom-monitor save desk DP-1 HDMI-A-1
+  loom-monitor apply desk --confirm-timeout 15
+  loom-monitor rules add dock --profile desk --match-name HDMI-A-1 --priority 10
+  loom-monitor watch --once --json"
 }
 
 #[derive(Debug)]
@@ -1013,5 +1045,42 @@ mod tests {
         store.insert("desk", profile_with_outputs(&["eDP-1"]));
         assert!(apply_mirror(&mut store, "missing", "eDP-1", None).is_err());
         assert!(apply_mirror(&mut store, "desk", "DP-1", None).is_err());
+    }
+
+    #[test]
+    fn usage_lists_every_command_and_option() {
+        let usage = usage();
+        for command in [
+            "list", "show", "save", "apply", "restore", "confirm", "cancel", "delete", "migrate",
+            "position", "arrange", "mirror", "rules", "watch", "help",
+        ] {
+            assert!(usage.contains(command), "usage is missing `{command}`");
+        }
+        for option in [
+            "--socket",
+            "--state",
+            "--rules-file",
+            "--plan",
+            "--confirm-timeout",
+            "--pending",
+            "--profile",
+            "--priority",
+            "--match-name",
+            "--make",
+            "--model",
+            "--serial",
+            "--output",
+            "--mirror-of",
+            "--debounce-ms",
+            "--poll-ms",
+            "--cooldown-ms",
+            "--json",
+            "--dry-run",
+            "--once",
+            "--help",
+            "--version",
+        ] {
+            assert!(usage.contains(option), "usage is missing `{option}`");
+        }
     }
 }

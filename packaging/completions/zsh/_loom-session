@@ -12,7 +12,7 @@ _loom_session() {
             continue
         fi
         case "$word" in
-            --socket|--wait-ms|--poll-ms|--retry|--launch|--hook-pre|--hook-activate|--hook-post|--hook-deactivate|--template|--set|--monitor-profile|--monitor-via|--monitor-command|--audio-profile|--audio-config|--audio-command|--wallpaper-scene|--wallpaper-command|--companion-rule|--companion-call|--companion-mark|--companion-command|--profile-activate|--profile-deactivate|--file|--keep|--max-age-days|--name|--interval-ms|--count) skip=1; continue ;;
+            --socket|--state|--launch|--hook-pre|--hook-activate|--hook-post|--hook-deactivate|--profile-activate|--profile-deactivate|--wait-ms|--poll-ms|--retry|--monitor-profile|--monitor-via|--monitor-command|--audio-profile|--audio-config|--audio-command|--wallpaper-scene|--wallpaper-command|--companion-rule|--companion-mark|--companion-call|--companion-command|--companion-socket|--template|--set|--keep|--max-age-days|--name|--interval-ms|--count|--file) skip=1; continue ;;
         esac
         case "$path|$word" in
             '|list') path=list ;;
@@ -41,19 +41,16 @@ _loom_session() {
 
     case "$path" in
         '')
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                values=(auto ipc command)
+                _describe 'value' values
+                return
+            fi
             if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --retry ]]; then
+            if [[ ${words[CURRENT-1]} == --state ]]; then
                 _files
                 return
             fi
@@ -77,19 +74,27 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --template ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --set ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
                 _files
                 return
             fi
             if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
                 _files
                 return
             fi
@@ -121,11 +126,11 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
                 _files
                 return
             fi
@@ -133,15 +138,15 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+            if [[ ${words[CURRENT-1]} == --template ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --file ]]; then
+            if [[ ${words[CURRENT-1]} == --set ]]; then
                 _files
                 return
             fi
@@ -165,84 +170,89 @@ _loom_session() {
                 _files
                 return
             fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --dry-run
-                    --explain
-                    --wait-ms
-                    --poll-ms
-                    --retry
-                    --force
-                    --snapshot-before
-                    --launch
-                    --hook-pre
-                    --hook-activate
-                    --hook-post
-                    --hook-deactivate
-                    --template
-                    --set
-                    --monitor-profile
-                    --monitor-via
-                    --monitor-command
-                    --audio-profile
-                    --audio-config
-                    --audio-command
-                    --wallpaper-scene
-                    --wallpaper-command
-                    --companion-rule
-                    --companion-call
-                    --companion-mark
-                    --companion-command
-                    --profile-activate
-                    --profile-deactivate
-                    --file
-                    --merge
-                    --replace
-                    --keep
-                    --max-age-days
-                    --auto
-                    --name
-                    --interval-ms
-                    --count
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Context store (default\: $LOOM_SESSION_STATE or XDG state)'
+                    '--launch:Launch command for a missing app (capture)'
+                    '--hook-pre:Hook before any change'
+                    '--hook-activate:Hook after the context is active'
+                    '--hook-post:Hook after the restore'
+                    '--hook-deactivate:Hook for `deactivate`'
+                    '--profile-activate:Per-profile activate hook\: monitor, audio, wallpaper or companion'
+                    '--profile-deactivate:Per-profile deactivate hook'
+                    '--wait-ms:Late-window deadline in milliseconds (default 2000)'
+                    '--poll-ms:Poll interval in milliseconds (default 50)'
+                    '--retry:niri reconnect attempts (default 3)'
+                    '--dry-run:Plan without changing anything'
+                    '--explain:Print the planned restore without applying it'
+                    '--force:Continue after a failing pre hook; replace on template apply'
+                    '--no-preserve-user-changes:Do not re-check steps before applying'
+                    '--snapshot-before:Record the current state in history first'
+                    '--monitor-profile:Monitor profile to apply on restore'
+                    '--monitor-via:How to apply the monitor profile'
+                    '--monitor-command:Command used to apply the monitor profile'
+                    '--audio-profile:Audio profile to apply on restore'
+                    '--audio-config:Audio config file for the profile'
+                    '--audio-command:Command used to apply the audio profile'
+                    '--wallpaper-scene:Wallpaper scene to apply on restore'
+                    '--wallpaper-command:Command used to apply the wallpaper scene'
+                    '--companion-rule:Record a companion rule name'
+                    '--companion-mark:Record a companion mark'
+                    '--companion-call:Run a companion action on restore'
+                    '--companion-command:Override the companion command'
+                    '--companion-socket:loom-companion socket for companion profile calls'
+                    '--template:Shape defaults from a built-in template'
+                    '--set:Template value override'
+                    '--keep:History entries to keep (default\: the built-in bound)'
+                    '--max-age-days:History entries older than N days are pruned'
+                    '--auto:Mark a snapshot as automatic'
+                    '--name:Snapshot name (default\: auto)'
+                    '--interval-ms:Snapshot interval in milliseconds'
+                    '--count:Snapshot count'
+                    '--file:Export/import file (stdin when omitted on import)'
+                    '--merge:Merge imported contexts (default)'
+                    '--replace:Replace the store on import'
+                    '--json:Accepted for scripts; output is always JSON'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
                 commands=(
-                    list
-                    show
-                    capture
-                    save
-                    restore
-                    explain
-                    deactivate
-                    rename
-                    delete
-                    history
-                    snapshot
-                    export
-                    import
-                    template
+                    'list:List saved contexts'
+                    'show:Print a context'
+                    'capture:Snapshot windows, workspaces and outputs'
+                    'save:Alias for capture (keeps existing settings)'
+                    'restore:Apply outputs, monitor, workspaces, windows and profiles'
+                    'explain:Print the planned restore without applying'
+                    'deactivate:Run deactivate hooks (no niri changes)'
+                    'rename:Rename a context'
+                    'delete:Delete a context'
+                    'history:Inspect, restore or prune history snapshots'
+                    'snapshot:Record a bounded history snapshot (no daemon)'
+                    'export:Whole store or one context as JSON'
+                    'import:Validate and import a store or single context'
+                    'template:Built-in context templates'
                 )
                 _describe 'command' commands
             fi
             ;;
         list)
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                values=(auto ipc command)
+                _describe 'value' values
+                return
+            fi
             if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --retry ]]; then
+            if [[ ${words[CURRENT-1]} == --state ]]; then
                 _files
                 return
             fi
@@ -266,19 +276,27 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --template ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --set ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
                 _files
                 return
             fi
             if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
                 _files
                 return
             fi
@@ -310,11 +328,11 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
                 _files
                 return
             fi
@@ -322,15 +340,15 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+            if [[ ${words[CURRENT-1]} == --template ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --file ]]; then
+            if [[ ${words[CURRENT-1]} == --set ]]; then
                 _files
                 return
             fi
@@ -354,48 +372,56 @@ _loom_session() {
                 _files
                 return
             fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --dry-run
-                    --explain
-                    --wait-ms
-                    --poll-ms
-                    --retry
-                    --force
-                    --snapshot-before
-                    --launch
-                    --hook-pre
-                    --hook-activate
-                    --hook-post
-                    --hook-deactivate
-                    --template
-                    --set
-                    --monitor-profile
-                    --monitor-via
-                    --monitor-command
-                    --audio-profile
-                    --audio-config
-                    --audio-command
-                    --wallpaper-scene
-                    --wallpaper-command
-                    --companion-rule
-                    --companion-call
-                    --companion-mark
-                    --companion-command
-                    --profile-activate
-                    --profile-deactivate
-                    --file
-                    --merge
-                    --replace
-                    --keep
-                    --max-age-days
-                    --auto
-                    --name
-                    --interval-ms
-                    --count
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Context store (default\: $LOOM_SESSION_STATE or XDG state)'
+                    '--launch:Launch command for a missing app (capture)'
+                    '--hook-pre:Hook before any change'
+                    '--hook-activate:Hook after the context is active'
+                    '--hook-post:Hook after the restore'
+                    '--hook-deactivate:Hook for `deactivate`'
+                    '--profile-activate:Per-profile activate hook\: monitor, audio, wallpaper or companion'
+                    '--profile-deactivate:Per-profile deactivate hook'
+                    '--wait-ms:Late-window deadline in milliseconds (default 2000)'
+                    '--poll-ms:Poll interval in milliseconds (default 50)'
+                    '--retry:niri reconnect attempts (default 3)'
+                    '--dry-run:Plan without changing anything'
+                    '--explain:Print the planned restore without applying it'
+                    '--force:Continue after a failing pre hook; replace on template apply'
+                    '--no-preserve-user-changes:Do not re-check steps before applying'
+                    '--snapshot-before:Record the current state in history first'
+                    '--monitor-profile:Monitor profile to apply on restore'
+                    '--monitor-via:How to apply the monitor profile'
+                    '--monitor-command:Command used to apply the monitor profile'
+                    '--audio-profile:Audio profile to apply on restore'
+                    '--audio-config:Audio config file for the profile'
+                    '--audio-command:Command used to apply the audio profile'
+                    '--wallpaper-scene:Wallpaper scene to apply on restore'
+                    '--wallpaper-command:Command used to apply the wallpaper scene'
+                    '--companion-rule:Record a companion rule name'
+                    '--companion-mark:Record a companion mark'
+                    '--companion-call:Run a companion action on restore'
+                    '--companion-command:Override the companion command'
+                    '--companion-socket:loom-companion socket for companion profile calls'
+                    '--template:Shape defaults from a built-in template'
+                    '--set:Template value override'
+                    '--keep:History entries to keep (default\: the built-in bound)'
+                    '--max-age-days:History entries older than N days are pruned'
+                    '--auto:Mark a snapshot as automatic'
+                    '--name:Snapshot name (default\: auto)'
+                    '--interval-ms:Snapshot interval in milliseconds'
+                    '--count:Snapshot count'
+                    '--file:Export/import file (stdin when omitted on import)'
+                    '--merge:Merge imported contexts (default)'
+                    '--replace:Replace the store on import'
+                    '--json:Accepted for scripts; output is always JSON'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -403,19 +429,16 @@ _loom_session() {
             fi
             ;;
         show)
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                values=(auto ipc command)
+                _describe 'value' values
+                return
+            fi
             if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --retry ]]; then
+            if [[ ${words[CURRENT-1]} == --state ]]; then
                 _files
                 return
             fi
@@ -439,19 +462,27 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --template ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --set ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
                 _files
                 return
             fi
             if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
                 _files
                 return
             fi
@@ -483,11 +514,11 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
                 _files
                 return
             fi
@@ -495,15 +526,15 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+            if [[ ${words[CURRENT-1]} == --template ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --file ]]; then
+            if [[ ${words[CURRENT-1]} == --set ]]; then
                 _files
                 return
             fi
@@ -527,48 +558,56 @@ _loom_session() {
                 _files
                 return
             fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --dry-run
-                    --explain
-                    --wait-ms
-                    --poll-ms
-                    --retry
-                    --force
-                    --snapshot-before
-                    --launch
-                    --hook-pre
-                    --hook-activate
-                    --hook-post
-                    --hook-deactivate
-                    --template
-                    --set
-                    --monitor-profile
-                    --monitor-via
-                    --monitor-command
-                    --audio-profile
-                    --audio-config
-                    --audio-command
-                    --wallpaper-scene
-                    --wallpaper-command
-                    --companion-rule
-                    --companion-call
-                    --companion-mark
-                    --companion-command
-                    --profile-activate
-                    --profile-deactivate
-                    --file
-                    --merge
-                    --replace
-                    --keep
-                    --max-age-days
-                    --auto
-                    --name
-                    --interval-ms
-                    --count
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Context store (default\: $LOOM_SESSION_STATE or XDG state)'
+                    '--launch:Launch command for a missing app (capture)'
+                    '--hook-pre:Hook before any change'
+                    '--hook-activate:Hook after the context is active'
+                    '--hook-post:Hook after the restore'
+                    '--hook-deactivate:Hook for `deactivate`'
+                    '--profile-activate:Per-profile activate hook\: monitor, audio, wallpaper or companion'
+                    '--profile-deactivate:Per-profile deactivate hook'
+                    '--wait-ms:Late-window deadline in milliseconds (default 2000)'
+                    '--poll-ms:Poll interval in milliseconds (default 50)'
+                    '--retry:niri reconnect attempts (default 3)'
+                    '--dry-run:Plan without changing anything'
+                    '--explain:Print the planned restore without applying it'
+                    '--force:Continue after a failing pre hook; replace on template apply'
+                    '--no-preserve-user-changes:Do not re-check steps before applying'
+                    '--snapshot-before:Record the current state in history first'
+                    '--monitor-profile:Monitor profile to apply on restore'
+                    '--monitor-via:How to apply the monitor profile'
+                    '--monitor-command:Command used to apply the monitor profile'
+                    '--audio-profile:Audio profile to apply on restore'
+                    '--audio-config:Audio config file for the profile'
+                    '--audio-command:Command used to apply the audio profile'
+                    '--wallpaper-scene:Wallpaper scene to apply on restore'
+                    '--wallpaper-command:Command used to apply the wallpaper scene'
+                    '--companion-rule:Record a companion rule name'
+                    '--companion-mark:Record a companion mark'
+                    '--companion-call:Run a companion action on restore'
+                    '--companion-command:Override the companion command'
+                    '--companion-socket:loom-companion socket for companion profile calls'
+                    '--template:Shape defaults from a built-in template'
+                    '--set:Template value override'
+                    '--keep:History entries to keep (default\: the built-in bound)'
+                    '--max-age-days:History entries older than N days are pruned'
+                    '--auto:Mark a snapshot as automatic'
+                    '--name:Snapshot name (default\: auto)'
+                    '--interval-ms:Snapshot interval in milliseconds'
+                    '--count:Snapshot count'
+                    '--file:Export/import file (stdin when omitted on import)'
+                    '--merge:Merge imported contexts (default)'
+                    '--replace:Replace the store on import'
+                    '--json:Accepted for scripts; output is always JSON'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -576,19 +615,16 @@ _loom_session() {
             fi
             ;;
         capture)
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                values=(auto ipc command)
+                _describe 'value' values
+                return
+            fi
             if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --retry ]]; then
+            if [[ ${words[CURRENT-1]} == --state ]]; then
                 _files
                 return
             fi
@@ -612,19 +648,27 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --template ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --set ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
                 _files
                 return
             fi
             if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
                 _files
                 return
             fi
@@ -656,11 +700,11 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
                 _files
                 return
             fi
@@ -668,15 +712,15 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+            if [[ ${words[CURRENT-1]} == --template ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --file ]]; then
+            if [[ ${words[CURRENT-1]} == --set ]]; then
                 _files
                 return
             fi
@@ -700,48 +744,56 @@ _loom_session() {
                 _files
                 return
             fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --dry-run
-                    --explain
-                    --wait-ms
-                    --poll-ms
-                    --retry
-                    --force
-                    --snapshot-before
-                    --launch
-                    --hook-pre
-                    --hook-activate
-                    --hook-post
-                    --hook-deactivate
-                    --template
-                    --set
-                    --monitor-profile
-                    --monitor-via
-                    --monitor-command
-                    --audio-profile
-                    --audio-config
-                    --audio-command
-                    --wallpaper-scene
-                    --wallpaper-command
-                    --companion-rule
-                    --companion-call
-                    --companion-mark
-                    --companion-command
-                    --profile-activate
-                    --profile-deactivate
-                    --file
-                    --merge
-                    --replace
-                    --keep
-                    --max-age-days
-                    --auto
-                    --name
-                    --interval-ms
-                    --count
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Context store (default\: $LOOM_SESSION_STATE or XDG state)'
+                    '--launch:Launch command for a missing app (capture)'
+                    '--hook-pre:Hook before any change'
+                    '--hook-activate:Hook after the context is active'
+                    '--hook-post:Hook after the restore'
+                    '--hook-deactivate:Hook for `deactivate`'
+                    '--profile-activate:Per-profile activate hook\: monitor, audio, wallpaper or companion'
+                    '--profile-deactivate:Per-profile deactivate hook'
+                    '--wait-ms:Late-window deadline in milliseconds (default 2000)'
+                    '--poll-ms:Poll interval in milliseconds (default 50)'
+                    '--retry:niri reconnect attempts (default 3)'
+                    '--dry-run:Plan without changing anything'
+                    '--explain:Print the planned restore without applying it'
+                    '--force:Continue after a failing pre hook; replace on template apply'
+                    '--no-preserve-user-changes:Do not re-check steps before applying'
+                    '--snapshot-before:Record the current state in history first'
+                    '--monitor-profile:Monitor profile to apply on restore'
+                    '--monitor-via:How to apply the monitor profile'
+                    '--monitor-command:Command used to apply the monitor profile'
+                    '--audio-profile:Audio profile to apply on restore'
+                    '--audio-config:Audio config file for the profile'
+                    '--audio-command:Command used to apply the audio profile'
+                    '--wallpaper-scene:Wallpaper scene to apply on restore'
+                    '--wallpaper-command:Command used to apply the wallpaper scene'
+                    '--companion-rule:Record a companion rule name'
+                    '--companion-mark:Record a companion mark'
+                    '--companion-call:Run a companion action on restore'
+                    '--companion-command:Override the companion command'
+                    '--companion-socket:loom-companion socket for companion profile calls'
+                    '--template:Shape defaults from a built-in template'
+                    '--set:Template value override'
+                    '--keep:History entries to keep (default\: the built-in bound)'
+                    '--max-age-days:History entries older than N days are pruned'
+                    '--auto:Mark a snapshot as automatic'
+                    '--name:Snapshot name (default\: auto)'
+                    '--interval-ms:Snapshot interval in milliseconds'
+                    '--count:Snapshot count'
+                    '--file:Export/import file (stdin when omitted on import)'
+                    '--merge:Merge imported contexts (default)'
+                    '--replace:Replace the store on import'
+                    '--json:Accepted for scripts; output is always JSON'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -749,19 +801,16 @@ _loom_session() {
             fi
             ;;
         save)
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                values=(auto ipc command)
+                _describe 'value' values
+                return
+            fi
             if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --retry ]]; then
+            if [[ ${words[CURRENT-1]} == --state ]]; then
                 _files
                 return
             fi
@@ -785,19 +834,27 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --template ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --set ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
                 _files
                 return
             fi
             if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
                 _files
                 return
             fi
@@ -829,11 +886,11 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
                 _files
                 return
             fi
@@ -841,15 +898,15 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+            if [[ ${words[CURRENT-1]} == --template ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --file ]]; then
+            if [[ ${words[CURRENT-1]} == --set ]]; then
                 _files
                 return
             fi
@@ -873,48 +930,56 @@ _loom_session() {
                 _files
                 return
             fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --dry-run
-                    --explain
-                    --wait-ms
-                    --poll-ms
-                    --retry
-                    --force
-                    --snapshot-before
-                    --launch
-                    --hook-pre
-                    --hook-activate
-                    --hook-post
-                    --hook-deactivate
-                    --template
-                    --set
-                    --monitor-profile
-                    --monitor-via
-                    --monitor-command
-                    --audio-profile
-                    --audio-config
-                    --audio-command
-                    --wallpaper-scene
-                    --wallpaper-command
-                    --companion-rule
-                    --companion-call
-                    --companion-mark
-                    --companion-command
-                    --profile-activate
-                    --profile-deactivate
-                    --file
-                    --merge
-                    --replace
-                    --keep
-                    --max-age-days
-                    --auto
-                    --name
-                    --interval-ms
-                    --count
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Context store (default\: $LOOM_SESSION_STATE or XDG state)'
+                    '--launch:Launch command for a missing app (capture)'
+                    '--hook-pre:Hook before any change'
+                    '--hook-activate:Hook after the context is active'
+                    '--hook-post:Hook after the restore'
+                    '--hook-deactivate:Hook for `deactivate`'
+                    '--profile-activate:Per-profile activate hook\: monitor, audio, wallpaper or companion'
+                    '--profile-deactivate:Per-profile deactivate hook'
+                    '--wait-ms:Late-window deadline in milliseconds (default 2000)'
+                    '--poll-ms:Poll interval in milliseconds (default 50)'
+                    '--retry:niri reconnect attempts (default 3)'
+                    '--dry-run:Plan without changing anything'
+                    '--explain:Print the planned restore without applying it'
+                    '--force:Continue after a failing pre hook; replace on template apply'
+                    '--no-preserve-user-changes:Do not re-check steps before applying'
+                    '--snapshot-before:Record the current state in history first'
+                    '--monitor-profile:Monitor profile to apply on restore'
+                    '--monitor-via:How to apply the monitor profile'
+                    '--monitor-command:Command used to apply the monitor profile'
+                    '--audio-profile:Audio profile to apply on restore'
+                    '--audio-config:Audio config file for the profile'
+                    '--audio-command:Command used to apply the audio profile'
+                    '--wallpaper-scene:Wallpaper scene to apply on restore'
+                    '--wallpaper-command:Command used to apply the wallpaper scene'
+                    '--companion-rule:Record a companion rule name'
+                    '--companion-mark:Record a companion mark'
+                    '--companion-call:Run a companion action on restore'
+                    '--companion-command:Override the companion command'
+                    '--companion-socket:loom-companion socket for companion profile calls'
+                    '--template:Shape defaults from a built-in template'
+                    '--set:Template value override'
+                    '--keep:History entries to keep (default\: the built-in bound)'
+                    '--max-age-days:History entries older than N days are pruned'
+                    '--auto:Mark a snapshot as automatic'
+                    '--name:Snapshot name (default\: auto)'
+                    '--interval-ms:Snapshot interval in milliseconds'
+                    '--count:Snapshot count'
+                    '--file:Export/import file (stdin when omitted on import)'
+                    '--merge:Merge imported contexts (default)'
+                    '--replace:Replace the store on import'
+                    '--json:Accepted for scripts; output is always JSON'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -922,19 +987,16 @@ _loom_session() {
             fi
             ;;
         restore)
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                values=(auto ipc command)
+                _describe 'value' values
+                return
+            fi
             if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --retry ]]; then
+            if [[ ${words[CURRENT-1]} == --state ]]; then
                 _files
                 return
             fi
@@ -958,19 +1020,27 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --template ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --set ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
                 _files
                 return
             fi
             if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
                 _files
                 return
             fi
@@ -1002,11 +1072,11 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
                 _files
                 return
             fi
@@ -1014,15 +1084,15 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+            if [[ ${words[CURRENT-1]} == --template ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --file ]]; then
+            if [[ ${words[CURRENT-1]} == --set ]]; then
                 _files
                 return
             fi
@@ -1046,48 +1116,56 @@ _loom_session() {
                 _files
                 return
             fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --dry-run
-                    --explain
-                    --wait-ms
-                    --poll-ms
-                    --retry
-                    --force
-                    --snapshot-before
-                    --launch
-                    --hook-pre
-                    --hook-activate
-                    --hook-post
-                    --hook-deactivate
-                    --template
-                    --set
-                    --monitor-profile
-                    --monitor-via
-                    --monitor-command
-                    --audio-profile
-                    --audio-config
-                    --audio-command
-                    --wallpaper-scene
-                    --wallpaper-command
-                    --companion-rule
-                    --companion-call
-                    --companion-mark
-                    --companion-command
-                    --profile-activate
-                    --profile-deactivate
-                    --file
-                    --merge
-                    --replace
-                    --keep
-                    --max-age-days
-                    --auto
-                    --name
-                    --interval-ms
-                    --count
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Context store (default\: $LOOM_SESSION_STATE or XDG state)'
+                    '--launch:Launch command for a missing app (capture)'
+                    '--hook-pre:Hook before any change'
+                    '--hook-activate:Hook after the context is active'
+                    '--hook-post:Hook after the restore'
+                    '--hook-deactivate:Hook for `deactivate`'
+                    '--profile-activate:Per-profile activate hook\: monitor, audio, wallpaper or companion'
+                    '--profile-deactivate:Per-profile deactivate hook'
+                    '--wait-ms:Late-window deadline in milliseconds (default 2000)'
+                    '--poll-ms:Poll interval in milliseconds (default 50)'
+                    '--retry:niri reconnect attempts (default 3)'
+                    '--dry-run:Plan without changing anything'
+                    '--explain:Print the planned restore without applying it'
+                    '--force:Continue after a failing pre hook; replace on template apply'
+                    '--no-preserve-user-changes:Do not re-check steps before applying'
+                    '--snapshot-before:Record the current state in history first'
+                    '--monitor-profile:Monitor profile to apply on restore'
+                    '--monitor-via:How to apply the monitor profile'
+                    '--monitor-command:Command used to apply the monitor profile'
+                    '--audio-profile:Audio profile to apply on restore'
+                    '--audio-config:Audio config file for the profile'
+                    '--audio-command:Command used to apply the audio profile'
+                    '--wallpaper-scene:Wallpaper scene to apply on restore'
+                    '--wallpaper-command:Command used to apply the wallpaper scene'
+                    '--companion-rule:Record a companion rule name'
+                    '--companion-mark:Record a companion mark'
+                    '--companion-call:Run a companion action on restore'
+                    '--companion-command:Override the companion command'
+                    '--companion-socket:loom-companion socket for companion profile calls'
+                    '--template:Shape defaults from a built-in template'
+                    '--set:Template value override'
+                    '--keep:History entries to keep (default\: the built-in bound)'
+                    '--max-age-days:History entries older than N days are pruned'
+                    '--auto:Mark a snapshot as automatic'
+                    '--name:Snapshot name (default\: auto)'
+                    '--interval-ms:Snapshot interval in milliseconds'
+                    '--count:Snapshot count'
+                    '--file:Export/import file (stdin when omitted on import)'
+                    '--merge:Merge imported contexts (default)'
+                    '--replace:Replace the store on import'
+                    '--json:Accepted for scripts; output is always JSON'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -1095,19 +1173,16 @@ _loom_session() {
             fi
             ;;
         explain)
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                values=(auto ipc command)
+                _describe 'value' values
+                return
+            fi
             if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --retry ]]; then
+            if [[ ${words[CURRENT-1]} == --state ]]; then
                 _files
                 return
             fi
@@ -1131,19 +1206,27 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --template ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --set ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
                 _files
                 return
             fi
             if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
                 _files
                 return
             fi
@@ -1175,11 +1258,11 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
                 _files
                 return
             fi
@@ -1187,15 +1270,15 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+            if [[ ${words[CURRENT-1]} == --template ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --file ]]; then
+            if [[ ${words[CURRENT-1]} == --set ]]; then
                 _files
                 return
             fi
@@ -1219,48 +1302,56 @@ _loom_session() {
                 _files
                 return
             fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --dry-run
-                    --explain
-                    --wait-ms
-                    --poll-ms
-                    --retry
-                    --force
-                    --snapshot-before
-                    --launch
-                    --hook-pre
-                    --hook-activate
-                    --hook-post
-                    --hook-deactivate
-                    --template
-                    --set
-                    --monitor-profile
-                    --monitor-via
-                    --monitor-command
-                    --audio-profile
-                    --audio-config
-                    --audio-command
-                    --wallpaper-scene
-                    --wallpaper-command
-                    --companion-rule
-                    --companion-call
-                    --companion-mark
-                    --companion-command
-                    --profile-activate
-                    --profile-deactivate
-                    --file
-                    --merge
-                    --replace
-                    --keep
-                    --max-age-days
-                    --auto
-                    --name
-                    --interval-ms
-                    --count
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Context store (default\: $LOOM_SESSION_STATE or XDG state)'
+                    '--launch:Launch command for a missing app (capture)'
+                    '--hook-pre:Hook before any change'
+                    '--hook-activate:Hook after the context is active'
+                    '--hook-post:Hook after the restore'
+                    '--hook-deactivate:Hook for `deactivate`'
+                    '--profile-activate:Per-profile activate hook\: monitor, audio, wallpaper or companion'
+                    '--profile-deactivate:Per-profile deactivate hook'
+                    '--wait-ms:Late-window deadline in milliseconds (default 2000)'
+                    '--poll-ms:Poll interval in milliseconds (default 50)'
+                    '--retry:niri reconnect attempts (default 3)'
+                    '--dry-run:Plan without changing anything'
+                    '--explain:Print the planned restore without applying it'
+                    '--force:Continue after a failing pre hook; replace on template apply'
+                    '--no-preserve-user-changes:Do not re-check steps before applying'
+                    '--snapshot-before:Record the current state in history first'
+                    '--monitor-profile:Monitor profile to apply on restore'
+                    '--monitor-via:How to apply the monitor profile'
+                    '--monitor-command:Command used to apply the monitor profile'
+                    '--audio-profile:Audio profile to apply on restore'
+                    '--audio-config:Audio config file for the profile'
+                    '--audio-command:Command used to apply the audio profile'
+                    '--wallpaper-scene:Wallpaper scene to apply on restore'
+                    '--wallpaper-command:Command used to apply the wallpaper scene'
+                    '--companion-rule:Record a companion rule name'
+                    '--companion-mark:Record a companion mark'
+                    '--companion-call:Run a companion action on restore'
+                    '--companion-command:Override the companion command'
+                    '--companion-socket:loom-companion socket for companion profile calls'
+                    '--template:Shape defaults from a built-in template'
+                    '--set:Template value override'
+                    '--keep:History entries to keep (default\: the built-in bound)'
+                    '--max-age-days:History entries older than N days are pruned'
+                    '--auto:Mark a snapshot as automatic'
+                    '--name:Snapshot name (default\: auto)'
+                    '--interval-ms:Snapshot interval in milliseconds'
+                    '--count:Snapshot count'
+                    '--file:Export/import file (stdin when omitted on import)'
+                    '--merge:Merge imported contexts (default)'
+                    '--replace:Replace the store on import'
+                    '--json:Accepted for scripts; output is always JSON'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -1268,19 +1359,16 @@ _loom_session() {
             fi
             ;;
         deactivate)
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                values=(auto ipc command)
+                _describe 'value' values
+                return
+            fi
             if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --retry ]]; then
+            if [[ ${words[CURRENT-1]} == --state ]]; then
                 _files
                 return
             fi
@@ -1304,19 +1392,27 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --template ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --set ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
                 _files
                 return
             fi
             if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
                 _files
                 return
             fi
@@ -1348,11 +1444,11 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
                 _files
                 return
             fi
@@ -1360,15 +1456,15 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+            if [[ ${words[CURRENT-1]} == --template ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --file ]]; then
+            if [[ ${words[CURRENT-1]} == --set ]]; then
                 _files
                 return
             fi
@@ -1392,48 +1488,56 @@ _loom_session() {
                 _files
                 return
             fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --dry-run
-                    --explain
-                    --wait-ms
-                    --poll-ms
-                    --retry
-                    --force
-                    --snapshot-before
-                    --launch
-                    --hook-pre
-                    --hook-activate
-                    --hook-post
-                    --hook-deactivate
-                    --template
-                    --set
-                    --monitor-profile
-                    --monitor-via
-                    --monitor-command
-                    --audio-profile
-                    --audio-config
-                    --audio-command
-                    --wallpaper-scene
-                    --wallpaper-command
-                    --companion-rule
-                    --companion-call
-                    --companion-mark
-                    --companion-command
-                    --profile-activate
-                    --profile-deactivate
-                    --file
-                    --merge
-                    --replace
-                    --keep
-                    --max-age-days
-                    --auto
-                    --name
-                    --interval-ms
-                    --count
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Context store (default\: $LOOM_SESSION_STATE or XDG state)'
+                    '--launch:Launch command for a missing app (capture)'
+                    '--hook-pre:Hook before any change'
+                    '--hook-activate:Hook after the context is active'
+                    '--hook-post:Hook after the restore'
+                    '--hook-deactivate:Hook for `deactivate`'
+                    '--profile-activate:Per-profile activate hook\: monitor, audio, wallpaper or companion'
+                    '--profile-deactivate:Per-profile deactivate hook'
+                    '--wait-ms:Late-window deadline in milliseconds (default 2000)'
+                    '--poll-ms:Poll interval in milliseconds (default 50)'
+                    '--retry:niri reconnect attempts (default 3)'
+                    '--dry-run:Plan without changing anything'
+                    '--explain:Print the planned restore without applying it'
+                    '--force:Continue after a failing pre hook; replace on template apply'
+                    '--no-preserve-user-changes:Do not re-check steps before applying'
+                    '--snapshot-before:Record the current state in history first'
+                    '--monitor-profile:Monitor profile to apply on restore'
+                    '--monitor-via:How to apply the monitor profile'
+                    '--monitor-command:Command used to apply the monitor profile'
+                    '--audio-profile:Audio profile to apply on restore'
+                    '--audio-config:Audio config file for the profile'
+                    '--audio-command:Command used to apply the audio profile'
+                    '--wallpaper-scene:Wallpaper scene to apply on restore'
+                    '--wallpaper-command:Command used to apply the wallpaper scene'
+                    '--companion-rule:Record a companion rule name'
+                    '--companion-mark:Record a companion mark'
+                    '--companion-call:Run a companion action on restore'
+                    '--companion-command:Override the companion command'
+                    '--companion-socket:loom-companion socket for companion profile calls'
+                    '--template:Shape defaults from a built-in template'
+                    '--set:Template value override'
+                    '--keep:History entries to keep (default\: the built-in bound)'
+                    '--max-age-days:History entries older than N days are pruned'
+                    '--auto:Mark a snapshot as automatic'
+                    '--name:Snapshot name (default\: auto)'
+                    '--interval-ms:Snapshot interval in milliseconds'
+                    '--count:Snapshot count'
+                    '--file:Export/import file (stdin when omitted on import)'
+                    '--merge:Merge imported contexts (default)'
+                    '--replace:Replace the store on import'
+                    '--json:Accepted for scripts; output is always JSON'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -1441,19 +1545,16 @@ _loom_session() {
             fi
             ;;
         rename)
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                values=(auto ipc command)
+                _describe 'value' values
+                return
+            fi
             if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --retry ]]; then
+            if [[ ${words[CURRENT-1]} == --state ]]; then
                 _files
                 return
             fi
@@ -1477,19 +1578,27 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --template ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --set ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
                 _files
                 return
             fi
             if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
                 _files
                 return
             fi
@@ -1521,11 +1630,11 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
                 _files
                 return
             fi
@@ -1533,15 +1642,15 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+            if [[ ${words[CURRENT-1]} == --template ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --file ]]; then
+            if [[ ${words[CURRENT-1]} == --set ]]; then
                 _files
                 return
             fi
@@ -1565,48 +1674,56 @@ _loom_session() {
                 _files
                 return
             fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --dry-run
-                    --explain
-                    --wait-ms
-                    --poll-ms
-                    --retry
-                    --force
-                    --snapshot-before
-                    --launch
-                    --hook-pre
-                    --hook-activate
-                    --hook-post
-                    --hook-deactivate
-                    --template
-                    --set
-                    --monitor-profile
-                    --monitor-via
-                    --monitor-command
-                    --audio-profile
-                    --audio-config
-                    --audio-command
-                    --wallpaper-scene
-                    --wallpaper-command
-                    --companion-rule
-                    --companion-call
-                    --companion-mark
-                    --companion-command
-                    --profile-activate
-                    --profile-deactivate
-                    --file
-                    --merge
-                    --replace
-                    --keep
-                    --max-age-days
-                    --auto
-                    --name
-                    --interval-ms
-                    --count
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Context store (default\: $LOOM_SESSION_STATE or XDG state)'
+                    '--launch:Launch command for a missing app (capture)'
+                    '--hook-pre:Hook before any change'
+                    '--hook-activate:Hook after the context is active'
+                    '--hook-post:Hook after the restore'
+                    '--hook-deactivate:Hook for `deactivate`'
+                    '--profile-activate:Per-profile activate hook\: monitor, audio, wallpaper or companion'
+                    '--profile-deactivate:Per-profile deactivate hook'
+                    '--wait-ms:Late-window deadline in milliseconds (default 2000)'
+                    '--poll-ms:Poll interval in milliseconds (default 50)'
+                    '--retry:niri reconnect attempts (default 3)'
+                    '--dry-run:Plan without changing anything'
+                    '--explain:Print the planned restore without applying it'
+                    '--force:Continue after a failing pre hook; replace on template apply'
+                    '--no-preserve-user-changes:Do not re-check steps before applying'
+                    '--snapshot-before:Record the current state in history first'
+                    '--monitor-profile:Monitor profile to apply on restore'
+                    '--monitor-via:How to apply the monitor profile'
+                    '--monitor-command:Command used to apply the monitor profile'
+                    '--audio-profile:Audio profile to apply on restore'
+                    '--audio-config:Audio config file for the profile'
+                    '--audio-command:Command used to apply the audio profile'
+                    '--wallpaper-scene:Wallpaper scene to apply on restore'
+                    '--wallpaper-command:Command used to apply the wallpaper scene'
+                    '--companion-rule:Record a companion rule name'
+                    '--companion-mark:Record a companion mark'
+                    '--companion-call:Run a companion action on restore'
+                    '--companion-command:Override the companion command'
+                    '--companion-socket:loom-companion socket for companion profile calls'
+                    '--template:Shape defaults from a built-in template'
+                    '--set:Template value override'
+                    '--keep:History entries to keep (default\: the built-in bound)'
+                    '--max-age-days:History entries older than N days are pruned'
+                    '--auto:Mark a snapshot as automatic'
+                    '--name:Snapshot name (default\: auto)'
+                    '--interval-ms:Snapshot interval in milliseconds'
+                    '--count:Snapshot count'
+                    '--file:Export/import file (stdin when omitted on import)'
+                    '--merge:Merge imported contexts (default)'
+                    '--replace:Replace the store on import'
+                    '--json:Accepted for scripts; output is always JSON'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -1614,19 +1731,16 @@ _loom_session() {
             fi
             ;;
         delete)
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                values=(auto ipc command)
+                _describe 'value' values
+                return
+            fi
             if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --retry ]]; then
+            if [[ ${words[CURRENT-1]} == --state ]]; then
                 _files
                 return
             fi
@@ -1650,19 +1764,27 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --template ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --set ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
                 _files
                 return
             fi
             if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
                 _files
                 return
             fi
@@ -1694,11 +1816,11 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
                 _files
                 return
             fi
@@ -1706,15 +1828,15 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+            if [[ ${words[CURRENT-1]} == --template ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --file ]]; then
+            if [[ ${words[CURRENT-1]} == --set ]]; then
                 _files
                 return
             fi
@@ -1738,48 +1860,56 @@ _loom_session() {
                 _files
                 return
             fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --dry-run
-                    --explain
-                    --wait-ms
-                    --poll-ms
-                    --retry
-                    --force
-                    --snapshot-before
-                    --launch
-                    --hook-pre
-                    --hook-activate
-                    --hook-post
-                    --hook-deactivate
-                    --template
-                    --set
-                    --monitor-profile
-                    --monitor-via
-                    --monitor-command
-                    --audio-profile
-                    --audio-config
-                    --audio-command
-                    --wallpaper-scene
-                    --wallpaper-command
-                    --companion-rule
-                    --companion-call
-                    --companion-mark
-                    --companion-command
-                    --profile-activate
-                    --profile-deactivate
-                    --file
-                    --merge
-                    --replace
-                    --keep
-                    --max-age-days
-                    --auto
-                    --name
-                    --interval-ms
-                    --count
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Context store (default\: $LOOM_SESSION_STATE or XDG state)'
+                    '--launch:Launch command for a missing app (capture)'
+                    '--hook-pre:Hook before any change'
+                    '--hook-activate:Hook after the context is active'
+                    '--hook-post:Hook after the restore'
+                    '--hook-deactivate:Hook for `deactivate`'
+                    '--profile-activate:Per-profile activate hook\: monitor, audio, wallpaper or companion'
+                    '--profile-deactivate:Per-profile deactivate hook'
+                    '--wait-ms:Late-window deadline in milliseconds (default 2000)'
+                    '--poll-ms:Poll interval in milliseconds (default 50)'
+                    '--retry:niri reconnect attempts (default 3)'
+                    '--dry-run:Plan without changing anything'
+                    '--explain:Print the planned restore without applying it'
+                    '--force:Continue after a failing pre hook; replace on template apply'
+                    '--no-preserve-user-changes:Do not re-check steps before applying'
+                    '--snapshot-before:Record the current state in history first'
+                    '--monitor-profile:Monitor profile to apply on restore'
+                    '--monitor-via:How to apply the monitor profile'
+                    '--monitor-command:Command used to apply the monitor profile'
+                    '--audio-profile:Audio profile to apply on restore'
+                    '--audio-config:Audio config file for the profile'
+                    '--audio-command:Command used to apply the audio profile'
+                    '--wallpaper-scene:Wallpaper scene to apply on restore'
+                    '--wallpaper-command:Command used to apply the wallpaper scene'
+                    '--companion-rule:Record a companion rule name'
+                    '--companion-mark:Record a companion mark'
+                    '--companion-call:Run a companion action on restore'
+                    '--companion-command:Override the companion command'
+                    '--companion-socket:loom-companion socket for companion profile calls'
+                    '--template:Shape defaults from a built-in template'
+                    '--set:Template value override'
+                    '--keep:History entries to keep (default\: the built-in bound)'
+                    '--max-age-days:History entries older than N days are pruned'
+                    '--auto:Mark a snapshot as automatic'
+                    '--name:Snapshot name (default\: auto)'
+                    '--interval-ms:Snapshot interval in milliseconds'
+                    '--count:Snapshot count'
+                    '--file:Export/import file (stdin when omitted on import)'
+                    '--merge:Merge imported contexts (default)'
+                    '--replace:Replace the store on import'
+                    '--json:Accepted for scripts; output is always JSON'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -1787,19 +1917,16 @@ _loom_session() {
             fi
             ;;
         history)
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                values=(auto ipc command)
+                _describe 'value' values
+                return
+            fi
             if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --retry ]]; then
+            if [[ ${words[CURRENT-1]} == --state ]]; then
                 _files
                 return
             fi
@@ -1823,19 +1950,27 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --template ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --set ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
                 _files
                 return
             fi
             if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
                 _files
                 return
             fi
@@ -1867,11 +2002,11 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
                 _files
                 return
             fi
@@ -1879,15 +2014,15 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+            if [[ ${words[CURRENT-1]} == --template ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --file ]]; then
+            if [[ ${words[CURRENT-1]} == --set ]]; then
                 _files
                 return
             fi
@@ -1911,74 +2046,79 @@ _loom_session() {
                 _files
                 return
             fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --dry-run
-                    --explain
-                    --wait-ms
-                    --poll-ms
-                    --retry
-                    --force
-                    --snapshot-before
-                    --launch
-                    --hook-pre
-                    --hook-activate
-                    --hook-post
-                    --hook-deactivate
-                    --template
-                    --set
-                    --monitor-profile
-                    --monitor-via
-                    --monitor-command
-                    --audio-profile
-                    --audio-config
-                    --audio-command
-                    --wallpaper-scene
-                    --wallpaper-command
-                    --companion-rule
-                    --companion-call
-                    --companion-mark
-                    --companion-command
-                    --profile-activate
-                    --profile-deactivate
-                    --file
-                    --merge
-                    --replace
-                    --keep
-                    --max-age-days
-                    --auto
-                    --name
-                    --interval-ms
-                    --count
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Context store (default\: $LOOM_SESSION_STATE or XDG state)'
+                    '--launch:Launch command for a missing app (capture)'
+                    '--hook-pre:Hook before any change'
+                    '--hook-activate:Hook after the context is active'
+                    '--hook-post:Hook after the restore'
+                    '--hook-deactivate:Hook for `deactivate`'
+                    '--profile-activate:Per-profile activate hook\: monitor, audio, wallpaper or companion'
+                    '--profile-deactivate:Per-profile deactivate hook'
+                    '--wait-ms:Late-window deadline in milliseconds (default 2000)'
+                    '--poll-ms:Poll interval in milliseconds (default 50)'
+                    '--retry:niri reconnect attempts (default 3)'
+                    '--dry-run:Plan without changing anything'
+                    '--explain:Print the planned restore without applying it'
+                    '--force:Continue after a failing pre hook; replace on template apply'
+                    '--no-preserve-user-changes:Do not re-check steps before applying'
+                    '--snapshot-before:Record the current state in history first'
+                    '--monitor-profile:Monitor profile to apply on restore'
+                    '--monitor-via:How to apply the monitor profile'
+                    '--monitor-command:Command used to apply the monitor profile'
+                    '--audio-profile:Audio profile to apply on restore'
+                    '--audio-config:Audio config file for the profile'
+                    '--audio-command:Command used to apply the audio profile'
+                    '--wallpaper-scene:Wallpaper scene to apply on restore'
+                    '--wallpaper-command:Command used to apply the wallpaper scene'
+                    '--companion-rule:Record a companion rule name'
+                    '--companion-mark:Record a companion mark'
+                    '--companion-call:Run a companion action on restore'
+                    '--companion-command:Override the companion command'
+                    '--companion-socket:loom-companion socket for companion profile calls'
+                    '--template:Shape defaults from a built-in template'
+                    '--set:Template value override'
+                    '--keep:History entries to keep (default\: the built-in bound)'
+                    '--max-age-days:History entries older than N days are pruned'
+                    '--auto:Mark a snapshot as automatic'
+                    '--name:Snapshot name (default\: auto)'
+                    '--interval-ms:Snapshot interval in milliseconds'
+                    '--count:Snapshot count'
+                    '--file:Export/import file (stdin when omitted on import)'
+                    '--merge:Merge imported contexts (default)'
+                    '--replace:Replace the store on import'
+                    '--json:Accepted for scripts; output is always JSON'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
                 commands=(
-                    list
-                    show
-                    restore
-                    prune
+                    'list:List snapshots (newest first)'
+                    'show:Print one snapshot'
+                    'restore:Restore a snapshot'
+                    'prune:Remove old snapshots'
                 )
                 _describe 'command' commands
             fi
             ;;
         'history list')
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                values=(auto ipc command)
+                _describe 'value' values
+                return
+            fi
             if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --retry ]]; then
+            if [[ ${words[CURRENT-1]} == --state ]]; then
                 _files
                 return
             fi
@@ -2002,19 +2142,27 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --template ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --set ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
                 _files
                 return
             fi
             if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
                 _files
                 return
             fi
@@ -2046,11 +2194,11 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
                 _files
                 return
             fi
@@ -2058,15 +2206,15 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+            if [[ ${words[CURRENT-1]} == --template ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --file ]]; then
+            if [[ ${words[CURRENT-1]} == --set ]]; then
                 _files
                 return
             fi
@@ -2090,48 +2238,56 @@ _loom_session() {
                 _files
                 return
             fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --dry-run
-                    --explain
-                    --wait-ms
-                    --poll-ms
-                    --retry
-                    --force
-                    --snapshot-before
-                    --launch
-                    --hook-pre
-                    --hook-activate
-                    --hook-post
-                    --hook-deactivate
-                    --template
-                    --set
-                    --monitor-profile
-                    --monitor-via
-                    --monitor-command
-                    --audio-profile
-                    --audio-config
-                    --audio-command
-                    --wallpaper-scene
-                    --wallpaper-command
-                    --companion-rule
-                    --companion-call
-                    --companion-mark
-                    --companion-command
-                    --profile-activate
-                    --profile-deactivate
-                    --file
-                    --merge
-                    --replace
-                    --keep
-                    --max-age-days
-                    --auto
-                    --name
-                    --interval-ms
-                    --count
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Context store (default\: $LOOM_SESSION_STATE or XDG state)'
+                    '--launch:Launch command for a missing app (capture)'
+                    '--hook-pre:Hook before any change'
+                    '--hook-activate:Hook after the context is active'
+                    '--hook-post:Hook after the restore'
+                    '--hook-deactivate:Hook for `deactivate`'
+                    '--profile-activate:Per-profile activate hook\: monitor, audio, wallpaper or companion'
+                    '--profile-deactivate:Per-profile deactivate hook'
+                    '--wait-ms:Late-window deadline in milliseconds (default 2000)'
+                    '--poll-ms:Poll interval in milliseconds (default 50)'
+                    '--retry:niri reconnect attempts (default 3)'
+                    '--dry-run:Plan without changing anything'
+                    '--explain:Print the planned restore without applying it'
+                    '--force:Continue after a failing pre hook; replace on template apply'
+                    '--no-preserve-user-changes:Do not re-check steps before applying'
+                    '--snapshot-before:Record the current state in history first'
+                    '--monitor-profile:Monitor profile to apply on restore'
+                    '--monitor-via:How to apply the monitor profile'
+                    '--monitor-command:Command used to apply the monitor profile'
+                    '--audio-profile:Audio profile to apply on restore'
+                    '--audio-config:Audio config file for the profile'
+                    '--audio-command:Command used to apply the audio profile'
+                    '--wallpaper-scene:Wallpaper scene to apply on restore'
+                    '--wallpaper-command:Command used to apply the wallpaper scene'
+                    '--companion-rule:Record a companion rule name'
+                    '--companion-mark:Record a companion mark'
+                    '--companion-call:Run a companion action on restore'
+                    '--companion-command:Override the companion command'
+                    '--companion-socket:loom-companion socket for companion profile calls'
+                    '--template:Shape defaults from a built-in template'
+                    '--set:Template value override'
+                    '--keep:History entries to keep (default\: the built-in bound)'
+                    '--max-age-days:History entries older than N days are pruned'
+                    '--auto:Mark a snapshot as automatic'
+                    '--name:Snapshot name (default\: auto)'
+                    '--interval-ms:Snapshot interval in milliseconds'
+                    '--count:Snapshot count'
+                    '--file:Export/import file (stdin when omitted on import)'
+                    '--merge:Merge imported contexts (default)'
+                    '--replace:Replace the store on import'
+                    '--json:Accepted for scripts; output is always JSON'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -2139,19 +2295,16 @@ _loom_session() {
             fi
             ;;
         'history show')
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                values=(auto ipc command)
+                _describe 'value' values
+                return
+            fi
             if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --retry ]]; then
+            if [[ ${words[CURRENT-1]} == --state ]]; then
                 _files
                 return
             fi
@@ -2175,19 +2328,27 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --template ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --set ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
                 _files
                 return
             fi
             if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
                 _files
                 return
             fi
@@ -2219,11 +2380,11 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
                 _files
                 return
             fi
@@ -2231,15 +2392,15 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+            if [[ ${words[CURRENT-1]} == --template ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --file ]]; then
+            if [[ ${words[CURRENT-1]} == --set ]]; then
                 _files
                 return
             fi
@@ -2263,48 +2424,56 @@ _loom_session() {
                 _files
                 return
             fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --dry-run
-                    --explain
-                    --wait-ms
-                    --poll-ms
-                    --retry
-                    --force
-                    --snapshot-before
-                    --launch
-                    --hook-pre
-                    --hook-activate
-                    --hook-post
-                    --hook-deactivate
-                    --template
-                    --set
-                    --monitor-profile
-                    --monitor-via
-                    --monitor-command
-                    --audio-profile
-                    --audio-config
-                    --audio-command
-                    --wallpaper-scene
-                    --wallpaper-command
-                    --companion-rule
-                    --companion-call
-                    --companion-mark
-                    --companion-command
-                    --profile-activate
-                    --profile-deactivate
-                    --file
-                    --merge
-                    --replace
-                    --keep
-                    --max-age-days
-                    --auto
-                    --name
-                    --interval-ms
-                    --count
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Context store (default\: $LOOM_SESSION_STATE or XDG state)'
+                    '--launch:Launch command for a missing app (capture)'
+                    '--hook-pre:Hook before any change'
+                    '--hook-activate:Hook after the context is active'
+                    '--hook-post:Hook after the restore'
+                    '--hook-deactivate:Hook for `deactivate`'
+                    '--profile-activate:Per-profile activate hook\: monitor, audio, wallpaper or companion'
+                    '--profile-deactivate:Per-profile deactivate hook'
+                    '--wait-ms:Late-window deadline in milliseconds (default 2000)'
+                    '--poll-ms:Poll interval in milliseconds (default 50)'
+                    '--retry:niri reconnect attempts (default 3)'
+                    '--dry-run:Plan without changing anything'
+                    '--explain:Print the planned restore without applying it'
+                    '--force:Continue after a failing pre hook; replace on template apply'
+                    '--no-preserve-user-changes:Do not re-check steps before applying'
+                    '--snapshot-before:Record the current state in history first'
+                    '--monitor-profile:Monitor profile to apply on restore'
+                    '--monitor-via:How to apply the monitor profile'
+                    '--monitor-command:Command used to apply the monitor profile'
+                    '--audio-profile:Audio profile to apply on restore'
+                    '--audio-config:Audio config file for the profile'
+                    '--audio-command:Command used to apply the audio profile'
+                    '--wallpaper-scene:Wallpaper scene to apply on restore'
+                    '--wallpaper-command:Command used to apply the wallpaper scene'
+                    '--companion-rule:Record a companion rule name'
+                    '--companion-mark:Record a companion mark'
+                    '--companion-call:Run a companion action on restore'
+                    '--companion-command:Override the companion command'
+                    '--companion-socket:loom-companion socket for companion profile calls'
+                    '--template:Shape defaults from a built-in template'
+                    '--set:Template value override'
+                    '--keep:History entries to keep (default\: the built-in bound)'
+                    '--max-age-days:History entries older than N days are pruned'
+                    '--auto:Mark a snapshot as automatic'
+                    '--name:Snapshot name (default\: auto)'
+                    '--interval-ms:Snapshot interval in milliseconds'
+                    '--count:Snapshot count'
+                    '--file:Export/import file (stdin when omitted on import)'
+                    '--merge:Merge imported contexts (default)'
+                    '--replace:Replace the store on import'
+                    '--json:Accepted for scripts; output is always JSON'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -2312,19 +2481,16 @@ _loom_session() {
             fi
             ;;
         'history restore')
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                values=(auto ipc command)
+                _describe 'value' values
+                return
+            fi
             if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --retry ]]; then
+            if [[ ${words[CURRENT-1]} == --state ]]; then
                 _files
                 return
             fi
@@ -2348,19 +2514,27 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --template ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --set ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
                 _files
                 return
             fi
             if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
                 _files
                 return
             fi
@@ -2392,11 +2566,11 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
                 _files
                 return
             fi
@@ -2404,15 +2578,15 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+            if [[ ${words[CURRENT-1]} == --template ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --file ]]; then
+            if [[ ${words[CURRENT-1]} == --set ]]; then
                 _files
                 return
             fi
@@ -2436,48 +2610,56 @@ _loom_session() {
                 _files
                 return
             fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --dry-run
-                    --explain
-                    --wait-ms
-                    --poll-ms
-                    --retry
-                    --force
-                    --snapshot-before
-                    --launch
-                    --hook-pre
-                    --hook-activate
-                    --hook-post
-                    --hook-deactivate
-                    --template
-                    --set
-                    --monitor-profile
-                    --monitor-via
-                    --monitor-command
-                    --audio-profile
-                    --audio-config
-                    --audio-command
-                    --wallpaper-scene
-                    --wallpaper-command
-                    --companion-rule
-                    --companion-call
-                    --companion-mark
-                    --companion-command
-                    --profile-activate
-                    --profile-deactivate
-                    --file
-                    --merge
-                    --replace
-                    --keep
-                    --max-age-days
-                    --auto
-                    --name
-                    --interval-ms
-                    --count
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Context store (default\: $LOOM_SESSION_STATE or XDG state)'
+                    '--launch:Launch command for a missing app (capture)'
+                    '--hook-pre:Hook before any change'
+                    '--hook-activate:Hook after the context is active'
+                    '--hook-post:Hook after the restore'
+                    '--hook-deactivate:Hook for `deactivate`'
+                    '--profile-activate:Per-profile activate hook\: monitor, audio, wallpaper or companion'
+                    '--profile-deactivate:Per-profile deactivate hook'
+                    '--wait-ms:Late-window deadline in milliseconds (default 2000)'
+                    '--poll-ms:Poll interval in milliseconds (default 50)'
+                    '--retry:niri reconnect attempts (default 3)'
+                    '--dry-run:Plan without changing anything'
+                    '--explain:Print the planned restore without applying it'
+                    '--force:Continue after a failing pre hook; replace on template apply'
+                    '--no-preserve-user-changes:Do not re-check steps before applying'
+                    '--snapshot-before:Record the current state in history first'
+                    '--monitor-profile:Monitor profile to apply on restore'
+                    '--monitor-via:How to apply the monitor profile'
+                    '--monitor-command:Command used to apply the monitor profile'
+                    '--audio-profile:Audio profile to apply on restore'
+                    '--audio-config:Audio config file for the profile'
+                    '--audio-command:Command used to apply the audio profile'
+                    '--wallpaper-scene:Wallpaper scene to apply on restore'
+                    '--wallpaper-command:Command used to apply the wallpaper scene'
+                    '--companion-rule:Record a companion rule name'
+                    '--companion-mark:Record a companion mark'
+                    '--companion-call:Run a companion action on restore'
+                    '--companion-command:Override the companion command'
+                    '--companion-socket:loom-companion socket for companion profile calls'
+                    '--template:Shape defaults from a built-in template'
+                    '--set:Template value override'
+                    '--keep:History entries to keep (default\: the built-in bound)'
+                    '--max-age-days:History entries older than N days are pruned'
+                    '--auto:Mark a snapshot as automatic'
+                    '--name:Snapshot name (default\: auto)'
+                    '--interval-ms:Snapshot interval in milliseconds'
+                    '--count:Snapshot count'
+                    '--file:Export/import file (stdin when omitted on import)'
+                    '--merge:Merge imported contexts (default)'
+                    '--replace:Replace the store on import'
+                    '--json:Accepted for scripts; output is always JSON'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -2485,19 +2667,16 @@ _loom_session() {
             fi
             ;;
         'history prune')
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                values=(auto ipc command)
+                _describe 'value' values
+                return
+            fi
             if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --retry ]]; then
+            if [[ ${words[CURRENT-1]} == --state ]]; then
                 _files
                 return
             fi
@@ -2521,19 +2700,27 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --template ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --set ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
                 _files
                 return
             fi
             if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
                 _files
                 return
             fi
@@ -2565,11 +2752,11 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
                 _files
                 return
             fi
@@ -2577,15 +2764,15 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+            if [[ ${words[CURRENT-1]} == --template ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --file ]]; then
+            if [[ ${words[CURRENT-1]} == --set ]]; then
                 _files
                 return
             fi
@@ -2609,48 +2796,56 @@ _loom_session() {
                 _files
                 return
             fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --dry-run
-                    --explain
-                    --wait-ms
-                    --poll-ms
-                    --retry
-                    --force
-                    --snapshot-before
-                    --launch
-                    --hook-pre
-                    --hook-activate
-                    --hook-post
-                    --hook-deactivate
-                    --template
-                    --set
-                    --monitor-profile
-                    --monitor-via
-                    --monitor-command
-                    --audio-profile
-                    --audio-config
-                    --audio-command
-                    --wallpaper-scene
-                    --wallpaper-command
-                    --companion-rule
-                    --companion-call
-                    --companion-mark
-                    --companion-command
-                    --profile-activate
-                    --profile-deactivate
-                    --file
-                    --merge
-                    --replace
-                    --keep
-                    --max-age-days
-                    --auto
-                    --name
-                    --interval-ms
-                    --count
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Context store (default\: $LOOM_SESSION_STATE or XDG state)'
+                    '--launch:Launch command for a missing app (capture)'
+                    '--hook-pre:Hook before any change'
+                    '--hook-activate:Hook after the context is active'
+                    '--hook-post:Hook after the restore'
+                    '--hook-deactivate:Hook for `deactivate`'
+                    '--profile-activate:Per-profile activate hook\: monitor, audio, wallpaper or companion'
+                    '--profile-deactivate:Per-profile deactivate hook'
+                    '--wait-ms:Late-window deadline in milliseconds (default 2000)'
+                    '--poll-ms:Poll interval in milliseconds (default 50)'
+                    '--retry:niri reconnect attempts (default 3)'
+                    '--dry-run:Plan without changing anything'
+                    '--explain:Print the planned restore without applying it'
+                    '--force:Continue after a failing pre hook; replace on template apply'
+                    '--no-preserve-user-changes:Do not re-check steps before applying'
+                    '--snapshot-before:Record the current state in history first'
+                    '--monitor-profile:Monitor profile to apply on restore'
+                    '--monitor-via:How to apply the monitor profile'
+                    '--monitor-command:Command used to apply the monitor profile'
+                    '--audio-profile:Audio profile to apply on restore'
+                    '--audio-config:Audio config file for the profile'
+                    '--audio-command:Command used to apply the audio profile'
+                    '--wallpaper-scene:Wallpaper scene to apply on restore'
+                    '--wallpaper-command:Command used to apply the wallpaper scene'
+                    '--companion-rule:Record a companion rule name'
+                    '--companion-mark:Record a companion mark'
+                    '--companion-call:Run a companion action on restore'
+                    '--companion-command:Override the companion command'
+                    '--companion-socket:loom-companion socket for companion profile calls'
+                    '--template:Shape defaults from a built-in template'
+                    '--set:Template value override'
+                    '--keep:History entries to keep (default\: the built-in bound)'
+                    '--max-age-days:History entries older than N days are pruned'
+                    '--auto:Mark a snapshot as automatic'
+                    '--name:Snapshot name (default\: auto)'
+                    '--interval-ms:Snapshot interval in milliseconds'
+                    '--count:Snapshot count'
+                    '--file:Export/import file (stdin when omitted on import)'
+                    '--merge:Merge imported contexts (default)'
+                    '--replace:Replace the store on import'
+                    '--json:Accepted for scripts; output is always JSON'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -2658,19 +2853,16 @@ _loom_session() {
             fi
             ;;
         snapshot)
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                values=(auto ipc command)
+                _describe 'value' values
+                return
+            fi
             if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --retry ]]; then
+            if [[ ${words[CURRENT-1]} == --state ]]; then
                 _files
                 return
             fi
@@ -2694,19 +2886,27 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --template ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --set ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
                 _files
                 return
             fi
             if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
                 _files
                 return
             fi
@@ -2738,11 +2938,11 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
                 _files
                 return
             fi
@@ -2750,15 +2950,15 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+            if [[ ${words[CURRENT-1]} == --template ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --file ]]; then
+            if [[ ${words[CURRENT-1]} == --set ]]; then
                 _files
                 return
             fi
@@ -2782,48 +2982,56 @@ _loom_session() {
                 _files
                 return
             fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --dry-run
-                    --explain
-                    --wait-ms
-                    --poll-ms
-                    --retry
-                    --force
-                    --snapshot-before
-                    --launch
-                    --hook-pre
-                    --hook-activate
-                    --hook-post
-                    --hook-deactivate
-                    --template
-                    --set
-                    --monitor-profile
-                    --monitor-via
-                    --monitor-command
-                    --audio-profile
-                    --audio-config
-                    --audio-command
-                    --wallpaper-scene
-                    --wallpaper-command
-                    --companion-rule
-                    --companion-call
-                    --companion-mark
-                    --companion-command
-                    --profile-activate
-                    --profile-deactivate
-                    --file
-                    --merge
-                    --replace
-                    --keep
-                    --max-age-days
-                    --auto
-                    --name
-                    --interval-ms
-                    --count
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Context store (default\: $LOOM_SESSION_STATE or XDG state)'
+                    '--launch:Launch command for a missing app (capture)'
+                    '--hook-pre:Hook before any change'
+                    '--hook-activate:Hook after the context is active'
+                    '--hook-post:Hook after the restore'
+                    '--hook-deactivate:Hook for `deactivate`'
+                    '--profile-activate:Per-profile activate hook\: monitor, audio, wallpaper or companion'
+                    '--profile-deactivate:Per-profile deactivate hook'
+                    '--wait-ms:Late-window deadline in milliseconds (default 2000)'
+                    '--poll-ms:Poll interval in milliseconds (default 50)'
+                    '--retry:niri reconnect attempts (default 3)'
+                    '--dry-run:Plan without changing anything'
+                    '--explain:Print the planned restore without applying it'
+                    '--force:Continue after a failing pre hook; replace on template apply'
+                    '--no-preserve-user-changes:Do not re-check steps before applying'
+                    '--snapshot-before:Record the current state in history first'
+                    '--monitor-profile:Monitor profile to apply on restore'
+                    '--monitor-via:How to apply the monitor profile'
+                    '--monitor-command:Command used to apply the monitor profile'
+                    '--audio-profile:Audio profile to apply on restore'
+                    '--audio-config:Audio config file for the profile'
+                    '--audio-command:Command used to apply the audio profile'
+                    '--wallpaper-scene:Wallpaper scene to apply on restore'
+                    '--wallpaper-command:Command used to apply the wallpaper scene'
+                    '--companion-rule:Record a companion rule name'
+                    '--companion-mark:Record a companion mark'
+                    '--companion-call:Run a companion action on restore'
+                    '--companion-command:Override the companion command'
+                    '--companion-socket:loom-companion socket for companion profile calls'
+                    '--template:Shape defaults from a built-in template'
+                    '--set:Template value override'
+                    '--keep:History entries to keep (default\: the built-in bound)'
+                    '--max-age-days:History entries older than N days are pruned'
+                    '--auto:Mark a snapshot as automatic'
+                    '--name:Snapshot name (default\: auto)'
+                    '--interval-ms:Snapshot interval in milliseconds'
+                    '--count:Snapshot count'
+                    '--file:Export/import file (stdin when omitted on import)'
+                    '--merge:Merge imported contexts (default)'
+                    '--replace:Replace the store on import'
+                    '--json:Accepted for scripts; output is always JSON'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -2831,19 +3039,16 @@ _loom_session() {
             fi
             ;;
         export)
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                values=(auto ipc command)
+                _describe 'value' values
+                return
+            fi
             if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --retry ]]; then
+            if [[ ${words[CURRENT-1]} == --state ]]; then
                 _files
                 return
             fi
@@ -2867,19 +3072,27 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --template ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --set ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
                 _files
                 return
             fi
             if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
                 _files
                 return
             fi
@@ -2911,11 +3124,11 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
                 _files
                 return
             fi
@@ -2923,15 +3136,15 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+            if [[ ${words[CURRENT-1]} == --template ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --file ]]; then
+            if [[ ${words[CURRENT-1]} == --set ]]; then
                 _files
                 return
             fi
@@ -2955,48 +3168,56 @@ _loom_session() {
                 _files
                 return
             fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --dry-run
-                    --explain
-                    --wait-ms
-                    --poll-ms
-                    --retry
-                    --force
-                    --snapshot-before
-                    --launch
-                    --hook-pre
-                    --hook-activate
-                    --hook-post
-                    --hook-deactivate
-                    --template
-                    --set
-                    --monitor-profile
-                    --monitor-via
-                    --monitor-command
-                    --audio-profile
-                    --audio-config
-                    --audio-command
-                    --wallpaper-scene
-                    --wallpaper-command
-                    --companion-rule
-                    --companion-call
-                    --companion-mark
-                    --companion-command
-                    --profile-activate
-                    --profile-deactivate
-                    --file
-                    --merge
-                    --replace
-                    --keep
-                    --max-age-days
-                    --auto
-                    --name
-                    --interval-ms
-                    --count
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Context store (default\: $LOOM_SESSION_STATE or XDG state)'
+                    '--launch:Launch command for a missing app (capture)'
+                    '--hook-pre:Hook before any change'
+                    '--hook-activate:Hook after the context is active'
+                    '--hook-post:Hook after the restore'
+                    '--hook-deactivate:Hook for `deactivate`'
+                    '--profile-activate:Per-profile activate hook\: monitor, audio, wallpaper or companion'
+                    '--profile-deactivate:Per-profile deactivate hook'
+                    '--wait-ms:Late-window deadline in milliseconds (default 2000)'
+                    '--poll-ms:Poll interval in milliseconds (default 50)'
+                    '--retry:niri reconnect attempts (default 3)'
+                    '--dry-run:Plan without changing anything'
+                    '--explain:Print the planned restore without applying it'
+                    '--force:Continue after a failing pre hook; replace on template apply'
+                    '--no-preserve-user-changes:Do not re-check steps before applying'
+                    '--snapshot-before:Record the current state in history first'
+                    '--monitor-profile:Monitor profile to apply on restore'
+                    '--monitor-via:How to apply the monitor profile'
+                    '--monitor-command:Command used to apply the monitor profile'
+                    '--audio-profile:Audio profile to apply on restore'
+                    '--audio-config:Audio config file for the profile'
+                    '--audio-command:Command used to apply the audio profile'
+                    '--wallpaper-scene:Wallpaper scene to apply on restore'
+                    '--wallpaper-command:Command used to apply the wallpaper scene'
+                    '--companion-rule:Record a companion rule name'
+                    '--companion-mark:Record a companion mark'
+                    '--companion-call:Run a companion action on restore'
+                    '--companion-command:Override the companion command'
+                    '--companion-socket:loom-companion socket for companion profile calls'
+                    '--template:Shape defaults from a built-in template'
+                    '--set:Template value override'
+                    '--keep:History entries to keep (default\: the built-in bound)'
+                    '--max-age-days:History entries older than N days are pruned'
+                    '--auto:Mark a snapshot as automatic'
+                    '--name:Snapshot name (default\: auto)'
+                    '--interval-ms:Snapshot interval in milliseconds'
+                    '--count:Snapshot count'
+                    '--file:Export/import file (stdin when omitted on import)'
+                    '--merge:Merge imported contexts (default)'
+                    '--replace:Replace the store on import'
+                    '--json:Accepted for scripts; output is always JSON'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -3004,19 +3225,16 @@ _loom_session() {
             fi
             ;;
         import)
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                values=(auto ipc command)
+                _describe 'value' values
+                return
+            fi
             if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --retry ]]; then
+            if [[ ${words[CURRENT-1]} == --state ]]; then
                 _files
                 return
             fi
@@ -3040,19 +3258,27 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --template ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --set ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
                 _files
                 return
             fi
             if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
                 _files
                 return
             fi
@@ -3084,11 +3310,11 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
                 _files
                 return
             fi
@@ -3096,15 +3322,15 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+            if [[ ${words[CURRENT-1]} == --template ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --file ]]; then
+            if [[ ${words[CURRENT-1]} == --set ]]; then
                 _files
                 return
             fi
@@ -3128,48 +3354,56 @@ _loom_session() {
                 _files
                 return
             fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --dry-run
-                    --explain
-                    --wait-ms
-                    --poll-ms
-                    --retry
-                    --force
-                    --snapshot-before
-                    --launch
-                    --hook-pre
-                    --hook-activate
-                    --hook-post
-                    --hook-deactivate
-                    --template
-                    --set
-                    --monitor-profile
-                    --monitor-via
-                    --monitor-command
-                    --audio-profile
-                    --audio-config
-                    --audio-command
-                    --wallpaper-scene
-                    --wallpaper-command
-                    --companion-rule
-                    --companion-call
-                    --companion-mark
-                    --companion-command
-                    --profile-activate
-                    --profile-deactivate
-                    --file
-                    --merge
-                    --replace
-                    --keep
-                    --max-age-days
-                    --auto
-                    --name
-                    --interval-ms
-                    --count
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Context store (default\: $LOOM_SESSION_STATE or XDG state)'
+                    '--launch:Launch command for a missing app (capture)'
+                    '--hook-pre:Hook before any change'
+                    '--hook-activate:Hook after the context is active'
+                    '--hook-post:Hook after the restore'
+                    '--hook-deactivate:Hook for `deactivate`'
+                    '--profile-activate:Per-profile activate hook\: monitor, audio, wallpaper or companion'
+                    '--profile-deactivate:Per-profile deactivate hook'
+                    '--wait-ms:Late-window deadline in milliseconds (default 2000)'
+                    '--poll-ms:Poll interval in milliseconds (default 50)'
+                    '--retry:niri reconnect attempts (default 3)'
+                    '--dry-run:Plan without changing anything'
+                    '--explain:Print the planned restore without applying it'
+                    '--force:Continue after a failing pre hook; replace on template apply'
+                    '--no-preserve-user-changes:Do not re-check steps before applying'
+                    '--snapshot-before:Record the current state in history first'
+                    '--monitor-profile:Monitor profile to apply on restore'
+                    '--monitor-via:How to apply the monitor profile'
+                    '--monitor-command:Command used to apply the monitor profile'
+                    '--audio-profile:Audio profile to apply on restore'
+                    '--audio-config:Audio config file for the profile'
+                    '--audio-command:Command used to apply the audio profile'
+                    '--wallpaper-scene:Wallpaper scene to apply on restore'
+                    '--wallpaper-command:Command used to apply the wallpaper scene'
+                    '--companion-rule:Record a companion rule name'
+                    '--companion-mark:Record a companion mark'
+                    '--companion-call:Run a companion action on restore'
+                    '--companion-command:Override the companion command'
+                    '--companion-socket:loom-companion socket for companion profile calls'
+                    '--template:Shape defaults from a built-in template'
+                    '--set:Template value override'
+                    '--keep:History entries to keep (default\: the built-in bound)'
+                    '--max-age-days:History entries older than N days are pruned'
+                    '--auto:Mark a snapshot as automatic'
+                    '--name:Snapshot name (default\: auto)'
+                    '--interval-ms:Snapshot interval in milliseconds'
+                    '--count:Snapshot count'
+                    '--file:Export/import file (stdin when omitted on import)'
+                    '--merge:Merge imported contexts (default)'
+                    '--replace:Replace the store on import'
+                    '--json:Accepted for scripts; output is always JSON'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -3177,19 +3411,16 @@ _loom_session() {
             fi
             ;;
         template)
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                values=(auto ipc command)
+                _describe 'value' values
+                return
+            fi
             if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --retry ]]; then
+            if [[ ${words[CURRENT-1]} == --state ]]; then
                 _files
                 return
             fi
@@ -3213,19 +3444,27 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --template ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --set ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
                 _files
                 return
             fi
             if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
                 _files
                 return
             fi
@@ -3257,11 +3496,11 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
                 _files
                 return
             fi
@@ -3269,15 +3508,15 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+            if [[ ${words[CURRENT-1]} == --template ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --file ]]; then
+            if [[ ${words[CURRENT-1]} == --set ]]; then
                 _files
                 return
             fi
@@ -3301,73 +3540,78 @@ _loom_session() {
                 _files
                 return
             fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --dry-run
-                    --explain
-                    --wait-ms
-                    --poll-ms
-                    --retry
-                    --force
-                    --snapshot-before
-                    --launch
-                    --hook-pre
-                    --hook-activate
-                    --hook-post
-                    --hook-deactivate
-                    --template
-                    --set
-                    --monitor-profile
-                    --monitor-via
-                    --monitor-command
-                    --audio-profile
-                    --audio-config
-                    --audio-command
-                    --wallpaper-scene
-                    --wallpaper-command
-                    --companion-rule
-                    --companion-call
-                    --companion-mark
-                    --companion-command
-                    --profile-activate
-                    --profile-deactivate
-                    --file
-                    --merge
-                    --replace
-                    --keep
-                    --max-age-days
-                    --auto
-                    --name
-                    --interval-ms
-                    --count
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Context store (default\: $LOOM_SESSION_STATE or XDG state)'
+                    '--launch:Launch command for a missing app (capture)'
+                    '--hook-pre:Hook before any change'
+                    '--hook-activate:Hook after the context is active'
+                    '--hook-post:Hook after the restore'
+                    '--hook-deactivate:Hook for `deactivate`'
+                    '--profile-activate:Per-profile activate hook\: monitor, audio, wallpaper or companion'
+                    '--profile-deactivate:Per-profile deactivate hook'
+                    '--wait-ms:Late-window deadline in milliseconds (default 2000)'
+                    '--poll-ms:Poll interval in milliseconds (default 50)'
+                    '--retry:niri reconnect attempts (default 3)'
+                    '--dry-run:Plan without changing anything'
+                    '--explain:Print the planned restore without applying it'
+                    '--force:Continue after a failing pre hook; replace on template apply'
+                    '--no-preserve-user-changes:Do not re-check steps before applying'
+                    '--snapshot-before:Record the current state in history first'
+                    '--monitor-profile:Monitor profile to apply on restore'
+                    '--monitor-via:How to apply the monitor profile'
+                    '--monitor-command:Command used to apply the monitor profile'
+                    '--audio-profile:Audio profile to apply on restore'
+                    '--audio-config:Audio config file for the profile'
+                    '--audio-command:Command used to apply the audio profile'
+                    '--wallpaper-scene:Wallpaper scene to apply on restore'
+                    '--wallpaper-command:Command used to apply the wallpaper scene'
+                    '--companion-rule:Record a companion rule name'
+                    '--companion-mark:Record a companion mark'
+                    '--companion-call:Run a companion action on restore'
+                    '--companion-command:Override the companion command'
+                    '--companion-socket:loom-companion socket for companion profile calls'
+                    '--template:Shape defaults from a built-in template'
+                    '--set:Template value override'
+                    '--keep:History entries to keep (default\: the built-in bound)'
+                    '--max-age-days:History entries older than N days are pruned'
+                    '--auto:Mark a snapshot as automatic'
+                    '--name:Snapshot name (default\: auto)'
+                    '--interval-ms:Snapshot interval in milliseconds'
+                    '--count:Snapshot count'
+                    '--file:Export/import file (stdin when omitted on import)'
+                    '--merge:Merge imported contexts (default)'
+                    '--replace:Replace the store on import'
+                    '--json:Accepted for scripts; output is always JSON'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
                 commands=(
-                    list
-                    show
-                    apply
+                    'list:List the built-in Development/Gaming/Work shapes'
+                    'show:Raw template blueprint'
+                    'apply:Create a context from a template'
                 )
                 _describe 'command' commands
             fi
             ;;
         'template list')
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                values=(auto ipc command)
+                _describe 'value' values
+                return
+            fi
             if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --retry ]]; then
+            if [[ ${words[CURRENT-1]} == --state ]]; then
                 _files
                 return
             fi
@@ -3391,19 +3635,27 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --template ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --set ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
                 _files
                 return
             fi
             if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
                 _files
                 return
             fi
@@ -3435,11 +3687,11 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
                 _files
                 return
             fi
@@ -3447,15 +3699,15 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+            if [[ ${words[CURRENT-1]} == --template ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --file ]]; then
+            if [[ ${words[CURRENT-1]} == --set ]]; then
                 _files
                 return
             fi
@@ -3479,48 +3731,56 @@ _loom_session() {
                 _files
                 return
             fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --dry-run
-                    --explain
-                    --wait-ms
-                    --poll-ms
-                    --retry
-                    --force
-                    --snapshot-before
-                    --launch
-                    --hook-pre
-                    --hook-activate
-                    --hook-post
-                    --hook-deactivate
-                    --template
-                    --set
-                    --monitor-profile
-                    --monitor-via
-                    --monitor-command
-                    --audio-profile
-                    --audio-config
-                    --audio-command
-                    --wallpaper-scene
-                    --wallpaper-command
-                    --companion-rule
-                    --companion-call
-                    --companion-mark
-                    --companion-command
-                    --profile-activate
-                    --profile-deactivate
-                    --file
-                    --merge
-                    --replace
-                    --keep
-                    --max-age-days
-                    --auto
-                    --name
-                    --interval-ms
-                    --count
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Context store (default\: $LOOM_SESSION_STATE or XDG state)'
+                    '--launch:Launch command for a missing app (capture)'
+                    '--hook-pre:Hook before any change'
+                    '--hook-activate:Hook after the context is active'
+                    '--hook-post:Hook after the restore'
+                    '--hook-deactivate:Hook for `deactivate`'
+                    '--profile-activate:Per-profile activate hook\: monitor, audio, wallpaper or companion'
+                    '--profile-deactivate:Per-profile deactivate hook'
+                    '--wait-ms:Late-window deadline in milliseconds (default 2000)'
+                    '--poll-ms:Poll interval in milliseconds (default 50)'
+                    '--retry:niri reconnect attempts (default 3)'
+                    '--dry-run:Plan without changing anything'
+                    '--explain:Print the planned restore without applying it'
+                    '--force:Continue after a failing pre hook; replace on template apply'
+                    '--no-preserve-user-changes:Do not re-check steps before applying'
+                    '--snapshot-before:Record the current state in history first'
+                    '--monitor-profile:Monitor profile to apply on restore'
+                    '--monitor-via:How to apply the monitor profile'
+                    '--monitor-command:Command used to apply the monitor profile'
+                    '--audio-profile:Audio profile to apply on restore'
+                    '--audio-config:Audio config file for the profile'
+                    '--audio-command:Command used to apply the audio profile'
+                    '--wallpaper-scene:Wallpaper scene to apply on restore'
+                    '--wallpaper-command:Command used to apply the wallpaper scene'
+                    '--companion-rule:Record a companion rule name'
+                    '--companion-mark:Record a companion mark'
+                    '--companion-call:Run a companion action on restore'
+                    '--companion-command:Override the companion command'
+                    '--companion-socket:loom-companion socket for companion profile calls'
+                    '--template:Shape defaults from a built-in template'
+                    '--set:Template value override'
+                    '--keep:History entries to keep (default\: the built-in bound)'
+                    '--max-age-days:History entries older than N days are pruned'
+                    '--auto:Mark a snapshot as automatic'
+                    '--name:Snapshot name (default\: auto)'
+                    '--interval-ms:Snapshot interval in milliseconds'
+                    '--count:Snapshot count'
+                    '--file:Export/import file (stdin when omitted on import)'
+                    '--merge:Merge imported contexts (default)'
+                    '--replace:Replace the store on import'
+                    '--json:Accepted for scripts; output is always JSON'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -3528,19 +3788,16 @@ _loom_session() {
             fi
             ;;
         'template show')
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                values=(auto ipc command)
+                _describe 'value' values
+                return
+            fi
             if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --retry ]]; then
+            if [[ ${words[CURRENT-1]} == --state ]]; then
                 _files
                 return
             fi
@@ -3564,19 +3821,27 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --template ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --set ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
                 _files
                 return
             fi
             if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
                 _files
                 return
             fi
@@ -3608,11 +3873,11 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
                 _files
                 return
             fi
@@ -3620,15 +3885,15 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+            if [[ ${words[CURRENT-1]} == --template ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --file ]]; then
+            if [[ ${words[CURRENT-1]} == --set ]]; then
                 _files
                 return
             fi
@@ -3652,48 +3917,56 @@ _loom_session() {
                 _files
                 return
             fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --dry-run
-                    --explain
-                    --wait-ms
-                    --poll-ms
-                    --retry
-                    --force
-                    --snapshot-before
-                    --launch
-                    --hook-pre
-                    --hook-activate
-                    --hook-post
-                    --hook-deactivate
-                    --template
-                    --set
-                    --monitor-profile
-                    --monitor-via
-                    --monitor-command
-                    --audio-profile
-                    --audio-config
-                    --audio-command
-                    --wallpaper-scene
-                    --wallpaper-command
-                    --companion-rule
-                    --companion-call
-                    --companion-mark
-                    --companion-command
-                    --profile-activate
-                    --profile-deactivate
-                    --file
-                    --merge
-                    --replace
-                    --keep
-                    --max-age-days
-                    --auto
-                    --name
-                    --interval-ms
-                    --count
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Context store (default\: $LOOM_SESSION_STATE or XDG state)'
+                    '--launch:Launch command for a missing app (capture)'
+                    '--hook-pre:Hook before any change'
+                    '--hook-activate:Hook after the context is active'
+                    '--hook-post:Hook after the restore'
+                    '--hook-deactivate:Hook for `deactivate`'
+                    '--profile-activate:Per-profile activate hook\: monitor, audio, wallpaper or companion'
+                    '--profile-deactivate:Per-profile deactivate hook'
+                    '--wait-ms:Late-window deadline in milliseconds (default 2000)'
+                    '--poll-ms:Poll interval in milliseconds (default 50)'
+                    '--retry:niri reconnect attempts (default 3)'
+                    '--dry-run:Plan without changing anything'
+                    '--explain:Print the planned restore without applying it'
+                    '--force:Continue after a failing pre hook; replace on template apply'
+                    '--no-preserve-user-changes:Do not re-check steps before applying'
+                    '--snapshot-before:Record the current state in history first'
+                    '--monitor-profile:Monitor profile to apply on restore'
+                    '--monitor-via:How to apply the monitor profile'
+                    '--monitor-command:Command used to apply the monitor profile'
+                    '--audio-profile:Audio profile to apply on restore'
+                    '--audio-config:Audio config file for the profile'
+                    '--audio-command:Command used to apply the audio profile'
+                    '--wallpaper-scene:Wallpaper scene to apply on restore'
+                    '--wallpaper-command:Command used to apply the wallpaper scene'
+                    '--companion-rule:Record a companion rule name'
+                    '--companion-mark:Record a companion mark'
+                    '--companion-call:Run a companion action on restore'
+                    '--companion-command:Override the companion command'
+                    '--companion-socket:loom-companion socket for companion profile calls'
+                    '--template:Shape defaults from a built-in template'
+                    '--set:Template value override'
+                    '--keep:History entries to keep (default\: the built-in bound)'
+                    '--max-age-days:History entries older than N days are pruned'
+                    '--auto:Mark a snapshot as automatic'
+                    '--name:Snapshot name (default\: auto)'
+                    '--interval-ms:Snapshot interval in milliseconds'
+                    '--count:Snapshot count'
+                    '--file:Export/import file (stdin when omitted on import)'
+                    '--merge:Merge imported contexts (default)'
+                    '--replace:Replace the store on import'
+                    '--json:Accepted for scripts; output is always JSON'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -3701,19 +3974,16 @@ _loom_session() {
             fi
             ;;
         'template apply')
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                values=(auto ipc command)
+                _describe 'value' values
+                return
+            fi
             if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --retry ]]; then
+            if [[ ${words[CURRENT-1]} == --state ]]; then
                 _files
                 return
             fi
@@ -3737,19 +4007,27 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --template ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --set ]]; then
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
                 _files
                 return
             fi
             if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
                 _files
                 return
             fi
@@ -3781,11 +4059,11 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
                 _files
                 return
             fi
@@ -3793,15 +4071,15 @@ _loom_session() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+            if [[ ${words[CURRENT-1]} == --companion-socket ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+            if [[ ${words[CURRENT-1]} == --template ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --file ]]; then
+            if [[ ${words[CURRENT-1]} == --set ]]; then
                 _files
                 return
             fi
@@ -3825,48 +4103,56 @@ _loom_session() {
                 _files
                 return
             fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --dry-run
-                    --explain
-                    --wait-ms
-                    --poll-ms
-                    --retry
-                    --force
-                    --snapshot-before
-                    --launch
-                    --hook-pre
-                    --hook-activate
-                    --hook-post
-                    --hook-deactivate
-                    --template
-                    --set
-                    --monitor-profile
-                    --monitor-via
-                    --monitor-command
-                    --audio-profile
-                    --audio-config
-                    --audio-command
-                    --wallpaper-scene
-                    --wallpaper-command
-                    --companion-rule
-                    --companion-call
-                    --companion-mark
-                    --companion-command
-                    --profile-activate
-                    --profile-deactivate
-                    --file
-                    --merge
-                    --replace
-                    --keep
-                    --max-age-days
-                    --auto
-                    --name
-                    --interval-ms
-                    --count
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--state:Context store (default\: $LOOM_SESSION_STATE or XDG state)'
+                    '--launch:Launch command for a missing app (capture)'
+                    '--hook-pre:Hook before any change'
+                    '--hook-activate:Hook after the context is active'
+                    '--hook-post:Hook after the restore'
+                    '--hook-deactivate:Hook for `deactivate`'
+                    '--profile-activate:Per-profile activate hook\: monitor, audio, wallpaper or companion'
+                    '--profile-deactivate:Per-profile deactivate hook'
+                    '--wait-ms:Late-window deadline in milliseconds (default 2000)'
+                    '--poll-ms:Poll interval in milliseconds (default 50)'
+                    '--retry:niri reconnect attempts (default 3)'
+                    '--dry-run:Plan without changing anything'
+                    '--explain:Print the planned restore without applying it'
+                    '--force:Continue after a failing pre hook; replace on template apply'
+                    '--no-preserve-user-changes:Do not re-check steps before applying'
+                    '--snapshot-before:Record the current state in history first'
+                    '--monitor-profile:Monitor profile to apply on restore'
+                    '--monitor-via:How to apply the monitor profile'
+                    '--monitor-command:Command used to apply the monitor profile'
+                    '--audio-profile:Audio profile to apply on restore'
+                    '--audio-config:Audio config file for the profile'
+                    '--audio-command:Command used to apply the audio profile'
+                    '--wallpaper-scene:Wallpaper scene to apply on restore'
+                    '--wallpaper-command:Command used to apply the wallpaper scene'
+                    '--companion-rule:Record a companion rule name'
+                    '--companion-mark:Record a companion mark'
+                    '--companion-call:Run a companion action on restore'
+                    '--companion-command:Override the companion command'
+                    '--companion-socket:loom-companion socket for companion profile calls'
+                    '--template:Shape defaults from a built-in template'
+                    '--set:Template value override'
+                    '--keep:History entries to keep (default\: the built-in bound)'
+                    '--max-age-days:History entries older than N days are pruned'
+                    '--auto:Mark a snapshot as automatic'
+                    '--name:Snapshot name (default\: auto)'
+                    '--interval-ms:Snapshot interval in milliseconds'
+                    '--count:Snapshot count'
+                    '--file:Export/import file (stdin when omitted on import)'
+                    '--merge:Merge imported contexts (default)'
+                    '--replace:Replace the store on import'
+                    '--json:Accepted for scripts; output is always JSON'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else

@@ -1,0 +1,393 @@
+{
+  "bin": "loom-wallpaper",
+  "about": "Scenes and per-workspace wallpapers",
+  "options": [
+    { "name": "socket", "value": "PATH", "choices": null, "about": "niri IPC socket (default: $NIRI_SOCKET)" },
+    { "name": "session", "value": "NAME", "choices": null, "about": "Session name (default: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)" },
+    { "name": "backend", "value": "NAME", "choices": ["auto", "native", "command"], "about": "Backend (default: $LOOM_WALLPAPER_BACKEND or auto)" },
+    { "name": "dry-run", "value": null, "choices": null, "about": "Print the plan without changing anything" },
+    { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+    { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+  ],
+  "commands": [
+    {
+      "name": "scene",
+      "about": "Create and edit wallpaper scenes",
+      "options": [
+        { "name": "socket", "value": "PATH", "choices": null, "about": "niri IPC socket (default: $NIRI_SOCKET)" },
+        { "name": "session", "value": "NAME", "choices": null, "about": "Session name (default: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)" },
+        { "name": "backend", "value": "NAME", "choices": ["auto", "native", "command"], "about": "Backend (default: $LOOM_WALLPAPER_BACKEND or auto)" },
+        { "name": "dry-run", "value": null, "choices": null, "about": "Print the plan without changing anything" },
+        { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+      ],
+      "commands": [
+        {
+          "name": "set",
+          "about": "Set the image for a scene workspace or default",
+          "options": [
+            { "name": "socket", "value": "PATH", "choices": null, "about": "niri IPC socket (default: $NIRI_SOCKET)" },
+            { "name": "session", "value": "NAME", "choices": null, "about": "Session name (default: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)" },
+            { "name": "backend", "value": "NAME", "choices": ["auto", "native", "command"], "about": "Backend (default: $LOOM_WALLPAPER_BACKEND or auto)" },
+            { "name": "dry-run", "value": null, "choices": null, "about": "Print the plan without changing anything" },
+            { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "unset",
+          "about": "Remove an image from a scene",
+          "options": [
+            { "name": "socket", "value": "PATH", "choices": null, "about": "niri IPC socket (default: $NIRI_SOCKET)" },
+            { "name": "session", "value": "NAME", "choices": null, "about": "Session name (default: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)" },
+            { "name": "backend", "value": "NAME", "choices": ["auto", "native", "command"], "about": "Backend (default: $LOOM_WALLPAPER_BACKEND or auto)" },
+            { "name": "dry-run", "value": null, "choices": null, "about": "Print the plan without changing anything" },
+            { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "create",
+          "about": "Create an empty scene",
+          "options": [
+            { "name": "socket", "value": "PATH", "choices": null, "about": "niri IPC socket (default: $NIRI_SOCKET)" },
+            { "name": "session", "value": "NAME", "choices": null, "about": "Session name (default: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)" },
+            { "name": "backend", "value": "NAME", "choices": ["auto", "native", "command"], "about": "Backend (default: $LOOM_WALLPAPER_BACKEND or auto)" },
+            { "name": "dry-run", "value": null, "choices": null, "about": "Print the plan without changing anything" },
+            { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "rename",
+          "about": "Rename a scene (active/bindings follow)",
+          "options": [
+            { "name": "socket", "value": "PATH", "choices": null, "about": "niri IPC socket (default: $NIRI_SOCKET)" },
+            { "name": "session", "value": "NAME", "choices": null, "about": "Session name (default: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)" },
+            { "name": "backend", "value": "NAME", "choices": ["auto", "native", "command"], "about": "Backend (default: $LOOM_WALLPAPER_BACKEND or auto)" },
+            { "name": "dry-run", "value": null, "choices": null, "about": "Print the plan without changing anything" },
+            { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "duplicate",
+          "about": "Copy a scene under a new name",
+          "options": [
+            { "name": "socket", "value": "PATH", "choices": null, "about": "niri IPC socket (default: $NIRI_SOCKET)" },
+            { "name": "session", "value": "NAME", "choices": null, "about": "Session name (default: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)" },
+            { "name": "backend", "value": "NAME", "choices": ["auto", "native", "command"], "about": "Backend (default: $LOOM_WALLPAPER_BACKEND or auto)" },
+            { "name": "dry-run", "value": null, "choices": null, "about": "Print the plan without changing anything" },
+            { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "use",
+          "about": "Make a scene the global active one",
+          "options": [
+            { "name": "socket", "value": "PATH", "choices": null, "about": "niri IPC socket (default: $NIRI_SOCKET)" },
+            { "name": "session", "value": "NAME", "choices": null, "about": "Session name (default: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)" },
+            { "name": "backend", "value": "NAME", "choices": ["auto", "native", "command"], "about": "Backend (default: $LOOM_WALLPAPER_BACKEND or auto)" },
+            { "name": "dry-run", "value": null, "choices": null, "about": "Print the plan without changing anything" },
+            { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "disable",
+          "about": "Clear the active scene",
+          "options": [
+            { "name": "socket", "value": "PATH", "choices": null, "about": "niri IPC socket (default: $NIRI_SOCKET)" },
+            { "name": "session", "value": "NAME", "choices": null, "about": "Session name (default: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)" },
+            { "name": "backend", "value": "NAME", "choices": ["auto", "native", "command"], "about": "Backend (default: $LOOM_WALLPAPER_BACKEND or auto)" },
+            { "name": "dry-run", "value": null, "choices": null, "about": "Print the plan without changing anything" },
+            { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "session",
+          "about": "Bind a scene to a session name, or `none` to unbind",
+          "options": [
+            { "name": "socket", "value": "PATH", "choices": null, "about": "niri IPC socket (default: $NIRI_SOCKET)" },
+            { "name": "session", "value": "NAME", "choices": null, "about": "Session name (default: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)" },
+            { "name": "backend", "value": "NAME", "choices": ["auto", "native", "command"], "about": "Backend (default: $LOOM_WALLPAPER_BACKEND or auto)" },
+            { "name": "dry-run", "value": null, "choices": null, "about": "Print the plan without changing anything" },
+            { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "fit",
+          "about": "Set cover, contain, stretch or tile",
+          "options": [
+            { "name": "socket", "value": "PATH", "choices": null, "about": "niri IPC socket (default: $NIRI_SOCKET)" },
+            { "name": "session", "value": "NAME", "choices": null, "about": "Session name (default: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)" },
+            { "name": "backend", "value": "NAME", "choices": ["auto", "native", "command"], "about": "Backend (default: $LOOM_WALLPAPER_BACKEND or auto)" },
+            { "name": "dry-run", "value": null, "choices": null, "about": "Print the plan without changing anything" },
+            { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "backdrop",
+          "about": "Set #RRGGBB[AA] or none",
+          "options": [
+            { "name": "socket", "value": "PATH", "choices": null, "about": "niri IPC socket (default: $NIRI_SOCKET)" },
+            { "name": "session", "value": "NAME", "choices": null, "about": "Session name (default: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)" },
+            { "name": "backend", "value": "NAME", "choices": ["auto", "native", "command"], "about": "Backend (default: $LOOM_WALLPAPER_BACKEND or auto)" },
+            { "name": "dry-run", "value": null, "choices": null, "about": "Print the plan without changing anything" },
+            { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "color",
+          "about": "Set a color field: space, transfer, depth or alpha",
+          "options": [
+            { "name": "socket", "value": "PATH", "choices": null, "about": "niri IPC socket (default: $NIRI_SOCKET)" },
+            { "name": "session", "value": "NAME", "choices": null, "about": "Session name (default: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)" },
+            { "name": "backend", "value": "NAME", "choices": ["auto", "native", "command"], "about": "Backend (default: $LOOM_WALLPAPER_BACKEND or auto)" },
+            { "name": "dry-run", "value": null, "choices": null, "about": "Print the plan without changing anything" },
+            { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "icc",
+          "about": "Set the ICC source profile, or none",
+          "options": [
+            { "name": "socket", "value": "PATH", "choices": null, "about": "niri IPC socket (default: $NIRI_SOCKET)" },
+            { "name": "session", "value": "NAME", "choices": null, "about": "Session name (default: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)" },
+            { "name": "backend", "value": "NAME", "choices": ["auto", "native", "command"], "about": "Backend (default: $LOOM_WALLPAPER_BACKEND or auto)" },
+            { "name": "dry-run", "value": null, "choices": null, "about": "Print the plan without changing anything" },
+            { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "playlist",
+          "about": "Edit a playlist (add/remove/move/list/interval/shuffle/clear)",
+          "options": [
+            { "name": "socket", "value": "PATH", "choices": null, "about": "niri IPC socket (default: $NIRI_SOCKET)" },
+            { "name": "session", "value": "NAME", "choices": null, "about": "Session name (default: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)" },
+            { "name": "backend", "value": "NAME", "choices": ["auto", "native", "command"], "about": "Backend (default: $LOOM_WALLPAPER_BACKEND or auto)" },
+            { "name": "dry-run", "value": null, "choices": null, "about": "Print the plan without changing anything" },
+            { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" },
+            { "name": "for", "value": "TARGET", "choices": null, "about": "Playlist key: workspace:<name>, output:<connector>, output:<connector>/workspace:<name> or default" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "rule",
+          "about": "Edit time rules (add/remove/list)",
+          "options": [
+            { "name": "socket", "value": "PATH", "choices": null, "about": "niri IPC socket (default: $NIRI_SOCKET)" },
+            { "name": "session", "value": "NAME", "choices": null, "about": "Session name (default: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)" },
+            { "name": "backend", "value": "NAME", "choices": ["auto", "native", "command"], "about": "Backend (default: $LOOM_WALLPAPER_BACKEND or auto)" },
+            { "name": "dry-run", "value": null, "choices": null, "about": "Print the plan without changing anything" },
+            { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "transition",
+          "about": "Set the transition milliseconds or none, with an optional easing",
+          "options": [
+            { "name": "socket", "value": "PATH", "choices": null, "about": "niri IPC socket (default: $NIRI_SOCKET)" },
+            { "name": "session", "value": "NAME", "choices": null, "about": "Session name (default: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)" },
+            { "name": "backend", "value": "NAME", "choices": ["auto", "native", "command"], "about": "Backend (default: $LOOM_WALLPAPER_BACKEND or auto)" },
+            { "name": "dry-run", "value": null, "choices": null, "about": "Print the plan without changing anything" },
+            { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "random",
+          "about": "Turn random image choice on or off",
+          "options": [
+            { "name": "socket", "value": "PATH", "choices": null, "about": "niri IPC socket (default: $NIRI_SOCKET)" },
+            { "name": "session", "value": "NAME", "choices": null, "about": "Session name (default: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)" },
+            { "name": "backend", "value": "NAME", "choices": ["auto", "native", "command"], "about": "Backend (default: $LOOM_WALLPAPER_BACKEND or auto)" },
+            { "name": "dry-run", "value": null, "choices": null, "about": "Print the plan without changing anything" },
+            { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "list",
+          "about": "List scenes",
+          "options": [
+            { "name": "socket", "value": "PATH", "choices": null, "about": "niri IPC socket (default: $NIRI_SOCKET)" },
+            { "name": "session", "value": "NAME", "choices": null, "about": "Session name (default: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)" },
+            { "name": "backend", "value": "NAME", "choices": ["auto", "native", "command"], "about": "Backend (default: $LOOM_WALLPAPER_BACKEND or auto)" },
+            { "name": "dry-run", "value": null, "choices": null, "about": "Print the plan without changing anything" },
+            { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "show",
+          "about": "Print a scene",
+          "options": [
+            { "name": "socket", "value": "PATH", "choices": null, "about": "niri IPC socket (default: $NIRI_SOCKET)" },
+            { "name": "session", "value": "NAME", "choices": null, "about": "Session name (default: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)" },
+            { "name": "backend", "value": "NAME", "choices": ["auto", "native", "command"], "about": "Backend (default: $LOOM_WALLPAPER_BACKEND or auto)" },
+            { "name": "dry-run", "value": null, "choices": null, "about": "Print the plan without changing anything" },
+            { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "export",
+          "about": "Print or write scene JSON",
+          "options": [
+            { "name": "socket", "value": "PATH", "choices": null, "about": "niri IPC socket (default: $NIRI_SOCKET)" },
+            { "name": "session", "value": "NAME", "choices": null, "about": "Session name (default: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)" },
+            { "name": "backend", "value": "NAME", "choices": ["auto", "native", "command"], "about": "Backend (default: $LOOM_WALLPAPER_BACKEND or auto)" },
+            { "name": "dry-run", "value": null, "choices": null, "about": "Print the plan without changing anything" },
+            { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "import",
+          "about": "Import scene JSON",
+          "options": [
+            { "name": "socket", "value": "PATH", "choices": null, "about": "niri IPC socket (default: $NIRI_SOCKET)" },
+            { "name": "session", "value": "NAME", "choices": null, "about": "Session name (default: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)" },
+            { "name": "backend", "value": "NAME", "choices": ["auto", "native", "command"], "about": "Backend (default: $LOOM_WALLPAPER_BACKEND or auto)" },
+            { "name": "dry-run", "value": null, "choices": null, "about": "Print the plan without changing anything" },
+            { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "delete",
+          "about": "Delete a scene",
+          "options": [
+            { "name": "socket", "value": "PATH", "choices": null, "about": "niri IPC socket (default: $NIRI_SOCKET)" },
+            { "name": "session", "value": "NAME", "choices": null, "about": "Session name (default: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)" },
+            { "name": "backend", "value": "NAME", "choices": ["auto", "native", "command"], "about": "Backend (default: $LOOM_WALLPAPER_BACKEND or auto)" },
+            { "name": "dry-run", "value": null, "choices": null, "about": "Print the plan without changing anything" },
+            { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        }
+      ]
+    },
+    {
+      "name": "enable",
+      "about": "Paint scenes again after `disable`",
+      "options": [
+        { "name": "socket", "value": "PATH", "choices": null, "about": "niri IPC socket (default: $NIRI_SOCKET)" },
+        { "name": "session", "value": "NAME", "choices": null, "about": "Session name (default: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)" },
+        { "name": "backend", "value": "NAME", "choices": ["auto", "native", "command"], "about": "Backend (default: $LOOM_WALLPAPER_BACKEND or auto)" },
+        { "name": "dry-run", "value": null, "choices": null, "about": "Print the plan without changing anything" },
+        { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+      ],
+      "commands": []
+    },
+    {
+      "name": "disable",
+      "about": "Stop painting and release surfaces (keeps scenes)",
+      "options": [
+        { "name": "socket", "value": "PATH", "choices": null, "about": "niri IPC socket (default: $NIRI_SOCKET)" },
+        { "name": "session", "value": "NAME", "choices": null, "about": "Session name (default: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)" },
+        { "name": "backend", "value": "NAME", "choices": ["auto", "native", "command"], "about": "Backend (default: $LOOM_WALLPAPER_BACKEND or auto)" },
+        { "name": "dry-run", "value": null, "choices": null, "about": "Print the plan without changing anything" },
+        { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+      ],
+      "commands": []
+    },
+    {
+      "name": "fallback",
+      "about": "Colour for outputs without an image (#RRGGBB[AA] or none)",
+      "options": [
+        { "name": "socket", "value": "PATH", "choices": null, "about": "niri IPC socket (default: $NIRI_SOCKET)" },
+        { "name": "session", "value": "NAME", "choices": null, "about": "Session name (default: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)" },
+        { "name": "backend", "value": "NAME", "choices": ["auto", "native", "command"], "about": "Backend (default: $LOOM_WALLPAPER_BACKEND or auto)" },
+        { "name": "dry-run", "value": null, "choices": null, "about": "Print the plan without changing anything" },
+        { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+      ],
+      "commands": []
+    },
+    {
+      "name": "apply",
+      "about": "Apply now; the native backend starts a background renderer",
+      "options": [
+        { "name": "socket", "value": "PATH", "choices": null, "about": "niri IPC socket (default: $NIRI_SOCKET)" },
+        { "name": "session", "value": "NAME", "choices": null, "about": "Session name (default: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)" },
+        { "name": "backend", "value": "NAME", "choices": ["auto", "native", "command"], "about": "Backend (default: $LOOM_WALLPAPER_BACKEND or auto)" },
+        { "name": "dry-run", "value": null, "choices": null, "about": "Print the plan without changing anything" },
+        { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+      ],
+      "commands": []
+    },
+    {
+      "name": "stop",
+      "about": "Stop the background native renderer started by apply",
+      "options": [
+        { "name": "socket", "value": "PATH", "choices": null, "about": "niri IPC socket (default: $NIRI_SOCKET)" },
+        { "name": "session", "value": "NAME", "choices": null, "about": "Session name (default: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)" },
+        { "name": "backend", "value": "NAME", "choices": ["auto", "native", "command"], "about": "Backend (default: $LOOM_WALLPAPER_BACKEND or auto)" },
+        { "name": "dry-run", "value": null, "choices": null, "about": "Print the plan without changing anything" },
+        { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+      ],
+      "commands": []
+    },
+    {
+      "name": "watch",
+      "about": "Follow niri and reapply on focus changes",
+      "options": [
+        { "name": "socket", "value": "PATH", "choices": null, "about": "niri IPC socket (default: $NIRI_SOCKET)" },
+        { "name": "session", "value": "NAME", "choices": null, "about": "Session name (default: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)" },
+        { "name": "backend", "value": "NAME", "choices": ["auto", "native", "command"], "about": "Backend (default: $LOOM_WALLPAPER_BACKEND or auto)" },
+        { "name": "dry-run", "value": null, "choices": null, "about": "Print the plan without changing anything" },
+        { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+      ],
+      "commands": []
+    },
+    {
+      "name": "status",
+      "about": "Show the active scene, mappings and backend",
+      "options": [
+        { "name": "socket", "value": "PATH", "choices": null, "about": "niri IPC socket (default: $NIRI_SOCKET)" },
+        { "name": "session", "value": "NAME", "choices": null, "about": "Session name (default: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)" },
+        { "name": "backend", "value": "NAME", "choices": ["auto", "native", "command"], "about": "Backend (default: $LOOM_WALLPAPER_BACKEND or auto)" },
+        { "name": "dry-run", "value": null, "choices": null, "about": "Print the plan without changing anything" },
+        { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+      ],
+      "commands": []
+    }
+  ]
+}

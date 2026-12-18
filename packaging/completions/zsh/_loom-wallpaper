@@ -12,7 +12,7 @@ _loom_wallpaper() {
             continue
         fi
         case "$word" in
-            --socket|--backend|--session) skip=1; continue ;;
+            --socket|--session|--backend|--for) skip=1; continue ;;
         esac
         case "$path|$word" in
             '|scene') path=scene ;;
@@ -25,6 +25,9 @@ _loom_wallpaper() {
             '|status') path=status ;;
             'scene|set') path='scene set' ;;
             'scene|unset') path='scene unset' ;;
+            'scene|create') path='scene create' ;;
+            'scene|rename') path='scene rename' ;;
+            'scene|duplicate') path='scene duplicate' ;;
             'scene|use') path='scene use' ;;
             'scene|disable') path='scene disable' ;;
             'scene|session') path='scene session' ;;
@@ -46,11 +49,12 @@ _loom_wallpaper() {
 
     case "$path" in
         '')
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                values=(auto native command)
+                _describe 'value' values
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --backend ]]; then
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
@@ -60,34 +64,35 @@ _loom_wallpaper() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --backend
-                    --dry-run
-                    --session
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--session:Session name (default\: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)'
+                    '--backend:Backend (default\: $LOOM_WALLPAPER_BACKEND or auto)'
+                    '--dry-run:Print the plan without changing anything'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
                 commands=(
-                    scene
-                    enable
-                    disable
-                    fallback
-                    apply
-                    stop
-                    watch
-                    status
+                    'scene:Create and edit wallpaper scenes'
+                    'enable:Paint scenes again after `disable`'
+                    'disable:Stop painting and release surfaces (keeps scenes)'
+                    'fallback:Colour for outputs without an image (#RRGGBB[AA] or none)'
+                    'apply:Apply now; the native backend starts a background renderer'
+                    'stop:Stop the background native renderer started by apply'
+                    'watch:Follow niri and reapply on focus changes'
+                    'status:Show the active scene, mappings and backend'
                 )
                 _describe 'command' commands
             fi
             ;;
         scene)
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                values=(auto native command)
+                _describe 'value' values
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --backend ]]; then
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
@@ -97,44 +102,48 @@ _loom_wallpaper() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --backend
-                    --dry-run
-                    --session
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--session:Session name (default\: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)'
+                    '--backend:Backend (default\: $LOOM_WALLPAPER_BACKEND or auto)'
+                    '--dry-run:Print the plan without changing anything'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
                 commands=(
-                    set
-                    unset
-                    use
-                    disable
-                    session
-                    fit
-                    backdrop
-                    color
-                    icc
-                    playlist
-                    rule
-                    transition
-                    random
-                    list
-                    show
-                    export
-                    import
-                    delete
+                    'set:Set the image for a scene workspace or default'
+                    'unset:Remove an image from a scene'
+                    'create:Create an empty scene'
+                    'rename:Rename a scene (active/bindings follow)'
+                    'duplicate:Copy a scene under a new name'
+                    'use:Make a scene the global active one'
+                    'disable:Clear the active scene'
+                    'session:Bind a scene to a session name, or `none` to unbind'
+                    'fit:Set cover, contain, stretch or tile'
+                    'backdrop:Set #RRGGBB[AA] or none'
+                    'color:Set a color field\: space, transfer, depth or alpha'
+                    'icc:Set the ICC source profile, or none'
+                    'playlist:Edit a playlist (add/remove/move/list/interval/shuffle/clear)'
+                    'rule:Edit time rules (add/remove/list)'
+                    'transition:Set the transition milliseconds or none, with an optional easing'
+                    'random:Turn random image choice on or off'
+                    'list:List scenes'
+                    'show:Print a scene'
+                    'export:Print or write scene JSON'
+                    'import:Import scene JSON'
+                    'delete:Delete a scene'
                 )
                 _describe 'command' commands
             fi
             ;;
         'scene set')
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                values=(auto native command)
+                _describe 'value' values
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --backend ]]; then
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
@@ -144,12 +153,12 @@ _loom_wallpaper() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --backend
-                    --dry-run
-                    --session
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--session:Session name (default\: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)'
+                    '--backend:Backend (default\: $LOOM_WALLPAPER_BACKEND or auto)'
+                    '--dry-run:Print the plan without changing anything'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -157,11 +166,12 @@ _loom_wallpaper() {
             fi
             ;;
         'scene unset')
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                values=(auto native command)
+                _describe 'value' values
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --backend ]]; then
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
@@ -171,12 +181,96 @@ _loom_wallpaper() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --backend
-                    --dry-run
-                    --session
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--session:Session name (default\: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)'
+                    '--backend:Backend (default\: $LOOM_WALLPAPER_BACKEND or auto)'
+                    '--dry-run:Print the plan without changing anything'
+                    '--help:Show this help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        'scene create')
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                values=(auto native command)
+                _describe 'value' values
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --session ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--session:Session name (default\: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)'
+                    '--backend:Backend (default\: $LOOM_WALLPAPER_BACKEND or auto)'
+                    '--dry-run:Print the plan without changing anything'
+                    '--help:Show this help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        'scene rename')
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                values=(auto native command)
+                _describe 'value' values
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --session ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--session:Session name (default\: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)'
+                    '--backend:Backend (default\: $LOOM_WALLPAPER_BACKEND or auto)'
+                    '--dry-run:Print the plan without changing anything'
+                    '--help:Show this help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        'scene duplicate')
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                values=(auto native command)
+                _describe 'value' values
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --session ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--session:Session name (default\: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)'
+                    '--backend:Backend (default\: $LOOM_WALLPAPER_BACKEND or auto)'
+                    '--dry-run:Print the plan without changing anything'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -184,11 +278,12 @@ _loom_wallpaper() {
             fi
             ;;
         'scene use')
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                values=(auto native command)
+                _describe 'value' values
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --backend ]]; then
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
@@ -198,12 +293,12 @@ _loom_wallpaper() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --backend
-                    --dry-run
-                    --session
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--session:Session name (default\: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)'
+                    '--backend:Backend (default\: $LOOM_WALLPAPER_BACKEND or auto)'
+                    '--dry-run:Print the plan without changing anything'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -211,11 +306,12 @@ _loom_wallpaper() {
             fi
             ;;
         'scene disable')
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                values=(auto native command)
+                _describe 'value' values
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --backend ]]; then
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
@@ -225,12 +321,12 @@ _loom_wallpaper() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --backend
-                    --dry-run
-                    --session
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--session:Session name (default\: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)'
+                    '--backend:Backend (default\: $LOOM_WALLPAPER_BACKEND or auto)'
+                    '--dry-run:Print the plan without changing anything'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -238,11 +334,12 @@ _loom_wallpaper() {
             fi
             ;;
         'scene session')
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                values=(auto native command)
+                _describe 'value' values
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --backend ]]; then
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
@@ -252,12 +349,12 @@ _loom_wallpaper() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --backend
-                    --dry-run
-                    --session
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--session:Session name (default\: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)'
+                    '--backend:Backend (default\: $LOOM_WALLPAPER_BACKEND or auto)'
+                    '--dry-run:Print the plan without changing anything'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -265,11 +362,12 @@ _loom_wallpaper() {
             fi
             ;;
         'scene fit')
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                values=(auto native command)
+                _describe 'value' values
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --backend ]]; then
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
@@ -279,12 +377,12 @@ _loom_wallpaper() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --backend
-                    --dry-run
-                    --session
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--session:Session name (default\: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)'
+                    '--backend:Backend (default\: $LOOM_WALLPAPER_BACKEND or auto)'
+                    '--dry-run:Print the plan without changing anything'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -292,11 +390,12 @@ _loom_wallpaper() {
             fi
             ;;
         'scene backdrop')
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                values=(auto native command)
+                _describe 'value' values
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --backend ]]; then
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
@@ -306,12 +405,12 @@ _loom_wallpaper() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --backend
-                    --dry-run
-                    --session
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--session:Session name (default\: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)'
+                    '--backend:Backend (default\: $LOOM_WALLPAPER_BACKEND or auto)'
+                    '--dry-run:Print the plan without changing anything'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -319,11 +418,12 @@ _loom_wallpaper() {
             fi
             ;;
         'scene color')
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                values=(auto native command)
+                _describe 'value' values
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --backend ]]; then
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
@@ -333,12 +433,12 @@ _loom_wallpaper() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --backend
-                    --dry-run
-                    --session
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--session:Session name (default\: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)'
+                    '--backend:Backend (default\: $LOOM_WALLPAPER_BACKEND or auto)'
+                    '--dry-run:Print the plan without changing anything'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -346,11 +446,12 @@ _loom_wallpaper() {
             fi
             ;;
         'scene icc')
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                values=(auto native command)
+                _describe 'value' values
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --backend ]]; then
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
@@ -360,12 +461,12 @@ _loom_wallpaper() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --backend
-                    --dry-run
-                    --session
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--session:Session name (default\: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)'
+                    '--backend:Backend (default\: $LOOM_WALLPAPER_BACKEND or auto)'
+                    '--dry-run:Print the plan without changing anything'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -373,11 +474,12 @@ _loom_wallpaper() {
             fi
             ;;
         'scene playlist')
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                values=(auto native command)
+                _describe 'value' values
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --backend ]]; then
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
@@ -385,14 +487,19 @@ _loom_wallpaper() {
                 _files
                 return
             fi
+            if [[ ${words[CURRENT-1]} == --for ]]; then
+                _files
+                return
+            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --backend
-                    --dry-run
-                    --session
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--session:Session name (default\: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)'
+                    '--backend:Backend (default\: $LOOM_WALLPAPER_BACKEND or auto)'
+                    '--dry-run:Print the plan without changing anything'
+                    '--help:Show this help'
+                    '--version:Print the version'
+                    '--for:Playlist key\: workspace\:<name>, output\:<connector>, output\:<connector>/workspace\:<name> or default'
                 )
                 _describe 'option' options
             else
@@ -400,11 +507,12 @@ _loom_wallpaper() {
             fi
             ;;
         'scene rule')
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                values=(auto native command)
+                _describe 'value' values
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --backend ]]; then
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
@@ -414,12 +522,12 @@ _loom_wallpaper() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --backend
-                    --dry-run
-                    --session
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--session:Session name (default\: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)'
+                    '--backend:Backend (default\: $LOOM_WALLPAPER_BACKEND or auto)'
+                    '--dry-run:Print the plan without changing anything'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -427,11 +535,12 @@ _loom_wallpaper() {
             fi
             ;;
         'scene transition')
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                values=(auto native command)
+                _describe 'value' values
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --backend ]]; then
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
@@ -441,12 +550,12 @@ _loom_wallpaper() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --backend
-                    --dry-run
-                    --session
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--session:Session name (default\: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)'
+                    '--backend:Backend (default\: $LOOM_WALLPAPER_BACKEND or auto)'
+                    '--dry-run:Print the plan without changing anything'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -454,11 +563,12 @@ _loom_wallpaper() {
             fi
             ;;
         'scene random')
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                values=(auto native command)
+                _describe 'value' values
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --backend ]]; then
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
@@ -468,12 +578,12 @@ _loom_wallpaper() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --backend
-                    --dry-run
-                    --session
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--session:Session name (default\: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)'
+                    '--backend:Backend (default\: $LOOM_WALLPAPER_BACKEND or auto)'
+                    '--dry-run:Print the plan without changing anything'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -481,11 +591,12 @@ _loom_wallpaper() {
             fi
             ;;
         'scene list')
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                values=(auto native command)
+                _describe 'value' values
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --backend ]]; then
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
@@ -495,12 +606,12 @@ _loom_wallpaper() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --backend
-                    --dry-run
-                    --session
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--session:Session name (default\: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)'
+                    '--backend:Backend (default\: $LOOM_WALLPAPER_BACKEND or auto)'
+                    '--dry-run:Print the plan without changing anything'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -508,11 +619,12 @@ _loom_wallpaper() {
             fi
             ;;
         'scene show')
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                values=(auto native command)
+                _describe 'value' values
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --backend ]]; then
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
@@ -522,12 +634,12 @@ _loom_wallpaper() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --backend
-                    --dry-run
-                    --session
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--session:Session name (default\: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)'
+                    '--backend:Backend (default\: $LOOM_WALLPAPER_BACKEND or auto)'
+                    '--dry-run:Print the plan without changing anything'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -535,11 +647,12 @@ _loom_wallpaper() {
             fi
             ;;
         'scene export')
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                values=(auto native command)
+                _describe 'value' values
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --backend ]]; then
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
@@ -549,12 +662,12 @@ _loom_wallpaper() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --backend
-                    --dry-run
-                    --session
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--session:Session name (default\: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)'
+                    '--backend:Backend (default\: $LOOM_WALLPAPER_BACKEND or auto)'
+                    '--dry-run:Print the plan without changing anything'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -562,11 +675,12 @@ _loom_wallpaper() {
             fi
             ;;
         'scene import')
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                values=(auto native command)
+                _describe 'value' values
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --backend ]]; then
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
@@ -576,12 +690,12 @@ _loom_wallpaper() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --backend
-                    --dry-run
-                    --session
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--session:Session name (default\: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)'
+                    '--backend:Backend (default\: $LOOM_WALLPAPER_BACKEND or auto)'
+                    '--dry-run:Print the plan without changing anything'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -589,11 +703,12 @@ _loom_wallpaper() {
             fi
             ;;
         'scene delete')
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                values=(auto native command)
+                _describe 'value' values
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --backend ]]; then
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
@@ -603,12 +718,12 @@ _loom_wallpaper() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --backend
-                    --dry-run
-                    --session
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--session:Session name (default\: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)'
+                    '--backend:Backend (default\: $LOOM_WALLPAPER_BACKEND or auto)'
+                    '--dry-run:Print the plan without changing anything'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -616,11 +731,12 @@ _loom_wallpaper() {
             fi
             ;;
         enable)
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                values=(auto native command)
+                _describe 'value' values
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --backend ]]; then
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
@@ -630,12 +746,12 @@ _loom_wallpaper() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --backend
-                    --dry-run
-                    --session
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--session:Session name (default\: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)'
+                    '--backend:Backend (default\: $LOOM_WALLPAPER_BACKEND or auto)'
+                    '--dry-run:Print the plan without changing anything'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -643,11 +759,12 @@ _loom_wallpaper() {
             fi
             ;;
         disable)
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                values=(auto native command)
+                _describe 'value' values
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --backend ]]; then
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
@@ -657,12 +774,12 @@ _loom_wallpaper() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --backend
-                    --dry-run
-                    --session
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--session:Session name (default\: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)'
+                    '--backend:Backend (default\: $LOOM_WALLPAPER_BACKEND or auto)'
+                    '--dry-run:Print the plan without changing anything'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -670,11 +787,12 @@ _loom_wallpaper() {
             fi
             ;;
         fallback)
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                values=(auto native command)
+                _describe 'value' values
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --backend ]]; then
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
@@ -684,12 +802,12 @@ _loom_wallpaper() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --backend
-                    --dry-run
-                    --session
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--session:Session name (default\: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)'
+                    '--backend:Backend (default\: $LOOM_WALLPAPER_BACKEND or auto)'
+                    '--dry-run:Print the plan without changing anything'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -697,11 +815,12 @@ _loom_wallpaper() {
             fi
             ;;
         apply)
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                values=(auto native command)
+                _describe 'value' values
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --backend ]]; then
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
@@ -711,12 +830,12 @@ _loom_wallpaper() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --backend
-                    --dry-run
-                    --session
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--session:Session name (default\: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)'
+                    '--backend:Backend (default\: $LOOM_WALLPAPER_BACKEND or auto)'
+                    '--dry-run:Print the plan without changing anything'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -724,11 +843,12 @@ _loom_wallpaper() {
             fi
             ;;
         stop)
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                values=(auto native command)
+                _describe 'value' values
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --backend ]]; then
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
@@ -738,12 +858,12 @@ _loom_wallpaper() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --backend
-                    --dry-run
-                    --session
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--session:Session name (default\: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)'
+                    '--backend:Backend (default\: $LOOM_WALLPAPER_BACKEND or auto)'
+                    '--dry-run:Print the plan without changing anything'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -751,11 +871,12 @@ _loom_wallpaper() {
             fi
             ;;
         watch)
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                values=(auto native command)
+                _describe 'value' values
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --backend ]]; then
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
@@ -765,12 +886,12 @@ _loom_wallpaper() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --backend
-                    --dry-run
-                    --session
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--session:Session name (default\: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)'
+                    '--backend:Backend (default\: $LOOM_WALLPAPER_BACKEND or auto)'
+                    '--dry-run:Print the plan without changing anything'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -778,11 +899,12 @@ _loom_wallpaper() {
             fi
             ;;
         status)
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                values=(auto native command)
+                _describe 'value' values
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --backend ]]; then
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
@@ -792,12 +914,12 @@ _loom_wallpaper() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --backend
-                    --dry-run
-                    --session
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--session:Session name (default\: $LOOM_WALLPAPER_SESSION, then $LOOM_SESSION_CONTEXT)'
+                    '--backend:Backend (default\: $LOOM_WALLPAPER_BACKEND or auto)'
+                    '--dry-run:Print the plan without changing anything'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else

@@ -29,7 +29,9 @@ loom-shot pin unpin ID [--json]
   --no-open             Register the pin without launching a viewer
   --viewer CMD          Viewer program (default: $LOOM_SHOT_VIEWER, then xdg-open)
   --layer               Pin on a click-through layer-shell overlay instead of a viewer
+  --no-layer            Use an external viewer (default)
   --json                Print a JSON report
+  --help, -h            Show this help
 
   Without --layer a pin is a stable copy plus an external viewer window.
   `pin unpin` removes the registry entry and the copy, and terminates a layer

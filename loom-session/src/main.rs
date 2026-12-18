@@ -77,6 +77,14 @@ Options:
   --state PATH                  Context store (default $LOOM_SESSION_STATE or XDG state)
   --companion-socket PATH       loom-companion socket for companion profile calls
   --json                        Accepted for scripts; output is always JSON
+  --help, -h                    Show this help
+  --version, -V                 Print the version
+
+Examples:
+  loom-session capture desk --monitor-profile desk --audio-profile music
+  loom-session restore desk --dry-run
+  loom-session snapshot --name before-upgrade
+  loom-session template apply work work-ctx --set mail_app=thunderbird
 
 Socket defaults to $NIRI_SOCKET; state to $LOOM_SESSION_STATE or
 $XDG_STATE_HOME/loom-session/contexts.json (legacy sessions.json is read).
@@ -859,4 +867,80 @@ fn run_template(
         other => return Err(format!("unknown template command `{other}`")),
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn usage_lists_every_command_and_option() {
+        let usage = usage();
+        for command in [
+            "list",
+            "show",
+            "capture",
+            "save",
+            "restore",
+            "explain",
+            "deactivate",
+            "rename",
+            "delete",
+            "history",
+            "snapshot",
+            "export",
+            "import",
+            "template",
+        ] {
+            assert!(usage.contains(command), "usage is missing `{command}`");
+        }
+        for option in [
+            "--socket",
+            "--state",
+            "--launch",
+            "--hook-pre",
+            "--hook-activate",
+            "--hook-post",
+            "--hook-deactivate",
+            "--profile-activate",
+            "--profile-deactivate",
+            "--wait-ms",
+            "--poll-ms",
+            "--retry",
+            "--dry-run",
+            "--explain",
+            "--force",
+            "--no-preserve-user-changes",
+            "--snapshot-before",
+            "--monitor-profile",
+            "--monitor-via",
+            "--monitor-command",
+            "--audio-profile",
+            "--audio-config",
+            "--audio-command",
+            "--wallpaper-scene",
+            "--wallpaper-command",
+            "--companion-rule",
+            "--companion-mark",
+            "--companion-call",
+            "--companion-command",
+            "--companion-socket",
+            "--template",
+            "--set",
+            "--keep",
+            "--max-age-days",
+            "--auto",
+            "--name",
+            "--interval-ms",
+            "--count",
+            "--file",
+            "--merge",
+            "--replace",
+            "--json",
+            "--help",
+            "--version",
+        ] {
+            assert!(usage.contains(option), "usage is missing `{option}`");
+        }
+    }
 }

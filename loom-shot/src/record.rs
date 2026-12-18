@@ -35,8 +35,9 @@ pub const USAGE: &str = r#"loom-shot record [options]
   Target (mutually exclusive, default: focused output via niri IPC)
     --output NAME       Record one output, e.g. DP-1
     --region x,y,w,h    Record a rectangle in compositor pixels
-    --window ID|focused Record a window (generic command backend only;
-                        `focused` uses niri's focused window)
+    --window [ID|focused]
+                        Record a window (generic command backend only;
+                        default: focused, niri's focused window)
 
   Recording:
     --fps N|auto        Constant frame rate 1-240 (default 60; auto = damage-driven)
@@ -56,6 +57,7 @@ pub const USAGE: &str = r#"loom-shot record [options]
     --json              Print a JSON report
     --dry-run           Print the planned recorder without starting it
     --socket PATH       niri socket ($NIRI_SOCKET)
+    --help, -h          Show this help
 
   Environment:
     LOOM_SHOT_RECORD_COMMAND  Default command template

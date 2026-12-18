@@ -30,7 +30,7 @@ pub const USAGE: &str = r#"loom-shot history [list|show|prune|clear] [options]
   clear                   Remove every entry
     --dry-run             Report what would be removed
   --json                  Print JSON instead of a text summary
-  --help                  Show this help
+  --help, -h              Show this help
 
   History file: $XDG_STATE_HOME/loom-shot/history.json
                 (~/.local/state/loom-shot/history.json when unset)

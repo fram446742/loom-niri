@@ -12,7 +12,7 @@ _loom_shot() {
             continue
         fi
         case "$word" in
-            --socket|--path|--id|--annotate|--hdr|--format|--quality|--duration|--fps|--codec|--region|--window|--output|--audio|--stitch|--stitch-path|--op|--annotations) skip=1; continue ;;
+            --socket|--path|--id|--annotations|--output|--stitch-path|--hdr|--format|--quality|--region|--window|--fps|--codec|--audio|--duration|--backend|--command|--op|--undo|--redo|--limit|--keep|--older-than|--viewer) skip=1; continue ;;
         esac
         case "$path|$word" in
             '|ui') path=ui ;;
@@ -23,11 +23,27 @@ _loom_shot() {
             '|history') path=history ;;
             '|pin') path=pin ;;
             '|ocr') path=ocr ;;
+            'history|list') path='history list' ;;
+            'history|show') path='history show' ;;
+            'history|prune') path='history prune' ;;
+            'history|clear') path='history clear' ;;
+            'pin|list') path='pin list' ;;
+            'pin|unpin') path='pin unpin' ;;
         esac
     done
 
     case "$path" in
         '')
+            if [[ ${words[CURRENT-1]} == --hdr ]]; then
+                values=(keep sdr tonemap)
+                _describe 'value' values
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --format ]]; then
+                values=(png jpeg webp)
+                _describe 'value' values
+                return
+            fi
             if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
@@ -40,39 +56,7 @@ _loom_shot() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --annotate ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --hdr ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --format ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --quality ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --duration ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --fps ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --codec ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --region ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --window ]]; then
+            if [[ ${words[CURRENT-1]} == --annotations ]]; then
                 _files
                 return
             fi
@@ -80,74 +64,51 @@ _loom_shot() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --audio ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --stitch ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT-1]} == --stitch-path ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --op ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --annotations ]]; then
+            if [[ ${words[CURRENT-1]} == --quality ]]; then
                 _files
                 return
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --path
-                    --id
-                    --no-pointer
-                    --pointer
-                    --copy
-                    --annotate
-                    --hdr
-                    --format
-                    --quality
-                    --metadata
-                    --dry-run
-                    --json
-                    --stop
-                    --duration
-                    --fps
-                    --codec
-                    --region
-                    --window
-                    --output
-                    --audio
-                    --stitch
-                    --stitch-path
-                    --no-history
-                    --ocr
-                    --ocr-sidecar
-                    --preview
-                    --op
-                    --annotations
-                    --clear-log
-                    --history
-                    --list-ops
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--path:Save here (default\: Screenshots/loom-shot-<epoch>.<ext>)'
+                    '--id:Window id for `window` (default\: focused)'
+                    '--no-pointer:Hide the pointer'
+                    '--pointer:Show the pointer (default)'
+                    '--cursor:Alias for --pointer'
+                    '--no-cursor:Alias for --no-pointer'
+                    '--copy:Pipe the saved image to wl-copy (always as PNG)'
+                    '--annotate:Open the saved image in satty; --annotate=SPEC draws an operation'
+                    '--annotations:Apply operations from a JSON script (repeatable)'
+                    '--output:Capture this output (repeatable/comma-separated); screen only'
+                    '--stitch:Stitch multiple outputs\: --stitch[=horizontal|vertical]'
+                    '--stitch-path:Where to write the stitched image'
+                    '--ocr:Run tesseract on each saved image'
+                    '--ocr-sidecar:Also write <image>.ocr.json'
+                    '--no-history:Do not append to capture history'
+                    '--hdr:HDR handling (default\: keep)'
+                    '--format:Output format (default\: from --path, else png)'
+                    '--quality:JPEG quality 1-100 (default\: 90)'
+                    '--metadata:Write a JSON sidecar next to the image'
+                    '--dry-run:Print the planned action without capturing'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
                 commands=(
-                    ui
-                    screen
-                    window
-                    record
-                    annotate
-                    history
-                    pin
-                    ocr
+                    'ui:Interactive region/window picker (default)'
+                    'screen:Capture the focused output (or --output outputs)'
+                    'window:Capture a window (--id, default\: focused)'
+                    'record:Record the screen to a video file'
+                    'annotate:Apply or undo annotations on an image'
+                    'history:Inspect or prune capture history'
+                    'pin:Pin images on top (viewer window or layer overlay)'
+                    'ocr:Run OCR on an image with tesseract'
                 )
                 _describe 'command' commands
             fi
@@ -165,102 +126,24 @@ _loom_shot() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --annotate ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --hdr ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --format ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT-1]} == --quality ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --duration ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --fps ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --codec ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --region ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --window ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --output ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --audio ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --stitch ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --stitch-path ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --op ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --annotations ]]; then
                 _files
                 return
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --path
-                    --id
-                    --no-pointer
-                    --pointer
-                    --copy
-                    --annotate
-                    --hdr
-                    --format
-                    --quality
-                    --metadata
-                    --dry-run
-                    --json
-                    --stop
-                    --duration
-                    --fps
-                    --codec
-                    --region
-                    --window
-                    --output
-                    --audio
-                    --stitch
-                    --stitch-path
-                    --no-history
-                    --ocr
-                    --ocr-sidecar
-                    --preview
-                    --op
-                    --annotations
-                    --clear-log
-                    --history
-                    --list-ops
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--path:Save here (default\: Screenshots/loom-shot-<epoch>.<ext>)'
+                    '--id:Window id for `window` (default\: focused)'
+                    '--no-pointer:Hide the pointer'
+                    '--pointer:Show the pointer (default)'
+                    '--cursor:Alias for --pointer'
+                    '--no-cursor:Alias for --no-pointer'
+                    '--no-history:Do not append to capture history'
+                    '--quality:JPEG quality 1-100 (default\: 90)'
+                    '--dry-run:Print the planned action without capturing'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -268,6 +151,16 @@ _loom_shot() {
             fi
             ;;
         screen)
+            if [[ ${words[CURRENT-1]} == --hdr ]]; then
+                values=(keep sdr tonemap)
+                _describe 'value' values
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --format ]]; then
+                values=(png jpeg webp)
+                _describe 'value' values
+                return
+            fi
             if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
@@ -280,39 +173,7 @@ _loom_shot() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --annotate ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --hdr ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --format ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --quality ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --duration ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --fps ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --codec ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --region ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --window ]]; then
+            if [[ ${words[CURRENT-1]} == --annotations ]]; then
                 _files
                 return
             fi
@@ -320,62 +181,39 @@ _loom_shot() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --audio ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --stitch ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT-1]} == --stitch-path ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --op ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --annotations ]]; then
+            if [[ ${words[CURRENT-1]} == --quality ]]; then
                 _files
                 return
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --path
-                    --id
-                    --no-pointer
-                    --pointer
-                    --copy
-                    --annotate
-                    --hdr
-                    --format
-                    --quality
-                    --metadata
-                    --dry-run
-                    --json
-                    --stop
-                    --duration
-                    --fps
-                    --codec
-                    --region
-                    --window
-                    --output
-                    --audio
-                    --stitch
-                    --stitch-path
-                    --no-history
-                    --ocr
-                    --ocr-sidecar
-                    --preview
-                    --op
-                    --annotations
-                    --clear-log
-                    --history
-                    --list-ops
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--path:Save here (default\: Screenshots/loom-shot-<epoch>.<ext>)'
+                    '--id:Window id for `window` (default\: focused)'
+                    '--no-pointer:Hide the pointer'
+                    '--pointer:Show the pointer (default)'
+                    '--cursor:Alias for --pointer'
+                    '--no-cursor:Alias for --no-pointer'
+                    '--copy:Pipe the saved image to wl-copy (always as PNG)'
+                    '--annotate:Open the saved image in satty; --annotate=SPEC draws an operation'
+                    '--annotations:Apply operations from a JSON script (repeatable)'
+                    '--output:Capture this output (repeatable/comma-separated); screen only'
+                    '--stitch:Stitch multiple outputs\: --stitch[=horizontal|vertical]'
+                    '--stitch-path:Where to write the stitched image'
+                    '--ocr:Run tesseract on each saved image'
+                    '--ocr-sidecar:Also write <image>.ocr.json'
+                    '--no-history:Do not append to capture history'
+                    '--hdr:HDR handling (default\: keep)'
+                    '--format:Output format (default\: from --path, else png)'
+                    '--quality:JPEG quality 1-100 (default\: 90)'
+                    '--metadata:Write a JSON sidecar next to the image'
+                    '--dry-run:Print the planned action without capturing'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -383,6 +221,16 @@ _loom_shot() {
             fi
             ;;
         window)
+            if [[ ${words[CURRENT-1]} == --hdr ]]; then
+                values=(keep sdr tonemap)
+                _describe 'value' values
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --format ]]; then
+                values=(png jpeg webp)
+                _describe 'value' values
+                return
+            fi
             if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
@@ -395,51 +243,7 @@ _loom_shot() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --annotate ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --hdr ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --format ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --quality ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --duration ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --fps ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --codec ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --region ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --window ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --output ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --audio ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --stitch ]]; then
+            if [[ ${words[CURRENT-1]} == --annotations ]]; then
                 _files
                 return
             fi
@@ -447,50 +251,34 @@ _loom_shot() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --op ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --annotations ]]; then
+            if [[ ${words[CURRENT-1]} == --quality ]]; then
                 _files
                 return
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --path
-                    --id
-                    --no-pointer
-                    --pointer
-                    --copy
-                    --annotate
-                    --hdr
-                    --format
-                    --quality
-                    --metadata
-                    --dry-run
-                    --json
-                    --stop
-                    --duration
-                    --fps
-                    --codec
-                    --region
-                    --window
-                    --output
-                    --audio
-                    --stitch
-                    --stitch-path
-                    --no-history
-                    --ocr
-                    --ocr-sidecar
-                    --preview
-                    --op
-                    --annotations
-                    --clear-log
-                    --history
-                    --list-ops
-                    --help
-                    --version
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--path:Save here (default\: Screenshots/loom-shot-<epoch>.<ext>)'
+                    '--id:Window id for `window` (default\: focused)'
+                    '--no-pointer:Hide the pointer'
+                    '--pointer:Show the pointer (default)'
+                    '--cursor:Alias for --pointer'
+                    '--no-cursor:Alias for --no-pointer'
+                    '--copy:Pipe the saved image to wl-copy (always as PNG)'
+                    '--annotate:Open the saved image in satty; --annotate=SPEC draws an operation'
+                    '--annotations:Apply operations from a JSON script (repeatable)'
+                    '--stitch:Stitch multiple outputs\: --stitch[=horizontal|vertical]'
+                    '--stitch-path:Where to write the stitched image'
+                    '--ocr:Run tesseract on each saved image'
+                    '--ocr-sidecar:Also write <image>.ocr.json'
+                    '--no-history:Do not append to capture history'
+                    '--hdr:HDR handling (default\: keep)'
+                    '--format:Output format (default\: from --path, else png)'
+                    '--quality:JPEG quality 1-100 (default\: 90)'
+                    '--metadata:Write a JSON sidecar next to the image'
+                    '--dry-run:Print the planned action without capturing'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -498,43 +286,27 @@ _loom_shot() {
             fi
             ;;
         record)
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --path ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --id ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --annotate ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --hdr ]]; then
-                _files
+            if [[ ${words[CURRENT-1]} == --codec ]]; then
+                values=(h264 hevc av1 auto)
+                _describe 'value' values
                 return
             fi
             if [[ ${words[CURRENT-1]} == --format ]]; then
-                _files
+                values=(mp4 mkv webm)
+                _describe 'value' values
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --quality ]]; then
-                _files
+            if [[ ${words[CURRENT-1]} == --hdr ]]; then
+                values=(keep tonemap)
+                _describe 'value' values
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --duration ]]; then
-                _files
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                values=(auto wf-recorder portal command)
+                _describe 'value' values
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --fps ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --codec ]]; then
+            if [[ ${words[CURRENT-1]} == --output ]]; then
                 _files
                 return
             fi
@@ -546,7 +318,7 @@ _loom_shot() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --output ]]; then
+            if [[ ${words[CURRENT-1]} == --fps ]]; then
                 _files
                 return
             fi
@@ -554,58 +326,42 @@ _loom_shot() {
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --stitch ]]; then
+            if [[ ${words[CURRENT-1]} == --duration ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --stitch-path ]]; then
+            if [[ ${words[CURRENT-1]} == --path ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --op ]]; then
+            if [[ ${words[CURRENT-1]} == --command ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --annotations ]]; then
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
                 return
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --path
-                    --id
-                    --no-pointer
-                    --pointer
-                    --copy
-                    --annotate
-                    --hdr
-                    --format
-                    --quality
-                    --metadata
-                    --dry-run
-                    --json
-                    --stop
-                    --duration
-                    --fps
-                    --codec
-                    --region
-                    --window
-                    --output
-                    --audio
-                    --stitch
-                    --stitch-path
-                    --no-history
-                    --ocr
-                    --ocr-sidecar
-                    --preview
-                    --op
-                    --annotations
-                    --clear-log
-                    --history
-                    --list-ops
-                    --help
-                    --version
+                    '--output:Record one output, e.g. DP-1'
+                    '--region:Record a rectangle in compositor pixels'
+                    '--window:Record a window (generic command backend only)'
+                    '--fps:Frame rate 1-240 (default\: 60; auto = damage-driven)'
+                    '--codec:Video codec (default\: auto)'
+                    '--format:Container (default\: from --path, else mp4)'
+                    '--audio:none | default | DEVICE | sink\:SINK | source\:SOURCE'
+                    '--hdr:HDR handling (default\: keep)'
+                    '--duration:Stop automatically after this many seconds'
+                    '--path:Output file (default\: $XDG_VIDEOS_DIR/Recordings/loom-shot-<epoch>.<ext>)'
+                    '--backend:Recording backend'
+                    '--command:Generic backend command; requires {path}'
+                    '--stop:Stop the newest running recording (only --json/--dry-run/--socket)'
+                    '--json:Print a JSON report'
+                    '--dry-run:Print the planned recorder without starting it'
+                    '--socket:niri IPC socket (default\: $NIRI_SOCKET)'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -613,70 +369,6 @@ _loom_shot() {
             fi
             ;;
         annotate)
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --path ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --id ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --annotate ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --hdr ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --format ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --quality ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --duration ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --fps ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --codec ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --region ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --window ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --output ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --audio ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --stitch ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --stitch-path ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT-1]} == --op ]]; then
                 _files
                 return
@@ -685,42 +377,27 @@ _loom_shot() {
                 _files
                 return
             fi
+            if [[ ${words[CURRENT-1]} == --undo ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --redo ]]; then
+                _files
+                return
+            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --path
-                    --id
-                    --no-pointer
-                    --pointer
-                    --copy
-                    --annotate
-                    --hdr
-                    --format
-                    --quality
-                    --metadata
-                    --dry-run
-                    --json
-                    --stop
-                    --duration
-                    --fps
-                    --codec
-                    --region
-                    --window
-                    --output
-                    --audio
-                    --stitch
-                    --stitch-path
-                    --no-history
-                    --ocr
-                    --ocr-sidecar
-                    --preview
-                    --op
-                    --annotations
-                    --clear-log
-                    --history
-                    --list-ops
-                    --help
-                    --version
+                    '--op:Add an operation (repeatable, applied in order)'
+                    '--annotations:Add operations from a JSON file (repeatable)'
+                    '--undo:Undo the last N operations (default 1)'
+                    '--redo:Redo up to N operations (default 1)'
+                    '--preview:Render to PATH.preview.EXT without changing image/log'
+                    '--history:Print the persistent annotation log'
+                    '--clear-log:Delete log and baseline; keep the current image'
+                    '--list-ops:List supported operations and syntax'
+                    '--json:Print JSON (results are JSON by default)'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -728,114 +405,100 @@ _loom_shot() {
             fi
             ;;
         history)
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
+            if [[ ${words[CURRENT-1]} == --limit ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --path ]]; then
+            if [[ ${words[CURRENT-1]} == --keep ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --id ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --annotate ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --hdr ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --format ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --quality ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --duration ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --fps ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --codec ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --region ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --window ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --output ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --audio ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --stitch ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --stitch-path ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --op ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --annotations ]]; then
+            if [[ ${words[CURRENT-1]} == --older-than ]]; then
                 _files
                 return
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --path
-                    --id
-                    --no-pointer
-                    --pointer
-                    --copy
-                    --annotate
-                    --hdr
-                    --format
-                    --quality
-                    --metadata
-                    --dry-run
-                    --json
-                    --stop
-                    --duration
-                    --fps
-                    --codec
-                    --region
-                    --window
-                    --output
-                    --audio
-                    --stitch
-                    --stitch-path
-                    --no-history
-                    --ocr
-                    --ocr-sidecar
-                    --preview
-                    --op
-                    --annotations
-                    --clear-log
-                    --history
-                    --list-ops
-                    --help
-                    --version
+                    '--json:Print JSON instead of a text summary'
+                    '--dry-run:Report what would be removed (prune and clear)'
+                    '--missing:Remove entries whose image no longer exists (prune)'
+                    '--limit:Show at most N entries (list)'
+                    '--keep:Keep the newest N entries (prune)'
+                    '--older-than:Remove entries older than DAYS (prune)'
+                    '--help:Show this help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                commands=(
+                    'list:List captures, newest first (default)'
+                    'show:Show one entry (INDEX 1 = newest)'
+                    'prune:Remove old entries'
+                    'clear:Remove every entry'
+                )
+                _describe 'command' commands
+            fi
+            ;;
+        'history list')
+            if [[ ${words[CURRENT-1]} == --limit ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--limit:Show at most N entries'
+                    '--json:Print JSON'
+                    '--help:Show this help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        'history show')
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--json:Print JSON'
+                    '--help:Show this help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        'history prune')
+            if [[ ${words[CURRENT-1]} == --keep ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --older-than ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--keep:Keep the newest N entries'
+                    '--older-than:Remove entries older than DAYS'
+                    '--missing:Remove entries whose image no longer exists'
+                    '--dry-run:Report what would be removed'
+                    '--json:Print JSON'
+                    '--help:Show this help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        'history clear')
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--dry-run:Report what would be removed'
+                    '--json:Print JSON'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -843,114 +506,52 @@ _loom_shot() {
             fi
             ;;
         pin)
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --path ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT-1]} == --id ]]; then
                 _files
                 return
             fi
-            if [[ ${words[CURRENT-1]} == --annotate ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --hdr ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --format ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --quality ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --duration ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --fps ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --codec ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --region ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --window ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --output ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --audio ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --stitch ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --stitch-path ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --op ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --annotations ]]; then
+            if [[ ${words[CURRENT-1]} == --viewer ]]; then
                 _files
                 return
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --path
-                    --id
-                    --no-pointer
-                    --pointer
-                    --copy
-                    --annotate
-                    --hdr
-                    --format
-                    --quality
-                    --metadata
-                    --dry-run
-                    --json
-                    --stop
-                    --duration
-                    --fps
-                    --codec
-                    --region
-                    --window
-                    --output
-                    --audio
-                    --stitch
-                    --stitch-path
-                    --no-history
-                    --ocr
-                    --ocr-sidecar
-                    --preview
-                    --op
-                    --annotations
-                    --clear-log
-                    --history
-                    --list-ops
-                    --help
-                    --version
+                    '--id:Pin id (default\: pin-<epoch>-<pid>)'
+                    '--viewer:Viewer program (default\: $LOOM_SHOT_VIEWER, then xdg-open)'
+                    '--no-open:Register the pin without launching a viewer'
+                    '--layer:Pin on a click-through layer-shell overlay instead of a viewer'
+                    '--no-layer:Use an external viewer (default)'
+                    '--json:Print a JSON report'
+                    '--help:Show this help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                commands=(
+                    'list:List registered pins'
+                    'unpin:Remove a pin and its copy'
+                )
+                _describe 'command' commands
+            fi
+            ;;
+        'pin list')
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--json:Print a JSON report'
+                    '--help:Show this help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        'pin unpin')
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--json:Print a JSON report'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -958,114 +559,13 @@ _loom_shot() {
             fi
             ;;
         ocr)
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --path ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --id ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --annotate ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --hdr ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --format ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --quality ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --duration ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --fps ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --codec ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --region ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --window ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --output ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --audio ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --stitch ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --stitch-path ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --op ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --annotations ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --path
-                    --id
-                    --no-pointer
-                    --pointer
-                    --copy
-                    --annotate
-                    --hdr
-                    --format
-                    --quality
-                    --metadata
-                    --dry-run
-                    --json
-                    --stop
-                    --duration
-                    --fps
-                    --codec
-                    --region
-                    --window
-                    --output
-                    --audio
-                    --stitch
-                    --stitch-path
-                    --no-history
-                    --ocr
-                    --ocr-sidecar
-                    --preview
-                    --op
-                    --annotations
-                    --clear-log
-                    --history
-                    --list-ops
-                    --help
-                    --version
+                    '--json:Print the JSON result (default)'
+                    '--text:Print only the recognised text'
+                    '--sidecar:Write <PATH>.ocr.json and report its path'
+                    '--help:Show this help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else

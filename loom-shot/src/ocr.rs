@@ -16,6 +16,7 @@ pub const USAGE: &str = r#"loom-shot ocr PATH [options]
   --json        Print the JSON result (default)
   --text        Print only the recognised text
   --sidecar     Write <PATH>.ocr.json and report its path
+  --help, -h    Show this help
 
   Engine: $LOOM_SHOT_TESSERACT, else `tesseract` from PATH.
   If tesseract is missing, the command fails with an install hint instead of

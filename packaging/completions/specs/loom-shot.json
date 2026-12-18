@@ -1,0 +1,262 @@
+{
+  "bin": "loom-shot",
+  "about": "Screenshots, screen recording, annotations, OCR and pins",
+  "options": [
+    { "name": "socket", "value": "PATH", "choices": null, "about": "niri IPC socket (default: $NIRI_SOCKET)" },
+    { "name": "path", "value": "PATH", "choices": null, "about": "Save here (default: Screenshots/loom-shot-<epoch>.<ext>)" },
+    { "name": "id", "value": "ID", "choices": null, "about": "Window id for `window` (default: focused)" },
+    { "name": "no-pointer", "value": null, "choices": null, "about": "Hide the pointer" },
+    { "name": "pointer", "value": null, "choices": null, "about": "Show the pointer (default)" },
+    { "name": "cursor", "value": null, "choices": null, "about": "Alias for --pointer" },
+    { "name": "no-cursor", "value": null, "choices": null, "about": "Alias for --no-pointer" },
+    { "name": "copy", "value": null, "choices": null, "about": "Pipe the saved image to wl-copy (always as PNG)" },
+    { "name": "annotate", "value": null, "choices": null, "about": "Open the saved image in satty; --annotate=SPEC draws an operation" },
+    { "name": "annotations", "value": "FILE", "choices": null, "about": "Apply operations from a JSON script (repeatable)" },
+    { "name": "output", "value": "NAME", "choices": null, "about": "Capture this output (repeatable/comma-separated); screen only" },
+    { "name": "stitch", "value": null, "choices": null, "about": "Stitch multiple outputs: --stitch[=horizontal|vertical]" },
+    { "name": "stitch-path", "value": "PATH", "choices": null, "about": "Where to write the stitched image" },
+    { "name": "ocr", "value": null, "choices": null, "about": "Run tesseract on each saved image" },
+    { "name": "ocr-sidecar", "value": null, "choices": null, "about": "Also write <image>.ocr.json" },
+    { "name": "no-history", "value": null, "choices": null, "about": "Do not append to capture history" },
+    { "name": "hdr", "value": "MODE", "choices": ["keep", "sdr", "tonemap"], "about": "HDR handling (default: keep)" },
+    { "name": "format", "value": "FORMAT", "choices": ["png", "jpeg", "webp"], "about": "Output format (default: from --path, else png)" },
+    { "name": "quality", "value": "N", "choices": null, "about": "JPEG quality 1-100 (default: 90)" },
+    { "name": "metadata", "value": null, "choices": null, "about": "Write a JSON sidecar next to the image" },
+    { "name": "dry-run", "value": null, "choices": null, "about": "Print the planned action without capturing" },
+    { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+    { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+  ],
+  "commands": [
+    {
+      "name": "ui",
+      "about": "Interactive region/window picker (default)",
+      "options": [
+        { "name": "socket", "value": "PATH", "choices": null, "about": "niri IPC socket (default: $NIRI_SOCKET)" },
+        { "name": "path", "value": "PATH", "choices": null, "about": "Save here (default: Screenshots/loom-shot-<epoch>.<ext>)" },
+        { "name": "id", "value": "ID", "choices": null, "about": "Window id for `window` (default: focused)" },
+        { "name": "no-pointer", "value": null, "choices": null, "about": "Hide the pointer" },
+        { "name": "pointer", "value": null, "choices": null, "about": "Show the pointer (default)" },
+        { "name": "cursor", "value": null, "choices": null, "about": "Alias for --pointer" },
+        { "name": "no-cursor", "value": null, "choices": null, "about": "Alias for --no-pointer" },
+        { "name": "no-history", "value": null, "choices": null, "about": "Do not append to capture history" },
+        { "name": "quality", "value": "N", "choices": null, "about": "JPEG quality 1-100 (default: 90)" },
+        { "name": "dry-run", "value": null, "choices": null, "about": "Print the planned action without capturing" },
+        { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+      ],
+      "commands": []
+    },
+    {
+      "name": "screen",
+      "about": "Capture the focused output (or --output outputs)",
+      "options": [
+        { "name": "socket", "value": "PATH", "choices": null, "about": "niri IPC socket (default: $NIRI_SOCKET)" },
+        { "name": "path", "value": "PATH", "choices": null, "about": "Save here (default: Screenshots/loom-shot-<epoch>.<ext>)" },
+        { "name": "id", "value": "ID", "choices": null, "about": "Window id for `window` (default: focused)" },
+        { "name": "no-pointer", "value": null, "choices": null, "about": "Hide the pointer" },
+        { "name": "pointer", "value": null, "choices": null, "about": "Show the pointer (default)" },
+        { "name": "cursor", "value": null, "choices": null, "about": "Alias for --pointer" },
+        { "name": "no-cursor", "value": null, "choices": null, "about": "Alias for --no-pointer" },
+        { "name": "copy", "value": null, "choices": null, "about": "Pipe the saved image to wl-copy (always as PNG)" },
+        { "name": "annotate", "value": null, "choices": null, "about": "Open the saved image in satty; --annotate=SPEC draws an operation" },
+        { "name": "annotations", "value": "FILE", "choices": null, "about": "Apply operations from a JSON script (repeatable)" },
+        { "name": "output", "value": "NAME", "choices": null, "about": "Capture this output (repeatable/comma-separated); screen only" },
+        { "name": "stitch", "value": null, "choices": null, "about": "Stitch multiple outputs: --stitch[=horizontal|vertical]" },
+        { "name": "stitch-path", "value": "PATH", "choices": null, "about": "Where to write the stitched image" },
+        { "name": "ocr", "value": null, "choices": null, "about": "Run tesseract on each saved image" },
+        { "name": "ocr-sidecar", "value": null, "choices": null, "about": "Also write <image>.ocr.json" },
+        { "name": "no-history", "value": null, "choices": null, "about": "Do not append to capture history" },
+        { "name": "hdr", "value": "MODE", "choices": ["keep", "sdr", "tonemap"], "about": "HDR handling (default: keep)" },
+        { "name": "format", "value": "FORMAT", "choices": ["png", "jpeg", "webp"], "about": "Output format (default: from --path, else png)" },
+        { "name": "quality", "value": "N", "choices": null, "about": "JPEG quality 1-100 (default: 90)" },
+        { "name": "metadata", "value": null, "choices": null, "about": "Write a JSON sidecar next to the image" },
+        { "name": "dry-run", "value": null, "choices": null, "about": "Print the planned action without capturing" },
+        { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+      ],
+      "commands": []
+    },
+    {
+      "name": "window",
+      "about": "Capture a window (--id, default: focused)",
+      "options": [
+        { "name": "socket", "value": "PATH", "choices": null, "about": "niri IPC socket (default: $NIRI_SOCKET)" },
+        { "name": "path", "value": "PATH", "choices": null, "about": "Save here (default: Screenshots/loom-shot-<epoch>.<ext>)" },
+        { "name": "id", "value": "ID", "choices": null, "about": "Window id for `window` (default: focused)" },
+        { "name": "no-pointer", "value": null, "choices": null, "about": "Hide the pointer" },
+        { "name": "pointer", "value": null, "choices": null, "about": "Show the pointer (default)" },
+        { "name": "cursor", "value": null, "choices": null, "about": "Alias for --pointer" },
+        { "name": "no-cursor", "value": null, "choices": null, "about": "Alias for --no-pointer" },
+        { "name": "copy", "value": null, "choices": null, "about": "Pipe the saved image to wl-copy (always as PNG)" },
+        { "name": "annotate", "value": null, "choices": null, "about": "Open the saved image in satty; --annotate=SPEC draws an operation" },
+        { "name": "annotations", "value": "FILE", "choices": null, "about": "Apply operations from a JSON script (repeatable)" },
+        { "name": "stitch", "value": null, "choices": null, "about": "Stitch multiple outputs: --stitch[=horizontal|vertical]" },
+        { "name": "stitch-path", "value": "PATH", "choices": null, "about": "Where to write the stitched image" },
+        { "name": "ocr", "value": null, "choices": null, "about": "Run tesseract on each saved image" },
+        { "name": "ocr-sidecar", "value": null, "choices": null, "about": "Also write <image>.ocr.json" },
+        { "name": "no-history", "value": null, "choices": null, "about": "Do not append to capture history" },
+        { "name": "hdr", "value": "MODE", "choices": ["keep", "sdr", "tonemap"], "about": "HDR handling (default: keep)" },
+        { "name": "format", "value": "FORMAT", "choices": ["png", "jpeg", "webp"], "about": "Output format (default: from --path, else png)" },
+        { "name": "quality", "value": "N", "choices": null, "about": "JPEG quality 1-100 (default: 90)" },
+        { "name": "metadata", "value": null, "choices": null, "about": "Write a JSON sidecar next to the image" },
+        { "name": "dry-run", "value": null, "choices": null, "about": "Print the planned action without capturing" },
+        { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+      ],
+      "commands": []
+    },
+    {
+      "name": "record",
+      "about": "Record the screen to a video file",
+      "options": [
+        { "name": "output", "value": "NAME", "choices": null, "about": "Record one output, e.g. DP-1" },
+        { "name": "region", "value": "x,y,w,h", "choices": null, "about": "Record a rectangle in compositor pixels" },
+        { "name": "window", "value": "ID|focused", "choices": null, "about": "Record a window (generic command backend only)" },
+        { "name": "fps", "value": "N|auto", "choices": null, "about": "Frame rate 1-240 (default: 60; auto = damage-driven)" },
+        { "name": "codec", "value": "CODEC", "choices": ["h264", "hevc", "av1", "auto"], "about": "Video codec (default: auto)" },
+        { "name": "format", "value": "FORMAT", "choices": ["mp4", "mkv", "webm"], "about": "Container (default: from --path, else mp4)" },
+        { "name": "audio", "value": "SOURCE", "choices": null, "about": "none | default | DEVICE | sink:SINK | source:SOURCE" },
+        { "name": "hdr", "value": "MODE", "choices": ["keep", "tonemap"], "about": "HDR handling (default: keep)" },
+        { "name": "duration", "value": "SECONDS", "choices": null, "about": "Stop automatically after this many seconds" },
+        { "name": "path", "value": "PATH", "choices": null, "about": "Output file (default: $XDG_VIDEOS_DIR/Recordings/loom-shot-<epoch>.<ext>)" },
+        { "name": "backend", "value": "NAME", "choices": ["auto", "wf-recorder", "portal", "command"], "about": "Recording backend" },
+        { "name": "command", "value": "TEMPLATE", "choices": null, "about": "Generic backend command; requires {path}" },
+        { "name": "stop", "value": null, "choices": null, "about": "Stop the newest running recording (only --json/--dry-run/--socket)" },
+        { "name": "json", "value": null, "choices": null, "about": "Print a JSON report" },
+        { "name": "dry-run", "value": null, "choices": null, "about": "Print the planned recorder without starting it" },
+        { "name": "socket", "value": "PATH", "choices": null, "about": "niri IPC socket (default: $NIRI_SOCKET)" },
+        { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+      ],
+      "commands": []
+    },
+    {
+      "name": "annotate",
+      "about": "Apply or undo annotations on an image",
+      "options": [
+        { "name": "op", "value": "SPEC", "choices": null, "about": "Add an operation (repeatable, applied in order)" },
+        { "name": "annotations", "value": "FILE", "choices": null, "about": "Add operations from a JSON file (repeatable)" },
+        { "name": "undo", "value": "N", "choices": null, "about": "Undo the last N operations (default 1)" },
+        { "name": "redo", "value": "N", "choices": null, "about": "Redo up to N operations (default 1)" },
+        { "name": "preview", "value": null, "choices": null, "about": "Render to PATH.preview.EXT without changing image/log" },
+        { "name": "history", "value": null, "choices": null, "about": "Print the persistent annotation log" },
+        { "name": "clear-log", "value": null, "choices": null, "about": "Delete log and baseline; keep the current image" },
+        { "name": "list-ops", "value": null, "choices": null, "about": "List supported operations and syntax" },
+        { "name": "json", "value": null, "choices": null, "about": "Print JSON (results are JSON by default)" },
+        { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+      ],
+      "commands": []
+    },
+    {
+      "name": "history",
+      "about": "Inspect or prune capture history",
+      "options": [
+        { "name": "json", "value": null, "choices": null, "about": "Print JSON instead of a text summary" },
+        { "name": "dry-run", "value": null, "choices": null, "about": "Report what would be removed (prune and clear)" },
+        { "name": "missing", "value": null, "choices": null, "about": "Remove entries whose image no longer exists (prune)" },
+        { "name": "limit", "value": "N", "choices": null, "about": "Show at most N entries (list)" },
+        { "name": "keep", "value": "N", "choices": null, "about": "Keep the newest N entries (prune)" },
+        { "name": "older-than", "value": "DAYS", "choices": null, "about": "Remove entries older than DAYS (prune)" },
+        { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+      ],
+      "commands": [
+        {
+          "name": "list",
+          "about": "List captures, newest first (default)",
+          "options": [
+            { "name": "limit", "value": "N", "choices": null, "about": "Show at most N entries" },
+            { "name": "json", "value": null, "choices": null, "about": "Print JSON" },
+            { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "show",
+          "about": "Show one entry (INDEX 1 = newest)",
+          "options": [
+            { "name": "json", "value": null, "choices": null, "about": "Print JSON" },
+            { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "prune",
+          "about": "Remove old entries",
+          "options": [
+            { "name": "keep", "value": "N", "choices": null, "about": "Keep the newest N entries" },
+            { "name": "older-than", "value": "DAYS", "choices": null, "about": "Remove entries older than DAYS" },
+            { "name": "missing", "value": null, "choices": null, "about": "Remove entries whose image no longer exists" },
+            { "name": "dry-run", "value": null, "choices": null, "about": "Report what would be removed" },
+            { "name": "json", "value": null, "choices": null, "about": "Print JSON" },
+            { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "clear",
+          "about": "Remove every entry",
+          "options": [
+            { "name": "dry-run", "value": null, "choices": null, "about": "Report what would be removed" },
+            { "name": "json", "value": null, "choices": null, "about": "Print JSON" },
+            { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        }
+      ]
+    },
+    {
+      "name": "pin",
+      "about": "Pin images on top (viewer window or layer overlay)",
+      "options": [
+        { "name": "id", "value": "ID", "choices": null, "about": "Pin id (default: pin-<epoch>-<pid>)" },
+        { "name": "viewer", "value": "CMD", "choices": null, "about": "Viewer program (default: $LOOM_SHOT_VIEWER, then xdg-open)" },
+        { "name": "no-open", "value": null, "choices": null, "about": "Register the pin without launching a viewer" },
+        { "name": "layer", "value": null, "choices": null, "about": "Pin on a click-through layer-shell overlay instead of a viewer" },
+        { "name": "no-layer", "value": null, "choices": null, "about": "Use an external viewer (default)" },
+        { "name": "json", "value": null, "choices": null, "about": "Print a JSON report" },
+        { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+      ],
+      "commands": [
+        {
+          "name": "list",
+          "about": "List registered pins",
+          "options": [
+            { "name": "json", "value": null, "choices": null, "about": "Print a JSON report" },
+            { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "unpin",
+          "about": "Remove a pin and its copy",
+          "options": [
+            { "name": "json", "value": null, "choices": null, "about": "Print a JSON report" },
+            { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        }
+      ]
+    },
+    {
+      "name": "ocr",
+      "about": "Run OCR on an image with tesseract",
+      "options": [
+        { "name": "json", "value": null, "choices": null, "about": "Print the JSON result (default)" },
+        { "name": "text", "value": null, "choices": null, "about": "Print only the recognised text" },
+        { "name": "sidecar", "value": null, "choices": null, "about": "Write <PATH>.ocr.json and report its path" },
+        { "name": "help", "value": null, "choices": null, "about": "Show this help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+      ],
+      "commands": []
+    }
+  ]
+}

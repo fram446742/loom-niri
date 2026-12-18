@@ -15,7 +15,7 @@ _loom_session() {
             continue
         fi
         case "$word" in
-            --socket|--wait-ms|--poll-ms|--retry|--launch|--hook-pre|--hook-activate|--hook-post|--hook-deactivate|--template|--set|--monitor-profile|--monitor-via|--monitor-command|--audio-profile|--audio-config|--audio-command|--wallpaper-scene|--wallpaper-command|--companion-rule|--companion-call|--companion-mark|--companion-command|--profile-activate|--profile-deactivate|--file|--keep|--max-age-days|--name|--interval-ms|--count) skip=1; continue ;;
+            --socket|--state|--launch|--hook-pre|--hook-activate|--hook-post|--hook-deactivate|--profile-activate|--profile-deactivate|--wait-ms|--poll-ms|--retry|--monitor-profile|--monitor-via|--monitor-command|--audio-profile|--audio-config|--audio-command|--wallpaper-scene|--wallpaper-command|--companion-rule|--companion-mark|--companion-call|--companion-command|--companion-socket|--template|--set|--keep|--max-age-days|--name|--interval-ms|--count|--file) skip=1; continue ;;
         esac
         case "$path|$word" in
             '|list') path=list ;;
@@ -42,8 +42,98 @@ _loom_session() {
         esac
     done
 
+    case "$path|$prev" in
+        '|--monitor-via')
+            COMPREPLY=($(compgen -W 'auto ipc command' -- "$cur"))
+            return 0
+            ;;
+        'list|--monitor-via')
+            COMPREPLY=($(compgen -W 'auto ipc command' -- "$cur"))
+            return 0
+            ;;
+        'show|--monitor-via')
+            COMPREPLY=($(compgen -W 'auto ipc command' -- "$cur"))
+            return 0
+            ;;
+        'capture|--monitor-via')
+            COMPREPLY=($(compgen -W 'auto ipc command' -- "$cur"))
+            return 0
+            ;;
+        'save|--monitor-via')
+            COMPREPLY=($(compgen -W 'auto ipc command' -- "$cur"))
+            return 0
+            ;;
+        'restore|--monitor-via')
+            COMPREPLY=($(compgen -W 'auto ipc command' -- "$cur"))
+            return 0
+            ;;
+        'explain|--monitor-via')
+            COMPREPLY=($(compgen -W 'auto ipc command' -- "$cur"))
+            return 0
+            ;;
+        'deactivate|--monitor-via')
+            COMPREPLY=($(compgen -W 'auto ipc command' -- "$cur"))
+            return 0
+            ;;
+        'rename|--monitor-via')
+            COMPREPLY=($(compgen -W 'auto ipc command' -- "$cur"))
+            return 0
+            ;;
+        'delete|--monitor-via')
+            COMPREPLY=($(compgen -W 'auto ipc command' -- "$cur"))
+            return 0
+            ;;
+        'history|--monitor-via')
+            COMPREPLY=($(compgen -W 'auto ipc command' -- "$cur"))
+            return 0
+            ;;
+        'history list|--monitor-via')
+            COMPREPLY=($(compgen -W 'auto ipc command' -- "$cur"))
+            return 0
+            ;;
+        'history show|--monitor-via')
+            COMPREPLY=($(compgen -W 'auto ipc command' -- "$cur"))
+            return 0
+            ;;
+        'history restore|--monitor-via')
+            COMPREPLY=($(compgen -W 'auto ipc command' -- "$cur"))
+            return 0
+            ;;
+        'history prune|--monitor-via')
+            COMPREPLY=($(compgen -W 'auto ipc command' -- "$cur"))
+            return 0
+            ;;
+        'snapshot|--monitor-via')
+            COMPREPLY=($(compgen -W 'auto ipc command' -- "$cur"))
+            return 0
+            ;;
+        'export|--monitor-via')
+            COMPREPLY=($(compgen -W 'auto ipc command' -- "$cur"))
+            return 0
+            ;;
+        'import|--monitor-via')
+            COMPREPLY=($(compgen -W 'auto ipc command' -- "$cur"))
+            return 0
+            ;;
+        'template|--monitor-via')
+            COMPREPLY=($(compgen -W 'auto ipc command' -- "$cur"))
+            return 0
+            ;;
+        'template list|--monitor-via')
+            COMPREPLY=($(compgen -W 'auto ipc command' -- "$cur"))
+            return 0
+            ;;
+        'template show|--monitor-via')
+            COMPREPLY=($(compgen -W 'auto ipc command' -- "$cur"))
+            return 0
+            ;;
+        'template apply|--monitor-via')
+            COMPREPLY=($(compgen -W 'auto ipc command' -- "$cur"))
+            return 0
+            ;;
+    esac
     case "$prev" in
-        --socket|--wait-ms|--poll-ms|--retry|--launch|--hook-pre|--hook-activate|--hook-post|--hook-deactivate|--template|--set|--monitor-profile|--monitor-via|--monitor-command|--audio-profile|--audio-config|--audio-command|--wallpaper-scene|--wallpaper-command|--companion-rule|--companion-call|--companion-mark|--companion-command|--profile-activate|--profile-deactivate|--file|--keep|--max-age-days|--name|--interval-ms|--count)
+        --socket|--state|--launch|--hook-pre|--hook-activate|--hook-post|--hook-deactivate|--profile-activate|--profile-deactivate|--wait-ms|--poll-ms|--retry|--monitor-profile|--monitor-command|--audio-profile|--audio-config|--audio-command|--wallpaper-scene|--wallpaper-command|--companion-rule|--companion-mark|--companion-call|--companion-command|--companion-socket|--template|--set|--keep|--max-age-days|--name|--interval-ms|--count|--file)
             COMPREPLY=($(compgen -f -- "$cur"))
             return 0
             ;;
@@ -51,70 +141,70 @@ _loom_session() {
     if [[ $cur == -* ]]; then
         case "$path" in
             '')
-                COMPREPLY=($(compgen -W '--socket --dry-run --explain --wait-ms --poll-ms --retry --force --snapshot-before --launch --hook-pre --hook-activate --hook-post --hook-deactivate --template --set --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-call --companion-mark --companion-command --profile-activate --profile-deactivate --file --merge --replace --keep --max-age-days --auto --name --interval-ms --count --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --state --launch --hook-pre --hook-activate --hook-post --hook-deactivate --profile-activate --profile-deactivate --wait-ms --poll-ms --retry --dry-run --explain --force --no-preserve-user-changes --snapshot-before --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-mark --companion-call --companion-command --companion-socket --template --set --keep --max-age-days --auto --name --interval-ms --count --file --merge --replace --json --help --version' -- "$cur"))
                 ;;
             list)
-                COMPREPLY=($(compgen -W '--socket --dry-run --explain --wait-ms --poll-ms --retry --force --snapshot-before --launch --hook-pre --hook-activate --hook-post --hook-deactivate --template --set --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-call --companion-mark --companion-command --profile-activate --profile-deactivate --file --merge --replace --keep --max-age-days --auto --name --interval-ms --count --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --state --launch --hook-pre --hook-activate --hook-post --hook-deactivate --profile-activate --profile-deactivate --wait-ms --poll-ms --retry --dry-run --explain --force --no-preserve-user-changes --snapshot-before --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-mark --companion-call --companion-command --companion-socket --template --set --keep --max-age-days --auto --name --interval-ms --count --file --merge --replace --json --help --version' -- "$cur"))
                 ;;
             show)
-                COMPREPLY=($(compgen -W '--socket --dry-run --explain --wait-ms --poll-ms --retry --force --snapshot-before --launch --hook-pre --hook-activate --hook-post --hook-deactivate --template --set --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-call --companion-mark --companion-command --profile-activate --profile-deactivate --file --merge --replace --keep --max-age-days --auto --name --interval-ms --count --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --state --launch --hook-pre --hook-activate --hook-post --hook-deactivate --profile-activate --profile-deactivate --wait-ms --poll-ms --retry --dry-run --explain --force --no-preserve-user-changes --snapshot-before --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-mark --companion-call --companion-command --companion-socket --template --set --keep --max-age-days --auto --name --interval-ms --count --file --merge --replace --json --help --version' -- "$cur"))
                 ;;
             capture)
-                COMPREPLY=($(compgen -W '--socket --dry-run --explain --wait-ms --poll-ms --retry --force --snapshot-before --launch --hook-pre --hook-activate --hook-post --hook-deactivate --template --set --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-call --companion-mark --companion-command --profile-activate --profile-deactivate --file --merge --replace --keep --max-age-days --auto --name --interval-ms --count --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --state --launch --hook-pre --hook-activate --hook-post --hook-deactivate --profile-activate --profile-deactivate --wait-ms --poll-ms --retry --dry-run --explain --force --no-preserve-user-changes --snapshot-before --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-mark --companion-call --companion-command --companion-socket --template --set --keep --max-age-days --auto --name --interval-ms --count --file --merge --replace --json --help --version' -- "$cur"))
                 ;;
             save)
-                COMPREPLY=($(compgen -W '--socket --dry-run --explain --wait-ms --poll-ms --retry --force --snapshot-before --launch --hook-pre --hook-activate --hook-post --hook-deactivate --template --set --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-call --companion-mark --companion-command --profile-activate --profile-deactivate --file --merge --replace --keep --max-age-days --auto --name --interval-ms --count --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --state --launch --hook-pre --hook-activate --hook-post --hook-deactivate --profile-activate --profile-deactivate --wait-ms --poll-ms --retry --dry-run --explain --force --no-preserve-user-changes --snapshot-before --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-mark --companion-call --companion-command --companion-socket --template --set --keep --max-age-days --auto --name --interval-ms --count --file --merge --replace --json --help --version' -- "$cur"))
                 ;;
             restore)
-                COMPREPLY=($(compgen -W '--socket --dry-run --explain --wait-ms --poll-ms --retry --force --snapshot-before --launch --hook-pre --hook-activate --hook-post --hook-deactivate --template --set --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-call --companion-mark --companion-command --profile-activate --profile-deactivate --file --merge --replace --keep --max-age-days --auto --name --interval-ms --count --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --state --launch --hook-pre --hook-activate --hook-post --hook-deactivate --profile-activate --profile-deactivate --wait-ms --poll-ms --retry --dry-run --explain --force --no-preserve-user-changes --snapshot-before --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-mark --companion-call --companion-command --companion-socket --template --set --keep --max-age-days --auto --name --interval-ms --count --file --merge --replace --json --help --version' -- "$cur"))
                 ;;
             explain)
-                COMPREPLY=($(compgen -W '--socket --dry-run --explain --wait-ms --poll-ms --retry --force --snapshot-before --launch --hook-pre --hook-activate --hook-post --hook-deactivate --template --set --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-call --companion-mark --companion-command --profile-activate --profile-deactivate --file --merge --replace --keep --max-age-days --auto --name --interval-ms --count --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --state --launch --hook-pre --hook-activate --hook-post --hook-deactivate --profile-activate --profile-deactivate --wait-ms --poll-ms --retry --dry-run --explain --force --no-preserve-user-changes --snapshot-before --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-mark --companion-call --companion-command --companion-socket --template --set --keep --max-age-days --auto --name --interval-ms --count --file --merge --replace --json --help --version' -- "$cur"))
                 ;;
             deactivate)
-                COMPREPLY=($(compgen -W '--socket --dry-run --explain --wait-ms --poll-ms --retry --force --snapshot-before --launch --hook-pre --hook-activate --hook-post --hook-deactivate --template --set --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-call --companion-mark --companion-command --profile-activate --profile-deactivate --file --merge --replace --keep --max-age-days --auto --name --interval-ms --count --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --state --launch --hook-pre --hook-activate --hook-post --hook-deactivate --profile-activate --profile-deactivate --wait-ms --poll-ms --retry --dry-run --explain --force --no-preserve-user-changes --snapshot-before --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-mark --companion-call --companion-command --companion-socket --template --set --keep --max-age-days --auto --name --interval-ms --count --file --merge --replace --json --help --version' -- "$cur"))
                 ;;
             rename)
-                COMPREPLY=($(compgen -W '--socket --dry-run --explain --wait-ms --poll-ms --retry --force --snapshot-before --launch --hook-pre --hook-activate --hook-post --hook-deactivate --template --set --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-call --companion-mark --companion-command --profile-activate --profile-deactivate --file --merge --replace --keep --max-age-days --auto --name --interval-ms --count --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --state --launch --hook-pre --hook-activate --hook-post --hook-deactivate --profile-activate --profile-deactivate --wait-ms --poll-ms --retry --dry-run --explain --force --no-preserve-user-changes --snapshot-before --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-mark --companion-call --companion-command --companion-socket --template --set --keep --max-age-days --auto --name --interval-ms --count --file --merge --replace --json --help --version' -- "$cur"))
                 ;;
             delete)
-                COMPREPLY=($(compgen -W '--socket --dry-run --explain --wait-ms --poll-ms --retry --force --snapshot-before --launch --hook-pre --hook-activate --hook-post --hook-deactivate --template --set --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-call --companion-mark --companion-command --profile-activate --profile-deactivate --file --merge --replace --keep --max-age-days --auto --name --interval-ms --count --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --state --launch --hook-pre --hook-activate --hook-post --hook-deactivate --profile-activate --profile-deactivate --wait-ms --poll-ms --retry --dry-run --explain --force --no-preserve-user-changes --snapshot-before --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-mark --companion-call --companion-command --companion-socket --template --set --keep --max-age-days --auto --name --interval-ms --count --file --merge --replace --json --help --version' -- "$cur"))
                 ;;
             history)
-                COMPREPLY=($(compgen -W '--socket --dry-run --explain --wait-ms --poll-ms --retry --force --snapshot-before --launch --hook-pre --hook-activate --hook-post --hook-deactivate --template --set --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-call --companion-mark --companion-command --profile-activate --profile-deactivate --file --merge --replace --keep --max-age-days --auto --name --interval-ms --count --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --state --launch --hook-pre --hook-activate --hook-post --hook-deactivate --profile-activate --profile-deactivate --wait-ms --poll-ms --retry --dry-run --explain --force --no-preserve-user-changes --snapshot-before --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-mark --companion-call --companion-command --companion-socket --template --set --keep --max-age-days --auto --name --interval-ms --count --file --merge --replace --json --help --version' -- "$cur"))
                 ;;
             'history list')
-                COMPREPLY=($(compgen -W '--socket --dry-run --explain --wait-ms --poll-ms --retry --force --snapshot-before --launch --hook-pre --hook-activate --hook-post --hook-deactivate --template --set --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-call --companion-mark --companion-command --profile-activate --profile-deactivate --file --merge --replace --keep --max-age-days --auto --name --interval-ms --count --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --state --launch --hook-pre --hook-activate --hook-post --hook-deactivate --profile-activate --profile-deactivate --wait-ms --poll-ms --retry --dry-run --explain --force --no-preserve-user-changes --snapshot-before --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-mark --companion-call --companion-command --companion-socket --template --set --keep --max-age-days --auto --name --interval-ms --count --file --merge --replace --json --help --version' -- "$cur"))
                 ;;
             'history show')
-                COMPREPLY=($(compgen -W '--socket --dry-run --explain --wait-ms --poll-ms --retry --force --snapshot-before --launch --hook-pre --hook-activate --hook-post --hook-deactivate --template --set --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-call --companion-mark --companion-command --profile-activate --profile-deactivate --file --merge --replace --keep --max-age-days --auto --name --interval-ms --count --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --state --launch --hook-pre --hook-activate --hook-post --hook-deactivate --profile-activate --profile-deactivate --wait-ms --poll-ms --retry --dry-run --explain --force --no-preserve-user-changes --snapshot-before --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-mark --companion-call --companion-command --companion-socket --template --set --keep --max-age-days --auto --name --interval-ms --count --file --merge --replace --json --help --version' -- "$cur"))
                 ;;
             'history restore')
-                COMPREPLY=($(compgen -W '--socket --dry-run --explain --wait-ms --poll-ms --retry --force --snapshot-before --launch --hook-pre --hook-activate --hook-post --hook-deactivate --template --set --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-call --companion-mark --companion-command --profile-activate --profile-deactivate --file --merge --replace --keep --max-age-days --auto --name --interval-ms --count --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --state --launch --hook-pre --hook-activate --hook-post --hook-deactivate --profile-activate --profile-deactivate --wait-ms --poll-ms --retry --dry-run --explain --force --no-preserve-user-changes --snapshot-before --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-mark --companion-call --companion-command --companion-socket --template --set --keep --max-age-days --auto --name --interval-ms --count --file --merge --replace --json --help --version' -- "$cur"))
                 ;;
             'history prune')
-                COMPREPLY=($(compgen -W '--socket --dry-run --explain --wait-ms --poll-ms --retry --force --snapshot-before --launch --hook-pre --hook-activate --hook-post --hook-deactivate --template --set --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-call --companion-mark --companion-command --profile-activate --profile-deactivate --file --merge --replace --keep --max-age-days --auto --name --interval-ms --count --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --state --launch --hook-pre --hook-activate --hook-post --hook-deactivate --profile-activate --profile-deactivate --wait-ms --poll-ms --retry --dry-run --explain --force --no-preserve-user-changes --snapshot-before --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-mark --companion-call --companion-command --companion-socket --template --set --keep --max-age-days --auto --name --interval-ms --count --file --merge --replace --json --help --version' -- "$cur"))
                 ;;
             snapshot)
-                COMPREPLY=($(compgen -W '--socket --dry-run --explain --wait-ms --poll-ms --retry --force --snapshot-before --launch --hook-pre --hook-activate --hook-post --hook-deactivate --template --set --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-call --companion-mark --companion-command --profile-activate --profile-deactivate --file --merge --replace --keep --max-age-days --auto --name --interval-ms --count --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --state --launch --hook-pre --hook-activate --hook-post --hook-deactivate --profile-activate --profile-deactivate --wait-ms --poll-ms --retry --dry-run --explain --force --no-preserve-user-changes --snapshot-before --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-mark --companion-call --companion-command --companion-socket --template --set --keep --max-age-days --auto --name --interval-ms --count --file --merge --replace --json --help --version' -- "$cur"))
                 ;;
             export)
-                COMPREPLY=($(compgen -W '--socket --dry-run --explain --wait-ms --poll-ms --retry --force --snapshot-before --launch --hook-pre --hook-activate --hook-post --hook-deactivate --template --set --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-call --companion-mark --companion-command --profile-activate --profile-deactivate --file --merge --replace --keep --max-age-days --auto --name --interval-ms --count --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --state --launch --hook-pre --hook-activate --hook-post --hook-deactivate --profile-activate --profile-deactivate --wait-ms --poll-ms --retry --dry-run --explain --force --no-preserve-user-changes --snapshot-before --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-mark --companion-call --companion-command --companion-socket --template --set --keep --max-age-days --auto --name --interval-ms --count --file --merge --replace --json --help --version' -- "$cur"))
                 ;;
             import)
-                COMPREPLY=($(compgen -W '--socket --dry-run --explain --wait-ms --poll-ms --retry --force --snapshot-before --launch --hook-pre --hook-activate --hook-post --hook-deactivate --template --set --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-call --companion-mark --companion-command --profile-activate --profile-deactivate --file --merge --replace --keep --max-age-days --auto --name --interval-ms --count --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --state --launch --hook-pre --hook-activate --hook-post --hook-deactivate --profile-activate --profile-deactivate --wait-ms --poll-ms --retry --dry-run --explain --force --no-preserve-user-changes --snapshot-before --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-mark --companion-call --companion-command --companion-socket --template --set --keep --max-age-days --auto --name --interval-ms --count --file --merge --replace --json --help --version' -- "$cur"))
                 ;;
             template)
-                COMPREPLY=($(compgen -W '--socket --dry-run --explain --wait-ms --poll-ms --retry --force --snapshot-before --launch --hook-pre --hook-activate --hook-post --hook-deactivate --template --set --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-call --companion-mark --companion-command --profile-activate --profile-deactivate --file --merge --replace --keep --max-age-days --auto --name --interval-ms --count --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --state --launch --hook-pre --hook-activate --hook-post --hook-deactivate --profile-activate --profile-deactivate --wait-ms --poll-ms --retry --dry-run --explain --force --no-preserve-user-changes --snapshot-before --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-mark --companion-call --companion-command --companion-socket --template --set --keep --max-age-days --auto --name --interval-ms --count --file --merge --replace --json --help --version' -- "$cur"))
                 ;;
             'template list')
-                COMPREPLY=($(compgen -W '--socket --dry-run --explain --wait-ms --poll-ms --retry --force --snapshot-before --launch --hook-pre --hook-activate --hook-post --hook-deactivate --template --set --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-call --companion-mark --companion-command --profile-activate --profile-deactivate --file --merge --replace --keep --max-age-days --auto --name --interval-ms --count --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --state --launch --hook-pre --hook-activate --hook-post --hook-deactivate --profile-activate --profile-deactivate --wait-ms --poll-ms --retry --dry-run --explain --force --no-preserve-user-changes --snapshot-before --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-mark --companion-call --companion-command --companion-socket --template --set --keep --max-age-days --auto --name --interval-ms --count --file --merge --replace --json --help --version' -- "$cur"))
                 ;;
             'template show')
-                COMPREPLY=($(compgen -W '--socket --dry-run --explain --wait-ms --poll-ms --retry --force --snapshot-before --launch --hook-pre --hook-activate --hook-post --hook-deactivate --template --set --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-call --companion-mark --companion-command --profile-activate --profile-deactivate --file --merge --replace --keep --max-age-days --auto --name --interval-ms --count --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --state --launch --hook-pre --hook-activate --hook-post --hook-deactivate --profile-activate --profile-deactivate --wait-ms --poll-ms --retry --dry-run --explain --force --no-preserve-user-changes --snapshot-before --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-mark --companion-call --companion-command --companion-socket --template --set --keep --max-age-days --auto --name --interval-ms --count --file --merge --replace --json --help --version' -- "$cur"))
                 ;;
             'template apply')
-                COMPREPLY=($(compgen -W '--socket --dry-run --explain --wait-ms --poll-ms --retry --force --snapshot-before --launch --hook-pre --hook-activate --hook-post --hook-deactivate --template --set --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-call --companion-mark --companion-command --profile-activate --profile-deactivate --file --merge --replace --keep --max-age-days --auto --name --interval-ms --count --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --state --launch --hook-pre --hook-activate --hook-post --hook-deactivate --profile-activate --profile-deactivate --wait-ms --poll-ms --retry --dry-run --explain --force --no-preserve-user-changes --snapshot-before --monitor-profile --monitor-via --monitor-command --audio-profile --audio-config --audio-command --wallpaper-scene --wallpaper-command --companion-rule --companion-mark --companion-call --companion-command --companion-socket --template --set --keep --max-age-days --auto --name --interval-ms --count --file --merge --replace --json --help --version' -- "$cur"))
                 ;;
         esac
         return 0

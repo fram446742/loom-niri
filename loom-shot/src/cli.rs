@@ -14,14 +14,19 @@ use crate::record::RecordOptions;
 use crate::stitch::StitchLayout;
 use crate::{Mode, Options};
 
-pub const USAGE: &str = r#"loom-shot [--socket PATH] <ui|screen|window> [options]
-loom-shot annotate PATH [options]     (see `loom-shot annotate --help`)
+pub const USAGE: &str = r#"loom-shot [--socket PATH] [ui|screen|window] [options]
+loom-shot record [options]            (see `loom-shot record --help`)
+loom-shot annotate PATH [options]      (see `loom-shot annotate --help`)
 loom-shot history [list|show|prune|clear] [options]
 loom-shot pin PATH|list|unpin ID [options]
 loom-shot ocr PATH [options]
-loom-shot record [options]            (see `loom-shot record --help`)
 
-  Options:
+  Modes (default: ui):
+    ui                  Interactive region/window picker; saves asynchronously
+    screen              Capture the focused output, or the --output outputs
+    window              Capture a window (--id; default: focused)
+
+  Capture options:
     --path PATH         Save here (default: Screenshots/loom-shot-<epoch>.<ext>)
     --id ID             Window id for `window` (default: focused)
     --no-pointer        Hide the pointer
@@ -50,7 +55,13 @@ loom-shot record [options]            (see `loom-shot record --help`)
     --metadata          Write a JSON sidecar next to the image
     --dry-run           Print the planned action without capturing
 
-  Socket defaults to $NIRI_SOCKET.
+  Common options:
+    --socket PATH       niri IPC socket (default: $NIRI_SOCKET)
+    --help, -h          Show this help (with every subcommand)
+    --version, -V       Print the version
+
+  The interactive UI mode rejects --copy/--annotate/--annotations/--metadata/
+  --format/--hdr/--ocr/--output/--stitch because it saves asynchronously.
 "#;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -687,5 +698,76 @@ mod tests {
             cli.options.path.as_deref(),
             Some(std::path::Path::new("record"))
         );
+    }
+
+    #[test]
+    fn help_lists_every_command_and_option() {
+        let manual = [
+            USAGE,
+            crate::record::USAGE,
+            crate::editor::USAGE,
+            crate::history::USAGE,
+            crate::pin::USAGE,
+            crate::ocr::USAGE,
+        ]
+        .join("\n");
+        for command in [
+            "ui", "screen", "window", "record", "annotate", "history", "pin", "ocr",
+        ] {
+            assert!(manual.contains(command), "help is missing `{command}`");
+        }
+        for option in [
+            "--socket",
+            "--path",
+            "--id",
+            "--no-pointer",
+            "--pointer",
+            "--cursor",
+            "--no-cursor",
+            "--copy",
+            "--annotate",
+            "--annotations",
+            "--output",
+            "--stitch",
+            "--stitch-path",
+            "--ocr",
+            "--ocr-sidecar",
+            "--no-history",
+            "--hdr",
+            "--format",
+            "--quality",
+            "--metadata",
+            "--dry-run",
+            "--help",
+            "--version",
+            "--region",
+            "--window",
+            "--fps",
+            "--codec",
+            "--audio",
+            "--duration",
+            "--backend",
+            "--command",
+            "--stop",
+            "--json",
+            "--op",
+            "--undo",
+            "--redo",
+            "--preview",
+            "--clear-log",
+            "--list-ops",
+            "--limit",
+            "--keep",
+            "--older-than",
+            "--missing",
+            "--viewer",
+            "--no-open",
+            "--layer",
+            "--no-layer",
+            "--text",
+            "--sidecar",
+        ] {
+            assert!(manual.contains(option), "help is missing `{option}`");
+        }
     }
 }

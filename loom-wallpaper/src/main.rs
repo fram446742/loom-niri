@@ -14,7 +14,7 @@ use loom_wallpaper::{
 };
 
 fn usage() -> &'static str {
-    "loom-wallpaper [--socket PATH] [--backend=auto|native|command] <command>\n\n\
+    "loom-wallpaper [--socket PATH] [--backend=auto|native|command] [--session NAME] <command>\n\n\
      Commands:\n\
        scene set <scene> <workspace|default> <image>\n\
        scene unset <scene> <workspace|default>  Remove an image from a scene\n\
@@ -26,7 +26,10 @@ fn usage() -> &'static str {
        scene session <session> <scene>  Bind a scene to a session name\n\
        scene fit <scene> <cover|contain|stretch|tile>\n\
        scene backdrop <scene> <#RRGGBB[AA]|none>\n\
-       scene color <scene> <space|transfer|depth|alpha> <value>\n\
+       scene color <scene> space <srgb|display-p3|bt2020>\n\
+       scene color <scene> transfer <srgb|extended-srgb|pq|hlg|linear>\n\
+       scene color <scene> depth <8|10>\n\
+       scene color <scene> alpha <true|false>\n\
        scene icc <scene> <path|none>  ICC source profile for native image pixels\n\
        scene playlist <scene> [--for <target>] add|remove <image>\n\
        scene playlist <scene> [--for <target>] move <from> <to>  1-based positions\n\
@@ -45,9 +48,9 @@ fn usage() -> &'static str {
        scene export <scene> [path]   Print (or write) scene JSON\n\
        scene import <path> [name]    Import scene JSON\n\
        scene delete <scene>\n\
-       enable                        Paint scenes again after `disable`\n\
-       disable                       Stop painting and release surfaces (keeps scenes)\n\
-       fallback <#RRGGBB[AA]|none>   Colour for outputs without an image\n\
+       enable [--dry-run]            Paint scenes again after `disable`\n\
+       disable [--dry-run]           Stop painting and release surfaces (keeps scenes)\n\
+       fallback <#RRGGBB[AA]|none> [--dry-run]   Colour for outputs without an image\n\
        apply [--dry-run]             Apply now; native starts a background renderer and returns\n\
        stop                          Stop the background native renderer started by apply\n\
        watch [--dry-run]             Follow niri and reapply on focus changes\n\
@@ -66,7 +69,9 @@ fn usage() -> &'static str {
      output:<connector>/workspace:<name> or default (a bare key is a workspace).\n\
      fit, backdrop, color and icc are native-backend settings; playlist, rule\n\
      and random resolve for both backends; transitions belong to the native\n\
-     renderer."
+     renderer. --help, -h shows this help; --version, -V prints the version.\n\
+     Examples: loom-wallpaper scene use dusk; loom-wallpaper apply;\n\
+     loom-wallpaper scene playlist dusk --for output:DP-1 interval 300."
 }
 
 fn main() -> ExitCode {
@@ -1592,5 +1597,26 @@ mod tests {
             first.1.extension().and_then(|ext| ext.to_str()),
             Some("pid")
         );
+    }
+
+    #[test]
+    fn usage_lists_every_command_and_option() {
+        let usage = usage();
+        for command in [
+            "scene", "enable", "disable", "fallback", "apply", "stop", "watch", "status",
+        ] {
+            assert!(usage.contains(command), "usage is missing `{command}`");
+        }
+        for option in [
+            "--socket",
+            "--session",
+            "--backend",
+            "--dry-run",
+            "--for",
+            "--help",
+            "--version",
+        ] {
+            assert!(usage.contains(option), "usage is missing `{option}`");
+        }
     }
 }

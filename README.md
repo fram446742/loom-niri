@@ -159,7 +159,9 @@ cargo run --bin loomctl -- companion status
 ```
 
 `loomctl` is the global entrypoint; it discovers the available `loom-*` tools
-instead of advertising commands whose binary is missing. Shell completions are
+instead of advertising commands whose binary is missing. A ready-to-edit
+starting configuration (split `cfg/*.kdl`, general-purpose, without personal
+hardware or app choices) lives in [`resources/loom-config/`](resources/loom-config/). Shell completions are
 available with `loomctl completions bash|zsh|fish`. A complete HDR and per-app
 Auto HDR example lives in [`docs/EXAMPLE-CONFIG.md`](docs/EXAMPLE-CONFIG.md).
 

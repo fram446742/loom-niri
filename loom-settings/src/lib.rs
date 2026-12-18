@@ -1034,23 +1034,76 @@ fn set_header_property(line: &str, name: &str, quoted: &str) -> String {
 }
 
 /// Byte offset just past the node name in a header prefix.
-fn node_name_end(prefix: &str) -> usize {
+///
+/// With `keep_arguments`, argument tokens (`workspace "chat"`, `preset
+/// "video"`) are kept too: they identify the node and are not part of the
+/// editable property list. The first `name=value` token stops the walk, since
+/// everything from there on is a property.
+fn node_name_end(prefix: &str, keep_arguments: bool) -> usize {
     let bytes = prefix.as_bytes();
     let mut index = 0;
     while index < bytes.len() && bytes[index].is_ascii_whitespace() {
         index += 1;
     }
     while index < bytes.len() && !bytes[index].is_ascii_whitespace() {
-        index += 1;
+        if bytes[index] == b'"' {
+            index = skip_string(bytes, index);
+        } else {
+            index += 1;
+        }
     }
-    index
+    if !keep_arguments {
+        return index;
+    }
+    loop {
+        let mut next = index;
+        while next < bytes.len() && bytes[next].is_ascii_whitespace() {
+            next += 1;
+        }
+        if next >= bytes.len() {
+            return index;
+        }
+        let mut end = next;
+        let mut property = false;
+        while end < bytes.len() && !bytes[end].is_ascii_whitespace() {
+            match bytes[end] {
+                b'"' => end = skip_string(bytes, end),
+                b'=' => {
+                    property = true;
+                    end += 1;
+                }
+                _ => end += 1,
+            }
+        }
+        if property {
+            return index;
+        }
+        index = end;
+    }
 }
 
 /// Replaces everything after the node name on a header, keeping the name,
 /// indentation, trailing spaces, `{` and any comment.
-fn replace_header_properties(line: &str, raw: &str) -> String {
+///
+/// A line that holds several nodes (`a; b`) is refused: replacing the header
+/// span would delete the other nodes.
+fn replace_header_properties(
+    line: &str,
+    raw: &str,
+) -> Result<(String, Option<Segment>), PatchError> {
     let (prefix, suffix) = header_parts(line);
-    let start = node_name_end(prefix);
+    if unquoted_contains(prefix, ';') {
+        return Err(PatchError::Syntax(
+            "cannot edit a header that shares its line with another node".to_owned(),
+        ));
+    }
+    let keep_arguments = is_property_list(raw);
+    let start = node_name_end(prefix, keep_arguments);
+    let node = if keep_arguments {
+        Some(Segment::parse(prefix[..start].trim())?)
+    } else {
+        None
+    };
     let end = prefix.trim_end().len();
     let mut out = String::with_capacity(line.len() + raw.len());
     out.push_str(&prefix[..start]);
@@ -1062,7 +1115,7 @@ fn replace_header_properties(line: &str, raw: &str) -> String {
     }
     out.push_str(&prefix[end..]);
     out.push_str(suffix);
-    out
+    Ok((out, node))
 }
 
 /// True when a key line's value is a KDL property list (`x=0 y=5`,
@@ -1148,7 +1201,7 @@ fn header_probe_config(path: &[Segment], raw: &str) -> String {
         // A shader block needs a source or path when it is enabled.
         out.push_str("path \"/tmp/loom-settings-probe.frag\"\n");
     }
-    out.push_str(&node.name);
+    out.push_str(&node.to_string());
     if !raw.is_empty() {
         out.push(' ');
         out.push_str(raw);
@@ -1390,11 +1443,11 @@ pub fn set_block_header(text: &str, path: &str, raw_header: &str) -> Result<Stri
     let path = parse_path(path)?;
     let raw_header = raw_header.trim();
     let scan = scan(text)?;
-    let line = scan
-        .block(&path)
-        .map(|block| block.header_line)
-        .or_else(|| scan.key(&path).map(|key| key.line));
-    let Some(line) = line else {
+    let line = if let Some(block) = scan.block(&path) {
+        block.header_line
+    } else if let Some(key) = scan.key(&path) {
+        key.line
+    } else {
         return Err(PatchError::Syntax(format!(
             "`{}` is not present, so its header cannot be edited",
             path.iter()
@@ -1404,13 +1457,21 @@ pub fn set_block_header(text: &str, path: &str, raw_header: &str) -> Result<Stri
         )));
     };
     let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
-    let replaced = replace_header_properties(&lines[line], raw_header);
+    let (replaced, preserved_node) = replace_header_properties(&lines[line], raw_header)?;
     // Re-applying the value already in the file writes nothing, so there is
     // nothing to validate (the same rule `patch` uses for unchanged keys).
     if replaced == lines[line] {
         return Ok(text.to_owned());
     }
-    validate_header(&path, raw_header)?;
+    // When the node's arguments are preserved they must be part of the probe
+    // config too, or niri would judge the header without its name.
+    let mut validation_path = path.clone();
+    if let Some(node) = preserved_node
+        && let Some(last) = validation_path.last_mut()
+    {
+        *last = node;
+    }
+    validate_header(&validation_path, raw_header)?;
     lines[line] = replaced;
     Ok(join_lines_with(
         lines,
@@ -2475,6 +2536,29 @@ layout {
             patched,
             "global-shader {\n    source \"vec4 y = 2.0;\"\n}\n"
         );
+    }
+
+    #[test]
+    fn set_block_header_keeps_argument_bearing_node_names() {
+        let text = "output-shaders {\n    preset \"cinema\" {\n        preset \"saturation\" amount=0.5\n    }\n}\n";
+        let patched = set_block_header(
+            text,
+            r#"output-shaders.preset "cinema".preset"#,
+            "amount=1.5",
+        )
+        .unwrap();
+        assert_eq!(
+            patched,
+            "output-shaders {\n    preset \"cinema\" {\n        preset \"saturation\" amount=1.5\n    }\n}\n"
+        );
+        niri_config::Config::parse_mem(&patched).expect("edited preset reference parses");
+    }
+
+    #[test]
+    fn set_block_header_refuses_a_line_with_several_nodes() {
+        let text = "global-shader {\n    redraw \"auto\"; reads-cursor true\n}\n";
+        let err = set_block_header(text, "global-shader.redraw", "\"on\"").unwrap_err();
+        assert!(err.to_string().contains("shares its line"), "{err}");
     }
 
     #[test]

@@ -412,7 +412,23 @@ fn line_indent(line: &str) -> usize {
 }
 
 pub(crate) fn quote_always(value: &str) -> String {
-    format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
+    let mut out = String::with_capacity(value.len() + 2);
+    out.push('"');
+    for ch in value.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            // Other control characters are not allowed verbatim in a KDL
+            // string; write them as a unicode escape.
+            ch if ch.is_control() => out.push_str(&format!("\\u{{{:x}}}", ch as u32)),
+            ch => out.push(ch),
+        }
+    }
+    out.push('"');
+    out
 }
 
 fn child_indent(text: &str, found: &[Node], index: usize, fallback: usize) -> usize {
@@ -1123,7 +1139,14 @@ pub(crate) fn expand_workspace_block(
     } else {
         // Childless node: keep the header and any trailing comment.
         let header = node.raw_header.trim();
-        let rest = line.trim_start().strip_prefix(header).unwrap_or("").trim();
+        let Some(rest) = line.trim_start().strip_prefix(header) else {
+            // The node shares its line with something before it; replacing
+            // the whole line would delete that text.
+            return Err(PatchError::Syntax(format!(
+                "cannot expand `{workspace}`: it shares a line with other content"
+            )));
+        };
+        let rest = rest.trim();
         let rest = rest.strip_prefix(';').unwrap_or(rest).trim();
         let (comment, following) = if rest.starts_with("//") || rest.starts_with("/*") {
             (rest, "")
@@ -1241,6 +1264,14 @@ fn shares_a_line_with_an_ancestor(found: &[Node], index: usize) -> bool {
 /// Adds an empty `preset "<name>" { }` under `parent`, creating the parent
 /// block when it is missing. An existing preset is left alone.
 pub fn add_shader_preset(text: &str, parent: &str, name: &str) -> Result<String, PatchError> {
+    if !crate::catalog::PRESET_TEMPLATES
+        .iter()
+        .any(|(candidate, _)| *candidate == parent)
+    {
+        return Err(PatchError::Syntax(format!(
+            "`{parent}` is not a shader preset parent"
+        )));
+    }
     let name = name.trim();
     if name.is_empty() {
         return Err(PatchError::Syntax("shader preset needs a name".to_owned()));
@@ -1950,6 +1981,21 @@ environment {
     }
 
     #[test]
+    fn quote_always_escapes_control_characters() {
+        let quoted = quote_always("a\nb\tc\rd\"e\\f");
+        assert_eq!(quoted, "\"a\\nb\\tc\\rd\\\"e\\\\f\"");
+        let config = format!("workspace {quoted}\n");
+        niri_config::Config::parse_mem(&config).expect("escaped workspace name parses");
+    }
+
+    #[test]
+    fn expanding_a_workspace_that_shares_a_line_is_refused() {
+        let text = "workspace \"first\" { }; workspace \"media\"\n";
+        let err = patch(text, &Edit::new("workspace \"media\".hidden", "true")).unwrap_err();
+        assert!(err.to_string().contains("shares a line"), "{err}");
+    }
+
+    #[test]
     fn workspace_add_remove_preserve_neighbours_and_parse() {
         let base = "// keep\nworkspace \"chat\" {\n    hidden true\n}\nlayout {\n    gaps 16\n}\n";
         // Adding an existing workspace (block or plain node) is a no-op.
@@ -2030,6 +2076,8 @@ environment {
         // Unknown built-ins and non-preset parents are refused.
         assert!(copy_builtin_preset("", "output-shaders", "nope").is_err());
         assert!(copy_builtin_preset("", "layout", "grayscale").is_err());
+        // Creating a preset directly under a non-preset block is refused too.
+        assert!(add_shader_preset("", "layout", "video").is_err());
     }
 
     #[test]

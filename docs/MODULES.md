@@ -98,6 +98,8 @@ over those binaries; it owns no state and no policy.
 - **loom-wallpaper** — scenes and per-workspace wallpapers (reuse Noctalia).
 - **loom-settings** — GTK4/libadwaita frontend; each app remains the authority
   for its own config.
+- **loom-tui** — terminal dashboard for outputs, workspaces and windows over
+  the shared `loom-state` cache.
 - **loom-portal** — XDG portal backend and picker daemon; separate from the
   compositor from the start.
 
@@ -351,9 +353,6 @@ compositor IPC fallback.
   shader passes also draw on Vulkan (capture + per-pass ping-pong textures +
   `render_custom`). Carousel panel contents are baked through the
   backend-agnostic `OffscreenBuffer` on the active renderer, so they draw on
-  Vulkan too. The remaining GLSL-only visuals (decoration light, blur/xray,
-  liquid glass, magnified screenshot capture, screen transitions) keep their
-  GLES path and skip on Vulkan;
-  animated resize stretches also stay GLES-only, with the window drawing
-  normally on Vulkan during a resize.
+  Vulkan too. The GLSL-only visuals that have no Vulkan program keep their
+  GLES path and skip on Vulkan; `STATUS.md` tracks the current list.
 - `agent` (on by default; `agent { off }` disables it): the automation seat.

@@ -86,13 +86,13 @@ operate the desktop without the shell.
 | --- | --- | --- |
 | loom-niri | Compositor, core + built-in modules | active |
 | loom-smithay | Wayland/DRM/render infrastructure | active |
-| nsticky | Sticky/staged windows, scratchpads, workflow | existing upstream repo, not modified; the local checkout carries `contrib/patches/nsticky-native-sticky.patch`. loom-companion absorbs the workflow and offers CLI aliases |
+| nsticky | Sticky/staged windows, scratchpads, workflow | existing upstream repo, not modified; the local checkout carries `contrib/patches/nsticky-native-sticky.patch`. loom-companion absorbs the workflow and offers `nsticky.*` aliases |
 | loom-companion | Automation, rules, run-or-raise, singleton, swallow, orchestration | **delivered**: one daemon + per-context crates; parking, rules, windows, stage/scratchpad, nsticky aliases, swallow, idle/rotate modules and event adapters |
 | loom-session | Context/session save/restore | **delivered**: named contexts with outputs, workspaces, windows, hooks, ordered idempotent restore, late-app waiting, monitor/audio/wallpaper/companion profile orchestration with partial success, history/snapshots, import/export, templates and `.desktop`/Flatpak launches |
-| loom-sidepanels | Persistent side panels | **delivered**: layer-shell panels on all edges, built-in modules (clock/workspaces/title/media/battery/cpu/memory/network/volume/tray/custom), SNI tray host with pixmap/SVG icons, actions, per-output config, reload |
+| loom-sidepanels | Persistent side panels | **delivered**: layer-shell panels on all edges, built-in modules (clock/workspaces/title/media/battery/cpu/memory/network/volume/tray/taskbar/minimap/custom), SNI tray host with pixmap/SVG icons, actions, per-output config, reload |
 | loom-shot | Capture/recording/annotation | **delivered**: screenshots with HDR modes, full annotation engine (blur/pixelate/redaction/crop/zoom/spotlight/lines), annotation log with undo/redo, capture history, OCR, multi-output stitching, metadata and screen recording (`wf-recorder`, xdg-desktop-portal ScreenCast via gst-launch, and command backends; region/window/output, codecs, audio, PID state, `--stop`) |
 | loom-monitor | Output profiles, safe apply | **delivered**: schema v2 with matching, rules, watch, validation, rollback and JSON output, plus the safe-apply confirmation window (`apply --confirm-timeout`/`confirm`/`cancel`), runtime `position`/`arrange` (JSON/CLI; the GTK drag arrangement editor lives in loom-settings) |
-| loom-audio | PipeWire routing | **delivered**: native PipeWire backend (registry, port-link moves, metadata default sink, volume/mute) with pactl/wpctl fallbacks and restore, plus sources, profiles, focus/workspace context rules, hotplug gating, diagnostics and volume/mute controls for sinks, sources and streams (there is no graphical mixer) |
+| loom-audio | PipeWire routing | **delivered**: native PipeWire backend (registry, port-link moves, metadata default sink, volume/mute) with pactl/wpctl fallbacks and restore, plus sources, profiles, focus/workspace context rules, hotplug gating, diagnostics and volume/mute controls for sinks, sources and streams (loom-audio itself has no GUI; the graphical mixer is in loom-settings) |
 | loom-wallpaper | Scenes, per-workspace wallpapers | **delivered**: native layer-shell background backend with cover-scaled shm images, reload and command fallback, cross-fade transitions, native video wallpapers (10-bit PQ/BT.2020 when the output is HDR, SDR tone mapping otherwise), playlists, time rules and per-session scenes |
 | loom-settings | Unified GTK4/libadwaita control center | **delivered**: full niri catalog coverage with byte-preserving KDL edits, dry-run diffs, import/export, plus Overview, Compositor, Displays (profiles, drag arrangement, HDR), Sessions, Wallpaper, Audio (mixer), Side panels, Automation (rules/idle/rotate/marks/history), Services and About through each app's own CLI/JSON |
 | loom-portal | XDG portal backend + external layer-shell picker daemon | **delivered**: Screenshot/PickColor native, ScreenCast proxy, picker, install/uninstall, portal descriptor, D-Bus/systemd units and smoke script |
@@ -278,8 +278,8 @@ More resolved:
   absorbing nsticky's workflows. It does not vendor Piri code: the daemon's
   core is the JSON/UDS protocol and per-namespace crates, which Piri does not
   provide (see the expansion plan §26.11 for the deviation and rationale).
-- **nsticky compatibility**: loom-companion accepts the `nsticky` CLI verbs as
-  aliases; it does not read nsticky's config path. The nsticky repository is
+- **nsticky compatibility**: loom-companion maps the `nsticky` CLI verbs through
+  its `nsticky.*` action namespace; it does not read nsticky's config path. The nsticky repository is
   **not modified or deprecated**; it remains a standalone option for users who
   want only sticky/staged windows.
 - **Portal picker**: external layer-shell picker owned by loom-portal.

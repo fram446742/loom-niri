@@ -95,7 +95,8 @@ Rules:
 - Modules never open their own niri IPC connection; they use the core client.
 - Modules receive filtered events and enqueue actions; they do not block.
 - State changes go through the core state manager.
-- Configuration lives under `[modules.<name>]`, with validation and defaults.
+- Configuration lives in `loom-companion/config.json` sections, with validation
+  and defaults.
 - Ordering is explicit and deterministic; conflicts are resolved by priority and
   rule specificity, and explained by `loomctl companion explain`.
 - A module can be disabled at runtime and must then do no work and hold no
@@ -116,16 +117,20 @@ duplicates at startup.
 
 | Category / prefix | Owner module | Actions (examples) | State |
 | --- | --- | --- | --- |
-| `window.sticky.*` | `sticky` | add, remove, toggle, list, set follow policy | pinned windows, per-output policy |
-| `window.stage.*` | `stage` | add, remove, toggle, list, restore, add-all, remove-all | staged windows, stage workspace |
-| `window.scratchpad.*` | `scratchpad` | add, restore, toggle, list, set workspace | LIFO stacks, parking areas |
-| `automation.rules.*` | `rules` | reload, validate, explain, dry-run, set priority | rule set |
-| `automation.launch.*` | `launch` | focus-or-spawn, cycle, list matches | app match cache |
-| `automation.singleton.*` | `singleton` | ensure, focus-existing, spawn-policy | instance tracking |
-| `automation.swallow.*` | `swallow` | enable, disable, associate, status | parent/child map |
-| `event.hooks.*` | `hooks` | workspace/output/session enter/leave, run, list | hook table |
-| `system.idle.*` | `idle` | inhibit, release, set profile, status | idle state |
-| `system.orientation.*` | `orientation` | enable, disable, set orientation, status | sensor state |
+| `windows.*` (sticky) | `windows` | toggle-sticky, set-sticky, list-sticky | pinned windows, per-output policy |
+| `stage.*` | `stage` | stage, activate, toggle, list, pick | staged windows, stage parking lot |
+| `scratchpad.*` | `scratchpad` | assign, show, hide, toggle, list, remove, reconcile | named slots, parking areas |
+| `rules.*` | `rules` | set, remove, explain, apply, run | rule set |
+| `windows.run-or-raise`, `windows.singleton` | `windows` | focus-or-spawn, cycle, find | app match cache |
+| `swallow.*` | `swallow` | enable, disable, add-rule, set-ignore, status | parent/child map |
+| `hooks.*` | `hooks` | add, remove, list, fire | hook table |
+| `idle.*` | `idle` | inhibit, uninhibit, configure, tick, status | idle state |
+| `rotate.*` | `rotate` | enable, disable, set, tick, status | sensor state |
+| `nsticky.*` | `nsticky` | compatibility aliases for the nsticky CLI verbs | none (delegates) |
+
+The full implemented registry is listed by `loom-companion describe` and in
+[`loom-companion/README.md`](../loom-companion/README.md); the table above keeps
+the design grouping.
 
 Core, not module-owned:
 
@@ -174,7 +179,7 @@ uses longest-prefix matching and rejects duplicate subtree owners.
   `loomctl companion call idle inhibit`.
 - UDS/JSON: `windows.toggle-sticky`, `rules.explain`.
 - Config: JSON `config.json` sections (`rules`, `hooks`, `automation`,
-  `adapters`). Config names stay short; action names stay explicit.
+  `adapters`, `plugins`, `scratchpads`). Config names stay short; action names stay explicit.
 - Events: `event.window.opened`, `event.window.changed`, `event.window.closed`,
   `event.workspace.activated`, `event.output.changed`, `event.focus.changed`,
   `event.config.reloaded`.
@@ -235,8 +240,8 @@ Rules:
    interceptors. Modules cannot silently override each other.
 2. Order is deterministic: explicit priority, then rule specificity, then
    registration order. No hash-map iteration order.
-3. Every rewrite/block is recorded. `loomctl explain <action> --args ...`
-   prints the chain: matching rules, rewrites, final owner, result.
+3. Every rewrite/block is recorded. The rule engine's `explain` output prints
+   the chain: matching rules, rewrites, final owner, result.
 4. Loop protection: max rewrite depth and `(action, args)` cycle detection.
 5. Overrides apply to external requests by default. Internal calls from a module
    can opt in; core safety actions (config, permissions, shutdown) cannot be
@@ -268,13 +273,14 @@ Modules own:
 ## 6. nsticky absorption
 
 - The compositor owns the native sticky primitive.
-- `modules/sticky`: uses the native primitive when the capability is present,
+- `windows.*`: uses the native primitive when the capability is present,
   otherwise keeps nsticky's move-based fallback.
-- `modules/stage`: staging and the stage workspace.
-- `modules/scratchpad`: LIFO scratchpads, parking areas, selector.
-- `modules/rules`: nsticky's app/title/output/floating rules, merged with Piri's
+- `stage.*`: staging and the stage parking lot.
+- `scratchpad.*`: named scratchpad slots, parking areas, selector.
+- `rules.*`: nsticky's app/title/output/floating rules, merged with Piri's
   rule engine (one rule model, not two).
-- Compatibility: accept the `nsticky` CLI verbs as aliases in loom-companion.
+- Compatibility: accept the `nsticky` verbs through the `nsticky.*` action
+  namespace in loom-companion.
   Its config path is not read; only `loom-companion/config.json` is. Do not
   modify or deprecate the standalone nsticky repository; users who want only
   sticky/staged can keep using it.
@@ -439,7 +445,7 @@ sticky capability.
 ### Phase B — automation
 
 - Unified `rules` (nsticky + Piri), `run_or_raise`, `singleton`, `swallow`.
-- `loomctl explain` and dry-run.
+- `explain` and dry-run.
 
 ### Phase C — hooks and ecosystem adapters
 

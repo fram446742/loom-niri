@@ -92,18 +92,24 @@ impl Plugins {
 
     /// Reloads every plugin that is loaded or failed.
     ///
-    /// A plugin in `Disabled` is left alone: reload must not silently enable
-    /// something that was disabled or never loaded. One plugin's failure is
-    /// reported in the result instead of hiding the others.
+    /// A plugin in `Disabled` is left alone and reported under `skipped`:
+    /// reload must not silently enable something that was disabled or never
+    /// loaded. One plugin's failure is reported in the result instead of
+    /// hiding the others.
     fn reload_all(&self) -> Result<Value, String> {
-        let ids: Vec<String> = {
+        let (ids, skipped): (Vec<String>, Vec<String>) = {
             let manager = self.lock()?;
-            manager
-                .list()
-                .into_iter()
-                .filter(|status| !matches!(status.state, PluginState::Disabled))
-                .map(|status| status.id)
-                .collect()
+            manager.list().into_iter().fold(
+                (Vec::new(), Vec::new()),
+                |(mut ids, mut skipped), status| {
+                    if matches!(status.state, PluginState::Disabled) {
+                        skipped.push(status.id);
+                    } else {
+                        ids.push(status.id);
+                    }
+                    (ids, skipped)
+                },
+            )
         };
         let mut reloaded = Vec::new();
         let mut failed = Vec::new();
@@ -119,7 +125,7 @@ impl Plugins {
                 Err(error) => failed.push(json!({ "id": id, "error": error })),
             }
         }
-        Ok(json!({ "reloaded": reloaded, "failed": failed }))
+        Ok(json!({ "reloaded": reloaded, "failed": failed, "skipped": skipped }))
     }
 
     fn explain(&self, params: &Value) -> Result<Value, String> {
@@ -127,11 +133,7 @@ impl Plugins {
         let (plugin, audit) = {
             let manager = self.lock()?;
             let plugin = status_of(&manager, id)?;
-            let audit: Vec<_> = manager
-                .audit_log()
-                .into_iter()
-                .filter(|entry| entry.plugin == id)
-                .collect();
+            let audit = manager.audit_for(id);
             (plugin, audit)
         };
         let entries = audit.len();
@@ -347,6 +349,12 @@ mod tests {
             assert!(unknown.contains("missing"), "{action}: {unknown}");
         }
 
+        // `reload` accepts a missing id (reload all), but a supplied one is
+        // validated like every other action's.
+        let not_a_string = context.call("reload", &json!({"id": 7})).unwrap_err();
+        assert!(not_a_string.contains("id"), "{not_a_string}");
+        let empty = context.call("reload", &json!({"id": "  "})).unwrap_err();
+        assert!(empty.contains("id"), "{empty}");
         let unknown_reload = context
             .call("reload", &json!({"id": "missing"}))
             .unwrap_err();
@@ -368,6 +376,7 @@ mod tests {
         let all = context.call("reload", &json!({})).unwrap();
         assert_eq!(all["reloaded"], json!(["echo"]));
         assert!(all["failed"].as_array().unwrap().is_empty());
+        assert_eq!(all["skipped"], json!(["other"]));
         assert!(registry.shared_handle().contains("echo"));
         assert!(!registry.shared_handle().contains("other"));
     }

@@ -209,11 +209,15 @@ fn subscribe_events(
         while !thread_stop.load(Ordering::Relaxed) {
             match subscription.recv_timeout(EVENT_POLL) {
                 EventRecv::Event(event) => {
-                    if guarded(&failure, &thread_id, "on_event()", || {
+                    // `PluginContext::on_event` catches its own panic and only
+                    // records it, so the failure slot is checked as well: a
+                    // panicking handler must stop forwarding, not keep
+                    // receiving events forever.
+                    let failed = guarded(&failure, &thread_id, "on_event()", || {
                         context.on_event(&event)
                     })
-                    .is_err()
-                    {
+                    .is_err();
+                    if failed || failure_message(&failure).is_some() {
                         break;
                     }
                 }
@@ -307,10 +311,13 @@ impl PluginManager {
     }
 
     /// Loads a registered plugin into the registry and subscribes its events.
+    ///
+    /// A disabled plugin is refused; [`Self::enable`] is the way to load one.
     pub fn load(&mut self, id: &str) -> Result<(), String> {
         let registry = self.registry.clone();
         let bus = self.bus.clone();
         let outcome = match self.plugins.get_mut(id) {
+            Some(plugin) if !plugin.enabled => Err(format!("plugin `{id}` is disabled")),
             Some(plugin) => load_plugin(plugin, &registry, &bus),
             None => Err(format!("unknown plugin `{id}`")),
         };
@@ -413,6 +420,18 @@ impl PluginManager {
         self.audit.clone()
     }
 
+    /// Audit decisions for one plugin, oldest first.
+    ///
+    /// Filtering happens before cloning so a large audit log is not copied
+    /// just to report one plugin.
+    pub fn audit_for(&self, plugin: &str) -> Vec<AuditEntry> {
+        self.audit
+            .iter()
+            .filter(|entry| entry.plugin == plugin)
+            .cloned()
+            .collect()
+    }
+
     fn record(&mut self, plugin: &str, action: impl Into<String>, allowed: bool) {
         self.audit.push(AuditEntry {
             timestamp_ms: now_millis(),
@@ -430,6 +449,7 @@ fn plugin_status(plugin: &LoadedPlugin) -> PluginStatus {
         version: plugin.manifest.version.clone(),
         runtime: plugin.manifest.runtime,
         state: effective_state(plugin),
+        enabled: plugin.enabled,
     }
 }
 
@@ -446,8 +466,23 @@ fn load_plugin(
     bus: &EventBus,
 ) -> Result<(), String> {
     let id = plugin.manifest.id.clone();
-    if plugin.context.is_some() && matches!(plugin.state, PluginState::Loaded) {
-        return Ok(());
+    if plugin.context.is_some() {
+        // Already loaded and healthy: nothing to do. A recorded failure (for
+        // example a panicking action) keeps the context registered, so it is
+        // dropped and rebuilt instead of returning Ok with a stale failure.
+        if matches!(plugin.state, PluginState::Loaded) && failure_message(&plugin.failure).is_none()
+        {
+            return Ok(());
+        }
+        let namespace = plugin
+            .context
+            .as_ref()
+            .map(|context| context.namespace().to_owned());
+        plugin.subscription = None;
+        if let Some(namespace) = namespace {
+            registry.unregister(&namespace);
+        }
+        plugin.context = None;
     }
     clear_failed(&plugin.failure);
     plugin.state = PluginState::Disabled;
@@ -653,6 +688,26 @@ mod tests {
         }
     }
 
+    struct PanickingEventContext;
+
+    impl Context for PanickingEventContext {
+        fn namespace(&self) -> &str {
+            "events"
+        }
+
+        fn actions(&self) -> Vec<ActionInfo> {
+            Vec::new()
+        }
+
+        fn call(&self, _action: &str, _params: &Value) -> Result<Value, String> {
+            Ok(Value::Null)
+        }
+
+        fn on_event(&self, _event: &Event) {
+            panic!("event handler exploded")
+        }
+    }
+
     #[test]
     fn compiled_plugin_loads_and_unloads() {
         let registry = Registry::new();
@@ -803,6 +858,117 @@ mod tests {
         assert_eq!(*seen.lock().unwrap(), vec!["window-focused".to_owned()]);
 
         manager.unload("events").unwrap();
+    }
+
+    #[test]
+    fn loading_a_failed_plugin_again_rebuilds_it_and_clears_the_failure() {
+        let registry = Registry::new();
+        let mut manager = PluginManager::new(registry.shared_handle(), EventBus::new());
+        manager
+            .register_compiled(
+                manifest("boom", &["boom.*"]),
+                Box::new(|| Box::new(PanickingContext)),
+            )
+            .unwrap();
+        manager.load("boom").unwrap();
+        assert!(
+            registry
+                .shared_handle()
+                .call("boom", "explode", &json!({}))
+                .is_err()
+        );
+        assert!(matches!(
+            manager.status("boom").unwrap().state,
+            PluginState::Failed(_)
+        ));
+
+        // A load must not report Ok while the recorded failure still stands.
+        manager.load("boom").unwrap();
+        assert_eq!(manager.status("boom").unwrap().state, PluginState::Loaded);
+        assert!(registry.shared_handle().contains("boom"));
+        manager.unload("boom").unwrap();
+    }
+
+    #[test]
+    fn a_disabled_plugin_is_not_loaded_and_status_reports_enabled() {
+        let registry = Registry::new();
+        let mut manager = PluginManager::new(registry.shared_handle(), EventBus::new());
+        manager
+            .register_compiled(
+                manifest("echo", &["echo.*"]),
+                Box::new(|| Box::new(EchoContext::default())),
+            )
+            .unwrap();
+        assert!(manager.status("echo").unwrap().enabled);
+
+        manager.disable("echo").unwrap();
+        assert!(!manager.status("echo").unwrap().enabled);
+        let error = manager.load("echo").unwrap_err();
+        assert!(error.contains("disabled"), "{error}");
+        assert!(!registry.shared_handle().contains("echo"));
+
+        manager.enable("echo").unwrap();
+        assert!(manager.status("echo").unwrap().enabled);
+        assert!(registry.shared_handle().contains("echo"));
+        manager.unload("echo").unwrap();
+    }
+
+    #[test]
+    fn a_panicking_event_handler_stops_the_forwarder() {
+        let registry = Registry::new();
+        let bus = EventBus::new();
+        let mut manager = PluginManager::new(registry.shared_handle(), bus.clone());
+        let mut event_manifest = manifest("events", &["events.*"]);
+        event_manifest.permissions.events = vec!["ping".to_owned()];
+        manager
+            .register_compiled(event_manifest, Box::new(|| Box::new(PanickingEventContext)))
+            .unwrap();
+        manager.load("events").unwrap();
+        assert_eq!(bus.subscriber_count(), 1);
+
+        bus.publish(Event::new("ping", json!({})));
+        for _ in 0..100 {
+            if bus.subscriber_count() == 0 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(
+            bus.subscriber_count(),
+            0,
+            "the forwarder must stop after the handler panicked"
+        );
+        assert!(matches!(
+            manager.status("events").unwrap().state,
+            PluginState::Failed(_)
+        ));
+        manager.unload("events").unwrap();
+    }
+
+    #[test]
+    fn a_second_plugin_cannot_claim_a_registered_namespace() {
+        let registry = Registry::new();
+        let mut manager = PluginManager::new(registry.shared_handle(), EventBus::new());
+        manager
+            .register_compiled(
+                manifest("first", &["echo.*"]),
+                Box::new(|| Box::new(EchoContext::default())),
+            )
+            .unwrap();
+        manager
+            .register_compiled(
+                manifest("second", &["echo.*"]),
+                Box::new(|| Box::new(EchoContext::default())),
+            )
+            .unwrap();
+        manager.load("first").unwrap();
+        let error = manager.load("second").unwrap_err();
+        assert!(error.contains("already registered"), "{error}");
+        assert!(matches!(
+            manager.status("second").unwrap().state,
+            PluginState::Failed(_)
+        ));
+        manager.unload("first").unwrap();
     }
 
     #[test]

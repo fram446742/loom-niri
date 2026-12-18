@@ -17,7 +17,9 @@
 //!
 //! v1 limits: host-to-service events are not delivered (the protocol only
 //! defines service-to-host events), and calls are serialized per plugin behind
-//! a mutex (bounded by the 2 s timeout).
+//! a mutex. Each request is bounded by a total 2 s deadline (skipped event
+//! lines and partial reads included); a call never waits for a reconnect,
+//! which a background supervisor performs instead.
 
 use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -533,11 +535,22 @@ impl Context for ServiceContext {
                 format!("plugin service `{}` is not connected", self.manifest.id)
             }));
         };
-        let offered = self
+        let (offered, recorded_failure) = self
             .state
             .lock()
-            .map(|state| state.actions.iter().any(|info| info.name == action))
-            .unwrap_or(false);
+            .map(|state| {
+                (
+                    state.actions.iter().any(|info| info.name == action),
+                    state.failure.clone(),
+                )
+            })
+            .unwrap_or((false, None));
+        // A recorded failure means the action list may be stale even when the
+        // call connection still looks healthy; refuse until a reconnect or
+        // re-describe clears it.
+        if let Some(failure) = recorded_failure {
+            return Err(failure);
+        }
         if !offered {
             return Err(format!(
                 "plugin service `{}` does not offer `{action}`",
@@ -1183,6 +1196,30 @@ mod tests {
         // ...the supervisor reconnects and re-describes, so only beta is left.
         wait_for_actions(&context, "beta");
         assert_eq!(context.call("beta", &json!({})).unwrap(), json!("ok"));
+    }
+
+    #[test]
+    fn a_recorded_failure_refuses_calls_even_with_a_healthy_connection() {
+        let socket = temp_socket("failure-refuses.sock");
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&calls);
+        spawn_fake_service(&socket, move |request| match request["kind"].as_str() {
+            Some("describe") => description(json!([{"name":"ping","description":"Ping"}])),
+            Some("call") => {
+                counter.fetch_add(1, Ordering::SeqCst);
+                json!({"kind":"value","id":request["id"],"value":null})
+            }
+            _ => json!({"kind":"error","id":0,"code":"bad_request","message":"unknown"}),
+        });
+        let context =
+            ServiceContext::new(manifest("echo", &["echo.*"]), socket, EventBus::new()).unwrap();
+        // The call connection is still installed, but the cached action list
+        // is known to be stale.
+        context.state.lock().unwrap().failure = Some("stale description".to_owned());
+
+        let error = context.call("ping", &json!({})).unwrap_err();
+        assert!(error.contains("stale description"), "{error}");
+        assert_eq!(calls.load(Ordering::SeqCst), 0, "the service was called");
     }
 
     #[test]

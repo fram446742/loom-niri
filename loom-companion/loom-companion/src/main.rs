@@ -32,8 +32,8 @@ fn usage() -> &'static str {
      \x20 --version, -V  Print the version\n\n\
      Examples:\n\
      \x20 loom-companion status\n\
-     \x20 loom-companion call automation run '{"name":"focus"}'\n\
-     \x20 loom-companion explain windows '{"app_id":"firefox"}'\n\
+     \x20 loom-companion call automation run '{\"name\":\"focus\"}'\n\
+     \x20 loom-companion explain windows '{\"app_id\":\"firefox\"}'\n\
      \x20 loom-companion subscribe park restore\n"}
 
 #[derive(Debug, Clone, Default)]
@@ -516,6 +516,8 @@ mod tests {
             )
             .is_err()
         );
+    }
+
     fn usage_lists_every_command_and_option() {
         let text = usage();
         for command in [

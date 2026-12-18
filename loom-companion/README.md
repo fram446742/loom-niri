@@ -160,7 +160,10 @@ maintains two ordinary parking lots:
 
 Window closes remove entries; activation/focus/minimize/urgency events update
 them. Use `loom-companion call parking list '{"lot":"auto:windows"}'`. Start the
-daemon with `--no-track` to disable the subscription.
+daemon with `--no-track` to disable the subscription. In that mode the auto lots
+stay empty: focus lookups and scratchpad spawn matching fall back to live niri
+queries, and `windows.restore-last-minimized` has no event-fed stack to pop, so
+it is a no-op.
 
 ## Parking and restoring on the compositor
 
@@ -335,7 +338,7 @@ nsticky ...` while the standalone nsticky repository remains untouched.
 | `nsticky stage add <id>` | `nsticky stage.add '{"window":<id>}'` → `stage.stage` |
 | `nsticky stage remove <id>` | `nsticky stage.remove '{"window":<id>}'` → `stage.activate` |
 | `nsticky stage toggle-active` | `nsticky stage.toggle-active` → `stage.toggle` |
-| `nsticky stage restore` | `nsticky stage.restore '{"window":<id>}'` (no selector: pass ids) |
+| `nsticky stage restore` | `nsticky stage.restore '{"window":<id>}'`, or the picker without an id |
 | `nsticky stage list` | `nsticky stage.list` |
 | `nsticky scratchpad add` | `nsticky scratchpad.add '{"name":"default"}'` → `scratchpad.assign` |
 | `nsticky scratchpad restore` | `nsticky scratchpad.restore '{"name":"default"}'` → `scratchpad.show` |
@@ -850,8 +853,10 @@ stored entries are kept.
 Each `plugins` entry is `enabled` (default `true`), an optional `socket` and
 `permissions`. A `socket` selects the UDS service runtime; without one the entry
 must name a compiled plugin the daemon already registered. On startup the
-section is applied best-effort (a broken plugin is logged and stays visible as
-`Failed`, the daemon still starts); `config reload` reports partial failures and
+section is applied best-effort (a plugin that fails to load is logged and stays
+visible as `Failed`; one that cannot even be registered stays `Disabled` with
+the error in the reload report, and the daemon still starts); `config reload`
+reports partial failures and
 reconciles only the ids the section owns. Removing an entry unloads and forgets
 its plugin. An owned service plugin is re-registered when its socket or
 permissions change; changing a compiled plugin's permissions, or swapping a

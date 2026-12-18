@@ -13,10 +13,12 @@ The goal is to keep one plugin system, not four independent ones.
 > implemented in `companion-plugin`: compiled first-party modules and external
 > UDS services (JSON-lines `loom-plugin` protocol v1). The `plugins.*` context
 > exposes `list`, `status`, `enable`, `disable`, `reload` and `explain`, and the
-> `plugins` config section (`enabled`, `socket`, `permissions`) registers and
-> reconciles service plugins on startup and hot reload. Native ABI (C ABI,
-> xabi, savefile-abi) and WASM adapters remain experimental and are **not
-> implemented**; §3–§5 are still the design evaluation for them. loom-companion
+> `plugins` config section (`enabled`, `socket`, `permissions`) registers
+> service plugins and reconciles both runtimes (enable/disable, socket and
+> permission changes) on startup and hot reload. Native ABI (C ABI, xabi,
+> savefile-abi) and WASM adapters remain experimental and are **not
+> implemented**; the native and WASM parts of the §3–§5 evaluation are still
+> design only. loom-companion
 > is built on `Context`/`Registry`/`EventBus` (`companion-core/src/lib.rs`) and
 > depends on no Piri crate.
 

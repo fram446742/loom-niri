@@ -1940,6 +1940,12 @@ pub fn wallpaper_targets(
 }
 
 fn parse_wallpaper_playlist(value: &Value) -> Result<WallpaperPlaylist, IntegrationError> {
+    if !value.is_object() {
+        return Err(IntegrationError::new(
+            Tool::Wallpaper,
+            "expected a JSON object for a playlist",
+        ));
+    }
     let images = match value.get("images") {
         Some(images) => string_list(images, Tool::Wallpaper, "playlist images")?,
         None => Vec::new(),
@@ -7223,6 +7229,25 @@ mod tests {
             })
         );
         assert_eq!(target("output:DP-1/workspace:2").playlist, None);
+    }
+
+    #[test]
+    fn wallpaper_targets_reject_a_playlist_that_is_not_an_object() {
+        let runner = ScriptedRunner::new().on(
+            "loom-wallpaper",
+            &["scene", "show", "night"],
+            result(
+                "loom-wallpaper",
+                &["scene", "show", "night"],
+                &serde_json::json!({
+                    "default": "/home/user/Pictures/default.png",
+                    "playlists": { "workspace:1": "oops" },
+                }),
+            ),
+        );
+
+        let err = wallpaper_targets(&runner, "night").unwrap_err();
+        assert!(err.to_string().contains("JSON object"), "{err}");
     }
 
     #[test]

@@ -6025,7 +6025,8 @@ impl IntegrationOverview {
 pub fn usage() -> &'static str {
     "loom-settingsctl <command>\n\n\
      Companion app integrations (each app stays the authority for its own data):\n\
-       integrations [status]             Which CLIs are installed and their versions\n\
+       integrations                      Which CLIs are installed and their versions\n\
+       overview                          Aggregate compositor, tool, portal and saved-state JSON\n\
        compositor status                 niri version, renderer and HDR capability\n\
        compositor reload --apply         Reload the running compositor config\n\
        displays list                     List loom-monitor profiles\n\
@@ -6057,7 +6058,8 @@ pub fn usage() -> &'static str {
        sidepanels open                   Open the config in $VISUAL/$EDITOR\n\
        companion describe | status | list  Action registry and daemon status\n\
        companion history [limit]         Recent rule/automation runs\n\
-       companion explain rules|windows   Explain matches without acting\n\
+       companion explain [rules|windows|adapters]\n\
+                                    Explain matches without acting\n\
        companion rules --apply           Run matching rules (preview, then apply)\n\
        companion idle|rotate status      Idle and auto-rotation policy state\n\
        companion idle|rotate enable|disable --apply\n\
@@ -6067,6 +6069,8 @@ pub fn usage() -> &'static str {
        portal status                     loom-portal unit and portals.conf hint\n\
        noctalia status                   Noctalia plugin source status\n\n\
      Mutating commands print a preview and refuse to run without --apply.\n\
+     Integrations accept --apply, --help/-h and --version/-V; sidepanels also\n\
+     accepts --config PATH.\n\
      Tools can be redirected with LOOM_SETTINGS_LOOM_MONITOR,\n\
      LOOM_SETTINGS_LOOM_SESSION, LOOM_SETTINGS_LOOM_WALLPAPER,\n\
      LOOM_SETTINGS_LOOM_AUDIO, LOOM_SETTINGS_LOOM_SIDEPANELS and\n\

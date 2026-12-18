@@ -19,8 +19,8 @@ _loom_tui() {
         '')
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --help
-                    --version
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else

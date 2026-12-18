@@ -68,6 +68,8 @@ fn usage() -> &'static str {
        remove-layer-rule <index>    Remove the zero-based layer rule\n\
        add-preset-width <size>      Append `proportion 0.5` / `fixed 640`\n\
        remove-preset-width <index>  Remove a preset column width\n\
+       add-startup <command...>     Append a spawn-at-startup command\n\
+       remove-startup <index>       Remove a startup command\n\
        validate                     Structural and catalog round-trip check\n\
        export                       Print the JSON model\n\
        import <file|->              Apply a JSON model (`-` reads stdin)\n\n\
@@ -79,6 +81,9 @@ fn usage() -> &'static str {
        displays list|show|preview   loom-monitor profiles and dry-run plans\n\
        displays apply|restore [--apply]\n\
                                     Preview, then apply or restore with --apply\n\
+       displays positions           Current logical output geometry\n\
+       displays arrange <json> [--apply]\n\
+                                    Preview or apply an arrangement plan\n\
        displays confirm|cancel --apply\n\
                                     Resolve a pending safe apply\n\
        sessions list|show|explain|activate [--apply]\n\
@@ -86,8 +91,11 @@ fn usage() -> &'static str {
        sessions history|capture     Recorded snapshots; capture needs --apply\n\
        wallpaper status|scenes|use|apply [--apply]\n\
                                     loom-wallpaper scenes and applies\n\
-       audio status|sinks|rules|default|apply|restore [--apply]\n\
-                                    loom-audio state, routing and restore\n\
+       audio status|sinks|rules|devices\n\
+                                    loom-audio state, devices and routing rules\n\
+       audio default <sink> --apply Set the configured default sink\n\
+       audio apply|restore [--apply]\n\
+                                    Preview, then route or restore streams\n\
        sidepanels status|validate|layouts|check|path|open [--config PATH]\n\
                                     Read, validate, preview or open the JSON config\n\
        companion describe|status|list|marks|history|explain\n\
@@ -100,7 +108,8 @@ fn usage() -> &'static str {
        noctalia status              Noctalia plugin source status\n\n\
      Mutating commands print a preview and refuse to run without --apply.\n\
      Every command accepts --dry-run; mutations also include a unified diff in\n\
-     their JSON output. Config defaults to $LOOM_SETTINGS_CONFIG, then\n\
+     their JSON output. --help/-h prints this text and --version/-V prints the\n\
+     version. Config defaults to $LOOM_SETTINGS_CONFIG, then\n\
      $LOOM_NIRI_CONFIG, then $NIRI_CONFIG, then the first existing of\n\
      $XDG_CONFIG_HOME/loom-niri/config.kdl and niri/config.kdl (same under\n\
      ~/.config). Writes keep the previous file as <name>.bak-<epoch>."
@@ -768,14 +777,21 @@ mod tests {
         let output = run(vec!["--help".to_owned()]);
         assert_eq!(output.code, 0);
         for command in [
+            "list",
             "get",
             "set",
             "unset",
+            "diff",
             "add-bind",
             "remove-bind",
             "add-window-rule",
             "remove-window-rule",
-            "list",
+            "add-layer-rule",
+            "remove-layer-rule",
+            "add-preset-width",
+            "remove-preset-width",
+            "add-startup",
+            "remove-startup",
             "validate",
             "export",
             "import",
@@ -792,6 +808,58 @@ mod tests {
             "companion",
         ] {
             assert!(output.stdout.contains(command), "missing {command}");
+        }
+    }
+
+    #[test]
+    fn integration_help_lists_every_section_and_subcommand() {
+        let output = run(vec!["displays".to_owned(), "--help".to_owned()]);
+        assert_eq!(output.code, 0);
+        for word in [
+            "integrations",
+            "overview",
+            "compositor",
+            "displays",
+            "sessions",
+            "wallpaper",
+            "audio",
+            "sidepanels",
+            "portal",
+            "noctalia",
+            "companion",
+            "list",
+            "show",
+            "preview",
+            "apply",
+            "restore",
+            "positions",
+            "arrange",
+            "confirm",
+            "cancel",
+            "history",
+            "capture",
+            "explain",
+            "activate",
+            "scenes",
+            "use",
+            "sinks",
+            "rules",
+            "devices",
+            "volume",
+            "mute",
+            "default",
+            "layouts",
+            "check",
+            "path",
+            "open",
+            "describe",
+            "status",
+            "marks",
+            "idle",
+            "rotate",
+            "run",
+        ] {
+            assert!(output.stdout.contains(word), "missing {word}");
         }
     }
 

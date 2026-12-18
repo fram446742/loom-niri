@@ -1,0 +1,9 @@
+{
+  "bin": "loom-portal",
+  "about": "xdg-desktop-portal backend for Loom",
+  "options": [
+    { "name": "help", "value": null, "choices": null, "about": "Show help" },
+    { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+  ],
+  "commands": []
+}

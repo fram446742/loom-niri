@@ -25,6 +25,35 @@ _loom_sidepanels_stack() {
             '|move-from') path=move-from ;;
             '|init') path=init ;;
             '|listen') path=listen ;;
+            '|help') path=help ;;
+            'toggle-window|left') path='toggle-window left' ;;
+            'toggle-window|right') path='toggle-window right' ;;
+            'send|left') path='send left' ;;
+            'send|right') path='send right' ;;
+            'send|center') path='send center' ;;
+            'send|floating') path='send floating' ;;
+            'toggle-visibility|left') path='toggle-visibility left' ;;
+            'toggle-visibility|right') path='toggle-visibility right' ;;
+            'flip|left') path='flip left' ;;
+            'flip|right') path='flip right' ;;
+            'focus|left') path='focus left' ;;
+            'focus|right') path='focus right' ;;
+            'focus left|next') path='focus left next' ;;
+            'focus left|prev') path='focus left prev' ;;
+            'focus right|next') path='focus right next' ;;
+            'focus right|prev') path='focus right prev' ;;
+            'move-from|left') path='move-from left' ;;
+            'move-from|right') path='move-from right' ;;
+            'help|toggle-window') path='help toggle-window' ;;
+            'help|send') path='help send' ;;
+            'help|toggle-visibility') path='help toggle-visibility' ;;
+            'help|flip') path='help flip' ;;
+            'help|reorder') path='help reorder' ;;
+            'help|close') path='help close' ;;
+            'help|focus') path='help focus' ;;
+            'help|move-from') path='help move-from' ;;
+            'help|init') path='help init' ;;
+            'help|listen') path='help listen' ;;
         esac
     done
 
@@ -34,34 +63,91 @@ _loom_sidepanels_stack() {
                 COMPREPLY=($(compgen -W '--help --version' -- "$cur"))
                 ;;
             toggle-window)
-                COMPREPLY=($(compgen -W '--help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--help' -- "$cur"))
+                ;;
+            'toggle-window left')
+                COMPREPLY=($(compgen -W '--help' -- "$cur"))
+                ;;
+            'toggle-window right')
+                COMPREPLY=($(compgen -W '--help' -- "$cur"))
                 ;;
             send)
-                COMPREPLY=($(compgen -W '--help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--help' -- "$cur"))
+                ;;
+            'send left')
+                COMPREPLY=($(compgen -W '--help' -- "$cur"))
+                ;;
+            'send right')
+                COMPREPLY=($(compgen -W '--help' -- "$cur"))
+                ;;
+            'send center')
+                COMPREPLY=($(compgen -W '--help' -- "$cur"))
+                ;;
+            'send floating')
+                COMPREPLY=($(compgen -W '--help' -- "$cur"))
                 ;;
             toggle-visibility)
-                COMPREPLY=($(compgen -W '--help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--help' -- "$cur"))
+                ;;
+            'toggle-visibility left')
+                COMPREPLY=($(compgen -W '--help' -- "$cur"))
+                ;;
+            'toggle-visibility right')
+                COMPREPLY=($(compgen -W '--help' -- "$cur"))
                 ;;
             flip)
-                COMPREPLY=($(compgen -W '--help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--help' -- "$cur"))
+                ;;
+            'flip left')
+                COMPREPLY=($(compgen -W '--help' -- "$cur"))
+                ;;
+            'flip right')
+                COMPREPLY=($(compgen -W '--help' -- "$cur"))
                 ;;
             reorder)
-                COMPREPLY=($(compgen -W '--help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--help' -- "$cur"))
                 ;;
             close)
-                COMPREPLY=($(compgen -W '--help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--help' -- "$cur"))
                 ;;
             focus)
-                COMPREPLY=($(compgen -W '--help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--help' -- "$cur"))
+                ;;
+            'focus left')
+                COMPREPLY=($(compgen -W '--help' -- "$cur"))
+                ;;
+            'focus left next')
+                COMPREPLY=($(compgen -W '--help' -- "$cur"))
+                ;;
+            'focus left prev')
+                COMPREPLY=($(compgen -W '--help' -- "$cur"))
+                ;;
+            'focus right')
+                COMPREPLY=($(compgen -W '--help' -- "$cur"))
+                ;;
+            'focus right next')
+                COMPREPLY=($(compgen -W '--help' -- "$cur"))
+                ;;
+            'focus right prev')
+                COMPREPLY=($(compgen -W '--help' -- "$cur"))
                 ;;
             move-from)
-                COMPREPLY=($(compgen -W '--help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--help' -- "$cur"))
+                ;;
+            'move-from left')
+                COMPREPLY=($(compgen -W '--help' -- "$cur"))
+                ;;
+            'move-from right')
+                COMPREPLY=($(compgen -W '--help' -- "$cur"))
                 ;;
             init)
-                COMPREPLY=($(compgen -W '--help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--help' -- "$cur"))
                 ;;
             listen)
-                COMPREPLY=($(compgen -W '--help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--help' -- "$cur"))
+                ;;
+            help)
+                COMPREPLY=($(compgen -W '--help' -- "$cur"))
                 ;;
         esac
         return 0
@@ -69,18 +155,48 @@ _loom_sidepanels_stack() {
 
     case "$path" in
         '')
-            COMPREPLY=($(compgen -W 'toggle-window send toggle-visibility flip reorder close focus move-from init listen' -- "$cur"))
+            COMPREPLY=($(compgen -W 'toggle-window send toggle-visibility flip reorder close focus move-from init listen help' -- "$cur"))
             ;;
         toggle-window)
+            COMPREPLY=($(compgen -W 'left right' -- "$cur"))
+            ;;
+        'toggle-window left')
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        'toggle-window right')
             COMPREPLY=($(compgen -f -- "$cur"))
             ;;
         send)
+            COMPREPLY=($(compgen -W 'left right center floating' -- "$cur"))
+            ;;
+        'send left')
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        'send right')
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        'send center')
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        'send floating')
             COMPREPLY=($(compgen -f -- "$cur"))
             ;;
         toggle-visibility)
+            COMPREPLY=($(compgen -W 'left right' -- "$cur"))
+            ;;
+        'toggle-visibility left')
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        'toggle-visibility right')
             COMPREPLY=($(compgen -f -- "$cur"))
             ;;
         flip)
+            COMPREPLY=($(compgen -W 'left right' -- "$cur"))
+            ;;
+        'flip left')
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        'flip right')
             COMPREPLY=($(compgen -f -- "$cur"))
             ;;
         reorder)
@@ -90,15 +206,72 @@ _loom_sidepanels_stack() {
             COMPREPLY=($(compgen -f -- "$cur"))
             ;;
         focus)
+            COMPREPLY=($(compgen -W 'left right' -- "$cur"))
+            ;;
+        'focus left')
+            COMPREPLY=($(compgen -W 'next prev' -- "$cur"))
+            ;;
+        'focus left next')
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        'focus left prev')
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        'focus right')
+            COMPREPLY=($(compgen -W 'next prev' -- "$cur"))
+            ;;
+        'focus right next')
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        'focus right prev')
             COMPREPLY=($(compgen -f -- "$cur"))
             ;;
         move-from)
+            COMPREPLY=($(compgen -W 'left right' -- "$cur"))
+            ;;
+        'move-from left')
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        'move-from right')
             COMPREPLY=($(compgen -f -- "$cur"))
             ;;
         init)
             COMPREPLY=($(compgen -f -- "$cur"))
             ;;
         listen)
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        help)
+            COMPREPLY=($(compgen -W 'toggle-window send toggle-visibility flip reorder close focus move-from init listen' -- "$cur"))
+            ;;
+        'help toggle-window')
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        'help send')
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        'help toggle-visibility')
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        'help flip')
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        'help reorder')
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        'help close')
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        'help focus')
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        'help move-from')
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        'help init')
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        'help listen')
             COMPREPLY=($(compgen -f -- "$cur"))
             ;;
     esac

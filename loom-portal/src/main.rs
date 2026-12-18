@@ -1,8 +1,9 @@
 use std::future::pending;
 
 fn usage() -> &'static str {
-    "loom-portal [--help | --version]\n\n\
-     Runs the xdg-desktop-portal backend on org.freedesktop.impl.portal.desktop.loom.\n"
+    "loom-portal [--help|-h | --version|-V]\n\n\
+     Without arguments, runs the xdg-desktop-portal backend on\n\
+     org.freedesktop.impl.portal.desktop.loom.\n"
 }
 
 fn main() -> anyhow::Result<()> {

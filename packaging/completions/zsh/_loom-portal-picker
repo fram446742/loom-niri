@@ -19,10 +19,10 @@ _loom_portal_picker() {
         '')
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --screencast
-                    --screencast-window
-                    --help
-                    --version
+                    '--screencast:Select an output for ScreenCast'
+                    '--screencast-window:Select a window through NIRI_SOCKET'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else

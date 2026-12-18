@@ -27,7 +27,7 @@ fn main() -> gtk::glib::ExitCode {
             return gtk::glib::ExitCode::SUCCESS;
         }
         [arg] if arg == "--help" || arg == "-h" => {
-            println!("loom-settings [--help] [--version]");
+            println!("loom-settings [--help|-h] [--version|-V]");
             return gtk::glib::ExitCode::SUCCESS;
         }
         _ => {

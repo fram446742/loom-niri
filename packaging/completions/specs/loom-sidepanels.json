@@ -1,0 +1,28 @@
+{
+  "bin": "loom-sidepanels",
+  "about": "Layer-shell side panels for Loom",
+  "options": [
+    { "name": "config", "value": "PATH", "choices": null, "about": "Config file (default $LOOM_SIDEPANELS_CONFIG or $XDG_CONFIG_HOME/loom-sidepanels/config.json)" },
+    { "name": "profile", "value": "NAME", "choices": null, "about": "Start with a named layout (also remembered across runs)" },
+    { "name": "layout", "value": "NAME", "choices": null, "about": "Alias for --profile" },
+    { "name": "check", "value": null, "choices": null, "about": "Print the loaded configuration and exit" },
+    { "name": "validate", "value": null, "choices": null, "about": "Parse and validate the configuration, then exit" },
+    { "name": "init", "value": null, "choices": null, "about": "Write the default configuration to the config path and exit" },
+    { "name": "help", "value": null, "choices": null, "about": "Show help" },
+    { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+  ],
+  "commands": [
+    {
+      "name": "tray-list",
+      "about": "Print the current SNI tray items as JSON and exit",
+      "options": [],
+      "commands": []
+    },
+    {
+      "name": "tray-click",
+      "about": "Activate one tray item: tray-click SERVICE PATH [left|right|middle]",
+      "options": [],
+      "commands": []
+    }
+  ]
+}

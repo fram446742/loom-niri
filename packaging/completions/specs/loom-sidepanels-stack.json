@@ -1,0 +1,311 @@
+{
+  "bin": "loom-sidepanels-stack",
+  "about": "Dual floating sidepanel manager for Niri",
+  "options": [
+    { "name": "help", "value": null, "choices": null, "about": "Show help" },
+    { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+  ],
+  "commands": [
+    {
+      "name": "toggle-window",
+      "about": "Toggle the focused window in/out of a panel",
+      "options": [
+        { "name": "help", "value": null, "choices": null, "about": "Show help" }
+      ],
+      "commands": [
+        {
+          "name": "left",
+          "about": "Left panel",
+          "options": [
+            { "name": "help", "value": null, "choices": null, "about": "Show help" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "right",
+          "about": "Right panel",
+          "options": [
+            { "name": "help", "value": null, "choices": null, "about": "Show help" }
+          ],
+          "commands": []
+        }
+      ]
+    },
+    {
+      "name": "send",
+      "about": "Send the focused window to a destination: send <left|right|center|floating>",
+      "options": [
+        { "name": "help", "value": null, "choices": null, "about": "Show help" }
+      ],
+      "commands": [
+        {
+          "name": "left",
+          "about": "Left panel",
+          "options": [
+            { "name": "help", "value": null, "choices": null, "about": "Show help" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "right",
+          "about": "Right panel",
+          "options": [
+            { "name": "help", "value": null, "choices": null, "about": "Show help" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "center",
+          "about": "Center (niri tape)",
+          "options": [
+            { "name": "help", "value": null, "choices": null, "about": "Show help" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "floating",
+          "about": "Leave it floating where it is",
+          "options": [
+            { "name": "help", "value": null, "choices": null, "about": "Show help" }
+          ],
+          "commands": []
+        }
+      ]
+    },
+    {
+      "name": "toggle-visibility",
+      "about": "Hide or show a panel",
+      "options": [
+        { "name": "help", "value": null, "choices": null, "about": "Show help" }
+      ],
+      "commands": [
+        {
+          "name": "left",
+          "about": "Left panel",
+          "options": [
+            { "name": "help", "value": null, "choices": null, "about": "Show help" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "right",
+          "about": "Right panel",
+          "options": [
+            { "name": "help", "value": null, "choices": null, "about": "Show help" }
+          ],
+          "commands": []
+        }
+      ]
+    },
+    {
+      "name": "flip",
+      "about": "Reverse the order of windows in a panel's stack",
+      "options": [
+        { "name": "help", "value": null, "choices": null, "about": "Show help" }
+      ],
+      "commands": [
+        {
+          "name": "left",
+          "about": "Left panel",
+          "options": [
+            { "name": "help", "value": null, "choices": null, "about": "Show help" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "right",
+          "about": "Right panel",
+          "options": [
+            { "name": "help", "value": null, "choices": null, "about": "Show help" }
+          ],
+          "commands": []
+        }
+      ]
+    },
+    {
+      "name": "reorder",
+      "about": "Force re-stacking of windows on both panels",
+      "options": [
+        { "name": "help", "value": null, "choices": null, "about": "Show help" }
+      ],
+      "commands": []
+    },
+    {
+      "name": "close",
+      "about": "Close the focused window",
+      "options": [
+        { "name": "help", "value": null, "choices": null, "about": "Show help" }
+      ],
+      "commands": []
+    },
+    {
+      "name": "focus",
+      "about": "Focus-cycle through the windows in a panel: focus <left|right> [next|prev]",
+      "options": [
+        { "name": "help", "value": null, "choices": null, "about": "Show help" }
+      ],
+      "commands": [
+        {
+          "name": "left",
+          "about": "Left panel",
+          "options": [
+            { "name": "help", "value": null, "choices": null, "about": "Show help" }
+          ],
+          "commands": [
+            {
+              "name": "next",
+              "about": "Next window",
+              "options": [
+                { "name": "help", "value": null, "choices": null, "about": "Show help" }
+              ],
+              "commands": []
+            },
+            {
+              "name": "prev",
+              "about": "Previous window",
+              "options": [
+                { "name": "help", "value": null, "choices": null, "about": "Show help" }
+              ],
+              "commands": []
+            }
+          ]
+        },
+        {
+          "name": "right",
+          "about": "Right panel",
+          "options": [
+            { "name": "help", "value": null, "choices": null, "about": "Show help" }
+          ],
+          "commands": [
+            {
+              "name": "next",
+              "about": "Next window",
+              "options": [
+                { "name": "help", "value": null, "choices": null, "about": "Show help" }
+              ],
+              "commands": []
+            },
+            {
+              "name": "prev",
+              "about": "Previous window",
+              "options": [
+                { "name": "help", "value": null, "choices": null, "about": "Show help" }
+              ],
+              "commands": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "move-from",
+      "about": "Move a panel's tracked windows from workspace N to the current one",
+      "options": [
+        { "name": "help", "value": null, "choices": null, "about": "Show help" }
+      ],
+      "commands": [
+        {
+          "name": "left",
+          "about": "Left panel",
+          "options": [
+            { "name": "help", "value": null, "choices": null, "about": "Show help" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "right",
+          "about": "Right panel",
+          "options": [
+            { "name": "help", "value": null, "choices": null, "about": "Show help" }
+          ],
+          "commands": []
+        }
+      ]
+    },
+    {
+      "name": "init",
+      "about": "Generate a default config file if none exists",
+      "options": [
+        { "name": "help", "value": null, "choices": null, "about": "Show help" }
+      ],
+      "commands": []
+    },
+    {
+      "name": "listen",
+      "about": "Run a daemon to listen for window events",
+      "options": [
+        { "name": "help", "value": null, "choices": null, "about": "Show help" }
+      ],
+      "commands": []
+    },
+    {
+      "name": "help",
+      "about": "Print help for a command",
+      "options": [
+        { "name": "help", "value": null, "choices": null, "about": "Show help" }
+      ],
+      "commands": [
+        {
+          "name": "toggle-window",
+          "about": "Print help for toggle-window",
+          "options": [],
+          "commands": []
+        },
+        {
+          "name": "send",
+          "about": "Print help for send",
+          "options": [],
+          "commands": []
+        },
+        {
+          "name": "toggle-visibility",
+          "about": "Print help for toggle-visibility",
+          "options": [],
+          "commands": []
+        },
+        {
+          "name": "flip",
+          "about": "Print help for flip",
+          "options": [],
+          "commands": []
+        },
+        {
+          "name": "reorder",
+          "about": "Print help for reorder",
+          "options": [],
+          "commands": []
+        },
+        {
+          "name": "close",
+          "about": "Print help for close",
+          "options": [],
+          "commands": []
+        },
+        {
+          "name": "focus",
+          "about": "Print help for focus",
+          "options": [],
+          "commands": []
+        },
+        {
+          "name": "move-from",
+          "about": "Print help for move-from",
+          "options": [],
+          "commands": []
+        },
+        {
+          "name": "init",
+          "about": "Print help for init",
+          "options": [],
+          "commands": []
+        },
+        {
+          "name": "listen",
+          "about": "Print help for listen",
+          "options": [],
+          "commands": []
+        }
+      ]
+    }
+  ]
+}

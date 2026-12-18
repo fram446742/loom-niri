@@ -1,0 +1,9 @@
+{
+  "bin": "loom-settings",
+  "about": "GTK4 control center for Loom",
+  "options": [
+    { "name": "help", "value": null, "choices": null, "about": "Show help" },
+    { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+  ],
+  "commands": []
+}

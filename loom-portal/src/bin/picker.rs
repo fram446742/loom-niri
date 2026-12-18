@@ -59,10 +59,11 @@ struct Picker {
 }
 
 fn usage() -> &'static str {
-    "loom-portal-picker [--screencast | --screencast-window]\n\n\
+    "loom-portal-picker [--screencast | --screencast-window] [--help|-h] [--version|-V]\n\n\
      Without a mode, selects a screenshot region.\n\
      --screencast selects an output for ScreenCast.\n\
-     --screencast-window selects a window through NIRI_SOCKET.\n"
+     --screencast-window selects a window through NIRI_SOCKET.\n\
+     --help, -h shows this help; --version, -V prints the version.\n"
 }
 
 fn main() {

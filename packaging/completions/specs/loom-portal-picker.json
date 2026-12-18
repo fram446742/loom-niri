@@ -1,0 +1,11 @@
+{
+  "bin": "loom-portal-picker",
+  "about": "Rectangle and output picker for the Loom portal",
+  "options": [
+    { "name": "screencast", "value": null, "choices": null, "about": "Select an output for ScreenCast" },
+    { "name": "screencast-window", "value": null, "choices": null, "about": "Select a window through NIRI_SOCKET" },
+    { "name": "help", "value": null, "choices": null, "about": "Show help" },
+    { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+  ],
+  "commands": []
+}

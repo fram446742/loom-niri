@@ -12,12 +12,14 @@ _loom_settingsctl() {
             continue
         fi
         case "$word" in
-            --config) skip=1; continue ;;
+            --config|--action|--cooldown-ms|--hotkey-overlay-title|--match|--exclude|--property) skip=1; continue ;;
         esac
         case "$path|$word" in
+            '|list') path=list ;;
             '|get') path=get ;;
             '|set') path=set ;;
             '|unset') path=unset ;;
+            '|diff') path=diff ;;
             '|add-bind') path=add-bind ;;
             '|remove-bind') path=remove-bind ;;
             '|add-window-rule') path=add-window-rule ;;
@@ -28,26 +30,22 @@ _loom_settingsctl() {
             '|remove-startup') path=remove-startup ;;
             '|add-preset-width') path=add-preset-width ;;
             '|remove-preset-width') path=remove-preset-width ;;
-            '|list') path=list ;;
             '|validate') path=validate ;;
             '|export') path=export ;;
             '|import') path=import ;;
-            '|diff') path=diff ;;
             '|integrations') path=integrations ;;
             '|overview') path=overview ;;
             '|compositor') path=compositor ;;
-            '|portal') path=portal ;;
-            '|noctalia') path=noctalia ;;
             '|displays') path=displays ;;
             '|sessions') path=sessions ;;
             '|wallpaper') path=wallpaper ;;
             '|audio') path=audio ;;
             '|sidepanels') path=sidepanels ;;
+            '|portal') path=portal ;;
+            '|noctalia') path=noctalia ;;
             '|companion') path=companion ;;
             'compositor|status') path='compositor status' ;;
             'compositor|reload') path='compositor reload' ;;
-            'portal|status') path='portal status' ;;
-            'noctalia|status') path='noctalia status' ;;
             'displays|list') path='displays list' ;;
             'displays|show') path='displays show' ;;
             'displays|preview') path='displays preview' ;;
@@ -82,6 +80,8 @@ _loom_settingsctl() {
             'sidepanels|path') path='sidepanels path' ;;
             'sidepanels|validate') path='sidepanels validate' ;;
             'sidepanels|open') path='sidepanels open' ;;
+            'portal|status') path='portal status' ;;
+            'noctalia|status') path='noctalia status' ;;
             'companion|describe') path='companion describe' ;;
             'companion|status') path='companion status' ;;
             'companion|list') path='companion list' ;;
@@ -92,6 +92,15 @@ _loom_settingsctl() {
             'companion|rotate') path='companion rotate' ;;
             'companion|marks') path='companion marks' ;;
             'companion|run') path='companion run' ;;
+            'companion explain|rules') path='companion explain rules' ;;
+            'companion explain|windows') path='companion explain windows' ;;
+            'companion explain|adapters') path='companion explain adapters' ;;
+            'companion idle|status') path='companion idle status' ;;
+            'companion idle|enable') path='companion idle enable' ;;
+            'companion idle|disable') path='companion idle disable' ;;
+            'companion rotate|status') path='companion rotate status' ;;
+            'companion rotate|enable') path='companion rotate enable' ;;
+            'companion rotate|disable') path='companion rotate disable' ;;
         esac
     done
 
@@ -103,47 +112,64 @@ _loom_settingsctl() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--config:niri config (default $LOOM_SETTINGS_CONFIG, $NIRI_CONFIG, then XDG)'
+                    '--dry-run:Preview without writing'
+                    '--raw:Treat values as raw KDL (needed for multi-line settings)'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
                 commands=(
-                    get
-                    set
-                    unset
-                    add-bind
-                    remove-bind
-                    add-window-rule
-                    remove-window-rule
-                    add-layer-rule
-                    remove-layer-rule
-                    add-startup
-                    remove-startup
-                    add-preset-width
-                    remove-preset-width
-                    list
-                    validate
-                    export
-                    import
-                    diff
-                    integrations
-                    overview
-                    compositor
-                    portal
-                    noctalia
-                    displays
-                    sessions
-                    wallpaper
-                    audio
-                    sidepanels
-                    companion
+                    'list:List settings, binds, rules and startup commands'
+                    'get:Print the current value of one setting\: get <path>'
+                    'set:Patch one setting in place\: set <path> <value>'
+                    'unset:Remove one setting\: unset <path>'
+                    'diff:Print the config with catalog values re-applied'
+                    'add-bind:Add or replace a bind\: add-bind <key> --action ACTION'
+                    'remove-bind:Remove a bind\: remove-bind <key>'
+                    'add-window-rule:Append a window rule'
+                    'remove-window-rule:Remove the zero-based window rule\: remove-window-rule <index>'
+                    'add-layer-rule:Append a layer rule'
+                    'remove-layer-rule:Remove the zero-based layer rule\: remove-layer-rule <index>'
+                    'add-startup:Append a spawn-at-startup command\: add-startup <command...>'
+                    'remove-startup:Remove a startup command\: remove-startup <index>'
+                    'add-preset-width:Append a preset column width\: add-preset-width <size>'
+                    'remove-preset-width:Remove a preset column width\: remove-preset-width <index>'
+                    'validate:Structural and catalog round-trip check'
+                    'export:Print the JSON model'
+                    'import:Apply a JSON model\: import <file|->'
+                    'integrations:Which companion CLIs are installed and their versions'
+                    'overview:Aggregate compositor, tool, portal and saved-state JSON'
+                    'compositor:Compositor status and config reload'
+                    'displays:loom-monitor profiles, positions and safe apply'
+                    'sessions:loom-session contexts, history and restore'
+                    'wallpaper:loom-wallpaper scenes'
+                    'audio:loom-audio devices, routing rules and restore'
+                    'sidepanels:loom-sidepanels JSON config'
+                    'portal:loom-portal unit and portals.conf'
+                    'noctalia:Noctalia plugin source'
+                    'companion:loom-companion automation'
                 )
                 _describe 'command' commands
+            fi
+            ;;
+        list)
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--config:niri config (default $LOOM_SETTINGS_CONFIG, $NIRI_CONFIG, then XDG)'
+                    '--dry-run:Preview without writing'
+                    '--raw:Treat values as raw KDL (needed for multi-line settings)'
+                    '--help:Show help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                _files
             fi
             ;;
         get)
@@ -153,12 +179,11 @@ _loom_settingsctl() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--config:niri config (default $LOOM_SETTINGS_CONFIG, $NIRI_CONFIG, then XDG)'
+                    '--dry-run:Preview without writing'
+                    '--raw:Treat values as raw KDL (needed for multi-line settings)'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -172,12 +197,11 @@ _loom_settingsctl() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--config:niri config (default $LOOM_SETTINGS_CONFIG, $NIRI_CONFIG, then XDG)'
+                    '--dry-run:Preview without writing'
+                    '--raw:Treat values as raw KDL (needed for multi-line settings)'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -191,278 +215,11 @@ _loom_settingsctl() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
-                )
-                _describe 'option' options
-            else
-                _files
-            fi
-            ;;
-        add-bind)
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT]} == -* ]]; then
-                options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
-                )
-                _describe 'option' options
-            else
-                _files
-            fi
-            ;;
-        remove-bind)
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT]} == -* ]]; then
-                options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
-                )
-                _describe 'option' options
-            else
-                _files
-            fi
-            ;;
-        add-window-rule)
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT]} == -* ]]; then
-                options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
-                )
-                _describe 'option' options
-            else
-                _files
-            fi
-            ;;
-        remove-window-rule)
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT]} == -* ]]; then
-                options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
-                )
-                _describe 'option' options
-            else
-                _files
-            fi
-            ;;
-        add-layer-rule)
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT]} == -* ]]; then
-                options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
-                )
-                _describe 'option' options
-            else
-                _files
-            fi
-            ;;
-        remove-layer-rule)
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT]} == -* ]]; then
-                options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
-                )
-                _describe 'option' options
-            else
-                _files
-            fi
-            ;;
-        add-startup)
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT]} == -* ]]; then
-                options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
-                )
-                _describe 'option' options
-            else
-                _files
-            fi
-            ;;
-        remove-startup)
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT]} == -* ]]; then
-                options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
-                )
-                _describe 'option' options
-            else
-                _files
-            fi
-            ;;
-        add-preset-width)
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT]} == -* ]]; then
-                options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
-                )
-                _describe 'option' options
-            else
-                _files
-            fi
-            ;;
-        remove-preset-width)
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT]} == -* ]]; then
-                options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
-                )
-                _describe 'option' options
-            else
-                _files
-            fi
-            ;;
-        list)
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT]} == -* ]]; then
-                options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
-                )
-                _describe 'option' options
-            else
-                _files
-            fi
-            ;;
-        validate)
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT]} == -* ]]; then
-                options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
-                )
-                _describe 'option' options
-            else
-                _files
-            fi
-            ;;
-        export)
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT]} == -* ]]; then
-                options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
-                )
-                _describe 'option' options
-            else
-                _files
-            fi
-            ;;
-        import)
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT]} == -* ]]; then
-                options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--config:niri config (default $LOOM_SETTINGS_CONFIG, $NIRI_CONFIG, then XDG)'
+                    '--dry-run:Preview without writing'
+                    '--raw:Treat values as raw KDL (needed for multi-line settings)'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -476,12 +233,293 @@ _loom_settingsctl() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--config:niri config (default $LOOM_SETTINGS_CONFIG, $NIRI_CONFIG, then XDG)'
+                    '--dry-run:Preview without writing'
+                    '--raw:Treat values as raw KDL (needed for multi-line settings)'
+                    '--help:Show help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        add-bind)
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --action ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --cooldown-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hotkey-overlay-title ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--config:niri config (default $LOOM_SETTINGS_CONFIG, $NIRI_CONFIG, then XDG)'
+                    '--dry-run:Preview without writing'
+                    '--raw:Treat values as raw KDL (needed for multi-line settings)'
+                    '--help:Show help'
+                    '--version:Print the version'
+                    '--action:Action to run (repeatable)'
+                    '--repeat:--repeat[=BOOL] (default true)'
+                    '--cooldown-ms:Minimum time between repeats'
+                    '--allow-when-locked:--allow-when-locked[=BOOL]'
+                    '--allow-inhibiting:--allow-inhibiting[=BOOL]'
+                    '--hotkey-overlay-title:Title shown in the hotkey overlay'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        remove-bind)
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--config:niri config (default $LOOM_SETTINGS_CONFIG, $NIRI_CONFIG, then XDG)'
+                    '--dry-run:Preview without writing'
+                    '--raw:Treat values as raw KDL (needed for multi-line settings)'
+                    '--help:Show help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        add-window-rule)
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --match ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --exclude ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --property ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--config:niri config (default $LOOM_SETTINGS_CONFIG, $NIRI_CONFIG, then XDG)'
+                    '--dry-run:Preview without writing'
+                    '--raw:Treat values as raw KDL (needed for multi-line settings)'
+                    '--help:Show help'
+                    '--version:Print the version'
+                    '--match:Match expression (repeatable)'
+                    '--exclude:Exclude expression (repeatable)'
+                    '--property:Rule property line (repeatable)'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        remove-window-rule)
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--config:niri config (default $LOOM_SETTINGS_CONFIG, $NIRI_CONFIG, then XDG)'
+                    '--dry-run:Preview without writing'
+                    '--raw:Treat values as raw KDL (needed for multi-line settings)'
+                    '--help:Show help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        add-layer-rule)
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --match ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --exclude ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --property ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--config:niri config (default $LOOM_SETTINGS_CONFIG, $NIRI_CONFIG, then XDG)'
+                    '--dry-run:Preview without writing'
+                    '--raw:Treat values as raw KDL (needed for multi-line settings)'
+                    '--help:Show help'
+                    '--version:Print the version'
+                    '--match:Match expression (repeatable)'
+                    '--exclude:Exclude expression (repeatable)'
+                    '--property:Rule property line (repeatable)'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        remove-layer-rule)
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--config:niri config (default $LOOM_SETTINGS_CONFIG, $NIRI_CONFIG, then XDG)'
+                    '--dry-run:Preview without writing'
+                    '--raw:Treat values as raw KDL (needed for multi-line settings)'
+                    '--help:Show help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        add-startup)
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--config:niri config (default $LOOM_SETTINGS_CONFIG, $NIRI_CONFIG, then XDG)'
+                    '--dry-run:Preview without writing'
+                    '--raw:Treat values as raw KDL (needed for multi-line settings)'
+                    '--help:Show help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        remove-startup)
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--config:niri config (default $LOOM_SETTINGS_CONFIG, $NIRI_CONFIG, then XDG)'
+                    '--dry-run:Preview without writing'
+                    '--raw:Treat values as raw KDL (needed for multi-line settings)'
+                    '--help:Show help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        add-preset-width)
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--config:niri config (default $LOOM_SETTINGS_CONFIG, $NIRI_CONFIG, then XDG)'
+                    '--dry-run:Preview without writing'
+                    '--raw:Treat values as raw KDL (needed for multi-line settings)'
+                    '--help:Show help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        remove-preset-width)
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--config:niri config (default $LOOM_SETTINGS_CONFIG, $NIRI_CONFIG, then XDG)'
+                    '--dry-run:Preview without writing'
+                    '--raw:Treat values as raw KDL (needed for multi-line settings)'
+                    '--help:Show help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        validate)
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--config:niri config (default $LOOM_SETTINGS_CONFIG, $NIRI_CONFIG, then XDG)'
+                    '--dry-run:Preview without writing'
+                    '--raw:Treat values as raw KDL (needed for multi-line settings)'
+                    '--help:Show help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        export)
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--config:niri config (default $LOOM_SETTINGS_CONFIG, $NIRI_CONFIG, then XDG)'
+                    '--dry-run:Preview without writing'
+                    '--raw:Treat values as raw KDL (needed for multi-line settings)'
+                    '--help:Show help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        import)
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--config:niri config (default $LOOM_SETTINGS_CONFIG, $NIRI_CONFIG, then XDG)'
+                    '--dry-run:Preview without writing'
+                    '--raw:Treat values as raw KDL (needed for multi-line settings)'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -489,18 +527,11 @@ _loom_settingsctl() {
             fi
             ;;
         integrations)
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -508,18 +539,11 @@ _loom_settingsctl() {
             fi
             ;;
         overview)
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -527,41 +551,27 @@ _loom_settingsctl() {
             fi
             ;;
         compositor)
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
                 commands=(
-                    status
-                    reload
+                    'status:niri version, renderer and HDR capability'
+                    'reload:Reload the running compositor config (needs --apply)'
                 )
                 _describe 'command' commands
             fi
             ;;
         'compositor status')
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -569,100 +579,11 @@ _loom_settingsctl() {
             fi
             ;;
         'compositor reload')
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
-                )
-                _describe 'option' options
-            else
-                _files
-            fi
-            ;;
-        portal)
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT]} == -* ]]; then
-                options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
-                )
-                _describe 'option' options
-            else
-                commands=(
-                    status
-                )
-                _describe 'command' commands
-            fi
-            ;;
-        'portal status')
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT]} == -* ]]; then
-                options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
-                )
-                _describe 'option' options
-            else
-                _files
-            fi
-            ;;
-        noctalia)
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT]} == -* ]]; then
-                options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
-                )
-                _describe 'option' options
-            else
-                commands=(
-                    status
-                )
-                _describe 'command' commands
-            fi
-            ;;
-        'noctalia status')
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT]} == -* ]]; then
-                options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -670,48 +591,34 @@ _loom_settingsctl() {
             fi
             ;;
         displays)
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
                 commands=(
-                    list
-                    show
-                    preview
-                    apply
-                    restore
-                    positions
-                    arrange
-                    confirm
-                    cancel
+                    'list:List loom-monitor profiles'
+                    'show:Show one profile\: displays show <name>'
+                    'preview:Dry-run an apply\: displays preview <name>'
+                    'apply:Preview, then apply with --apply\: displays apply <name>'
+                    'restore:Preview or restore the previous layout with --apply'
+                    'positions:Current logical output geometry'
+                    'arrange:Preview or apply an arrangement plan\: displays arrange <json> [--apply]'
+                    'confirm:Confirm a pending safe apply (needs --apply)'
+                    'cancel:Cancel a pending safe apply (needs --apply)'
                 )
                 _describe 'command' commands
             fi
             ;;
         'displays list')
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -719,18 +626,11 @@ _loom_settingsctl() {
             fi
             ;;
         'displays show')
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -738,18 +638,11 @@ _loom_settingsctl() {
             fi
             ;;
         'displays preview')
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -757,18 +650,11 @@ _loom_settingsctl() {
             fi
             ;;
         'displays apply')
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -776,18 +662,11 @@ _loom_settingsctl() {
             fi
             ;;
         'displays restore')
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -795,18 +674,11 @@ _loom_settingsctl() {
             fi
             ;;
         'displays positions')
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -814,18 +686,11 @@ _loom_settingsctl() {
             fi
             ;;
         'displays arrange')
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -833,18 +698,11 @@ _loom_settingsctl() {
             fi
             ;;
         'displays confirm')
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -852,18 +710,11 @@ _loom_settingsctl() {
             fi
             ;;
         'displays cancel')
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -871,45 +722,31 @@ _loom_settingsctl() {
             fi
             ;;
         sessions)
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
                 commands=(
-                    list
-                    show
-                    explain
-                    history
-                    capture
-                    activate
+                    'list:List contexts'
+                    'show:Show one context\: sessions show <name>'
+                    'explain:Plan a restore without changing anything\: sessions explain <name>'
+                    'history:List recorded snapshots'
+                    'capture:Capture the current session (needs --apply)\: sessions capture <name>'
+                    'activate:Preview, then restore a context with --apply\: sessions activate <name>'
                 )
                 _describe 'command' commands
             fi
             ;;
         'sessions list')
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -917,18 +754,11 @@ _loom_settingsctl() {
             fi
             ;;
         'sessions show')
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -936,18 +766,11 @@ _loom_settingsctl() {
             fi
             ;;
         'sessions explain')
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -955,18 +778,11 @@ _loom_settingsctl() {
             fi
             ;;
         'sessions history')
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -974,18 +790,11 @@ _loom_settingsctl() {
             fi
             ;;
         'sessions capture')
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -993,18 +802,11 @@ _loom_settingsctl() {
             fi
             ;;
         'sessions activate')
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -1012,43 +814,29 @@ _loom_settingsctl() {
             fi
             ;;
         wallpaper)
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
                 commands=(
-                    status
-                    scenes
-                    use
-                    apply
+                    'status:Active scene and backend'
+                    'scenes:List scene names'
+                    'use:Activate a scene (needs --apply)\: wallpaper use <name>'
+                    'apply:Preview, then apply the active scene with --apply'
                 )
                 _describe 'command' commands
             fi
             ;;
         'wallpaper status')
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -1056,18 +844,11 @@ _loom_settingsctl() {
             fi
             ;;
         'wallpaper scenes')
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -1075,18 +856,11 @@ _loom_settingsctl() {
             fi
             ;;
         'wallpaper use')
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -1094,18 +868,11 @@ _loom_settingsctl() {
             fi
             ;;
         'wallpaper apply')
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -1113,48 +880,34 @@ _loom_settingsctl() {
             fi
             ;;
         audio)
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
                 commands=(
-                    status
-                    sinks
-                    rules
-                    devices
-                    volume
-                    mute
-                    default
-                    apply
-                    restore
+                    'status:Audio state'
+                    'sinks:List sinks'
+                    'rules:List routing rules'
+                    'devices:Sinks and sources with volume/mute'
+                    'volume:Set a device volume\: audio volume <sink|source> <device> <0..1> [--apply]'
+                    'mute:Mute or unmute\: audio mute <sink|source> <device> on|off [--apply]'
+                    'default:Set the configured default sink (needs --apply)\: audio default <sink>'
+                    'apply:Preview, then route matching streams with --apply'
+                    'restore:Preview, then move streams back with --apply'
                 )
                 _describe 'command' commands
             fi
             ;;
         'audio status')
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -1162,18 +915,11 @@ _loom_settingsctl() {
             fi
             ;;
         'audio sinks')
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -1181,18 +927,11 @@ _loom_settingsctl() {
             fi
             ;;
         'audio rules')
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -1200,18 +939,11 @@ _loom_settingsctl() {
             fi
             ;;
         'audio devices')
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -1219,18 +951,11 @@ _loom_settingsctl() {
             fi
             ;;
         'audio volume')
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -1238,18 +963,11 @@ _loom_settingsctl() {
             fi
             ;;
         'audio mute')
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -1257,18 +975,11 @@ _loom_settingsctl() {
             fi
             ;;
         'audio default')
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -1276,18 +987,11 @@ _loom_settingsctl() {
             fi
             ;;
         'audio apply')
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -1295,18 +999,11 @@ _loom_settingsctl() {
             fi
             ;;
         'audio restore')
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -1320,22 +1017,20 @@ _loom_settingsctl() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--config:loom-sidepanels config.json to read'
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
                 commands=(
-                    status
-                    layouts
-                    check
-                    path
-                    validate
-                    open
+                    'status:Read the JSON config'
+                    'layouts:Named layouts'
+                    'check:Read-only preview of a layout\: sidepanels check <name>'
+                    'path:Print the config path'
+                    'validate:Validate the JSON config'
+                    'open:Open the config in $VISUAL/$EDITOR'
                 )
                 _describe 'command' commands
             fi
@@ -1347,12 +1042,10 @@ _loom_settingsctl() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--config:loom-sidepanels config.json to read'
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -1366,12 +1059,10 @@ _loom_settingsctl() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--config:loom-sidepanels config.json to read'
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -1385,12 +1076,10 @@ _loom_settingsctl() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--config:loom-sidepanels config.json to read'
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -1404,12 +1093,10 @@ _loom_settingsctl() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--config:loom-sidepanels config.json to read'
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -1423,12 +1110,10 @@ _loom_settingsctl() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--config:loom-sidepanels config.json to read'
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -1442,12 +1127,64 @@ _loom_settingsctl() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--config:loom-sidepanels config.json to read'
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        portal)
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                commands=(
+                    'status:Show the unit state and a portals.conf hint'
+                )
+                _describe 'command' commands
+            fi
+            ;;
+        'portal status')
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        noctalia)
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                commands=(
+                    'status:Show the plugin source status'
+                )
+                _describe 'command' commands
+            fi
+            ;;
+        'noctalia status')
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -1455,49 +1192,35 @@ _loom_settingsctl() {
             fi
             ;;
         companion)
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
                 commands=(
-                    describe
-                    status
-                    list
-                    history
-                    explain
-                    rules
-                    idle
-                    rotate
-                    marks
-                    run
+                    'describe:Action registry'
+                    'status:Daemon status'
+                    'list:Namespaces and actions'
+                    'history:Recent rule/automation runs\: companion history [limit]'
+                    'explain:Explain matches without acting\: companion explain [rules|windows|adapters]'
+                    'rules:Run matching rules (previews unless --apply)'
+                    'idle:Idle policy\: companion idle [status|enable|disable]'
+                    'rotate:Auto-rotation policy\: companion rotate [status|enable|disable]'
+                    'marks:Window marks tracked by the daemon'
+                    'run:Dry-run an action; --apply calls it\: companion run <ns> <action> [json]'
                 )
                 _describe 'command' commands
             fi
             ;;
         'companion describe')
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -1505,18 +1228,11 @@ _loom_settingsctl() {
             fi
             ;;
         'companion status')
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -1524,18 +1240,11 @@ _loom_settingsctl() {
             fi
             ;;
         'companion list')
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -1543,18 +1252,11 @@ _loom_settingsctl() {
             fi
             ;;
         'companion history')
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -1562,18 +1264,52 @@ _loom_settingsctl() {
             fi
             ;;
         'companion explain')
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                commands=(
+                    'rules:Explain which rules match'
+                    'windows:Find matching windows'
+                    'adapters:Explain adapter matches for an event'
+                )
+                _describe 'command' commands
+            fi
+            ;;
+        'companion explain rules')
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        'companion explain windows')
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        'companion explain adapters')
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -1581,18 +1317,11 @@ _loom_settingsctl() {
             fi
             ;;
         'companion rules')
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -1600,18 +1329,52 @@ _loom_settingsctl() {
             fi
             ;;
         'companion idle')
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                commands=(
+                    'status:Show the idle policy'
+                    'enable:Enable idle handling (needs --apply)'
+                    'disable:Disable idle handling (needs --apply)'
+                )
+                _describe 'command' commands
+            fi
+            ;;
+        'companion idle status')
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        'companion idle enable')
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        'companion idle disable')
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -1619,18 +1382,52 @@ _loom_settingsctl() {
             fi
             ;;
         'companion rotate')
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                commands=(
+                    'status:Show the rotation policy'
+                    'enable:Enable auto-rotation (needs --apply)'
+                    'disable:Disable auto-rotation (needs --apply)'
+                )
+                _describe 'command' commands
+            fi
+            ;;
+        'companion rotate status')
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        'companion rotate enable')
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        'companion rotate disable')
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -1638,18 +1435,11 @@ _loom_settingsctl() {
             fi
             ;;
         'companion marks')
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
@@ -1657,18 +1447,11 @@ _loom_settingsctl() {
             fi
             ;;
         'companion run')
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --dry-run
-                    --raw
-                    --apply
-                    --help
-                    --version
+                    '--apply:Perform the mutation instead of previewing it'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else

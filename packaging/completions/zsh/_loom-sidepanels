@@ -36,81 +36,29 @@ _loom_sidepanels() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --config
-                    --profile
-                    --layout
-                    --check
-                    --validate
-                    --init
-                    --help
-                    --version
+                    '--config:Config file (default $LOOM_SIDEPANELS_CONFIG or $XDG_CONFIG_HOME/loom-sidepanels/config.json)'
+                    '--profile:Start with a named layout (also remembered across runs)'
+                    '--layout:Alias for --profile'
+                    '--check:Print the loaded configuration and exit'
+                    '--validate:Parse and validate the configuration, then exit'
+                    '--init:Write the default configuration to the config path and exit'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
                 commands=(
-                    tray-list
-                    tray-click
+                    'tray-list:Print the current SNI tray items as JSON and exit'
+                    'tray-click:Activate one tray item\: tray-click SERVICE PATH [left|right|middle]'
                 )
                 _describe 'command' commands
             fi
             ;;
         tray-list)
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --profile ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --layout ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT]} == -* ]]; then
-                options=(
-                    --config
-                    --profile
-                    --layout
-                    --check
-                    --validate
-                    --init
-                    --help
-                    --version
-                )
-                _describe 'option' options
-            else
-                _files
-            fi
+            _files
             ;;
         tray-click)
-            if [[ ${words[CURRENT-1]} == --config ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --profile ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --layout ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT]} == -* ]]; then
-                options=(
-                    --config
-                    --profile
-                    --layout
-                    --check
-                    --validate
-                    --init
-                    --help
-                    --version
-                )
-                _describe 'option' options
-            else
-                _files
-            fi
+            _files
             ;;
     esac
 }

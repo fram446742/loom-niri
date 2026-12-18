@@ -1,0 +1,941 @@
+{
+  "bin": "loom-settingsctl",
+  "about": "Query and edit Loom settings and the companion apps",
+  "options": [
+    { "name": "config", "value": "PATH", "choices": null, "about": "niri config (default $LOOM_SETTINGS_CONFIG, $NIRI_CONFIG, then XDG)" },
+    { "name": "dry-run", "value": null, "choices": null, "about": "Preview without writing" },
+    { "name": "raw", "value": null, "choices": null, "about": "Treat values as raw KDL (needed for multi-line settings)" },
+    { "name": "help", "value": null, "choices": null, "about": "Show help" },
+    { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+  ],
+  "commands": [
+    {
+      "name": "list",
+      "about": "List settings, binds, rules and startup commands",
+      "options": [
+        { "name": "config", "value": "PATH", "choices": null, "about": "niri config (default $LOOM_SETTINGS_CONFIG, $NIRI_CONFIG, then XDG)" },
+        { "name": "dry-run", "value": null, "choices": null, "about": "Preview without writing" },
+        { "name": "raw", "value": null, "choices": null, "about": "Treat values as raw KDL (needed for multi-line settings)" },
+        { "name": "help", "value": null, "choices": null, "about": "Show help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+      ],
+      "commands": []
+    },
+    {
+      "name": "get",
+      "about": "Print the current value of one setting: get <path>",
+      "options": [
+        { "name": "config", "value": "PATH", "choices": null, "about": "niri config (default $LOOM_SETTINGS_CONFIG, $NIRI_CONFIG, then XDG)" },
+        { "name": "dry-run", "value": null, "choices": null, "about": "Preview without writing" },
+        { "name": "raw", "value": null, "choices": null, "about": "Treat values as raw KDL (needed for multi-line settings)" },
+        { "name": "help", "value": null, "choices": null, "about": "Show help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+      ],
+      "commands": []
+    },
+    {
+      "name": "set",
+      "about": "Patch one setting in place: set <path> <value>",
+      "options": [
+        { "name": "config", "value": "PATH", "choices": null, "about": "niri config (default $LOOM_SETTINGS_CONFIG, $NIRI_CONFIG, then XDG)" },
+        { "name": "dry-run", "value": null, "choices": null, "about": "Preview without writing" },
+        { "name": "raw", "value": null, "choices": null, "about": "Treat values as raw KDL (needed for multi-line settings)" },
+        { "name": "help", "value": null, "choices": null, "about": "Show help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+      ],
+      "commands": []
+    },
+    {
+      "name": "unset",
+      "about": "Remove one setting: unset <path>",
+      "options": [
+        { "name": "config", "value": "PATH", "choices": null, "about": "niri config (default $LOOM_SETTINGS_CONFIG, $NIRI_CONFIG, then XDG)" },
+        { "name": "dry-run", "value": null, "choices": null, "about": "Preview without writing" },
+        { "name": "raw", "value": null, "choices": null, "about": "Treat values as raw KDL (needed for multi-line settings)" },
+        { "name": "help", "value": null, "choices": null, "about": "Show help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+      ],
+      "commands": []
+    },
+    {
+      "name": "diff",
+      "about": "Print the config with catalog values re-applied",
+      "options": [
+        { "name": "config", "value": "PATH", "choices": null, "about": "niri config (default $LOOM_SETTINGS_CONFIG, $NIRI_CONFIG, then XDG)" },
+        { "name": "dry-run", "value": null, "choices": null, "about": "Preview without writing" },
+        { "name": "raw", "value": null, "choices": null, "about": "Treat values as raw KDL (needed for multi-line settings)" },
+        { "name": "help", "value": null, "choices": null, "about": "Show help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+      ],
+      "commands": []
+    },
+    {
+      "name": "add-bind",
+      "about": "Add or replace a bind: add-bind <key> --action ACTION",
+      "options": [
+        { "name": "config", "value": "PATH", "choices": null, "about": "niri config (default $LOOM_SETTINGS_CONFIG, $NIRI_CONFIG, then XDG)" },
+        { "name": "dry-run", "value": null, "choices": null, "about": "Preview without writing" },
+        { "name": "raw", "value": null, "choices": null, "about": "Treat values as raw KDL (needed for multi-line settings)" },
+        { "name": "help", "value": null, "choices": null, "about": "Show help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" },
+        { "name": "action", "value": "ACTION", "choices": null, "about": "Action to run (repeatable)" },
+        { "name": "repeat", "value": null, "choices": null, "about": "--repeat[=BOOL] (default true)" },
+        { "name": "cooldown-ms", "value": "N", "choices": null, "about": "Minimum time between repeats" },
+        { "name": "allow-when-locked", "value": null, "choices": null, "about": "--allow-when-locked[=BOOL]" },
+        { "name": "allow-inhibiting", "value": null, "choices": null, "about": "--allow-inhibiting[=BOOL]" },
+        { "name": "hotkey-overlay-title", "value": "TITLE", "choices": null, "about": "Title shown in the hotkey overlay" }
+      ],
+      "commands": []
+    },
+    {
+      "name": "remove-bind",
+      "about": "Remove a bind: remove-bind <key>",
+      "options": [
+        { "name": "config", "value": "PATH", "choices": null, "about": "niri config (default $LOOM_SETTINGS_CONFIG, $NIRI_CONFIG, then XDG)" },
+        { "name": "dry-run", "value": null, "choices": null, "about": "Preview without writing" },
+        { "name": "raw", "value": null, "choices": null, "about": "Treat values as raw KDL (needed for multi-line settings)" },
+        { "name": "help", "value": null, "choices": null, "about": "Show help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+      ],
+      "commands": []
+    },
+    {
+      "name": "add-window-rule",
+      "about": "Append a window rule",
+      "options": [
+        { "name": "config", "value": "PATH", "choices": null, "about": "niri config (default $LOOM_SETTINGS_CONFIG, $NIRI_CONFIG, then XDG)" },
+        { "name": "dry-run", "value": null, "choices": null, "about": "Preview without writing" },
+        { "name": "raw", "value": null, "choices": null, "about": "Treat values as raw KDL (needed for multi-line settings)" },
+        { "name": "help", "value": null, "choices": null, "about": "Show help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" },
+        { "name": "match", "value": "MATCH", "choices": null, "about": "Match expression (repeatable)" },
+        { "name": "exclude", "value": "MATCH", "choices": null, "about": "Exclude expression (repeatable)" },
+        { "name": "property", "value": "LINE", "choices": null, "about": "Rule property line (repeatable)" }
+      ],
+      "commands": []
+    },
+    {
+      "name": "remove-window-rule",
+      "about": "Remove the zero-based window rule: remove-window-rule <index>",
+      "options": [
+        { "name": "config", "value": "PATH", "choices": null, "about": "niri config (default $LOOM_SETTINGS_CONFIG, $NIRI_CONFIG, then XDG)" },
+        { "name": "dry-run", "value": null, "choices": null, "about": "Preview without writing" },
+        { "name": "raw", "value": null, "choices": null, "about": "Treat values as raw KDL (needed for multi-line settings)" },
+        { "name": "help", "value": null, "choices": null, "about": "Show help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+      ],
+      "commands": []
+    },
+    {
+      "name": "add-layer-rule",
+      "about": "Append a layer rule",
+      "options": [
+        { "name": "config", "value": "PATH", "choices": null, "about": "niri config (default $LOOM_SETTINGS_CONFIG, $NIRI_CONFIG, then XDG)" },
+        { "name": "dry-run", "value": null, "choices": null, "about": "Preview without writing" },
+        { "name": "raw", "value": null, "choices": null, "about": "Treat values as raw KDL (needed for multi-line settings)" },
+        { "name": "help", "value": null, "choices": null, "about": "Show help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" },
+        { "name": "match", "value": "MATCH", "choices": null, "about": "Match expression (repeatable)" },
+        { "name": "exclude", "value": "MATCH", "choices": null, "about": "Exclude expression (repeatable)" },
+        { "name": "property", "value": "LINE", "choices": null, "about": "Rule property line (repeatable)" }
+      ],
+      "commands": []
+    },
+    {
+      "name": "remove-layer-rule",
+      "about": "Remove the zero-based layer rule: remove-layer-rule <index>",
+      "options": [
+        { "name": "config", "value": "PATH", "choices": null, "about": "niri config (default $LOOM_SETTINGS_CONFIG, $NIRI_CONFIG, then XDG)" },
+        { "name": "dry-run", "value": null, "choices": null, "about": "Preview without writing" },
+        { "name": "raw", "value": null, "choices": null, "about": "Treat values as raw KDL (needed for multi-line settings)" },
+        { "name": "help", "value": null, "choices": null, "about": "Show help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+      ],
+      "commands": []
+    },
+    {
+      "name": "add-startup",
+      "about": "Append a spawn-at-startup command: add-startup <command...>",
+      "options": [
+        { "name": "config", "value": "PATH", "choices": null, "about": "niri config (default $LOOM_SETTINGS_CONFIG, $NIRI_CONFIG, then XDG)" },
+        { "name": "dry-run", "value": null, "choices": null, "about": "Preview without writing" },
+        { "name": "raw", "value": null, "choices": null, "about": "Treat values as raw KDL (needed for multi-line settings)" },
+        { "name": "help", "value": null, "choices": null, "about": "Show help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+      ],
+      "commands": []
+    },
+    {
+      "name": "remove-startup",
+      "about": "Remove a startup command: remove-startup <index>",
+      "options": [
+        { "name": "config", "value": "PATH", "choices": null, "about": "niri config (default $LOOM_SETTINGS_CONFIG, $NIRI_CONFIG, then XDG)" },
+        { "name": "dry-run", "value": null, "choices": null, "about": "Preview without writing" },
+        { "name": "raw", "value": null, "choices": null, "about": "Treat values as raw KDL (needed for multi-line settings)" },
+        { "name": "help", "value": null, "choices": null, "about": "Show help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+      ],
+      "commands": []
+    },
+    {
+      "name": "add-preset-width",
+      "about": "Append a preset column width: add-preset-width <size>",
+      "options": [
+        { "name": "config", "value": "PATH", "choices": null, "about": "niri config (default $LOOM_SETTINGS_CONFIG, $NIRI_CONFIG, then XDG)" },
+        { "name": "dry-run", "value": null, "choices": null, "about": "Preview without writing" },
+        { "name": "raw", "value": null, "choices": null, "about": "Treat values as raw KDL (needed for multi-line settings)" },
+        { "name": "help", "value": null, "choices": null, "about": "Show help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+      ],
+      "commands": []
+    },
+    {
+      "name": "remove-preset-width",
+      "about": "Remove a preset column width: remove-preset-width <index>",
+      "options": [
+        { "name": "config", "value": "PATH", "choices": null, "about": "niri config (default $LOOM_SETTINGS_CONFIG, $NIRI_CONFIG, then XDG)" },
+        { "name": "dry-run", "value": null, "choices": null, "about": "Preview without writing" },
+        { "name": "raw", "value": null, "choices": null, "about": "Treat values as raw KDL (needed for multi-line settings)" },
+        { "name": "help", "value": null, "choices": null, "about": "Show help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+      ],
+      "commands": []
+    },
+    {
+      "name": "validate",
+      "about": "Structural and catalog round-trip check",
+      "options": [
+        { "name": "config", "value": "PATH", "choices": null, "about": "niri config (default $LOOM_SETTINGS_CONFIG, $NIRI_CONFIG, then XDG)" },
+        { "name": "dry-run", "value": null, "choices": null, "about": "Preview without writing" },
+        { "name": "raw", "value": null, "choices": null, "about": "Treat values as raw KDL (needed for multi-line settings)" },
+        { "name": "help", "value": null, "choices": null, "about": "Show help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+      ],
+      "commands": []
+    },
+    {
+      "name": "export",
+      "about": "Print the JSON model",
+      "options": [
+        { "name": "config", "value": "PATH", "choices": null, "about": "niri config (default $LOOM_SETTINGS_CONFIG, $NIRI_CONFIG, then XDG)" },
+        { "name": "dry-run", "value": null, "choices": null, "about": "Preview without writing" },
+        { "name": "raw", "value": null, "choices": null, "about": "Treat values as raw KDL (needed for multi-line settings)" },
+        { "name": "help", "value": null, "choices": null, "about": "Show help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+      ],
+      "commands": []
+    },
+    {
+      "name": "import",
+      "about": "Apply a JSON model: import <file|->",
+      "files": true,
+      "options": [
+        { "name": "config", "value": "PATH", "choices": null, "about": "niri config (default $LOOM_SETTINGS_CONFIG, $NIRI_CONFIG, then XDG)" },
+        { "name": "dry-run", "value": null, "choices": null, "about": "Preview without writing" },
+        { "name": "raw", "value": null, "choices": null, "about": "Treat values as raw KDL (needed for multi-line settings)" },
+        { "name": "help", "value": null, "choices": null, "about": "Show help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+      ],
+      "commands": []
+    },
+    {
+      "name": "integrations",
+      "about": "Which companion CLIs are installed and their versions",
+      "options": [
+        { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+        { "name": "help", "value": null, "choices": null, "about": "Show help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+      ],
+      "commands": []
+    },
+    {
+      "name": "overview",
+      "about": "Aggregate compositor, tool, portal and saved-state JSON",
+      "options": [
+        { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+        { "name": "help", "value": null, "choices": null, "about": "Show help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+      ],
+      "commands": []
+    },
+    {
+      "name": "compositor",
+      "about": "Compositor status and config reload",
+      "options": [
+        { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+        { "name": "help", "value": null, "choices": null, "about": "Show help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+      ],
+      "commands": [
+        {
+          "name": "status",
+          "about": "niri version, renderer and HDR capability",
+          "options": [
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "reload",
+          "about": "Reload the running compositor config (needs --apply)",
+          "options": [
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        }
+      ]
+    },
+    {
+      "name": "displays",
+      "about": "loom-monitor profiles, positions and safe apply",
+      "options": [
+        { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+        { "name": "help", "value": null, "choices": null, "about": "Show help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+      ],
+      "commands": [
+        {
+          "name": "list",
+          "about": "List loom-monitor profiles",
+          "options": [
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "show",
+          "about": "Show one profile: displays show <name>",
+          "options": [
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "preview",
+          "about": "Dry-run an apply: displays preview <name>",
+          "options": [
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "apply",
+          "about": "Preview, then apply with --apply: displays apply <name>",
+          "options": [
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "restore",
+          "about": "Preview or restore the previous layout with --apply",
+          "options": [
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "positions",
+          "about": "Current logical output geometry",
+          "options": [
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "arrange",
+          "about": "Preview or apply an arrangement plan: displays arrange <json> [--apply]",
+          "options": [
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "confirm",
+          "about": "Confirm a pending safe apply (needs --apply)",
+          "options": [
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "cancel",
+          "about": "Cancel a pending safe apply (needs --apply)",
+          "options": [
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        }
+      ]
+    },
+    {
+      "name": "sessions",
+      "about": "loom-session contexts, history and restore",
+      "options": [
+        { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+        { "name": "help", "value": null, "choices": null, "about": "Show help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+      ],
+      "commands": [
+        {
+          "name": "list",
+          "about": "List contexts",
+          "options": [
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "show",
+          "about": "Show one context: sessions show <name>",
+          "options": [
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "explain",
+          "about": "Plan a restore without changing anything: sessions explain <name>",
+          "options": [
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "history",
+          "about": "List recorded snapshots",
+          "options": [
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "capture",
+          "about": "Capture the current session (needs --apply): sessions capture <name>",
+          "options": [
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "activate",
+          "about": "Preview, then restore a context with --apply: sessions activate <name>",
+          "options": [
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        }
+      ]
+    },
+    {
+      "name": "wallpaper",
+      "about": "loom-wallpaper scenes",
+      "options": [
+        { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+        { "name": "help", "value": null, "choices": null, "about": "Show help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+      ],
+      "commands": [
+        {
+          "name": "status",
+          "about": "Active scene and backend",
+          "options": [
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "scenes",
+          "about": "List scene names",
+          "options": [
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "use",
+          "about": "Activate a scene (needs --apply): wallpaper use <name>",
+          "options": [
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "apply",
+          "about": "Preview, then apply the active scene with --apply",
+          "options": [
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        }
+      ]
+    },
+    {
+      "name": "audio",
+      "about": "loom-audio devices, routing rules and restore",
+      "options": [
+        { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+        { "name": "help", "value": null, "choices": null, "about": "Show help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+      ],
+      "commands": [
+        {
+          "name": "status",
+          "about": "Audio state",
+          "options": [
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "sinks",
+          "about": "List sinks",
+          "options": [
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "rules",
+          "about": "List routing rules",
+          "options": [
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "devices",
+          "about": "Sinks and sources with volume/mute",
+          "options": [
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "volume",
+          "about": "Set a device volume: audio volume <sink|source> <device> <0..1> [--apply]",
+          "options": [
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "mute",
+          "about": "Mute or unmute: audio mute <sink|source> <device> on|off [--apply]",
+          "options": [
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "default",
+          "about": "Set the configured default sink (needs --apply): audio default <sink>",
+          "options": [
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "apply",
+          "about": "Preview, then route matching streams with --apply",
+          "options": [
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "restore",
+          "about": "Preview, then move streams back with --apply",
+          "options": [
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        }
+      ]
+    },
+    {
+      "name": "sidepanels",
+      "about": "loom-sidepanels JSON config",
+      "options": [
+        { "name": "config", "value": "PATH", "choices": null, "about": "loom-sidepanels config.json to read" },
+        { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+        { "name": "help", "value": null, "choices": null, "about": "Show help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+      ],
+      "commands": [
+        {
+          "name": "status",
+          "about": "Read the JSON config",
+          "options": [
+            { "name": "config", "value": "PATH", "choices": null, "about": "loom-sidepanels config.json to read" },
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "layouts",
+          "about": "Named layouts",
+          "options": [
+            { "name": "config", "value": "PATH", "choices": null, "about": "loom-sidepanels config.json to read" },
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "check",
+          "about": "Read-only preview of a layout: sidepanels check <name>",
+          "options": [
+            { "name": "config", "value": "PATH", "choices": null, "about": "loom-sidepanels config.json to read" },
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "path",
+          "about": "Print the config path",
+          "options": [
+            { "name": "config", "value": "PATH", "choices": null, "about": "loom-sidepanels config.json to read" },
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "validate",
+          "about": "Validate the JSON config",
+          "options": [
+            { "name": "config", "value": "PATH", "choices": null, "about": "loom-sidepanels config.json to read" },
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "open",
+          "about": "Open the config in $VISUAL/$EDITOR",
+          "options": [
+            { "name": "config", "value": "PATH", "choices": null, "about": "loom-sidepanels config.json to read" },
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        }
+      ]
+    },
+    {
+      "name": "portal",
+      "about": "loom-portal unit and portals.conf",
+      "options": [
+        { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+        { "name": "help", "value": null, "choices": null, "about": "Show help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+      ],
+      "commands": [
+        {
+          "name": "status",
+          "about": "Show the unit state and a portals.conf hint",
+          "options": [
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        }
+      ]
+    },
+    {
+      "name": "noctalia",
+      "about": "Noctalia plugin source",
+      "options": [
+        { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+        { "name": "help", "value": null, "choices": null, "about": "Show help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+      ],
+      "commands": [
+        {
+          "name": "status",
+          "about": "Show the plugin source status",
+          "options": [
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        }
+      ]
+    },
+    {
+      "name": "companion",
+      "about": "loom-companion automation",
+      "options": [
+        { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+        { "name": "help", "value": null, "choices": null, "about": "Show help" },
+        { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+      ],
+      "commands": [
+        {
+          "name": "describe",
+          "about": "Action registry",
+          "options": [
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "status",
+          "about": "Daemon status",
+          "options": [
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "list",
+          "about": "Namespaces and actions",
+          "options": [
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "history",
+          "about": "Recent rule/automation runs: companion history [limit]",
+          "options": [
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "explain",
+          "about": "Explain matches without acting: companion explain [rules|windows|adapters]",
+          "options": [
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": [
+            {
+              "name": "rules",
+              "about": "Explain which rules match",
+              "options": [
+                { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+                { "name": "help", "value": null, "choices": null, "about": "Show help" },
+                { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+              ],
+              "commands": []
+            },
+            {
+              "name": "windows",
+              "about": "Find matching windows",
+              "options": [
+                { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+                { "name": "help", "value": null, "choices": null, "about": "Show help" },
+                { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+              ],
+              "commands": []
+            },
+            {
+              "name": "adapters",
+              "about": "Explain adapter matches for an event",
+              "options": [
+                { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+                { "name": "help", "value": null, "choices": null, "about": "Show help" },
+                { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+              ],
+              "commands": []
+            }
+          ]
+        },
+        {
+          "name": "rules",
+          "about": "Run matching rules (previews unless --apply)",
+          "options": [
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "idle",
+          "about": "Idle policy: companion idle [status|enable|disable]",
+          "options": [
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": [
+            {
+              "name": "status",
+              "about": "Show the idle policy",
+              "options": [
+                { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+                { "name": "help", "value": null, "choices": null, "about": "Show help" },
+                { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+              ],
+              "commands": []
+            },
+            {
+              "name": "enable",
+              "about": "Enable idle handling (needs --apply)",
+              "options": [
+                { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+                { "name": "help", "value": null, "choices": null, "about": "Show help" },
+                { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+              ],
+              "commands": []
+            },
+            {
+              "name": "disable",
+              "about": "Disable idle handling (needs --apply)",
+              "options": [
+                { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+                { "name": "help", "value": null, "choices": null, "about": "Show help" },
+                { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+              ],
+              "commands": []
+            }
+          ]
+        },
+        {
+          "name": "rotate",
+          "about": "Auto-rotation policy: companion rotate [status|enable|disable]",
+          "options": [
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": [
+            {
+              "name": "status",
+              "about": "Show the rotation policy",
+              "options": [
+                { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+                { "name": "help", "value": null, "choices": null, "about": "Show help" },
+                { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+              ],
+              "commands": []
+            },
+            {
+              "name": "enable",
+              "about": "Enable auto-rotation (needs --apply)",
+              "options": [
+                { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+                { "name": "help", "value": null, "choices": null, "about": "Show help" },
+                { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+              ],
+              "commands": []
+            },
+            {
+              "name": "disable",
+              "about": "Disable auto-rotation (needs --apply)",
+              "options": [
+                { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+                { "name": "help", "value": null, "choices": null, "about": "Show help" },
+                { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+              ],
+              "commands": []
+            }
+          ]
+        },
+        {
+          "name": "marks",
+          "about": "Window marks tracked by the daemon",
+          "options": [
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        },
+        {
+          "name": "run",
+          "about": "Dry-run an action; --apply calls it: companion run <ns> <action> [json]",
+          "options": [
+            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
+            { "name": "help", "value": null, "choices": null, "about": "Show help" },
+            { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+          ],
+          "commands": []
+        }
+      ]
+    }
+  ]
+}

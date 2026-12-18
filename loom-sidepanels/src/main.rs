@@ -83,10 +83,13 @@ fn usage() -> &'static str {
      tray-list           Print the current SNI tray items as JSON and exit.\n\
      tray-click SERVICE PATH [left|right|middle]  Activate one tray item.\n\n\
      --profile NAME  Start with a named layout from `profiles`/`layouts`\n\
-                     (also remembered across runs). `--layout` is an alias.\n\
+                     (also remembered across runs).\n\
+     --layout NAME   Alias for --profile.\n\
      --validate      Parse and validate the configuration, then exit.\n\
      --check         Print the loaded configuration and exit.\n\
-     --init          Write the default configuration to PATH and exit.\n\n\
+     --init          Write the default configuration to PATH and exit.\n\
+     --help, -h      Show this help.\n\
+     --version, -V   Print the version.\n\n\
      Config defaults to $LOOM_SIDEPANELS_CONFIG, then\n\
      $XDG_CONFIG_HOME/loom-sidepanels/config.json. Runtime state defaults to\n\
      $LOOM_SIDEPANELS_STATE, then\n\

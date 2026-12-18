@@ -5,8 +5,7 @@ The companion CLIs parse their arguments by hand, so the completion trees are
 declared instead of being derived from clap. Each binary is described by one
 JSON spec under packaging/completions/specs/<bin>.json: a nested command tree
 where every command carries its own options, optional value names and choices.
-The legacy CLIS table below still describes the binaries that have not been
-moved to a spec yet. Run this script after adding a command or option; the
+Run this script after adding a command or option; the
 generated files are committed under packaging/completions and installed by the
 split packages.
 
@@ -23,179 +22,6 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 OUT = ROOT / "packaging" / "completions"
 SPECS = OUT / "specs"
-
-# bin: (commands, options (name, takes_value), nested {group: [subcommands]})
-# Legacy declaration for binaries without a spec yet. Entries of `nested` that
-# start with a dash are options of the group, the rest are subcommands.
-CLIS: dict[str, tuple[list[str], list[tuple[str, bool]], dict[str, list[str]]]] = {
-    "loom-tui": (
-        [],
-        [("help", False), ("version", False)],
-        {},
-    ),
-    "loom-portal": (
-        [],
-        [("help", False), ("version", False)],
-        {},
-    ),
-    "loom-portal-picker": (
-        [],
-        [("screencast", False), ("screencast-window", False), ("help", False), ("version", False)],
-        {},
-    ),
-    "loom-audio": (
-        [
-            "sinks",
-            "sources",
-            "streams",
-            "links",
-            "volume",
-            "mute",
-            "rules",
-            "default",
-            "default-source",
-            "profile",
-            "apply",
-            "restore",
-            "watch",
-            "diagnose",
-            "status",
-        ],
-        [
-            ("config", True),
-            ("backend", True),
-            ("pactl", True),
-            ("wpctl", True),
-            ("pw-dump", True),
-            ("pw-cli", True),
-            ("focus-command", True),
-            ("json", False),
-            ("dry-run", False),
-            ("priority", True),
-            ("volume", True),
-            ("mute", True),
-            ("interval-ms", True),
-            ("help", False),
-            ("version", False),
-        ],
-        {
-            "rules": ["add", "remove"],
-            "profile": ["list", "show", "apply", "restore"],
-        },
-    ),
-    "loom-settings": (
-        [],
-        [("help", False), ("version", False)],
-        {},
-    ),
-    "loom-settingsctl": (
-        [
-            "get",
-            "set",
-            "unset",
-            "add-bind",
-            "remove-bind",
-            "add-window-rule",
-            "remove-window-rule",
-            "add-layer-rule",
-            "remove-layer-rule",
-            "add-startup",
-            "remove-startup",
-            "add-preset-width",
-            "remove-preset-width",
-            "list",
-            "validate",
-            "export",
-            "import",
-            "diff",
-            "integrations",
-            "overview",
-            "compositor",
-            "portal",
-            "noctalia",
-            "displays",
-            "sessions",
-            "wallpaper",
-            "audio",
-            "sidepanels",
-            "companion",
-        ],
-        [("config", True), ("dry-run", False), ("raw", False), ("apply", False), ("help", False), ("version", False)],
-        {
-            "compositor": ["status", "reload"],
-            "displays": [
-                "list",
-                "show",
-                "preview",
-                "apply",
-                "restore",
-                "positions",
-                "arrange",
-                "confirm",
-                "cancel",
-            ],
-            "sessions": ["list", "show", "explain", "history", "capture", "activate"],
-            "wallpaper": ["status", "scenes", "use", "apply"],
-            "audio": [
-                "status",
-                "sinks",
-                "rules",
-                "devices",
-                "volume",
-                "mute",
-                "default",
-                "apply",
-                "restore",
-            ],
-            "sidepanels": ["status", "layouts", "check", "path", "validate", "open"],
-            "companion": [
-                "describe",
-                "status",
-                "list",
-                "history",
-                "explain",
-                "rules",
-                "idle",
-                "rotate",
-                "marks",
-                "run",
-            ],
-            "portal": ["status"],
-            "noctalia": ["status"],
-        },
-    ),
-    "loom-sidepanels": (
-        ["tray-list", "tray-click"],
-        [
-            ("config", True),
-            ("profile", True),
-            ("layout", True),
-            ("check", False),
-            ("validate", False),
-            ("init", False),
-            ("help", False),
-            ("version", False),
-        ],
-        {},
-    ),
-    "loom-sidepanels-stack": (
-        [
-            "toggle-window",
-            "send",
-            "toggle-visibility",
-            "flip",
-            "reorder",
-            "close",
-            "focus",
-            "move-from",
-            "init",
-            "listen",
-        ],
-        [("help", False), ("version", False)],
-        {},
-    ),
-}
-
 
 def _dedupe(items: list, key) -> list:
     seen = set()
@@ -275,46 +101,6 @@ def _normalize_spec(raw, where: str) -> dict:
     }
 
 
-def _legacy_spec(binary: str, commands, options, nested) -> dict:
-    tree = [
-        {"name": name, "about": "", "options": [], "commands": []}
-        for name in commands
-    ]
-    by_name = {command["name"]: command for command in tree}
-    for group, entries in nested.items():
-        command = by_name.get(group)
-        if command is None:
-            command = {"name": group, "about": "", "options": [], "commands": []}
-            tree.append(command)
-            by_name[group] = command
-        for entry in entries:
-            if entry.startswith("-"):
-                command["options"].append(
-                    {"name": entry.lstrip("-"), "about": "", "value": None, "choices": None}
-                )
-            else:
-                command["commands"].append(
-                    {"name": entry, "about": "", "options": [], "commands": []}
-                )
-    return _normalize_spec(
-        {
-            "bin": binary,
-            "about": "",
-            "options": [
-                {
-                    "name": name,
-                    "value": name.upper().replace("-", "_") if takes_value else None,
-                    "choices": None,
-                    "about": "",
-                }
-                for name, takes_value in options
-            ],
-            "commands": tree,
-        },
-        binary,
-    ) | {"legacy": True}
-
-
 def load_specs() -> dict[str, dict]:
     specs: dict[str, dict] = {}
     if SPECS.is_dir():
@@ -331,13 +117,6 @@ def load_specs() -> dict[str, dict]:
             if spec["bin"] in specs:
                 raise SystemExit(f"duplicate spec for {spec['bin']}")
             specs[spec["bin"]] = spec
-    for binary, legacy in CLIS.items():
-        if binary in specs:
-            raise SystemExit(
-                f"{binary} is declared both in {SPECS / (binary + '.json')} and in "
-                "the legacy CLIS table; remove the CLIS entry"
-            )
-        specs[binary] = _legacy_spec(binary, *legacy)
     return specs
 
 
@@ -384,21 +163,6 @@ def _transitions(root: dict) -> list[tuple[str, str]]:
         for child in node["commands"]:
             pairs.append((f"{parent}|{child['name']}", " ".join(path + (child["name"],))))
     return pairs
-
-
-def _node_options(spec: dict, node: dict) -> list[dict]:
-    """Options offered at a command.
-
-    A legacy binary (one still declared in CLIS) keeps the old behaviour where
-    every option was offered at every command level, so its root options are
-    merged into each node. Spec-backed binaries are strictly contextual.
-    """
-    if not spec.get("legacy"):
-        return node["options"]
-    return _dedupe(
-        list(spec["options"]) + list(node["options"]),
-        lambda option: option["name"],
-    )
 
 
 def _bash_words(words: list[str]) -> str:
@@ -478,7 +242,7 @@ def bash(binary: str, spec: dict) -> str:
 
     lines += ["    if [[ $cur == -* ]]; then", '        case "$path" in']
     for path, node in nodes:
-        options = _node_options(spec, node)
+        options = node["options"]
         if not options:
             continue
         flags = ["--" + option["name"] for option in options]
@@ -523,14 +287,12 @@ def fish(binary: str, spec: dict) -> str:
             lines.append(line)
 
     for path, node in _walk(root):
-        condition = " and ".join(
+        # `and` is a keyword only at the start of a fish job: conditions must be
+        # joined with `; and`, otherwise fish passes the rest as arguments.
+        condition = "; and ".join(
             f"__fish_seen_subcommand_from {name}" for name in path
         )
-        root_names = {option["name"] for option in spec["options"]}
         for option in node["options"]:
-            if spec.get("legacy") and path and option["name"] in root_names:
-                # Root options are emitted once, unconditionally, below.
-                continue
             parts = [f"complete -c {binary}"]
             if condition:
                 parts.append(f"-n {_fish_quote(condition)}")
@@ -546,7 +308,7 @@ def fish(binary: str, spec: dict) -> str:
         for child in node["commands"]:
             if path:
                 siblings = " ".join(c["name"] for c in node["commands"])
-                child_condition = f"{condition} and not __fish_seen_subcommand_from {siblings}"
+                child_condition = f"{condition}; and not __fish_seen_subcommand_from {siblings}"
             else:
                 child_condition = "__fish_use_subcommand"
             parts = [
@@ -611,7 +373,7 @@ def zsh(binary: str, spec: dict) -> str:
     by_path = dict(nodes)
     for path, node in nodes:
         lines.append(f"        {shlex.quote(' '.join(path))})")
-        options = _node_options(spec, node)
+        options = node["options"]
         fallback_files = node["files"] or not _ancestor_declares_files(path, by_path)
         for option in options:
             if option["choices"]:

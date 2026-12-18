@@ -27,7 +27,9 @@ fn usage() -> &'static str {
        --mute on|off              Mute state for `rules add`\n\
        --interval-ms N            Poll interval for `watch` (default 2000 ms)\n\
        --json                     Emit a `{command, ok, data}` envelope\n\
-       --dry-run                  Print planned changes without applying them\n\n\
+       --dry-run                  Print planned changes without applying them\n\
+       --help, -h                 Show this help\n\
+       --version, -V              Print the version\n\n\
      Commands:\n\
        sinks                      List playback sinks\n\
        sources                    List capture sources (input devices)\n\
@@ -35,7 +37,7 @@ fn usage() -> &'static str {
        links                      List PipeWire links (diagnostics)\n\
        volume <sink|source> <device> <0..1>   Set a device's linear volume\n\
        mute <sink|source> <device> on|off     Mute or unmute a device\n\
-       rules                      List rules\n\
+       rules [list]               List rules\n\
        rules add <app> <sink> [--priority N] [--volume 0..1] [--mute on|off]\n\
        rules remove <index>       Remove the rule at that index\n\
        default <sink|none>        Set (or clear) the default sink\n\

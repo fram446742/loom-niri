@@ -22,6 +22,35 @@ _loom_sidepanels_stack() {
             '|move-from') path=move-from ;;
             '|init') path=init ;;
             '|listen') path=listen ;;
+            '|help') path=help ;;
+            'toggle-window|left') path='toggle-window left' ;;
+            'toggle-window|right') path='toggle-window right' ;;
+            'send|left') path='send left' ;;
+            'send|right') path='send right' ;;
+            'send|center') path='send center' ;;
+            'send|floating') path='send floating' ;;
+            'toggle-visibility|left') path='toggle-visibility left' ;;
+            'toggle-visibility|right') path='toggle-visibility right' ;;
+            'flip|left') path='flip left' ;;
+            'flip|right') path='flip right' ;;
+            'focus|left') path='focus left' ;;
+            'focus|right') path='focus right' ;;
+            'focus left|next') path='focus left next' ;;
+            'focus left|prev') path='focus left prev' ;;
+            'focus right|next') path='focus right next' ;;
+            'focus right|prev') path='focus right prev' ;;
+            'move-from|left') path='move-from left' ;;
+            'move-from|right') path='move-from right' ;;
+            'help|toggle-window') path='help toggle-window' ;;
+            'help|send') path='help send' ;;
+            'help|toggle-visibility') path='help toggle-visibility' ;;
+            'help|flip') path='help flip' ;;
+            'help|reorder') path='help reorder' ;;
+            'help|close') path='help close' ;;
+            'help|focus') path='help focus' ;;
+            'help|move-from') path='help move-from' ;;
+            'help|init') path='help init' ;;
+            'help|listen') path='help listen' ;;
         esac
     done
 
@@ -29,22 +58,23 @@ _loom_sidepanels_stack() {
         '')
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --help
-                    --version
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
                 commands=(
-                    toggle-window
-                    send
-                    toggle-visibility
-                    flip
-                    reorder
-                    close
-                    focus
-                    move-from
-                    init
-                    listen
+                    'toggle-window:Toggle the focused window in/out of a panel'
+                    'send:Send the focused window to a destination\: send <left|right|center|floating>'
+                    'toggle-visibility:Hide or show a panel'
+                    'flip:Reverse the order of windows in a panel'"'"'s stack'
+                    'reorder:Force re-stacking of windows on both panels'
+                    'close:Close the focused window'
+                    'focus:Focus-cycle through the windows in a panel\: focus <left|right> [next|prev]'
+                    'move-from:Move a panel'"'"'s tracked windows from workspace N to the current one'
+                    'init:Generate a default config file if none exists'
+                    'listen:Run a daemon to listen for window events'
+                    'help:Print help for a command'
                 )
                 _describe 'command' commands
             fi
@@ -52,8 +82,31 @@ _loom_sidepanels_stack() {
         toggle-window)
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --help
-                    --version
+                    '--help:Show help'
+                )
+                _describe 'option' options
+            else
+                commands=(
+                    'left:Left panel'
+                    'right:Right panel'
+                )
+                _describe 'command' commands
+            fi
+            ;;
+        'toggle-window left')
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--help:Show help'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        'toggle-window right')
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--help:Show help'
                 )
                 _describe 'option' options
             else
@@ -63,8 +116,53 @@ _loom_sidepanels_stack() {
         send)
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --help
-                    --version
+                    '--help:Show help'
+                )
+                _describe 'option' options
+            else
+                commands=(
+                    'left:Left panel'
+                    'right:Right panel'
+                    'center:Center (niri tape)'
+                    'floating:Leave it floating where it is'
+                )
+                _describe 'command' commands
+            fi
+            ;;
+        'send left')
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--help:Show help'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        'send right')
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--help:Show help'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        'send center')
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--help:Show help'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        'send floating')
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--help:Show help'
                 )
                 _describe 'option' options
             else
@@ -74,8 +172,31 @@ _loom_sidepanels_stack() {
         toggle-visibility)
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --help
-                    --version
+                    '--help:Show help'
+                )
+                _describe 'option' options
+            else
+                commands=(
+                    'left:Left panel'
+                    'right:Right panel'
+                )
+                _describe 'command' commands
+            fi
+            ;;
+        'toggle-visibility left')
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--help:Show help'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        'toggle-visibility right')
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--help:Show help'
                 )
                 _describe 'option' options
             else
@@ -85,8 +206,31 @@ _loom_sidepanels_stack() {
         flip)
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --help
-                    --version
+                    '--help:Show help'
+                )
+                _describe 'option' options
+            else
+                commands=(
+                    'left:Left panel'
+                    'right:Right panel'
+                )
+                _describe 'command' commands
+            fi
+            ;;
+        'flip left')
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--help:Show help'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        'flip right')
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--help:Show help'
                 )
                 _describe 'option' options
             else
@@ -96,8 +240,7 @@ _loom_sidepanels_stack() {
         reorder)
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --help
-                    --version
+                    '--help:Show help'
                 )
                 _describe 'option' options
             else
@@ -107,8 +250,7 @@ _loom_sidepanels_stack() {
         close)
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --help
-                    --version
+                    '--help:Show help'
                 )
                 _describe 'option' options
             else
@@ -118,8 +260,79 @@ _loom_sidepanels_stack() {
         focus)
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --help
-                    --version
+                    '--help:Show help'
+                )
+                _describe 'option' options
+            else
+                commands=(
+                    'left:Left panel'
+                    'right:Right panel'
+                )
+                _describe 'command' commands
+            fi
+            ;;
+        'focus left')
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--help:Show help'
+                )
+                _describe 'option' options
+            else
+                commands=(
+                    'next:Next window'
+                    'prev:Previous window'
+                )
+                _describe 'command' commands
+            fi
+            ;;
+        'focus left next')
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--help:Show help'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        'focus left prev')
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--help:Show help'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        'focus right')
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--help:Show help'
+                )
+                _describe 'option' options
+            else
+                commands=(
+                    'next:Next window'
+                    'prev:Previous window'
+                )
+                _describe 'command' commands
+            fi
+            ;;
+        'focus right next')
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--help:Show help'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        'focus right prev')
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--help:Show help'
                 )
                 _describe 'option' options
             else
@@ -129,8 +342,31 @@ _loom_sidepanels_stack() {
         move-from)
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --help
-                    --version
+                    '--help:Show help'
+                )
+                _describe 'option' options
+            else
+                commands=(
+                    'left:Left panel'
+                    'right:Right panel'
+                )
+                _describe 'command' commands
+            fi
+            ;;
+        'move-from left')
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--help:Show help'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        'move-from right')
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--help:Show help'
                 )
                 _describe 'option' options
             else
@@ -140,8 +376,7 @@ _loom_sidepanels_stack() {
         init)
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --help
-                    --version
+                    '--help:Show help'
                 )
                 _describe 'option' options
             else
@@ -151,13 +386,64 @@ _loom_sidepanels_stack() {
         listen)
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --help
-                    --version
+                    '--help:Show help'
                 )
                 _describe 'option' options
             else
                 _files
             fi
+            ;;
+        help)
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--help:Show help'
+                )
+                _describe 'option' options
+            else
+                commands=(
+                    'toggle-window:Print help for toggle-window'
+                    'send:Print help for send'
+                    'toggle-visibility:Print help for toggle-visibility'
+                    'flip:Print help for flip'
+                    'reorder:Print help for reorder'
+                    'close:Print help for close'
+                    'focus:Print help for focus'
+                    'move-from:Print help for move-from'
+                    'init:Print help for init'
+                    'listen:Print help for listen'
+                )
+                _describe 'command' commands
+            fi
+            ;;
+        'help toggle-window')
+            _files
+            ;;
+        'help send')
+            _files
+            ;;
+        'help toggle-visibility')
+            _files
+            ;;
+        'help flip')
+            _files
+            ;;
+        'help reorder')
+            _files
+            ;;
+        'help close')
+            _files
+            ;;
+        'help focus')
+            _files
+            ;;
+        'help move-from')
+            _files
+            ;;
+        'help init')
+            _files
+            ;;
+        'help listen')
+            _files
             ;;
     esac
 }

@@ -462,14 +462,18 @@ impl Windows {
         let Some(minimized) = &self.minimized else {
             return Ok(json!({ "window": Value::Null, "restored": false, "remaining": 0 }));
         };
-        let Some(id) = minimized.pop() else {
+        let Some(id) = minimized.last() else {
             // An empty stack is a clean no-op, not an error.
             return Ok(json!({ "window": Value::Null, "restored": false, "remaining": 0 }));
         };
+        // Keep the entry until niri accepted the restore: a failed request
+        // must not silently lose the window from the stack.
+        //
         // Unminimize rather than toggle: a stale entry must never minimize an
         // already-restored window.
         self.apply_action(Action::UnminimizeWindow { id: Some(id) })
             .map_err(|err| format!("cannot restore window {id}: {err}"))?;
+        minimized.remove(id);
         Ok(json!({ "window": id, "restored": true, "remaining": minimized.len() }))
     }
 }
@@ -560,8 +564,8 @@ impl Minimized {
         self.lock().len()
     }
 
-    fn pop(&self) -> Option<u64> {
-        self.lock().pop()
+    fn last(&self) -> Option<u64> {
+        self.lock().last().copied()
     }
 
     fn remove(&self, id: u64) {
@@ -1622,6 +1626,28 @@ mod tests {
             requests[1],
             Request::Action(Action::UnminimizeWindow { id: Some(10) })
         ));
+    }
+
+    #[test]
+    fn a_failed_restore_keeps_the_window_on_the_stack() {
+        let dir = temp_dir("restore-last-failure");
+        let socket = dir.join("niri.sock");
+        let server = fake_sequence(&socket, vec![json!({ "Err": "compositor hiccup" })]);
+        let minimized = Minimized::new();
+        let windows = Windows::new(Compositor::at(&socket)).with_minimized(minimized.clone());
+
+        minimized.observe(&minimize(10));
+        minimized.observe(&minimize(11));
+
+        let error = windows
+            .call("restore-last-minimized", &Value::Null)
+            .unwrap_err();
+        assert!(error.contains("cannot restore window 11"), "{error}");
+        // The failed request must not lose the entry: a later retry still
+        // restores the same window.
+        assert_eq!(minimized.ids(), vec![10, 11]);
+
+        server.join().unwrap();
     }
 
     #[test]

@@ -15,6 +15,12 @@
 //! `workspace_state` object for a workspace that no longer exists. Workspace
 //! matches are ordered by numeric workspace id, then rule name.
 //!
+//! Window events use the same mechanism: `"trigger": "window-opened"` or
+//! `"window-changed"` matches the window that niri just opened or changed
+//! (`window_state`), with the usual window matchers (`is_floating`, app id,
+//! title, marks, workspace fields). Event-triggered rules never run from a
+//! plain window run, so a rule executes only for its declared trigger.
+//!
 //! Window marks (`marks.*`) are available as `mark`, `mark_regex` and
 //! `mark_not` conditions; the store is shared with `companion-niri` so rule
 //! evaluation sees moves and removals immediately.
@@ -99,9 +105,9 @@ pub struct Rule {
     pub matcher: Match,
     #[serde(default)]
     pub steps: Vec<Step>,
-    /// `window` (or absent) for the legacy window rules, or one of the
-    /// workspace events: `workspace-activated`, `workspace-added`,
-    /// `workspace-removed`, `workspace-moved`.
+    /// `window` (or absent) for the legacy window rules, or an event:
+    /// `window-opened`/`window-changed`, or `workspace-activated`,
+    /// `workspace-added`, `workspace-removed`, `workspace-moved`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trigger: Option<String>,
     /// Evaluation order among rules matching the same window or workspace.
@@ -117,6 +123,12 @@ pub const WORKSPACE_EVENTS: &[&str] = &[
     "workspace-removed",
     "workspace-moved",
 ];
+
+/// Window events that can trigger a rule.
+///
+/// `window-opened` fires once per window id when niri first reports it;
+/// `window-changed` fires for later updates of a known window.
+pub const WINDOW_EVENTS: &[&str] = &["window-opened", "window-changed"];
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct State {
@@ -173,18 +185,7 @@ impl Rules {
 
     fn matching_rules(&self, window: Option<u64>) -> Result<Vec<RuleMatch>, String> {
         let windows = self.parking.lot(AUTO_WINDOWS);
-        let counts = windows_per_workspace(&self.parking);
-        let workspace_facts: BTreeMap<u64, WorkspaceFacts> = self
-            .parking
-            .lot(AUTO_WORKSPACES)
-            .into_iter()
-            .filter_map(|(id, value)| {
-                let id = id.parse().ok()?;
-                let mut facts = WorkspaceFacts::from_value(&value);
-                facts.empty = Some(counts.get(&id).copied().unwrap_or(0) == 0);
-                Some((id, facts))
-            })
-            .collect();
+        let workspace_facts = self.workspace_facts();
         let state = self
             .state
             .lock()
@@ -210,7 +211,8 @@ impl Rules {
                 .and_then(Value::as_u64)
                 .and_then(|workspace_id| workspace_facts.get(&workspace_id));
             for (name, rule) in &state.rules {
-                if is_workspace_trigger(rule.trigger.as_deref()) {
+                // Event-triggered rules run only for their declared event.
+                if is_event_trigger(rule.trigger.as_deref()) {
                     continue;
                 }
                 if rule_matches_in(&rule.matcher, &value, facts) {
@@ -233,6 +235,20 @@ impl Rules {
                 .then(a.name.cmp(&b.name))
         });
         Ok(matches)
+    }
+
+    fn workspace_facts(&self) -> BTreeMap<u64, WorkspaceFacts> {
+        let counts = windows_per_workspace(&self.parking);
+        self.parking
+            .lot(AUTO_WORKSPACES)
+            .into_iter()
+            .filter_map(|(id, value)| {
+                let id = id.parse().ok()?;
+                let mut facts = WorkspaceFacts::from_value(&value);
+                facts.empty = Some(counts.get(&id).copied().unwrap_or(0) == 0);
+                Some((id, facts))
+            })
+            .collect()
     }
 
     fn matching_workspace_rules(
@@ -289,6 +305,58 @@ impl Rules {
         Ok(matches)
     }
 
+    fn matching_window_rules(
+        &self,
+        event: &str,
+        window: &Value,
+    ) -> Result<Vec<WindowRuleMatch>, String> {
+        if !WINDOW_EVENTS.contains(&event) {
+            return Err(format!(
+                "unknown window event `{event}`; expected one of {}",
+                WINDOW_EVENTS.join(", ")
+            ));
+        }
+        let workspace_facts = self.workspace_facts();
+        let window_id = window.get("id").and_then(Value::as_u64);
+        let mut value = window.clone();
+        let marks = self.marks.as_ref().map(Marks::snapshot).unwrap_or_default();
+        if let Some(mark) = window_id.and_then(|id| marks.get(&id)) {
+            value["mark"] = json!(mark);
+        }
+        let facts = value
+            .get("workspace_id")
+            .and_then(Value::as_u64)
+            .and_then(|workspace_id| workspace_facts.get(&workspace_id));
+
+        let rules = self
+            .state
+            .lock()
+            .map_err(|_| "rules state lock poisoned".to_owned())?;
+        let mut matches = Vec::new();
+        for (name, rule) in &rules.rules {
+            if rule.trigger.as_deref() != Some(event) {
+                continue;
+            }
+            if rule_matches_in(&rule.matcher, &value, facts) {
+                matches.push(WindowRuleMatch {
+                    window: window_id.unwrap_or_default(),
+                    name: name.clone(),
+                    priority: rule.priority,
+                    matcher: rule.matcher.clone(),
+                    steps: steps_for_window(&rule.steps, window_id),
+                    window_state: window_state(&value, facts),
+                });
+            }
+        }
+        matches.sort_by(|a, b| {
+            a.window
+                .cmp(&b.window)
+                .then(b.priority.cmp(&a.priority))
+                .then(a.name.cmp(&b.name))
+        });
+        Ok(matches)
+    }
+
     fn matched_steps_inner(&self, window: Option<u64>) -> Result<Vec<Step>, String> {
         // A rule that matches several windows would otherwise run its steps
         // once per window; steps are not templated per window, so execute each
@@ -322,8 +390,60 @@ struct WorkspaceRuleMatch {
     workspace_state: Value,
 }
 
+struct WindowRuleMatch {
+    window: u64,
+    name: String,
+    priority: i32,
+    matcher: Match,
+    steps: Vec<Step>,
+    window_state: Value,
+}
+
 fn is_workspace_trigger(trigger: Option<&str>) -> bool {
     trigger.is_some_and(|trigger| WORKSPACE_EVENTS.contains(&trigger))
+}
+
+fn is_window_trigger(trigger: Option<&str>) -> bool {
+    trigger.is_some_and(|trigger| WINDOW_EVENTS.contains(&trigger))
+}
+
+/// Any trigger that is not the legacy plain-window rule.
+///
+/// Plain window runs skip these so an event rule never executes implicitly
+/// outside the event that declared it.
+fn is_event_trigger(trigger: Option<&str>) -> bool {
+    trigger.is_some_and(|trigger| trigger != "window")
+}
+
+/// Targets window-triggered rule steps at the window that matched.
+///
+/// Contexts such as `windows.*` select a window with `window`/`id` and fall
+/// back to the focused one, which would act on the wrong window when a rule
+/// matches a background window. An explicit target in the rule is kept.
+fn steps_for_window(steps: &[Step], window: Option<u64>) -> Vec<Step> {
+    let Some(window) = window else {
+        return steps.to_vec();
+    };
+    steps
+        .iter()
+        .cloned()
+        .map(|mut step| match &mut step.params {
+            Value::Object(params) => {
+                if !params.contains_key("window") && !params.contains_key("id") {
+                    // `window` is the common context selector; `windows.*`
+                    // resolve either and `id` is the documented target there.
+                    params.insert("window".to_owned(), json!(window));
+                    params.insert("id".to_owned(), json!(window));
+                }
+                step
+            }
+            Value::Null => {
+                step.params = json!({ "window": window, "id": window });
+                step
+            }
+            _ => step,
+        })
+        .collect()
 }
 
 fn workspace_matches(matcher: &Match, workspace: &Value) -> bool {
@@ -485,10 +605,12 @@ pub fn validate_rule(rule: &Rule) -> Result<(), String> {
     if let Some(trigger) = rule.trigger.as_deref()
         && trigger != "window"
         && !WORKSPACE_EVENTS.contains(&trigger)
+        && !WINDOW_EVENTS.contains(&trigger)
     {
         return Err(format!(
-            "unknown rule trigger `{trigger}`; expected `window` or one of {}",
-            WORKSPACE_EVENTS.join(", ")
+            "unknown rule trigger `{trigger}`; expected `window`, one of {}, or one of {}",
+            WORKSPACE_EVENTS.join(", "),
+            WINDOW_EVENTS.join(", ")
         ));
     }
     validate_matcher(&rule.matcher)?;
@@ -640,8 +762,9 @@ impl Context for Rules {
                     ParamInfo::string(
                         "trigger",
                         false,
-                        "`window` (default) or a workspace event: workspace-activated, \
-                         workspace-added, workspace-removed, workspace-moved",
+                        "`window` (default), a window event: window-opened, window-changed, \
+                         or a workspace event: workspace-activated, workspace-added, \
+                         workspace-removed, workspace-moved",
                     ),
                 ])
                 .with_permissions(&["niri"]),
@@ -653,15 +776,20 @@ impl Context for Rules {
             ActionInfo::new("list", "List rules"),
             ActionInfo::new(
                 "explain",
-                "Matching rules for `window`, or workspace rules for `event`",
+                "Matching rules for `window`, or event rules for `event`",
             )
             .with_params([
                 ParamInfo::integer("window", false, "window id, defaults to all"),
                 ParamInfo::string(
                     "event",
                     false,
-                    "workspace event: workspace-activated, workspace-added, \
-                     workspace-removed, workspace-moved",
+                    "window or workspace event (window-opened, window-changed, \
+                     workspace-activated, workspace-added, workspace-removed, workspace-moved)",
+                ),
+                ParamInfo::object(
+                    "window_state",
+                    false,
+                    "explicit window state for a window event",
                 ),
                 ParamInfo::object(
                     "workspace_state",
@@ -675,16 +803,18 @@ impl Context for Rules {
             )
             .with_params([
                 ParamInfo::integer("window", false, "window id, defaults to all"),
-                ParamInfo::string("event", false, "workspace event"),
+                ParamInfo::string("event", false, "window or workspace event"),
+                ParamInfo::object("window_state", false, "explicit window state"),
                 ParamInfo::object("workspace_state", false, "explicit workspace state"),
             ]),
             ActionInfo::new(
                 "run",
-                "Execute the steps of matching window or workspace-event rules",
+                "Execute the steps of matching window or event-triggered rules",
             )
             .with_params([
                 ParamInfo::integer("window", false, "window id, defaults to all"),
-                ParamInfo::string("event", false, "workspace event"),
+                ParamInfo::string("event", false, "window or workspace event"),
+                ParamInfo::object("window_state", false, "explicit window state"),
                 ParamInfo::object("workspace_state", false, "explicit workspace state"),
             ])
             .with_permissions(&["niri", "shell"]),
@@ -754,6 +884,28 @@ impl Context for Rules {
             "explain" => {
                 drop(state);
                 if let Some(event) = params.get("event").and_then(Value::as_str) {
+                    if is_window_trigger(Some(event)) {
+                        let window = params
+                            .get("window_state")
+                            .or_else(|| params.get("workspace_state"))
+                            .ok_or_else(|| format!("`{event}` needs a `window_state` object"))?;
+                        let matches = self.matching_window_rules(event, window)?;
+                        let matches: Vec<Value> = matches
+                            .into_iter()
+                            .map(|matched| {
+                                json!({
+                                    "window": matched.window,
+                                    "rule": matched.name,
+                                    "priority": matched.priority,
+                                    "trigger": event,
+                                    "match": matched.matcher,
+                                    "window_state": matched.window_state,
+                                    "steps": matched.steps,
+                                })
+                            })
+                            .collect();
+                        return Ok(json!({ "event": event, "matches": matches }));
+                    }
                     let matches =
                         self.matching_workspace_rules(event, params.get("workspace_state"))?;
                     let matches: Vec<Value> = matches
@@ -792,6 +944,28 @@ impl Context for Rules {
             "apply" => {
                 drop(state);
                 if let Some(event) = params.get("event").and_then(Value::as_str) {
+                    if is_window_trigger(Some(event)) {
+                        let window = params
+                            .get("window_state")
+                            .or_else(|| params.get("workspace_state"))
+                            .ok_or_else(|| format!("`{event}` needs a `window_state` object"))?;
+                        let matches = self.matching_window_rules(event, window)?;
+                        let matches: Vec<Value> = matches
+                            .into_iter()
+                            .map(|matched| {
+                                json!({
+                                    "window": matched.window,
+                                    "rule": matched.name,
+                                    "priority": matched.priority,
+                                    "trigger": event,
+                                    "match": matched.matcher,
+                                    "window_state": matched.window_state,
+                                    "step_count": matched.steps.len(),
+                                })
+                            })
+                            .collect();
+                        return Ok(json!({ "event": event, "matches": matches }));
+                    }
                     let matches =
                         self.matching_workspace_rules(event, params.get("workspace_state"))?;
                     let matches: Vec<Value> = matches
@@ -836,20 +1010,25 @@ impl Context for Rules {
         Some(self.matched_steps_inner(window))
     }
 
-    fn event_steps(
-        &self,
-        event: &str,
-        workspace: Option<&Value>,
-    ) -> Option<Result<Vec<Step>, String>> {
-        Some(
-            self.matching_workspace_rules(event, workspace)
-                .map(|matches| {
-                    matches
-                        .into_iter()
-                        .flat_map(|matched| matched.steps)
-                        .collect()
-                }),
-        )
+    fn event_steps(&self, event: &str, state: Option<&Value>) -> Option<Result<Vec<Step>, String>> {
+        // For window events the state is the window that niri reported.
+        if is_window_trigger(Some(event)) {
+            let Some(window) = state else {
+                return Some(Err(format!("`{event}` needs a `window_state` object")));
+            };
+            return Some(self.matching_window_rules(event, window).map(|matches| {
+                matches
+                    .into_iter()
+                    .flat_map(|matched| matched.steps)
+                    .collect()
+            }));
+        }
+        Some(self.matching_workspace_rules(event, state).map(|matches| {
+            matches
+                .into_iter()
+                .flat_map(|matched| matched.steps)
+                .collect()
+        }))
     }
 }
 
@@ -1547,5 +1726,283 @@ mod tests {
             .unwrap();
         let listed = reloaded.call("list", &Value::Null).unwrap();
         assert!(listed["rules"].as_object().unwrap().is_empty());
+    }
+
+    /// Niri `Window` JSON with the fields the tracker and rules read.
+    fn niri_window(id: u64, app_id: &str, floating: bool) -> Value {
+        json!({
+            "id": id,
+            "title": "video",
+            "app_id": app_id,
+            "pid": 100,
+            "workspace_id": 1,
+            "is_focused": false,
+            "is_floating": floating,
+            "is_sticky": false,
+            "is_urgent": false,
+            "is_minimized": false,
+            "layout": {
+                "pos_in_scrolling_layout": [1, 1],
+                "tile_size": [100.0, 100.0],
+                "window_size": [100, 100],
+                "tile_pos_in_workspace_view": [0.0, 0.0],
+                "window_offset_in_tile": [0.0, 0.0]
+            },
+            "focus_timestamp": null
+        })
+    }
+
+    /// A stand-in for `windows.set-sticky` that enforces the real contract.
+    struct StickyRecorder(Arc<Mutex<Vec<(u64, bool)>>>);
+
+    impl Context for StickyRecorder {
+        fn namespace(&self) -> &'static str {
+            "windows"
+        }
+
+        fn actions(&self) -> Vec<ActionInfo> {
+            vec![ActionInfo::new(
+                "set-sticky",
+                "Record a sticky request for one window",
+            )]
+        }
+
+        fn call(&self, action: &str, params: &Value) -> Result<Value, String> {
+            match action {
+                "set-sticky" => {
+                    // The real windows.set-sticky requires `sticky` and resolves
+                    // `window`/`id`, falling back to the focused window.
+                    let sticky = params
+                        .get("sticky")
+                        .and_then(Value::as_bool)
+                        .ok_or_else(|| "windows.set-sticky needs a boolean `sticky`".to_owned())?;
+                    let window = params
+                        .get("window")
+                        .or_else(|| params.get("id"))
+                        .and_then(Value::as_u64)
+                        .ok_or_else(|| {
+                            "window-triggered steps must target the matched window".to_owned()
+                        })?;
+                    self.0.lock().unwrap().push((window, sticky));
+                    Ok(json!({ "window": window, "sticky": sticky }))
+                }
+                other => Err(format!("unknown action `windows.{other}`")),
+            }
+        }
+    }
+
+    #[test]
+    fn window_triggered_rules_match_only_the_declared_event() {
+        let parking = parking_with_windows("window-trigger");
+        let rules =
+            Rules::load(temp_dir("window-trigger-store").join("rules.json"), parking).unwrap();
+        rules
+            .call(
+                "set",
+                &json!({
+                    "name": "mpv-sticky",
+                    "trigger": "window-opened",
+                    "match": { "app_id": "mpv", "is_floating": true },
+                    "steps": [{ "namespace": "windows", "action": "set-sticky", "params": { "sticky": true } }]
+                }),
+            )
+            .unwrap();
+
+        let floating = json!({
+            "id": 42, "app_id": "mpv", "title": "video",
+            "workspace_id": 1, "is_floating": true
+        });
+        let tiled = json!({
+            "id": 43, "app_id": "mpv", "title": "video",
+            "workspace_id": 1, "is_floating": false
+        });
+
+        let explained = rules
+            .call(
+                "explain",
+                &json!({ "event": "window-opened", "window_state": floating }),
+            )
+            .unwrap();
+        assert_eq!(explained["matches"][0]["rule"], "mpv-sticky");
+        assert_eq!(explained["matches"][0]["window_state"]["is_floating"], true);
+        // The matched window is carried into the step parameters.
+        assert_eq!(explained["matches"][0]["steps"][0]["params"]["id"], 42);
+        assert_eq!(explained["matches"][0]["steps"][0]["params"]["window"], 42);
+        assert_eq!(
+            explained["matches"][0]["steps"][0]["params"]["sticky"],
+            true
+        );
+
+        let explained = rules
+            .call(
+                "explain",
+                &json!({ "event": "window-opened", "window_state": tiled }),
+            )
+            .unwrap();
+        assert!(explained["matches"].as_array().unwrap().is_empty());
+
+        // A window-changed rule does not fire on open.
+        let explained = rules
+            .call(
+                "explain",
+                &json!({ "event": "window-changed", "window_state": floating }),
+            )
+            .unwrap();
+        assert!(explained["matches"].as_array().unwrap().is_empty());
+
+        // A plain window run never executes an event-triggered rule.
+        rules
+            .call(
+                "set",
+                &json!({
+                    "name": "any-open",
+                    "trigger": "window-opened",
+                    "match": {},
+                    "steps": [{ "namespace": "system", "action": "ping" }]
+                }),
+            )
+            .unwrap();
+        let explained = rules.call("explain", &json!({ "window": 10 })).unwrap();
+        assert!(explained["matches"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_window_trigger_fires_once_per_opened_window() {
+        use companion_core::{RunRecord, RunRecorder};
+
+        struct CountingRecorder(Arc<Mutex<usize>>);
+        impl RunRecorder for CountingRecorder {
+            fn record(&self, _record: RunRecord) {
+                *self.0.lock().unwrap() += 1;
+            }
+        }
+
+        let recorder = Arc::new(Mutex::new(Vec::new()));
+        let runs = Arc::new(Mutex::new(0));
+        let parking =
+            Parking::load(temp_dir("window-dispatch-parking").join("parking.json")).unwrap();
+        let rules = Rules::load(
+            temp_dir("window-dispatch-store").join("rules.json"),
+            parking.clone(),
+        )
+        .unwrap();
+        let mut registry = Registry::new();
+        registry.register(rules);
+        registry.register(StickyRecorder(recorder.clone()));
+        registry.set_recorder(Arc::new(CountingRecorder(runs.clone())));
+
+        let set = registry.handle(Request::Call {
+            namespace: "rules".into(),
+            action: "set".into(),
+            params: json!({
+                "name": "mpv-sticky",
+                "trigger": "window-opened",
+                "match": { "app_id": "mpv", "is_floating": true },
+                "steps": [{ "namespace": "windows", "action": "set-sticky", "params": { "sticky": true } }]
+            }),
+            id: None,
+        });
+        assert!(matches!(set, Response::Value { .. }), "{set:?}");
+
+        let handle = registry.shared_handle();
+        let mut tracker =
+            companion_niri::Tracker::new().with_window_observer(move |kind, window| {
+                let window_state = serde_json::to_value(window).unwrap();
+                handle
+                    .call(
+                        "rules",
+                        "run",
+                        &json!({ "event": kind.as_str(), "window_state": window_state }),
+                    )
+                    .unwrap();
+            });
+
+        // The first snapshot only seeds state: existing windows are not opened.
+        let event = serde_json::from_value(json!({
+            "WindowsChanged": { "windows": [niri_window(1, "firefox", false)] }
+        }))
+        .unwrap();
+        tracker.apply_event(&parking, &event).unwrap();
+
+        // A floating mpv opens and then changes its title. Opened fires once.
+        for title in ["video", "video - changed"] {
+            let mut window = niri_window(2, "mpv", true);
+            window["title"] = json!(title);
+            let event = serde_json::from_value(json!({
+                "WindowOpenedOrChanged": { "window": window }
+            }))
+            .unwrap();
+            tracker.apply_event(&parking, &event).unwrap();
+        }
+        assert_eq!(*recorder.lock().unwrap(), [(2, true)]);
+
+        // A tiled mpv opens; `is_floating` is false so the rule does not fire.
+        let event = serde_json::from_value(json!({
+            "WindowOpenedOrChanged": { "window": niri_window(3, "mpv", false) }
+        }))
+        .unwrap();
+        tracker.apply_event(&parking, &event).unwrap();
+        assert_eq!(*recorder.lock().unwrap(), [(2, true)]);
+        // Only the floating open dispatched and recorded a run; changes and
+        // non-matching windows are not written to history.
+        assert_eq!(*runs.lock().unwrap(), 1);
+    }
+
+    #[test]
+    fn a_window_changed_trigger_dispatches_for_later_updates() {
+        let recorder = Arc::new(Mutex::new(Vec::new()));
+        let parking =
+            Parking::load(temp_dir("window-changed-parking").join("parking.json")).unwrap();
+        let rules = Rules::load(
+            temp_dir("window-changed-store").join("rules.json"),
+            parking.clone(),
+        )
+        .unwrap();
+        let registry = Registry::new();
+        registry.register(rules);
+        registry.register(StickyRecorder(recorder.clone()));
+
+        let set = registry.handle(Request::Call {
+            namespace: "rules".into(),
+            action: "set".into(),
+            params: json!({
+                "name": "mpv-float-changed",
+                "trigger": "window-changed",
+                "match": { "app_id": "mpv", "is_floating": true },
+                "steps": [{ "namespace": "windows", "action": "set-sticky", "params": { "sticky": true } }]
+            }),
+            id: None,
+        });
+        assert!(matches!(set, Response::Value { .. }), "{set:?}");
+
+        let handle = registry.shared_handle();
+        let mut tracker =
+            companion_niri::Tracker::new().with_window_observer(move |kind, window| {
+                let window_state = serde_json::to_value(window).unwrap();
+                handle
+                    .call(
+                        "rules",
+                        "run",
+                        &json!({ "event": kind.as_str(), "window_state": window_state }),
+                    )
+                    .unwrap();
+            });
+
+        // Opening is not a change: the rule waits for a later update.
+        let open = serde_json::from_value(json!({
+            "WindowOpenedOrChanged": { "window": niri_window(5, "mpv", true) }
+        }))
+        .unwrap();
+        tracker.apply_event(&parking, &open).unwrap();
+        assert!(recorder.lock().unwrap().is_empty());
+
+        let mut changed = niri_window(5, "mpv", true);
+        changed["title"] = json!("video - changed");
+        let event = serde_json::from_value(json!({
+            "WindowOpenedOrChanged": { "window": changed }
+        }))
+        .unwrap();
+        tracker.apply_event(&parking, &event).unwrap();
+        assert_eq!(*recorder.lock().unwrap(), [(5, true)]);
     }
 }

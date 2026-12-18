@@ -13,6 +13,13 @@ const USAGE: &str = "loom-companion-daemon [--socket PATH] [--config PATH] [--on
      --once         Serve a single connection and exit (useful for tests)\n\
      --no-track     Do not subscribe to the niri event stream\n";
 
+/// Bounded queue between the niri tracker and window-rule dispatch.
+///
+/// Rule steps can round-trip to niri or run a command, so they must not block
+/// event tracking. When the worker falls this far behind, further events are
+/// dropped with a log line instead of stalling the tracker.
+const WINDOW_RULE_QUEUE: usize = 128;
+
 fn usage() -> &'static str {
     USAGE
 }
@@ -93,13 +100,48 @@ fn run(
         let parking = parking.clone();
         let tracker_socket = niri_socket.clone();
         let tracker_adapters = adapters.clone();
+        // Rule steps can round-trip to niri or run a command, so dispatch runs
+        // on its own worker. A full queue drops events instead of stalling the
+        // tracker (and its event stream).
+        let (rule_sender, rule_receiver) = std::sync::mpsc::sync_channel(WINDOW_RULE_QUEUE);
+        let rule_registry = registry.shared_handle();
         std::thread::spawn(move || {
-            companion_niri::run_tracker_with(
+            while let Ok(params) = rule_receiver.recv() {
+                if let Err(err) = rule_registry.call("rules", "run", &params) {
+                    eprintln!("loom-companion-daemon: window-triggered rule failed: {err}");
+                }
+            }
+        });
+        std::thread::spawn(move || {
+            companion_niri::run_tracker_with_observer(
                 tracker_socket,
                 parking,
                 swallow,
                 || tracker_adapters.reset_niri(),
                 |event| tracker_adapters.niri_event(event),
+                move |kind, window| {
+                    let window_state = match serde_json::to_value(window) {
+                        Ok(window_state) => window_state,
+                        Err(err) => {
+                            eprintln!("loom-companion-daemon: cannot encode window event: {err}");
+                            return;
+                        }
+                    };
+                    let params = serde_json::json!({
+                        "event": kind.as_str(),
+                        "window_state": window_state,
+                    });
+                    match rule_sender.try_send(params) {
+                        Ok(()) => {}
+                        Err(std::sync::mpsc::TrySendError::Full(_)) => {
+                            eprintln!(
+                                "loom-companion-daemon: window rule queue full; dropping {}",
+                                kind.as_str()
+                            );
+                        }
+                        Err(std::sync::mpsc::TrySendError::Disconnected(_)) => {}
+                    }
+                },
             );
         });
         // A second, read-only subscription marks focus/window/workspace events

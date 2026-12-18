@@ -943,12 +943,13 @@ impl RegistryHandle {
             .map(str::to_owned);
         let window = params.get("window").and_then(Value::as_u64);
         let workspace = params.get("workspace_state");
+        let window_state = params.get("window_state");
         let context = self
             .context("rules")
             .ok_or_else(|| "rules context is not registered".to_owned())?;
         let steps = match &event {
             Some(event) => context
-                .event_steps(event, workspace)
+                .event_steps(event, window_state.or(workspace))
                 .ok_or_else(|| "rules context did not provide workspace evaluation".to_owned())??,
             None => context
                 .matched_steps(window)
@@ -959,6 +960,7 @@ impl RegistryHandle {
                 Some(event) => serde_json::json!({
                     "event": event,
                     "workspace": workspace,
+                    "window_state": window_state,
                     "dry_run": true,
                     "steps": steps,
                 }),
@@ -966,6 +968,22 @@ impl RegistryHandle {
                     "window": window,
                     "dry_run": true,
                     "steps": steps,
+                }),
+            });
+        }
+        // The niri bridge evaluates rules on every window event; without a
+        // match there is nothing to dispatch and nothing worth recording.
+        if steps.is_empty() {
+            return Ok(match &event {
+                Some(event) => serde_json::json!({
+                    "event": event,
+                    "workspace": workspace,
+                    "window_state": window_state,
+                    "results": [],
+                }),
+                None => serde_json::json!({
+                    "window": window,
+                    "results": [],
                 }),
             });
         }
@@ -980,6 +998,7 @@ impl RegistryHandle {
                 Some(event) => serde_json::json!({
                     "event": event,
                     "workspace": workspace,
+                    "window_state": window_state,
                     "results": results,
                 }),
                 None => serde_json::json!({

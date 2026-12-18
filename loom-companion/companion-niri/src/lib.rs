@@ -40,7 +40,8 @@ pub use companion_core::{AUTO_WINDOWS, AUTO_WORKSPACES};
 use companion_core::{ActionInfo, Context, ParamInfo};
 use companion_parking::Parking;
 use niri_ipc::socket::{SOCKET_PATH_ENV, Socket};
-use niri_ipc::{Action, Event, Reply, Request, Response, Window, Workspace};
+use niri_ipc::{Action, Reply, Request, Response, Workspace};
+pub use niri_ipc::{Event, Window};
 use serde_json::{Value, json};
 
 mod layout;
@@ -213,12 +214,40 @@ impl Context for Compositor {
 /// let a long-lived daemon grow this map without bound.
 pub const MAX_TRACKED_WINDOWS: usize = 4096;
 
+/// What one niri event says about a window.
+///
+/// `Opened` is reported once per window id: the first event for an id after
+/// the tracker learned about it. Later events for the same id are `Changed`,
+/// so a rule triggered by `window-opened` runs once per window and not once
+/// per title/focus update.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowEventKind {
+    Opened,
+    Changed,
+}
+
+impl WindowEventKind {
+    /// Trigger name used by companion rules.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Opened => "window-opened",
+            Self::Changed => "window-changed",
+        }
+    }
+}
+
+type WindowObserver = Box<dyn FnMut(WindowEventKind, &Window) + Send>;
+
 /// Cached compositor state maintained from the event stream.
 #[derive(Default)]
 pub struct Tracker {
     workspaces: BTreeMap<u64, Workspace>,
     windows: BTreeMap<u64, Window>,
     swallow: Option<Swallow>,
+    window_observer: Option<WindowObserver>,
+    /// The first `WindowsChanged` after a (re)connect is the full snapshot:
+    /// it seeds state without reporting every existing window as opened.
+    primed: bool,
 }
 
 impl Tracker {
@@ -233,6 +262,18 @@ impl Tracker {
         }
     }
 
+    /// Installs the observer that receives opened/changed windows.
+    ///
+    /// The niri bridge uses this to dispatch window-triggered rules without
+    /// making this crate depend on the rule engine.
+    pub fn with_window_observer(
+        mut self,
+        observer: impl FnMut(WindowEventKind, &Window) + Send + 'static,
+    ) -> Self {
+        self.window_observer = Some(Box::new(observer));
+        self
+    }
+
     /// Clears cached state when a new event-stream connection is established.
     ///
     /// niri sends a complete `WorkspacesChanged`/`WindowsChanged` snapshot on
@@ -241,12 +282,15 @@ impl Tracker {
     pub fn begin_stream(&mut self, parking: &Parking) -> Result<(), String> {
         self.workspaces.clear();
         self.windows.clear();
+        self.primed = false;
         self.snapshot(parking)
     }
 
     /// Applies one event and rewrites the auto-parking lots.
     pub fn apply_event(&mut self, parking: &Parking, event: &Event) -> Result<(), String> {
         let previous: BTreeSet<u64> = self.windows.keys().copied().collect();
+        // Windows to report once the lots reflect the event.
+        let mut observed: Vec<(WindowEventKind, Window)> = Vec::new();
 
         // Windows that were not known before this event. Swallowing only runs
         // for these, so title/focus/minimize updates cannot re-trigger it.
@@ -258,15 +302,37 @@ impl Tracker {
                 for window in windows {
                     unique.insert(window.id, window.clone());
                 }
-                unique
+                let opened: Vec<Window> = unique
                     .into_values()
                     .filter(|window| !previous.contains(&window.id))
+                    .collect();
+                // A snapshot replays every open window. Only the first one
+                // after connecting is fully silent; later snapshots report
+                // genuinely new ids, never a "changed" per existing window.
+                let was_primed = self.primed;
+                self.primed = true;
+                if was_primed {
+                    observed.extend(
+                        opened
+                            .iter()
+                            .cloned()
+                            .map(|window| (WindowEventKind::Opened, window)),
+                    );
+                }
+                opened
+            }
+            Event::WindowOpenedOrChanged { window } => {
+                let kind = if previous.contains(&window.id) {
+                    WindowEventKind::Changed
+                } else {
+                    WindowEventKind::Opened
+                };
+                observed.push((kind, window.clone()));
+                (!previous.contains(&window.id))
+                    .then(|| window.clone())
+                    .into_iter()
                     .collect()
             }
-            Event::WindowOpenedOrChanged { window } => (!previous.contains(&window.id))
-                .then(|| window.clone())
-                .into_iter()
-                .collect(),
             _ => Vec::new(),
         };
 
@@ -389,6 +455,15 @@ impl Tracker {
             })();
             if let Err(err) = result {
                 eprintln!("loom-companion: swallow error: {err}");
+            }
+        }
+
+        // The lots and the swallow bookkeeping are up to date before rules see
+        // the window. Dispatch is per window, so a batch of events can only run
+        // a rule once per opened id.
+        if let Some(observer) = &mut self.window_observer {
+            for (kind, window) in &observed {
+                observer(*kind, window);
             }
         }
 
@@ -900,6 +975,37 @@ pub fn run_tracker_with<F, C>(
         swallow,
         on_connect,
         on_event,
+        |_, _| {},
+        TrackerTiming::default(),
+        Duration::from_secs(1),
+        None,
+    );
+}
+
+/// [`run_tracker_with`] plus a per-window observer.
+///
+/// `on_window` runs after the tracker applied the event, exactly once per
+/// opened window id and once per later change of that id. The daemon uses it
+/// to dispatch window-triggered rules through the registry.
+pub fn run_tracker_with_observer<F, C, W>(
+    path: PathBuf,
+    parking: Parking,
+    swallow: Swallow,
+    on_connect: C,
+    on_event: F,
+    on_window: W,
+) where
+    F: FnMut(&Event),
+    C: FnMut(),
+    W: FnMut(WindowEventKind, &Window) + Send + 'static,
+{
+    run_tracker_loop(
+        path,
+        parking,
+        swallow,
+        on_connect,
+        on_event,
+        on_window,
         TrackerTiming::default(),
         Duration::from_secs(1),
         None,
@@ -911,20 +1017,22 @@ pub fn run_tracker_with<F, C>(
 /// `max_connections` bounds the loop in tests; the daemon passes `None` and
 /// reconnects forever.
 #[allow(clippy::too_many_arguments)]
-fn run_tracker_loop<F, C>(
+fn run_tracker_loop<F, C, W>(
     path: PathBuf,
     parking: Parking,
     swallow: Swallow,
     mut on_connect: C,
     mut on_event: F,
+    on_window: W,
     timing: TrackerTiming,
     reconnect_delay: Duration,
     max_connections: Option<usize>,
 ) where
     F: FnMut(&Event),
     C: FnMut(),
+    W: FnMut(WindowEventKind, &Window) + Send + 'static,
 {
-    let mut tracker = Tracker::with_swallow(swallow);
+    let mut tracker = Tracker::with_swallow(swallow).with_window_observer(on_window);
     let mut current = path;
     let mut connections = 0;
     loop {
@@ -1785,6 +1893,7 @@ mod tests {
             swallow,
             || connects += 1,
             |_| {},
+            |_, _| {},
             TrackerTiming {
                 socket_watch_interval: Duration::from_millis(50),
                 ping_interval: Duration::from_millis(50),
@@ -1937,6 +2046,7 @@ mod tests {
             swallow,
             || connects += 1,
             |_| {},
+            |_, _| {},
             TrackerTiming {
                 socket_watch_interval: Duration::from_millis(10),
                 ping_interval: Duration::from_millis(20),
@@ -2020,6 +2130,7 @@ mod tests {
             swallow,
             || connects += 1,
             |_| {},
+            |_, _| {},
             TrackerTiming {
                 socket_watch_interval: Duration::from_millis(10),
                 ping_interval: Duration::from_secs(10),
@@ -2144,6 +2255,7 @@ mod tests {
             swallow,
             || connects += 1,
             |_| {},
+            |_, _| {},
             TrackerTiming {
                 socket_watch_interval: Duration::from_millis(50),
                 ping_interval: Duration::from_millis(50),
@@ -2230,5 +2342,54 @@ mod tests {
         let requests = server.join().unwrap();
         assert!(matches!(requests[0], Request::Capabilities));
         assert!(matches!(requests[1], Request::Capabilities));
+    }
+
+    #[test]
+    fn window_observer_reports_open_once_then_changes() {
+        use std::sync::{Arc, Mutex};
+
+        let parking = parking("window-observer");
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let recorder = seen.clone();
+        let mut tracker = Tracker::new().with_window_observer(move |kind, window| {
+            recorder.lock().unwrap().push((kind, window.id));
+        });
+
+        // The first snapshot after connecting only seeds state.
+        tracker
+            .apply_event(
+                &parking,
+                &Event::WindowsChanged {
+                    windows: vec![window(1, 1, false)],
+                },
+            )
+            .unwrap();
+        assert!(seen.lock().unwrap().is_empty());
+
+        // Later snapshots report genuinely new ids once, even when duplicated.
+        tracker
+            .apply_event(
+                &parking,
+                &Event::WindowsChanged {
+                    windows: vec![
+                        window(1, 1, false),
+                        window(2, 1, false),
+                        window(2, 1, false),
+                    ],
+                },
+            )
+            .unwrap();
+        assert_eq!(*seen.lock().unwrap(), [(WindowEventKind::Opened, 2)]);
+
+        // A change to a known window is not a second open.
+        let mut changed = window(2, 1, false);
+        changed.title = Some("renamed".into());
+        tracker
+            .apply_event(&parking, &Event::WindowOpenedOrChanged { window: changed })
+            .unwrap();
+        assert_eq!(
+            *seen.lock().unwrap(),
+            [(WindowEventKind::Opened, 2), (WindowEventKind::Changed, 2)]
+        );
     }
 }

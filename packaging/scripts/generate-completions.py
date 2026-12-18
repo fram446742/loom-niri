@@ -308,16 +308,32 @@ def fish(binary: str, spec: dict) -> str:
             seen.add(line)
             lines.append(line)
 
+    root_commands = " ".join(child["name"] for child in root["commands"])
     for path, node in _walk(root):
         # `and` is a keyword only at the start of a fish job: conditions must be
         # joined with `; and`, otherwise fish passes the rest as arguments.
         condition = "; and ".join(
             f"__fish_seen_subcommand_from {name}" for name in path
         )
+        # A node's options apply only while it is the deepest command seen:
+        # root options stop at the first root command, and a parent's options
+        # stop once one of its subcommands is selected.
+        child_names = " ".join(child["name"] for child in node["commands"])
+        option_condition = condition
+        if not path:
+            option_condition = (
+                f"not __fish_seen_subcommand_from {root_commands}"
+                if root_commands
+                else ""
+            )
+        elif child_names:
+            option_condition = "; and ".join(
+                (condition, f"not __fish_seen_subcommand_from {child_names}")
+            )
         for option in node["options"]:
             parts = [f"complete -c {binary}"]
-            if condition:
-                parts.append(f"-n {_fish_quote(condition)}")
+            if option_condition:
+                parts.append(f"-n {_fish_quote(option_condition)}")
             parts.append(f"-l {option['name']}")
             if option["choices"]:
                 parts.append("-x")
@@ -332,7 +348,9 @@ def fish(binary: str, spec: dict) -> str:
                 siblings = " ".join(c["name"] for c in node["commands"])
                 child_condition = f"{condition}; and not __fish_seen_subcommand_from {siblings}"
             else:
-                child_condition = "__fish_use_subcommand"
+                # __fish_use_subcommand treats an option value as a positional
+                # (e.g. `--socket /tmp/x`), so check the command names directly.
+                child_condition = f"not __fish_seen_subcommand_from {root_commands}"
             parts = [
                 f"complete -c {binary}",
                 f"-n {_fish_quote(child_condition)}",
@@ -343,10 +361,7 @@ def fish(binary: str, spec: dict) -> str:
             emit(" ".join(parts))
         if node["files"]:
             # -F forces file completion even though the command is declared -f.
-            conditions = [condition] if condition else []
-            if node["commands"]:
-                siblings = " ".join(child["name"] for child in node["commands"])
-                conditions.append(f"not __fish_seen_subcommand_from {siblings}")
+            conditions = [option_condition] if option_condition else []
             conditions.append("not string match -q -- '-*' (commandline -ct)")
             parts = [
                 f"complete -c {binary}",

@@ -1273,7 +1273,10 @@ fn hdr_groups(app: &Rc<App>) -> (libadwaita::PreferencesGroup, libadwaita::Prefe
         {
             continue;
         }
-        if !matches!(spec.kind, Kind::Choice(_) | Kind::Int { .. }) {
+        if !matches!(
+            spec.kind,
+            Kind::Choice(_) | Kind::Int { .. } | Kind::Float { .. }
+        ) {
             continue;
         }
         let value = app.value(&spec.path);

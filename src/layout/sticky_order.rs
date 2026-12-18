@@ -289,6 +289,89 @@ mod tests {
     }
 
     #[test]
+    fn recent_puts_never_focused_windows_after_focused_ones() {
+        let entries = vec![
+            // Never focused, but the most recently made sticky.
+            (1, facts("a", "a"), 30, 0),
+            // Focused long ago.
+            (2, facts("b", "b"), 10, 5),
+            // Focused most recently.
+            (3, facts("c", "c"), 20, 9),
+            // Never focused.
+            (4, facts("d", "d"), 40, 0),
+        ];
+        assert_eq!(
+            order_sticky(&entries, StickyStripOrder::Recent, &[], &[]),
+            vec![3, 2, 4, 1],
+            "focused windows first by focus, then never-focused ones by when they became sticky"
+        );
+    }
+
+    #[test]
+    fn recent_ties_keep_the_default_order() {
+        let entries = vec![(1, facts("a", "a"), 10, 7), (2, facts("b", "b"), 10, 7)];
+        assert_eq!(
+            order_sticky(&entries, StickyStripOrder::Recent, &[], &[]),
+            vec![1, 2]
+        );
+    }
+
+    #[test]
+    fn invalid_regex_group_never_matches() {
+        let entries = vec![(1, facts("zen", "Picture"), 10, 0)];
+        let matches = vec![
+            StickyOrderMatch {
+                title: Some("(".into()),
+                ..Default::default()
+            },
+            StickyOrderMatch {
+                app_id: vec!["zen".into()],
+                ..Default::default()
+            },
+        ];
+        assert_eq!(
+            order_sticky(&entries, StickyStripOrder::Custom, &[], &matches),
+            vec![1],
+            "the broken group is skipped and the next one still applies"
+        );
+    }
+
+    #[test]
+    fn a_group_keeps_the_default_order_of_its_windows() {
+        let entries = vec![
+            (1, facts("zen", "one"), 10, 0),
+            (2, facts("mpv", "two"), 20, 0),
+            (3, facts("zen", "three"), 30, 0),
+        ];
+        let matches = vec![StickyOrderMatch {
+            app_id: vec!["zen".into()],
+            ..Default::default()
+        }];
+        assert_eq!(
+            order_sticky(&entries, StickyStripOrder::Custom, &[], &matches),
+            vec![1, 3, 2],
+            "matched windows come first in their default order, unmatched ones after"
+        );
+    }
+
+    #[test]
+    fn an_empty_match_matches_every_window() {
+        let entries = vec![(1, facts("zen", "a"), 10, 0), (2, facts("mpv", "b"), 20, 0)];
+        let matches = vec![
+            StickyOrderMatch::default(),
+            StickyOrderMatch {
+                app_id: vec!["mpv".into()],
+                ..Default::default()
+            },
+        ];
+        assert_eq!(
+            order_sticky(&entries, StickyStripOrder::Custom, &[], &matches),
+            vec![1, 2],
+            "an unconstrained match takes every window, so later groups get nothing"
+        );
+    }
+
+    #[test]
     fn earlier_match_group_wins() {
         let entries = vec![
             (1, facts("zen", "shared"), 10, 0),

@@ -157,6 +157,7 @@ complete -c loom-shot -n '__fish_seen_subcommand_from pin' -l help -d 'Show this
 complete -c loom-shot -n '__fish_seen_subcommand_from pin' -l version -d 'Print the version'
 complete -c loom-shot -n '__fish_seen_subcommand_from pin and not __fish_seen_subcommand_from list unpin' -a 'list' -d 'List registered pins'
 complete -c loom-shot -n '__fish_seen_subcommand_from pin and not __fish_seen_subcommand_from list unpin' -a 'unpin' -d 'Remove a pin and its copy'
+complete -c loom-shot -n '__fish_seen_subcommand_from pin; and not __fish_seen_subcommand_from list unpin; and not string match -q -- \'-*\' (commandline -ct)' -F
 complete -c loom-shot -n '__fish_seen_subcommand_from pin and __fish_seen_subcommand_from list' -l json -d 'Print a JSON report'
 complete -c loom-shot -n '__fish_seen_subcommand_from pin and __fish_seen_subcommand_from list' -l help -d 'Show this help'
 complete -c loom-shot -n '__fish_seen_subcommand_from pin and __fish_seen_subcommand_from list' -l version -d 'Print the version'

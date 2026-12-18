@@ -213,6 +213,7 @@
     {
       "name": "pin",
       "about": "Pin images on top (viewer window or layer overlay)",
+      "files": true,
       "options": [
         { "name": "id", "value": "ID", "choices": null, "about": "Pin id (default: pin-<epoch>-<pid>)" },
         { "name": "viewer", "value": "CMD", "choices": null, "about": "Viewer program (default: $LOOM_SHOT_VIEWER, then xdg-open)" },

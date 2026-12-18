@@ -532,6 +532,7 @@ _loom_shot() {
                     'unpin:Remove a pin and its copy'
                 )
                 _describe 'command' commands
+                _files
             fi
             ;;
         'pin list')
@@ -543,7 +544,6 @@ _loom_shot() {
                 )
                 _describe 'option' options
             else
-                _files
             fi
             ;;
         'pin unpin')
@@ -555,7 +555,6 @@ _loom_shot() {
                 )
                 _describe 'option' options
             else
-                _files
             fi
             ;;
         ocr)

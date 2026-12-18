@@ -170,12 +170,13 @@ _loom_shot() {
             ;;
         pin)
             COMPREPLY=($(compgen -W 'list unpin' -- "$cur"))
+            COMPREPLY+=($(compgen -f -- "$cur"))
             ;;
         'pin list')
-            COMPREPLY=($(compgen -f -- "$cur"))
+            COMPREPLY=()
             ;;
         'pin unpin')
-            COMPREPLY=($(compgen -f -- "$cur"))
+            COMPREPLY=()
             ;;
         ocr)
             COMPREPLY=($(compgen -f -- "$cur"))

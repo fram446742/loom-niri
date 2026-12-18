@@ -239,6 +239,9 @@ def _normalize_command(raw, where: str) -> dict:
     name = str(raw.get("name", "")).strip()
     if not name:
         raise SystemExit(f"{where}: command needs a name")
+    files = raw.get("files", False)
+    if not isinstance(files, bool):
+        raise SystemExit(f"{where}: command `{name}` files must be a boolean")
     commands = [
         _normalize_command(child, f"{where} {name}")
         for child in raw.get("commands", [])
@@ -250,6 +253,7 @@ def _normalize_command(raw, where: str) -> dict:
     return {
         "name": name,
         "about": str(raw.get("about", "")),
+        "files": files,
         "options": _dedupe(options, lambda option: option["name"]),
         "commands": _dedupe(commands, lambda command: command["name"]),
     }
@@ -341,6 +345,7 @@ def _root(spec: dict) -> dict:
     return {
         "name": "",
         "about": spec["about"],
+        "files": False,
         "options": spec["options"],
         "commands": spec["commands"],
     }
@@ -351,6 +356,16 @@ def _walk(node: dict, path: tuple[str, ...] = ()):
     yield here, node
     for child in node["commands"]:
         yield from _walk(child, here)
+
+
+def _ancestor_declares_files(path: tuple[str, ...], nodes: dict[tuple[str, ...], dict]) -> bool:
+    """Whether a parent command already claimed a positional as a path.
+
+    `files` describes a command's own positional arguments; once a subcommand
+    is selected the parent's positional slot is gone, so the legacy leaf file
+    fallback does not apply below it.
+    """
+    return any(nodes.get(path[:length], {}).get("files") for length in range(len(path)))
 
 
 def _value_options(root: dict) -> list[str]:
@@ -473,13 +488,18 @@ def bash(binary: str, spec: dict) -> str:
             "                ;;",
         ]
     lines += ["        esac", "        return 0", "    fi", "", '    case "$path" in']
+    by_path = dict(nodes)
     for path, node in nodes:
         lines.append(f"        {shlex.quote(' '.join(path))})")
         if node["commands"]:
             names = [child["name"] for child in node["commands"]]
             lines.append(f"            COMPREPLY=($(compgen -W {_bash_words(names)} -- \"$cur\"))")
-        else:
+            if node["files"]:
+                lines.append('            COMPREPLY+=($(compgen -f -- "$cur"))')
+        elif node["files"] or not _ancestor_declares_files(path, by_path):
             lines.append('            COMPREPLY=($(compgen -f -- "$cur"))')
+        else:
+            lines.append("            COMPREPLY=()")
         lines.append("            ;;")
     lines += ["    esac", "}", f"complete -F {function} {binary}", ""]
     return "\n".join(lines)
@@ -537,6 +557,19 @@ def fish(binary: str, spec: dict) -> str:
             if child["about"]:
                 parts.append(f"-d {_fish_quote(child['about'])}")
             emit(" ".join(parts))
+        if node["files"]:
+            # -F forces file completion even though the command is declared -f.
+            conditions = [condition] if condition else []
+            if node["commands"]:
+                siblings = " ".join(child["name"] for child in node["commands"])
+                conditions.append(f"not __fish_seen_subcommand_from {siblings}")
+            conditions.append("not string match -q -- '-*' (commandline -ct)")
+            parts = [
+                f"complete -c {binary}",
+                f"-n {_fish_quote('; and '.join(conditions))}",
+                "-F",
+            ]
+            emit(" ".join(parts))
     lines.append("")
     return "\n".join(lines)
 
@@ -575,9 +608,11 @@ def zsh(binary: str, spec: dict) -> str:
     for pattern, target in _transitions(root):
         lines.append(f"            {shlex.quote(pattern)}) path={shlex.quote(target)} ;;")
     lines += ["        esac", "    done", "", '    case "$path" in']
+    by_path = dict(nodes)
     for path, node in nodes:
         lines.append(f"        {shlex.quote(' '.join(path))})")
         options = _node_options(spec, node)
+        fallback_files = node["files"] or not _ancestor_declares_files(path, by_path)
         for option in options:
             if option["choices"]:
                 choices = " ".join(shlex.quote(choice) for choice in option["choices"])
@@ -597,7 +632,9 @@ def zsh(binary: str, spec: dict) -> str:
                     "            fi",
                 ]
         if not options and not node["commands"]:
-            lines += ["            _files", "            ;;"]
+            if fallback_files:
+                lines.append("            _files")
+            lines += ["            ;;"]
             continue
         lines.append('            if [[ ${words[CURRENT]} == -* ]]; then')
         if options:
@@ -608,7 +645,7 @@ def zsh(binary: str, spec: dict) -> str:
                     entry += ":" + _zsh_description(option["about"])
                 lines.append(f"                    {shlex.quote(entry)}")
             lines += ["                )", "                _describe 'option' options"]
-        else:
+        elif fallback_files:
             lines.append("                _files")
         lines.append("            else")
         if node["commands"]:
@@ -619,7 +656,9 @@ def zsh(binary: str, spec: dict) -> str:
                     entry += ":" + _zsh_description(child["about"])
                 lines.append(f"                    {shlex.quote(entry)}")
             lines += ["                )", "                _describe 'command' commands"]
-        else:
+            if node["files"]:
+                lines.append("                _files")
+        elif fallback_files:
             lines.append("                _files")
         lines += ["            fi", "            ;;"]
     lines += ["    esac", "}", f'{function} "$@"', ""]

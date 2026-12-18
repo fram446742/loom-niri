@@ -372,10 +372,19 @@ impl Scratchpad {
     /// niri would only repeat it. An empty lot means no tracker is running
     /// (`--no-track`), and only then is the compositor asked directly.
     fn match_window(&self, app_id: &str) -> Result<Option<u64>, String> {
-        if let Some(id) = self.window_in_auto(app_id) {
+        // One read of the auto lot: the tracker can update it between reads,
+        // and a torn view could both miss the window and conclude a tracker
+        // is running.
+        let auto = ops::auto_windows(&self.parking);
+        if let Some(id) = auto
+            .iter()
+            .filter(|(_, window)| window.get("app_id").and_then(Value::as_str) == Some(app_id))
+            .filter_map(|(id, _)| id.parse::<u64>().ok())
+            .max()
+        {
             return Ok(Some(id));
         }
-        if !ops::auto_windows(&self.parking).is_empty() {
+        if !auto.is_empty() {
             return Ok(None);
         }
         Ok(ops::window_query(&self.compositor)?

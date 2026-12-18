@@ -445,7 +445,9 @@ impl Windows {
         if !items.iter().any(|(candidate, _)| *candidate == id) {
             return Err(format!("menu selected window {id}, which is not minimized"));
         }
-        self.apply_action(Action::ToggleWindowMinimized { id: Some(id) })?;
+        // Unminimize rather than toggle: a stale cache entry must never
+        // minimize an already-visible window.
+        self.apply_action(Action::UnminimizeWindow { id: Some(id) })?;
         if let Some(minimized) = &self.minimized {
             minimized.remove(id);
         }
@@ -1507,9 +1509,11 @@ mod tests {
         assert!(!input.contains("10\t"), "{input}");
 
         let requests = server.join().unwrap();
+        // Unminimize, never toggle: a stale cache entry must not minimize a
+        // window that is already visible.
         assert!(matches!(
             requests[0],
-            Request::Action(Action::ToggleWindowMinimized { id: Some(11) })
+            Request::Action(Action::UnminimizeWindow { id: Some(11) })
         ));
     }
 
@@ -1559,7 +1563,7 @@ mod tests {
         assert!(matches!(requests[0], Request::Windows));
         assert!(matches!(
             requests[1],
-            Request::Action(Action::ToggleWindowMinimized { id: Some(11) })
+            Request::Action(Action::UnminimizeWindow { id: Some(11) })
         ));
     }
 

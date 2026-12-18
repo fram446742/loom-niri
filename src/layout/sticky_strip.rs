@@ -43,7 +43,16 @@ fn resolve_height(area_height: f64, height: StickyStripHeight) -> f64 {
         StickyStripHeight::Percent(percent) => area_height * percent / 100.,
         StickyStripHeight::Px(px) => px,
     };
+    let height = if height.is_finite() { height } else { 0. };
     height.clamp(0., area_height.max(0.))
+}
+
+/// Replaces a non-finite value with `fallback`.
+///
+/// The inputs normally come from the working area and the config, but a programmatic caller
+/// can pass a NaN or an infinity, and those would otherwise poison every rectangle.
+fn finite_or(value: f64, fallback: f64) -> f64 {
+    if value.is_finite() { value } else { fallback }
 }
 
 /// Lays out the sticky strip and its tiles.
@@ -57,8 +66,8 @@ pub fn layout_strip(
     sizes: &[(u64, f64)],
     scroll: f64,
 ) -> StripLayout {
-    let area_width = area.size.w.max(0.);
-    let strip_height = resolve_height(area.size.h, height);
+    let area_width = finite_or(area.size.w, 0.).max(0.);
+    let strip_height = resolve_height(finite_or(area.size.h, 0.), height);
     let strip = Rectangle::new(area.loc, Size::new(area_width, strip_height));
 
     // Tiles are laid out inside the horizontal padding, so an extreme aspect can never poke out
@@ -66,7 +75,7 @@ pub fn layout_strip(
     let usable_width = (area_width - 2. * PADDING).max(0.);
     let widths: Vec<f64> = sizes
         .iter()
-        .map(|&(_, aspect)| (strip_height * aspect.max(0.)).min(usable_width))
+        .map(|&(_, aspect)| (strip_height * finite_or(aspect, 0.).max(0.)).min(usable_width))
         .collect();
 
     let content_width = if sizes.is_empty() {
@@ -76,7 +85,7 @@ pub fn layout_strip(
         2. * PADDING + tiles_width + GAP * (sizes.len() - 1) as f64
     };
     let max_scroll = (content_width - area_width).max(0.);
-    let scroll = scroll.clamp(0., max_scroll);
+    let scroll = finite_or(scroll, 0.).clamp(0., max_scroll);
 
     let mut x = area.loc.x + PADDING - scroll;
     let tiles: Vec<(u64, Rectangle<f64, Logical>)> = sizes
@@ -166,6 +175,12 @@ mod tests {
         let scrolled = layout_strip(area, StickyStripHeight::Px(100.), &sizes, 1000.);
         let last = scrolled.tiles[1].1;
         assert_eq!(last.loc.x + last.size.w, 100. - 8.);
+
+        // A negative scroll saturates to no scroll.
+        assert_eq!(
+            layout_strip(area, StickyStripHeight::Px(100.), &sizes, -50.),
+            layout
+        );
     }
 
     #[test]
@@ -236,5 +251,38 @@ mod tests {
     #[test]
     fn scroll_step_is_one_wheel_notch() {
         assert_eq!(scroll_step(), 60.);
+    }
+
+    #[test]
+    fn non_finite_inputs_do_not_poison_the_layout() {
+        let area = Rectangle::from_size(Size::new(100., 100.));
+        let sizes = [(1, 1.)];
+        let plain = layout_strip(area, StickyStripHeight::Px(100.), &sizes, 0.);
+        assert_eq!(
+            layout_strip(area, StickyStripHeight::Px(100.), &sizes, f64::NAN),
+            plain,
+            "a NaN scroll must behave like no scroll"
+        );
+
+        let nan_aspect = layout_strip(area, StickyStripHeight::Px(100.), &[(1, f64::NAN)], 0.);
+        assert_eq!(
+            nan_aspect.tiles[0].1,
+            Rectangle::new(Point::new(8., 0.), Size::new(0., 100.)),
+            "a NaN aspect must give an empty tile, not a NaN rectangle"
+        );
+
+        // `Size` constructors reject NaN, but the fields are public.
+        let mut area = Rectangle::from_size(Size::new(100., 100.));
+        area.size.w = f64::NAN;
+        area.size.h = f64::NAN;
+        let nan_area = layout_strip(area, StickyStripHeight::Px(100.), &sizes, f64::NAN);
+        assert!(nan_area.strip.size.w.is_finite());
+        assert!(nan_area.strip.size.h.is_finite());
+        assert!(
+            nan_area
+                .tiles
+                .iter()
+                .all(|(_, tile)| tile.loc.x.is_finite() && tile.size.w.is_finite())
+        );
     }
 }

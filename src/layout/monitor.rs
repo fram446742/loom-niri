@@ -117,6 +117,8 @@ pub struct Monitor<W: LayoutElement> {
     active_space: ActiveSpace,
     /// Horizontal scroll of the sticky strip in the overview.
     pub(super) sticky_strip_scroll: f64,
+    /// Horizontal scroll of the sticky strip in the grid overview.
+    pub(super) grid_sticky_strip_scroll: f64,
     /// Whether a drag switched the strip to the runtime `custom` order.
     sticky_strip_custom: bool,
     /// Runtime custom order of the strip, seeded from the displayed order by a drag.
@@ -447,6 +449,7 @@ impl<W: LayoutElement> Monitor<W> {
             sticky,
             active_space: ActiveSpace::Workspace,
             sticky_strip_scroll: 0.,
+            grid_sticky_strip_scroll: 0.,
             sticky_strip_custom: false,
             sticky_strip_runtime_order: Vec::new(),
             sticky_strip_enable_override: None,
@@ -837,15 +840,16 @@ impl<W: LayoutElement> Monitor<W> {
         }
     }
 
-    /// The strip layout and the window IDs in display order, when the strip is shown.
-    pub(super) fn sticky_strip_state(&self) -> Option<(StripLayout, Vec<W::Id>)> {
-        if !self.sticky_strip_active() {
-            return None;
-        }
+    /// The sticky windows in strip order, with their aspect ratios.
+    ///
+    /// This is the order the strip shows, independent of whether the strip is currently visible,
+    /// so the grid cells can follow the same order when the strip is off.
+    fn ordered_sticky_tiles(&self) -> Vec<(W::Id, f64)> {
         let config = self.active_sticky_strip_config();
 
         let mut aspects = Vec::new();
         let mut entries = Vec::new();
+        let mut ids = Vec::new();
         for (idx, (tile, sticky_since, last_focused)) in
             self.sticky.tiles_with_sticky_order().enumerate()
         {
@@ -854,6 +858,7 @@ impl<W: LayoutElement> Monitor<W> {
             let size = tile.tile_size();
             let aspect = if size.h > 0. { size.w / size.h } else { 1. };
             aspects.push((key, aspect));
+            ids.push(tile.window().id().clone());
             entries.push((
                 key,
                 StickyFacts {
@@ -866,12 +871,6 @@ impl<W: LayoutElement> Monitor<W> {
                 last_focused,
             ));
         }
-
-        let ids: Vec<W::Id> = self
-            .sticky
-            .tiles()
-            .map(|tile| tile.window().id().clone())
-            .collect();
 
         // A drag switches to the runtime `custom` order, seeded with the displayed order. New
         // windows append in the default order and closed ids are dropped.
@@ -897,22 +896,53 @@ impl<W: LayoutElement> Monitor<W> {
         };
         let order = order_sticky(&entries, order_mode, &runtime_order, &config.custom_order);
 
-        let ordered_ids: Vec<W::Id> = order
+        order
             .iter()
-            .filter_map(|key| ids.get(*key as usize).cloned())
-            .collect();
-        let sizes: Vec<(u64, f64)> = order
+            .filter_map(|key| {
+                let idx = *key as usize;
+                Some((ids.get(idx)?.clone(), aspects.get(idx)?.1))
+            })
+            .collect()
+    }
+
+    /// The strip layout and the window IDs in display order, when the strip is shown.
+    pub(super) fn sticky_strip_state(&self) -> Option<(StripLayout, Vec<W::Id>)> {
+        if !self.sticky_strip_active() {
+            return None;
+        }
+
+        let ordered = self.ordered_sticky_tiles();
+        let sizes: Vec<(u64, f64)> = ordered
             .iter()
-            .filter_map(|key| aspects.get(*key as usize).copied())
+            .enumerate()
+            .map(|(idx, &(_, aspect))| (idx as u64, aspect))
             .collect();
+        let ordered_ids: Vec<W::Id> = ordered.into_iter().map(|(id, _)| id).collect();
 
         let layout = layout_strip(
             self.working_area,
-            config.height,
+            self.active_sticky_strip_config().height,
             &sizes,
-            self.sticky_strip_scroll,
+            self.active_sticky_strip_scroll(),
         );
         Some((layout, ordered_ids))
+    }
+
+    /// The scroll offset of the strip that is showing: the grid's while it is open.
+    fn active_sticky_strip_scroll(&self) -> f64 {
+        if self.grid_overview_open {
+            self.grid_sticky_strip_scroll
+        } else {
+            self.sticky_strip_scroll
+        }
+    }
+
+    fn active_sticky_strip_scroll_mut(&mut self) -> &mut f64 {
+        if self.grid_overview_open {
+            &mut self.grid_sticky_strip_scroll
+        } else {
+            &mut self.sticky_strip_scroll
+        }
     }
 
     /// The sticky strip row shown in the overview, if any.
@@ -1011,8 +1041,9 @@ impl<W: LayoutElement> Monitor<W> {
         if !layout.strip.contains(pos) {
             return false;
         }
-        self.sticky_strip_scroll =
-            (self.sticky_strip_scroll + delta * scroll_step()).clamp(0., layout.max_scroll);
+        let max_scroll = layout.max_scroll;
+        let scroll = self.active_sticky_strip_scroll_mut();
+        *scroll = (*scroll + delta * scroll_step()).clamp(0., max_scroll);
         self.update_sticky_strip_layout();
         true
     }
@@ -1032,14 +1063,13 @@ impl<W: LayoutElement> Monitor<W> {
         if !self.grid_overview_open || self.grid_sticky_strip_enabled() {
             return Vec::new();
         }
-        self.sticky
-            .tiles()
-            .filter(|tile| !Self::sticky_ignores_grid_cell(tile))
-            .map(|tile| {
-                (
-                    tile.window().id().clone(),
-                    tile.tile_expected_or_current_size(),
-                )
+        // The cells follow the strip order, so a window doesn't jump between the two views.
+        self.ordered_sticky_tiles()
+            .into_iter()
+            .filter_map(|(id, _)| {
+                let tile = self.sticky.tiles().find(|tile| tile.window().id() == &id)?;
+                (!Self::sticky_ignores_grid_cell(tile))
+                    .then(|| (id, tile.tile_expected_or_current_size()))
             })
             .collect()
     }
@@ -1142,7 +1172,9 @@ impl<W: LayoutElement> Monitor<W> {
         let state = self.sticky_strip_state();
         if let Some((layout, _)) = &state {
             // Windows can disappear while the strip is scrolled.
-            self.sticky_strip_scroll = self.sticky_strip_scroll.clamp(0., layout.max_scroll);
+            let max_scroll = layout.max_scroll;
+            let scroll = self.active_sticky_strip_scroll_mut();
+            *scroll = scroll.clamp(0., max_scroll);
         }
         let tiles = match state {
             Some((layout, ids)) => Some(
@@ -1158,6 +1190,11 @@ impl<W: LayoutElement> Monitor<W> {
     #[cfg(test)]
     pub(super) fn sticky_strip_scroll(&self) -> f64 {
         self.sticky_strip_scroll
+    }
+
+    #[cfg(test)]
+    pub(super) fn grid_sticky_strip_scroll(&self) -> f64 {
+        self.grid_sticky_strip_scroll
     }
 
     pub fn add_column(

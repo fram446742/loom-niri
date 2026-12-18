@@ -839,6 +839,114 @@ mod tests {
     }
 
     #[test]
+    fn sticky_strip_parses() {
+        let config = Config::parse_mem(
+            r#"
+            overview {
+                sticky-strip {
+                    height "20%"
+                    order "custom"
+                    custom-order {
+                        // Comma-separated, with empty entries dropped.
+                        match app-id=" zen , , mpv , " title="video"
+                        match app-id="foot,foot-extra" floating=true
+                    }
+                }
+            }
+            "#,
+        )
+        .unwrap();
+
+        let strip = &config.overview.sticky_strip;
+        assert!(strip.enable);
+        assert_eq!(strip.height, StickyStripHeight::Percent(20.));
+        assert_eq!(strip.order, StickyStripOrder::Custom);
+        assert_eq!(strip.custom_order.len(), 2);
+        assert_eq!(strip.custom_order[0].app_id, ["zen", "mpv"]);
+        assert_eq!(strip.custom_order[0].title.as_deref(), Some("video"));
+        assert_eq!(strip.custom_order[1].app_id, ["foot", "foot-extra"]);
+        assert_eq!(strip.custom_order[1].floating, Some(true));
+
+        // An empty match is allowed and constrains nothing.
+        let config =
+            Config::parse_mem("overview {\n sticky-strip {\n custom-order {\n match\n }\n }\n}")
+                .unwrap();
+        assert_eq!(
+            config.overview.sticky_strip.custom_order,
+            vec![StickyOrderMatch::default()]
+        );
+    }
+
+    #[test]
+    fn sticky_strip_parts_merge_over_and_append_matches() {
+        use crate::utils::MergeWith;
+
+        let mut strip = StickyStrip::default();
+        strip.merge_with(&StickyStripPart {
+            height: Some(StickyStripHeight::Percent(20.)),
+            custom_order: Some(StickyOrderPart {
+                matches: vec![StickyOrderMatch {
+                    app_id: vec!["a".into()],
+                    ..Default::default()
+                }],
+            }),
+            ..Default::default()
+        });
+        strip.merge_with(&StickyStripPart {
+            off: true,
+            custom_order: Some(StickyOrderPart {
+                matches: vec![StickyOrderMatch {
+                    app_id: vec!["b".into()],
+                    ..Default::default()
+                }],
+            }),
+            ..Default::default()
+        });
+
+        assert!(!strip.enable, "the later `off` must win");
+        assert_eq!(strip.height, StickyStripHeight::Percent(20.));
+        assert_eq!(
+            strip
+                .custom_order
+                .iter()
+                .map(|m| m.app_id.clone())
+                .collect::<Vec<_>>(),
+            vec![vec!["a".to_owned()], vec!["b".to_owned()]],
+            "repeated custom-order blocks append in order"
+        );
+    }
+
+    #[test]
+    fn sticky_strip_height_bounds_are_inclusive() {
+        for (value, expected) in [
+            ("5%", StickyStripHeight::Percent(5.)),
+            ("50%", StickyStripHeight::Percent(50.)),
+            ("32", StickyStripHeight::Px(32.)),
+            ("1024", StickyStripHeight::Px(1024.)),
+        ] {
+            let text = format!("overview {{\n sticky-strip {{\n height \"{value}\"\n}}\n}}");
+            let config = Config::parse_mem(&text).unwrap();
+            assert_eq!(config.overview.sticky_strip.height, expected);
+        }
+        for value in ["4.9%", "50.1%", "31", "1025"] {
+            let text = format!("overview {{\n sticky-strip {{\n height \"{value}\"\n}}\n}}");
+            assert!(
+                Config::parse_mem(&text).is_err(),
+                "height {value} must be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn sticky_strip_rejects_bad_regexes_and_fields() {
+        let match_entry = |fields: &str| {
+            format!("overview {{\n sticky-strip {{\n custom-order {{\n match {fields}\n}}\n}}\n}}")
+        };
+        assert!(Config::parse_mem(&match_entry("title=\"(\"")).is_err());
+        assert!(Config::parse_mem(&match_entry("bogus=\"x\"")).is_err());
+    }
+
+    #[test]
     fn grid_overview_focus_ring_transition_parses() {
         let config = Config::parse_mem("").unwrap();
         assert_eq!(

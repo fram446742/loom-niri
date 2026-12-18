@@ -19,17 +19,18 @@ binary (the file stem must equal "bin"):
                "commands": [Command], "files": bool}
 
 "name" is the long option without its leading dashes. "value" names the
-argument (--path PATH); "choices" lists the accepted words and implies a value
-when none is given. "files" (default false) marks a command whose positional
-argument is a path, so the shell offers file names. Options and commands are
-deduped by name, and nothing is inherited: repeat an option on every command
-that accepts it.
+argument (--path PATH); a non-empty "choices" list lists the accepted words and
+implies a value when none is given. "files" (default false) marks a command
+whose positional argument is a path, so the shell offers file names. Options
+and commands are deduped by name, and nothing is inherited: repeat an option on
+every command that accepts it.
 
 To add a command or option, edit only that binary's JSON spec, then run
 --bin <bin> to regenerate its three files (or no flag for every binary).
---check renders everything in memory and exits non-zero on a stale or orphan
-file, so it is the CI gate. The generated files are committed under
-packaging/completions and installed by the split packages.
+--check renders everything in memory and exits non-zero on a stale file; with
+no --bin it also reports orphaned completion files, so it is the CI gate. The
+generated files are committed under packaging/completions and installed by the
+split packages.
 
 Usage: python3 packaging/scripts/generate-completions.py [--bin NAME] [--check]
 """
@@ -444,8 +445,6 @@ def zsh(binary: str, spec: dict) -> str:
                     entry += ":" + _zsh_description(option["about"])
                 lines.append(f"                    {shlex.quote(entry)}")
             lines += ["                )", "                _describe 'option' options"]
-        elif fallback_files:
-            lines.append("                _files")
         lines.append("            else")
         if node["commands"]:
             lines.append("                commands=(")
@@ -486,13 +485,26 @@ def _parse_args(argv: list[str]) -> tuple[str | None, bool]:
     return only, check
 
 
+def _looks_like_completion(shell: str, path: pathlib.Path) -> bool:
+    """Whether a file in a shell directory is a completion, not e.g. a README."""
+    if shell == "fish":
+        return path.suffix == ".fish"
+    if shell == "zsh":
+        return path.name.startswith("_")
+    return path.suffix == "" and not path.name.startswith(".")
+
+
 def _committed_completion_files() -> list[pathlib.Path]:
     files = []
     for shell in ("bash", "fish", "zsh"):
         directory = OUT / shell
         if not directory.is_dir():
             continue
-        files.extend(path for path in sorted(directory.iterdir()) if path.is_file())
+        files.extend(
+            path
+            for path in sorted(directory.iterdir())
+            if path.is_file() and _looks_like_completion(shell, path)
+        )
     return files
 
 

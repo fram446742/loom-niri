@@ -128,7 +128,6 @@ _loomctl() {
             ;;
         completions)
             if [[ ${words[CURRENT]} == -* ]]; then
-                _files
             else
                 commands=(
                     'bash:Print bash completions'
@@ -202,7 +201,6 @@ _loomctl() {
             ;;
         shot)
             if [[ ${words[CURRENT]} == -* ]]; then
-                _files
             else
                 commands=(
                     'record:Record the screen to a video file'

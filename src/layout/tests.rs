@@ -15894,6 +15894,70 @@ fn sticky_strip_wheel_scrolls_within_bounds() {
     assert_eq!(mon.sticky_strip_scroll(), 0.);
 }
 
+#[cfg(feature = "navigation")]
+#[test]
+fn grid_and_overview_strips_keep_separate_scroll() {
+    let mut options = sticky_strip_options(niri_config::StickyStrip {
+        enable: true,
+        height: niri_config::StickyStripHeight::Px(200.),
+        placement: niri_config::StickyStripPlacement::Reserve,
+        order: niri_config::StickyStripOrder::Recent,
+        custom_order: vec![],
+    });
+    options.grid_overview.sticky_strip = niri_config::StickyStrip {
+        enable: true,
+        height: niri_config::StickyStripHeight::Px(200.),
+        placement: niri_config::StickyStripPlacement::Overlay,
+        ..Default::default()
+    };
+
+    // Wide windows so two of them already overflow the output.
+    let mut first = TestWindowParams::new(1);
+    first.bbox = Rectangle::from_size(Size::from((400, 100)));
+    let mut second = TestWindowParams::new(2);
+    second.bbox = Rectangle::from_size(Size::from((400, 100)));
+
+    let mut layout = check_ops_with_options(
+        options,
+        [
+            Op::AddOutput(1),
+            Op::AddWindow { params: first },
+            Op::AddWindow { params: second },
+            Op::ToggleGridOverview,
+            Op::CompleteAnimations,
+        ],
+    );
+    layout.toggle_window_sticky(Some(&1));
+    layout.toggle_window_sticky(Some(&2));
+    layout.verify_invariants();
+
+    // Scrolling the grid strip leaves the normal one alone.
+    let mon = layout.monitors_mut().next().unwrap();
+    let strip = mon.sticky_strip_rect().unwrap();
+    let pos = strip.loc + Point::from((1., 1.));
+    assert!(mon.scroll_sticky_strip(pos, 100.));
+    assert_eq!(mon.grid_sticky_strip_scroll(), 344.);
+    assert_eq!(mon.sticky_strip_scroll(), 0.);
+
+    // Closing the grid and opening the overview keeps both offsets.
+    check_ops_on_layout(
+        &mut layout,
+        [
+            Op::ToggleGridOverview,
+            Op::CompleteAnimations,
+            Op::ToggleOverview,
+            Op::CompleteAnimations,
+        ],
+    );
+    let mon = layout.monitors_mut().next().unwrap();
+    assert_eq!(mon.sticky_strip_scroll(), 0.);
+    let strip = mon.sticky_strip_rect().unwrap();
+    let pos = strip.loc + Point::from((1., 1.));
+    assert!(mon.scroll_sticky_strip(pos, 100.));
+    assert_eq!(mon.sticky_strip_scroll(), 344.);
+    assert_eq!(mon.grid_sticky_strip_scroll(), 344.);
+}
+
 #[test]
 fn sticky_strip_click_below_the_strip_does_not_hit_a_tile() {
     let options = sticky_strip_options(niri_config::StickyStrip {
@@ -16391,6 +16455,54 @@ fn sticky_window_is_a_grid_cell_when_the_grid_strip_is_disabled() {
     // The cell takes clicks: its center resolves to the sticky window.
     let center = info.target_pos + Point::from((info.target_size.w / 2., info.target_size.h / 2.));
     assert_eq!(ws.grid_window_at(center), Some(1));
+}
+
+#[cfg(feature = "navigation")]
+#[test]
+fn grid_sticky_cells_follow_the_strip_order() {
+    let options = grid_sticky_strip_options(niri_config::StickyStrip {
+        enable: false,
+        order: niri_config::StickyStripOrder::NewestFirst,
+        ..Default::default()
+    });
+    let mut layout = check_ops_with_options(
+        options,
+        [
+            Op::AddOutput(1),
+            Op::AddWindow {
+                params: TestWindowParams::new(1),
+            },
+            Op::AddWindow {
+                params: TestWindowParams::new(2),
+            },
+            Op::AddWindow {
+                params: TestWindowParams::new(3),
+            },
+            Op::ToggleGridOverview,
+            Op::CompleteAnimations,
+        ],
+    );
+    layout.toggle_window_sticky(Some(&1));
+    layout.toggle_window_sticky(Some(&2));
+    layout.toggle_window_sticky(Some(&3));
+    layout.verify_invariants();
+
+    let ws = layout.active_workspace().unwrap();
+    let go = ws.grid_overview().unwrap();
+    let ids: Vec<usize> = go
+        .layout
+        .entries
+        .iter()
+        .filter_map(|(item, _)| match item {
+            super::grid_overview::GridItem::Sticky { window_id } => Some(*window_id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        ids,
+        vec![3, 2, 1],
+        "the grid cells must follow the strip's newest-first order"
+    );
 }
 
 #[cfg(feature = "navigation")]

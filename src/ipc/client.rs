@@ -807,7 +807,7 @@ pub fn handle_msg(mut msg: Msg, json: bool, print_request: bool) -> anyhow::Resu
                 println!("Overview is closed.");
             }
             println!(
-                "Sticky strip: {} (grid: {}), order: {sticky_strip_order:?}",
+                "Sticky strip: {} (grid: {}), order: {sticky_strip_order}",
                 if sticky_strip { "on" } else { "off" },
                 if grid_sticky_strip { "on" } else { "off" },
             );

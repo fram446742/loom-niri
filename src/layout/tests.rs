@@ -16341,3 +16341,35 @@ fn ignore_grid_overview_sticky_window_stays_over_the_grid() {
         .expect("the ignored sticky window must be hit over the grid");
     assert_eq!(win.id(), &2);
 }
+
+#[test]
+fn moving_tab_out_of_group_refreshes_decoration_before_sizing() {
+    // Window 1 has a border rule, window 2 doesn't. After window 2 joins the group and is moved
+    // back out, the remaining tab must be re-read for its decoration. Otherwise the column is
+    // sized as if the border were hidden, and the next config update makes it visible again,
+    // over-allocating the working area.
+    let mut bordered = TestWindowParams::new(1);
+    bordered.bbox = Rectangle::from_size(Size::from((1, 1)));
+    bordered.rules = Some(ResolvedWindowRules {
+        focus_ring: niri_config::BorderRule {
+            on: true,
+            ..Default::default()
+        },
+        border: niri_config::BorderRule {
+            on: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+    let mut plain = TestWindowParams::new(2);
+    plain.bbox = Rectangle::from_size(Size::from((1, 1)));
+
+    check_ops([
+        Op::AddWindowWithDefaultWidth { params: bordered },
+        Op::AddOutput(1),
+        Op::ToggleGroup,
+        Op::AddWindowWithDefaultWidth { params: plain },
+        Op::MoveWindowIntoOrOutOfGroup(niri_config::WindowMoveDirection::Up),
+        Op::SetGridAllMonitors(false),
+    ]);
+}

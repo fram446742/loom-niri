@@ -660,8 +660,23 @@ impl<W: LayoutElement> Tile<W> {
         self.fullscreen_backdrop
             .set_color(self.options.layout.fullscreen_backdrop_color);
 
-        let round_max1 = |logical| round_logical_in_physical_max1(self.scale, logical);
+        self.update_decoration_config();
 
+        self.window
+            .focused_window_mut()
+            .update_config(self.options.blur);
+
+        self.tab_indicator
+            .update_config(normalize_tab_indicator_config(
+                self.options.layout.tab_indicator,
+            ));
+    }
+
+    /// Refreshes the border, focus ring and shadow config from the focused window.
+    ///
+    /// The focused window decides these decorations, so this must run whenever it changes.
+    fn update_decoration_config(&mut self) {
+        let round_max1 = |logical| round_logical_in_physical_max1(self.scale, logical);
         let rules = self.window.focused_window().rules();
 
         let mut border_config = self
@@ -674,15 +689,6 @@ impl<W: LayoutElement> Tile<W> {
         self.border.update_config(border_config.into());
 
         self.update_focus_ring_and_shadow_config();
-
-        self.window
-            .focused_window_mut()
-            .update_config(self.options.blur);
-
-        self.tab_indicator
-            .update_config(normalize_tab_indicator_config(
-                self.options.layout.tab_indicator,
-            ));
     }
 
     fn update_focus_ring_and_shadow_config(&mut self) {
@@ -834,19 +840,7 @@ impl<W: LayoutElement> Tile<W> {
             }
         }
 
-        let round_max1 = |logical| round_logical_in_physical_max1(self.scale, logical);
-
-        let rules = self.window.focused_window().rules();
-        let mut border_config = self
-            .options
-            .layout
-            .border
-            .clone()
-            .merged_with(&rules.border);
-        border_config.width = round_max1(border_config.width);
-        self.border.update_config(border_config.into());
-
-        self.update_focus_ring_and_shadow_config();
+        self.update_decoration_config();
 
         let window_size = self.window_size();
         let radius = self
@@ -1537,6 +1531,10 @@ impl<W: LayoutElement> Tile<W> {
             .focused_window_mut()
             .request_size(current_size, current_mode, None, None);
         self.sizing_mode = self.window.focused_window().sizing_mode();
+
+        // The remaining tab is now the focused window, and the focused window decides the
+        // decorations, so refresh them before the caller re-runs sizing.
+        self.update_decoration_config();
 
         out
     }

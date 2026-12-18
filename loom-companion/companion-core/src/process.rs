@@ -6,7 +6,7 @@
 //! background descendants that inherited the pipes cannot block the reader
 //! threads forever.
 
-use std::io::Read;
+use std::io::{Read, Write};
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::thread;
@@ -63,6 +63,22 @@ pub fn run_shell(
     run(cmd, timeout, envs, kill_on_timeout)
 }
 
+/// Runs `command` through `sh -c` with `input` written to its stdin and the
+/// whole process group killed at the deadline.
+///
+/// This is [`run_shell`] plus stdin, for commands that read their arguments
+/// from a pipe (a menu such as `dmenu` or `fzf`).
+pub fn run_shell_with_input(
+    command: &str,
+    input: &[u8],
+    timeout: Duration,
+    envs: &[(String, String)],
+) -> CommandResult {
+    let mut cmd = Command::new("sh");
+    cmd.arg("-c").arg(command);
+    run_with_input(cmd, Some(input), timeout, envs, true)
+}
+
 /// Runs a program with arguments, killing it at the deadline.
 pub fn run_program(program: &str, args: &[&str], timeout: Duration) -> CommandResult {
     let mut cmd = Command::new(program);
@@ -71,7 +87,17 @@ pub fn run_program(program: &str, args: &[&str], timeout: Duration) -> CommandRe
 }
 
 fn run(
+    command: Command,
+    timeout: Duration,
+    envs: &[(String, String)],
+    kill_on_timeout: bool,
+) -> CommandResult {
+    run_with_input(command, None, timeout, envs, kill_on_timeout)
+}
+
+fn run_with_input(
     mut command: Command,
+    input: Option<&[u8]>,
     timeout: Duration,
     envs: &[(String, String)],
     kill_on_timeout: bool,
@@ -79,7 +105,11 @@ fn run(
     let started = Instant::now();
     command
         .envs(envs.iter().map(|(key, value)| (key, value)))
-        .stdin(Stdio::null())
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         // Own process group so a timeout can kill the whole tree. `sh -c
@@ -97,6 +127,18 @@ fn run(
         }
     };
 
+    // The writer drops stdin when it finishes, so the child sees EOF even when
+    // it exits before consuming the whole input (the write then fails, ignored).
+    let stdin_writer = input.map(|input| {
+        let mut stdin = child
+            .stdin
+            .take()
+            .expect("stdin is piped when input is set");
+        let input = input.to_vec();
+        thread::spawn(move || {
+            let _ = stdin.write_all(&input);
+        })
+    });
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
     let stdout_reader = thread::spawn(move || read_capped(stdout));
@@ -135,6 +177,7 @@ fn run(
         // Return without waiting for the command or its pipes. A detached
         // reaper prevents a zombie when it eventually exits; the reader
         // threads stop once the process closes the pipes.
+        drop(stdin_writer);
         thread::spawn(move || {
             let _ = child.wait();
         });
@@ -149,6 +192,9 @@ fn run(
         };
     }
 
+    if let Some(writer) = stdin_writer {
+        let _ = writer.join();
+    }
     let stdout = stdout_reader.join().unwrap_or_default();
     let stderr = stderr_reader.join().unwrap_or_default();
     CommandResult {
@@ -224,6 +270,13 @@ mod tests {
         assert_eq!(result.code, Some(3));
         assert!(!result.success);
         assert!(!result.timed_out);
+    }
+
+    #[test]
+    fn feeds_input_to_the_command() {
+        let result = run_shell_with_input("cat", b"hello\nworld\n", Duration::from_secs(5), &[]);
+        assert!(result.success, "{result:?}");
+        assert_eq!(result.stdout, "hello\nworld\n");
     }
 
     #[test]

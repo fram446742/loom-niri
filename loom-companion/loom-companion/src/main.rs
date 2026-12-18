@@ -16,6 +16,9 @@ fn usage() -> &'static str {
        call <namespace> <action> [json]       Call an action (json defaults to {{}})\n\
        explain <rules|windows|adapters|...> [json]\n\
                                               Explain matches without acting\n\
+       stage <list|pick|restore|activate|toggle|stage> [id] [--pick]\n\
+         [--menu CMD] [--timeout-ms N]         Stage shortcuts; restore without an\n\
+                                              id (or with --pick) opens the picker\n\
        history [limit]                        Show recent rule/automation runs\n\
        config <show|validate|reload> [json]   Inspect or reload the config file\n\
        subscribe [topic ...]                  Stream events until interrupted\n\n\
@@ -104,6 +107,79 @@ fn build_command(args: &[String], options: &Options) -> Result<Command, String> 
             };
             let params = explain_params(Some(params), options)?;
             call(target, action, params)
+        }
+        [command, rest @ ..] if command == "stage" => {
+            let mut action: Option<String> = None;
+            let mut window: Option<u64> = None;
+            let mut pick = false;
+            let mut menu: Option<String> = None;
+            let mut timeout_ms: Option<u64> = None;
+            let mut args = rest.iter();
+            while let Some(arg) = args.next() {
+                match arg.as_str() {
+                    "list" | "pick" | "restore" | "activate" | "unstage" | "toggle" | "stage"
+                    | "add" => action = Some(arg.clone()),
+                    "--pick" => pick = true,
+                    "--menu" => {
+                        menu = Some(
+                            args.next()
+                                .ok_or_else(|| "--menu needs a command".to_owned())?
+                                .clone(),
+                        )
+                    }
+                    "--timeout-ms" => {
+                        let value = args
+                            .next()
+                            .ok_or_else(|| "--timeout-ms needs a value".to_owned())?;
+                        timeout_ms =
+                            Some(value.parse().map_err(|_| {
+                                format!("--timeout-ms needs an integer, got `{value}`")
+                            })?)
+                    }
+                    other => {
+                        let id: u64 = other
+                            .parse()
+                            .map_err(|_| format!("invalid stage argument `{other}`"))?;
+                        if window.replace(id).is_some() {
+                            return Err("stage takes at most one window id".to_owned());
+                        }
+                    }
+                }
+            }
+            let action = action.ok_or_else(|| {
+                "stage needs a subcommand: list, pick, restore, activate, toggle or stage"
+                    .to_owned()
+            })?;
+            if !matches!(action.as_str(), "pick" | "restore")
+                && (menu.is_some() || timeout_ms.is_some())
+            {
+                return Err(
+                    "--menu/--timeout-ms only apply to `stage pick` or `stage restore`".to_owned(),
+                );
+            }
+            let window_params = || match window {
+                Some(window) => serde_json::json!({ "window": window }),
+                None => serde_json::json!({}),
+            };
+            match action.as_str() {
+                "list" => call("stage", "list", serde_json::json!({})),
+                "stage" | "add" => call("stage", "stage", window_params()),
+                "toggle" => call("stage", "toggle", window_params()),
+                "activate" | "unstage" => call("stage", "activate", window_params()),
+                _ if action == "restore" && !pick && window.is_some() => {
+                    call("stage", "activate", window_params())
+                }
+                _ => {
+                    let mut params = serde_json::Map::new();
+                    if let Some(menu) = menu {
+                        params.insert("menu".to_owned(), serde_json::json!(menu));
+                    }
+                    if let Some(timeout_ms) = timeout_ms {
+                        params.insert("timeout_ms".to_owned(), serde_json::json!(timeout_ms));
+                    }
+                    call("stage", "pick", serde_json::Value::Object(params))
+                }
+            }
         }
         [command] if command == "history" => call("history", "list", serde_json::json!({})),
         [command, limit] if command == "history" => {
@@ -374,6 +450,62 @@ mod tests {
             }
             other => panic!("unexpected: {other:?}"),
         }
+    }
+
+    #[test]
+    fn stage_shortcuts_map_to_stage_calls() {
+        assert_eq!(
+            command(&["stage", "list"]),
+            call("stage", "list", serde_json::json!({}))
+        );
+        assert_eq!(
+            command(&["stage", "stage", "7"]),
+            call("stage", "stage", serde_json::json!({ "window": 7 }))
+        );
+        assert_eq!(
+            command(&["stage", "toggle", "7"]),
+            call("stage", "toggle", serde_json::json!({ "window": 7 }))
+        );
+        assert_eq!(
+            command(&["stage", "restore", "7"]),
+            call("stage", "activate", serde_json::json!({ "window": 7 }))
+        );
+        // No window (or an explicit --pick) opens the picker.
+        assert_eq!(
+            command(&["stage", "restore"]),
+            call("stage", "pick", serde_json::json!({}))
+        );
+        assert_eq!(
+            command(&["stage", "restore", "--pick"]),
+            call("stage", "pick", serde_json::json!({}))
+        );
+        assert_eq!(
+            command(&["stage", "pick", "--menu", "fzf", "--timeout-ms", "500"]),
+            call(
+                "stage",
+                "pick",
+                serde_json::json!({ "menu": "fzf", "timeout_ms": 500 })
+            )
+        );
+        assert!(
+            build_command(
+                &["stage".to_owned(), "pick".to_owned(), "--menu".to_owned()],
+                &Options::default()
+            )
+            .is_err()
+        );
+        assert!(
+            build_command(
+                &[
+                    "stage".to_owned(),
+                    "list".to_owned(),
+                    "--menu".to_owned(),
+                    "fzf".to_owned()
+                ],
+                &Options::default()
+            )
+            .is_err()
+        );
     }
 
     #[test]

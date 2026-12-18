@@ -8,8 +8,16 @@
 //! Stage state persists in `parking.json` (the `stage` lot), which means a
 //! daemon restart keeps the same staged windows. Ordering is by numeric window
 //! id, never by insertion or niri's listing order.
+//!
+//! `stage.pick` (or `stage.restore` with `pick: true`) runs the configured
+//! `menu` command over the staged windows and restores the selection. The
+//! command is bounded by `timeout_ms`, and an empty stage lot returns before
+//! any menu process is started.
 
-use companion_core::{ActionInfo, Context, ParamInfo};
+use std::io::Write;
+use std::time::Duration;
+
+use companion_core::{ActionInfo, Context, ParamInfo, process};
 use companion_parking::Parking;
 use serde_json::{Value, json};
 
@@ -17,6 +25,9 @@ use crate::{Compositor, Parker, ops};
 
 /// Parking lot used for staged windows.
 pub const STAGE_LOT: &str = "stage";
+
+/// Default bound for one menu invocation of `stage.pick`.
+pub const MENU_TIMEOUT_MS: u64 = 120_000;
 
 /// A staged-window workflow layered on the parking lot.
 #[derive(Clone)]
@@ -124,6 +135,214 @@ impl Stage {
             "count": windows.len(),
         })
     }
+
+    /// One menu line per staged window: `"<id>\t<label>"`.
+    ///
+    /// The id stays first so the selection can be mapped back even when the
+    /// menu reorders or truncates the visible label.
+    fn menu_items(&self) -> Vec<(u64, String)> {
+        let entries = self.parking.lot(STAGE_LOT);
+        self.staged_ids()
+            .into_iter()
+            .map(|id| {
+                let snapshot = entries.get(&format!("window:{id}"));
+                (id, format!("{id}\t{}", Self::label(snapshot)))
+            })
+            .collect()
+    }
+
+    fn label(snapshot: Option<&Value>) -> String {
+        let field = |key: &str| {
+            snapshot
+                .and_then(|snapshot| snapshot.get(key))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
+                // A control character would split one entry into several menu
+                // lines, so titles never reach the menu verbatim.
+                .map(|text| {
+                    text.chars()
+                        .map(|character| {
+                            if character.is_control() {
+                                ' '
+                            } else {
+                                character
+                            }
+                        })
+                        .collect::<String>()
+                })
+        };
+        match (field("title"), field("app_id")) {
+            (Some(title), Some(app_id)) => format!("{title} [{app_id}]"),
+            (Some(title), None) => title,
+            (None, Some(app_id)) => app_id,
+            (None, None) => "window".to_owned(),
+        }
+    }
+
+    fn timeout_ms(params: &Value) -> u64 {
+        params
+            .get("timeout_ms")
+            .and_then(Value::as_u64)
+            .unwrap_or(MENU_TIMEOUT_MS)
+            .max(1)
+    }
+
+    /// The `menu` parameter, else the first menu available on `PATH`.
+    ///
+    /// `vicinae dmenu` is preferred, then `fzf`; with neither, the caller falls
+    /// back to a numbered prompt on stdin.
+    fn menu(params: &Value) -> Option<String> {
+        let configured = params
+            .get("menu")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|menu| !menu.is_empty());
+        match configured {
+            Some(menu) => Some(menu.to_owned()),
+            None if command_present("vicinae") => Some("vicinae dmenu".to_owned()),
+            None if command_present("fzf") => Some("fzf".to_owned()),
+            None => None,
+        }
+    }
+
+    fn run_menu(menu: &str, input: &str, timeout_ms: u64) -> Result<Option<u64>, String> {
+        let mut lines = input.to_owned();
+        lines.push('\n');
+        let result = process::run_shell_with_input(
+            menu,
+            lines.as_bytes(),
+            Duration::from_millis(timeout_ms),
+            &[],
+        );
+        if result.timed_out {
+            return Err(format!(
+                "menu command `{menu}` timed out after {timeout_ms} ms"
+            ));
+        }
+        let stdout = result.stdout.trim();
+        if stdout.is_empty() {
+            // dmenu/fzf cancel with a non-zero code and no output; a genuinely
+            // broken command (127, 2, ...) must not look like a cancel.
+            return match result.code {
+                None | Some(0) | Some(1) | Some(130) => Ok(None),
+                Some(code) => Err(format!(
+                    "menu command `{menu}` failed with exit code {code}: {}",
+                    result.stderr.trim()
+                )),
+            };
+        }
+        let line = stdout.lines().next().unwrap_or_default().trim();
+        let id = line.split('\t').next().unwrap_or(line).trim();
+        id.parse::<u64>()
+            .map(Some)
+            .map_err(|_| format!("menu returned an unrecognized selection `{line}`"))
+    }
+
+    /// Numbered prompt on stdin, used when no menu program is available.
+    fn numbered_pick(items: &[(u64, String)]) -> Result<Option<u64>, String> {
+        let mut prompt = std::io::stderr();
+        writeln!(prompt, "Staged windows:").map_err(|err| format!("cannot write prompt: {err}"))?;
+        for (index, (_, line)) in items.iter().enumerate() {
+            let label = line
+                .split_once('\t')
+                .map(|(_, label)| label)
+                .unwrap_or(line);
+            writeln!(prompt, "  {:>2}. {label}", index + 1)
+                .map_err(|err| format!("cannot write prompt: {err}"))?;
+        }
+        write!(
+            prompt,
+            "Restore which window [1-{}] (empty to cancel)? ",
+            items.len()
+        )
+        .map_err(|err| format!("cannot write prompt: {err}"))?;
+        prompt
+            .flush()
+            .map_err(|err| format!("cannot write prompt: {err}"))?;
+
+        let mut input = String::new();
+        std::io::stdin()
+            .read_line(&mut input)
+            .map_err(|err| format!("cannot read selection: {err}"))?;
+        let input = input.trim();
+        if input.is_empty() {
+            return Ok(None);
+        }
+        let index: usize = input
+            .parse()
+            .map_err(|_| format!("invalid selection `{input}`"))?;
+        let Some((id, _)) = index.checked_sub(1).and_then(|index| items.get(index)) else {
+            return Err(format!("selection must be between 1 and {}", items.len()));
+        };
+        Ok(Some(*id))
+    }
+
+    fn pick(&self, params: &Value) -> Result<Value, String> {
+        let items = self.menu_items();
+        if items.is_empty() {
+            // Nothing staged: never start a menu process.
+            return Ok(json!({
+                "lot": STAGE_LOT,
+                "window": Value::Null,
+                "staged": Value::Null,
+                "activated": false,
+                "picked": Value::Null,
+                "cancelled": false,
+                "count": 0,
+            }));
+        }
+
+        let input = items
+            .iter()
+            .map(|(_, line)| line.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let selected = match Self::menu(params) {
+            Some(menu) => Self::run_menu(&menu, &input, Self::timeout_ms(params))?,
+            None => Self::numbered_pick(&items)?,
+        };
+        let Some(id) = selected else {
+            return Ok(json!({
+                "lot": STAGE_LOT,
+                "window": Value::Null,
+                "staged": Value::Null,
+                "activated": false,
+                "picked": Value::Null,
+                "cancelled": true,
+                "count": items.len(),
+            }));
+        };
+        if !items.iter().any(|(staged, _)| *staged == id) {
+            return Err(format!("menu selected window {id}, which is not staged"));
+        }
+        let mut value = self.activate(&json!({ "window": id }))?;
+        value["picked"] = json!(id);
+        value["cancelled"] = json!(false);
+        value["count"] = json!(items.len());
+        Ok(value)
+    }
+
+    fn restore(&self, params: &Value) -> Result<Value, String> {
+        if params.get("pick").and_then(Value::as_bool) == Some(true) {
+            self.pick(params)
+        } else {
+            self.activate(params)
+        }
+    }
+}
+
+/// Whether `program` is an executable file on `PATH`.
+fn command_present(program: &str) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(path) = std::env::var_os("PATH") else {
+        return false;
+    };
+    std::env::split_paths(&path).any(|dir| {
+        std::fs::metadata(dir.join(program))
+            .map(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+            .unwrap_or(false)
+    })
 }
 
 impl Context for Stage {
@@ -149,9 +368,26 @@ impl Context for Stage {
             ),
             ActionInfo::new(
                 "activate",
-                "Bring a staged `window` back; alias `unstage`/`restore`",
+                "Bring a staged `window` back; alias `unstage`. `restore` also accepts `pick: true`",
             )
             .with_params([ParamInfo::integer("window", true, "staged window id")])
+            .with_permissions(&["niri"]),
+            ActionInfo::new(
+                "pick",
+                "Pick a staged window from a menu and restore it; `restore` with `pick: true` does the same",
+            )
+            .with_params([
+                ParamInfo::string(
+                    "menu",
+                    false,
+                    "menu command; defaults to `vicinae dmenu`, then `fzf`, then a numbered stdin prompt",
+                ),
+                ParamInfo::integer(
+                    "timeout_ms",
+                    false,
+                    "bound for the menu command in milliseconds",
+                ),
+            ])
             .with_permissions(&["niri"]),
             ActionInfo::new(
                 "toggle",
@@ -175,7 +411,9 @@ impl Context for Stage {
     fn call(&self, action: &str, params: &Value) -> Result<Value, String> {
         match action {
             "stage" | "add" => self.stage(params),
-            "activate" | "unstage" | "restore" => self.activate(params),
+            "activate" | "unstage" => self.activate(params),
+            "restore" => self.restore(params),
+            "pick" => self.pick(params),
             "toggle" => self.toggle(params),
             "list" => Ok(self.list()),
             other => Err(format!("unknown action `stage.{other}`")),
@@ -318,6 +556,135 @@ mod tests {
         let stage = Stage::new(parking, Compositor::at(dir.join("unused.sock")));
         assert!(stage.call("activate", &json!({})).is_err());
         assert!(stage.call("unstage", &json!({})).is_err());
+    }
+
+    #[test]
+    fn pick_restores_the_window_selected_by_the_menu() {
+        let dir = temp_dir("pick");
+        let parking = Parking::load(dir.join("parking.json")).unwrap();
+        seed(&parking);
+        let socket = dir.join("niri.sock");
+        // Two stages (minimize) and one pick (unminimize).
+        let server = fake_niri(&socket, 3);
+        let stage = Stage::new(parking.clone(), Compositor::at(&socket));
+        stage.call("stage", &json!({ "window": 10 })).unwrap();
+        stage.call("stage", &json!({ "window": 11 })).unwrap();
+
+        // The scripted menu records its input and returns the second entry.
+        let captured = dir.join("menu-input");
+        let menu = format!("tee {} | sed -n 2p", captured.display());
+        let picked = stage.call("pick", &json!({ "menu": menu })).unwrap();
+
+        assert_eq!(picked["window"], 11);
+        assert_eq!(picked["activated"], true);
+        assert_eq!(parking.lot(STAGE_LOT).len(), 1);
+        assert!(
+            parking.lot(STAGE_LOT).contains_key("window:10"),
+            "the unpicked window stays staged"
+        );
+
+        let input = std::fs::read_to_string(&captured).unwrap();
+        assert!(input.contains("10\ta"), "{input}");
+        assert!(input.contains("11\tb"), "{input}");
+
+        let requests = server.join().unwrap();
+        assert_eq!(requests.len(), 3);
+        assert!(matches!(
+            requests[0],
+            Request::Action(Action::MinimizeWindow { id: Some(10) })
+        ));
+        assert!(matches!(
+            requests[1],
+            Request::Action(Action::MinimizeWindow { id: Some(11) })
+        ));
+        assert!(matches!(
+            requests[2],
+            Request::Action(Action::UnminimizeWindow { id: Some(11) })
+        ));
+    }
+
+    #[test]
+    fn pick_with_an_empty_lot_does_not_run_the_menu() {
+        let dir = temp_dir("pick-empty");
+        let parking = Parking::load(dir.join("parking.json")).unwrap();
+        let marker = dir.join("menu-ran");
+        let stage = Stage::new(parking, Compositor::at(dir.join("unused.sock")));
+        let picked = stage
+            .call(
+                "pick",
+                &json!({ "menu": format!("touch {}", marker.display()) }),
+            )
+            .unwrap();
+        assert_eq!(picked["count"], 0);
+        assert_eq!(picked["activated"], false);
+        assert!(
+            !marker.exists(),
+            "the menu must not run for an empty stage lot"
+        );
+    }
+
+    #[test]
+    fn pick_cancels_cleanly_when_the_menu_returns_nothing() {
+        let dir = temp_dir("pick-cancel");
+        let parking = Parking::load(dir.join("parking.json")).unwrap();
+        seed(&parking);
+        let socket = dir.join("niri.sock");
+        let server = fake_niri(&socket, 1);
+        let stage = Stage::new(parking.clone(), Compositor::at(&socket));
+        stage.call("stage", &json!({ "window": 10 })).unwrap();
+
+        // `restore --pick` is the same picker; a menu that outputs nothing
+        // (dmenu/fzf cancel) restores nothing and leaves the lot untouched.
+        let picked = stage
+            .call("restore", &json!({ "pick": true, "menu": "true" }))
+            .unwrap();
+        assert_eq!(picked["activated"], false);
+        assert_eq!(picked["cancelled"], true);
+        assert!(parking.lot(STAGE_LOT).contains_key("window:10"));
+
+        let requests = server.join().unwrap();
+        assert_eq!(requests.len(), 1);
+        assert!(matches!(
+            requests[0],
+            Request::Action(Action::MinimizeWindow { id: Some(10) })
+        ));
+    }
+
+    #[test]
+    fn pick_bounds_the_menu_command() {
+        let dir = temp_dir("pick-timeout");
+        let parking = Parking::load(dir.join("parking.json")).unwrap();
+        seed(&parking);
+        let socket = dir.join("niri.sock");
+        let server = fake_niri(&socket, 1);
+        let stage = Stage::new(parking.clone(), Compositor::at(&socket));
+        stage.call("stage", &json!({ "window": 10 })).unwrap();
+
+        let started = std::time::Instant::now();
+        let error = stage
+            .call("pick", &json!({ "menu": "sleep 10", "timeout_ms": 100 }))
+            .unwrap_err();
+        assert!(error.contains("timed out"), "{error}");
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+        assert!(parking.lot(STAGE_LOT).contains_key("window:10"));
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn pick_rejects_a_selection_that_is_not_staged() {
+        let dir = temp_dir("pick-unknown");
+        let parking = Parking::load(dir.join("parking.json")).unwrap();
+        seed(&parking);
+        let socket = dir.join("niri.sock");
+        let server = fake_niri(&socket, 1);
+        let stage = Stage::new(parking, Compositor::at(&socket));
+        stage.call("stage", &json!({ "window": 10 })).unwrap();
+
+        let error = stage
+            .call("pick", &json!({ "menu": "echo 999" }))
+            .unwrap_err();
+        assert!(error.contains("999"), "{error}");
+        server.join().unwrap();
     }
 
     #[test]

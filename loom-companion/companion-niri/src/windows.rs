@@ -1,24 +1,35 @@
-//! Window-oriented actions: run-or-raise, singleton and placement.
+//! Window-oriented actions: run-or-raise, singleton, placement and the
+//! minimized picker.
 //!
 //! Matches live niri window state (falling back to nothing rather than stale
 //! cached data), raises an existing match, or spawns the configured command.
 //! Placement actions resolve workspace targets by stable id, name or index and
-//! move windows to a named output.
+//! move windows to a named output. The minimized picker lists the tracker's
+//! window cache (or one live query) through the same bounded menu as
+//! `stage.pick`, and `restore-last-minimized` pops the stack the niri event
+//! tracker fills.
 
 use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex};
 
 use companion_core::{ActionInfo, Context, ParamInfo};
-use niri_ipc::{Action, Request, Response, Window, Workspace, WorkspaceReferenceArg};
+use companion_parking::Parking;
+use niri_ipc::{Action, Event, Request, Response, Window, Workspace, WorkspaceReferenceArg};
 use serde_json::{Value, json};
 
-use crate::Compositor;
 use crate::layout::{self, WorkspaceTarget};
 use crate::marks::Marks;
+use crate::{Compositor, ops, stage};
 
 #[derive(Clone)]
 pub struct Windows {
     compositor: Compositor,
     marks: Option<Marks>,
+    /// The tracker's window cache; an empty or missing lot falls back to one
+    /// live niri query.
+    parking: Option<Parking>,
+    /// Shared last-minimized stack, fed by the daemon's niri event tracking.
+    minimized: Option<Minimized>,
 }
 
 impl Windows {
@@ -26,6 +37,8 @@ impl Windows {
         Self {
             compositor,
             marks: None,
+            parking: None,
+            minimized: None,
         }
     }
 
@@ -33,6 +46,19 @@ impl Windows {
     /// mark and results report it.
     pub fn with_marks(mut self, marks: Marks) -> Self {
         self.marks = Some(marks);
+        self
+    }
+
+    /// Shares the tracker's window cache so `pick-minimized` lists minimized
+    /// windows without another compositor round trip.
+    pub fn with_parking(mut self, parking: Parking) -> Self {
+        self.parking = Some(parking);
+        self
+    }
+
+    /// Shares the last-minimized stack the daemon's event tracker feeds.
+    pub fn with_minimized(mut self, minimized: Minimized) -> Self {
+        self.minimized = Some(minimized);
         self
     }
 
@@ -350,6 +376,102 @@ impl Windows {
         })?;
         Ok(json!({ "action": "moved", "window": window, "output": output }))
     }
+
+    /// Minimized windows from the tracker cache, or one live query when the
+    /// cache is empty (no tracker running).
+    ///
+    /// Sorted by numeric id so the menu is stable regardless of niri's listing
+    /// order or string sorting of the cache keys.
+    fn minimized_windows(&self) -> Result<Vec<(u64, Value)>, String> {
+        let cached = self
+            .parking
+            .as_ref()
+            .map(ops::auto_windows)
+            .unwrap_or_default();
+        let mut windows: Vec<(u64, Value)> = if cached.is_empty() {
+            ops::window_query(&self.compositor)?
+                .into_iter()
+                .filter(|window| window.is_minimized)
+                .map(|window| {
+                    let id = window.id;
+                    let snapshot = serde_json::to_value(window)
+                        .map_err(|err| format!("encode window: {err}"))?;
+                    Ok((id, snapshot))
+                })
+                .collect::<Result<_, String>>()?
+        } else {
+            cached
+                .into_iter()
+                .filter(|(_, window)| {
+                    window.get("is_minimized").and_then(Value::as_bool) == Some(true)
+                })
+                .filter_map(|(id, window)| id.parse::<u64>().ok().map(|id| (id, window)))
+                .collect()
+        };
+        windows.sort_by_key(|(id, _)| *id);
+        Ok(windows)
+    }
+
+    fn minimized_items(&self) -> Result<Vec<(u64, String)>, String> {
+        Ok(self
+            .minimized_windows()?
+            .into_iter()
+            .map(|(id, snapshot)| (id, stage::menu_line(id, Some(&snapshot))))
+            .collect())
+    }
+
+    fn pick_minimized(&self, params: &Value) -> Result<Value, String> {
+        let items = self.minimized_items()?;
+        if items.is_empty() {
+            // Nothing minimized: never start a menu process.
+            return Ok(json!({
+                "window": Value::Null,
+                "picked": Value::Null,
+                "restored": false,
+                "cancelled": false,
+                "count": 0,
+            }));
+        }
+        let count = items.len();
+        let Some(id) = stage::menu_pick(params, "Minimized windows", &items)? else {
+            return Ok(json!({
+                "window": Value::Null,
+                "picked": Value::Null,
+                "restored": false,
+                "cancelled": true,
+                "count": count,
+            }));
+        };
+        if !items.iter().any(|(candidate, _)| *candidate == id) {
+            return Err(format!("menu selected window {id}, which is not minimized"));
+        }
+        self.apply_action(Action::ToggleWindowMinimized { id: Some(id) })?;
+        if let Some(minimized) = &self.minimized {
+            minimized.remove(id);
+        }
+        Ok(json!({
+            "window": id,
+            "picked": id,
+            "restored": true,
+            "cancelled": false,
+            "count": count,
+        }))
+    }
+
+    fn restore_last_minimized(&self) -> Result<Value, String> {
+        let Some(minimized) = &self.minimized else {
+            return Ok(json!({ "window": Value::Null, "restored": false, "remaining": 0 }));
+        };
+        let Some(id) = minimized.pop() else {
+            // An empty stack is a clean no-op, not an error.
+            return Ok(json!({ "window": Value::Null, "restored": false, "remaining": 0 }));
+        };
+        // Unminimize rather than toggle: a stale entry must never minimize an
+        // already-restored window.
+        self.apply_action(Action::UnminimizeWindow { id: Some(id) })
+            .map_err(|err| format!("cannot restore window {id}: {err}"))?;
+        Ok(json!({ "window": id, "restored": true, "remaining": minimized.len() }))
+    }
 }
 
 impl Windows {
@@ -376,6 +498,74 @@ impl Windows {
             "pid": pid,
             "cwd": cwd.to_string_lossy(),
         }))
+    }
+}
+
+/// Windows that entered the minimized state, most recent last.
+///
+/// The daemon's niri event tracker feeds it and
+/// `windows.restore-last-minimized` pops it; clones share one stack, so events
+/// and the action see the same order.
+#[derive(Clone, Default)]
+pub struct Minimized {
+    ids: Arc<Mutex<Vec<u64>>>,
+}
+
+impl Minimized {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Vec<u64>> {
+        self.ids
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Applies one niri event to the stack.
+    ///
+    /// Entering the minimized state puts the window on top, leaving it or
+    /// closing it removes it, and a reconnect snapshot prunes ids that are no
+    /// longer open minimized windows.
+    pub fn observe(&self, event: &Event) {
+        match event {
+            Event::WindowMinimizedChanged { id, is_minimized } => {
+                if *is_minimized {
+                    let mut ids = self.lock();
+                    ids.retain(|known| known != id);
+                    ids.push(*id);
+                } else {
+                    self.lock().retain(|known| known != id);
+                }
+            }
+            Event::WindowClosed { id } => self.lock().retain(|known| known != id),
+            Event::WindowsChanged { windows } => {
+                let live: BTreeSet<u64> = windows
+                    .iter()
+                    .filter(|window| window.is_minimized)
+                    .map(|window| window.id)
+                    .collect();
+                self.lock().retain(|id| live.contains(id));
+            }
+            _ => {}
+        }
+    }
+
+    /// Ids from the oldest to the most recently minimized.
+    pub fn ids(&self) -> Vec<u64> {
+        self.lock().clone()
+    }
+
+    fn len(&self) -> usize {
+        self.lock().len()
+    }
+
+    fn pop(&self) -> Option<u64> {
+        self.lock().pop()
+    }
+
+    fn remove(&self, id: u64) {
+        self.lock().retain(|known| *known != id);
     }
 }
 
@@ -516,6 +706,28 @@ impl Context for Windows {
                 "List windows with the native sticky flag in numeric id order",
             )
             .with_permissions(&["niri"]),
+            ActionInfo::new(
+                "pick-minimized",
+                "Pick a minimized window from a menu and restore it",
+            )
+            .with_params([
+                ParamInfo::string(
+                    "menu",
+                    false,
+                    "menu command; defaults to `vicinae dmenu`, then `fzf`, then a numbered stdin prompt",
+                ),
+                ParamInfo::integer(
+                    "timeout_ms",
+                    false,
+                    "bound for the menu command in milliseconds",
+                ),
+            ])
+            .with_permissions(&["niri"]),
+            ActionInfo::new(
+                "restore-last-minimized",
+                "Restore the most recently minimized window",
+            )
+            .with_permissions(&["niri"]),
         ];
         if !self.compositor.is_available() {
             actions
@@ -590,6 +802,8 @@ impl Context for Windows {
             "set-sticky" => self.set_sticky(params),
             "cwd" => self.cwd(params),
             "list-sticky" => self.list_sticky(),
+            "pick-minimized" => self.pick_minimized(params),
+            "restore-last-minimized" => self.restore_last_minimized(),
             "focus-output" => {
                 let output = params
                     .get("output")
@@ -612,6 +826,7 @@ mod tests {
     use std::os::unix::net::UnixListener;
     use std::path::PathBuf;
 
+    use companion_core::AUTO_WINDOWS;
     use serde_json::json;
 
     use super::*;
@@ -1235,5 +1450,222 @@ mod tests {
             .unwrap_err();
         assert!(err.contains("native sticky"), "{err}");
         server.join().unwrap();
+    }
+
+    fn cache_window(id: u64, app_id: &str, minimized: bool) -> serde_json::Value {
+        let mut window = window_json(id, app_id, false);
+        window["is_minimized"] = json!(minimized);
+        window
+    }
+
+    fn seed_cache(parking: &Parking, windows: Vec<serde_json::Value>) {
+        parking
+            .replace_lot(
+                AUTO_WINDOWS,
+                windows
+                    .into_iter()
+                    .map(|window| (window["id"].as_u64().unwrap().to_string(), window))
+                    .collect(),
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn pick_minimized_restores_the_window_selected_by_the_menu() {
+        let dir = temp_dir("pick-minimized");
+        let parking = Parking::load(dir.join("parking.json")).unwrap();
+        // Deliberately out of numeric order: the picker sorts by id.
+        seed_cache(
+            &parking,
+            vec![
+                cache_window(12, "editor", true),
+                cache_window(10, "firefox", false),
+                cache_window(11, "foot", true),
+            ],
+        );
+        let socket = dir.join("niri.sock");
+        let server = fake_sequence(&socket, vec![json!({ "Ok": "Handled" })]);
+        let windows = Windows::new(Compositor::at(&socket)).with_parking(parking);
+
+        let captured = dir.join("menu-input");
+        // The scripted menu records its input and returns the first entry.
+        let menu = format!("tee {} | sed -n 1p", captured.display());
+        let picked = windows
+            .call("pick-minimized", &json!({ "menu": menu }))
+            .unwrap();
+
+        assert_eq!(picked["picked"], 11);
+        assert_eq!(picked["restored"], true);
+        assert_eq!(picked["count"], 2);
+        let input = std::fs::read_to_string(&captured).unwrap();
+        assert!(input.contains("11\tfoot window [foot]"), "{input}");
+        assert!(input.contains("12\teditor window [editor]"), "{input}");
+        assert!(!input.contains("10\t"), "{input}");
+
+        let requests = server.join().unwrap();
+        assert!(matches!(
+            requests[0],
+            Request::Action(Action::ToggleWindowMinimized { id: Some(11) })
+        ));
+    }
+
+    #[test]
+    fn pick_minimized_with_no_minimized_windows_does_not_run_the_menu() {
+        let dir = temp_dir("pick-minimized-empty");
+        let parking = Parking::load(dir.join("parking.json")).unwrap();
+        seed_cache(&parking, vec![cache_window(10, "firefox", false)]);
+        let marker = dir.join("menu-ran");
+        // No niri socket: the populated cache answers the whole list.
+        let windows = Windows::new(Compositor::at(dir.join("unused.sock"))).with_parking(parking);
+        let picked = windows
+            .call(
+                "pick-minimized",
+                &json!({ "menu": format!("touch {}", marker.display()) }),
+            )
+            .unwrap();
+        assert_eq!(picked["count"], 0);
+        assert_eq!(picked["restored"], false);
+        assert!(
+            !marker.exists(),
+            "the menu must not run with no minimized windows"
+        );
+    }
+
+    #[test]
+    fn pick_minimized_queries_niri_when_no_tracker_cache_exists() {
+        let dir = temp_dir("pick-minimized-live");
+        let socket = dir.join("niri.sock");
+        let server = fake_sequence(
+            &socket,
+            vec![
+                json!({ "Ok": { "Windows": [
+                    cache_window(10, "firefox", false),
+                    cache_window(11, "foot", true),
+                ] } }),
+                json!({ "Ok": "Handled" }),
+            ],
+        );
+        let windows = Windows::new(Compositor::at(&socket));
+        let picked = windows
+            .call("pick-minimized", &json!({ "menu": "sed -n 1p" }))
+            .unwrap();
+        assert_eq!(picked["picked"], 11);
+
+        let requests = server.join().unwrap();
+        assert!(matches!(requests[0], Request::Windows));
+        assert!(matches!(
+            requests[1],
+            Request::Action(Action::ToggleWindowMinimized { id: Some(11) })
+        ));
+    }
+
+    fn minimize(id: u64) -> Event {
+        Event::WindowMinimizedChanged {
+            id,
+            is_minimized: true,
+        }
+    }
+
+    fn unminimize(id: u64) -> Event {
+        Event::WindowMinimizedChanged {
+            id,
+            is_minimized: false,
+        }
+    }
+
+    #[test]
+    fn restore_last_minimized_follows_the_minimize_order() {
+        let dir = temp_dir("restore-last");
+        let socket = dir.join("niri.sock");
+        let server = fake_sequence(
+            &socket,
+            vec![json!({ "Ok": "Handled" }), json!({ "Ok": "Handled" })],
+        );
+        let minimized = Minimized::new();
+        let windows = Windows::new(Compositor::at(&socket)).with_minimized(minimized.clone());
+
+        minimized.observe(&minimize(10));
+        minimized.observe(&minimize(11));
+        minimized.observe(&minimize(12));
+        // Restored by another path: it leaves the stack.
+        minimized.observe(&unminimize(12));
+
+        let first = windows
+            .call("restore-last-minimized", &Value::Null)
+            .unwrap();
+        assert_eq!(first["window"], 11);
+        assert_eq!(first["restored"], true);
+        assert_eq!(first["remaining"], 1);
+
+        // Minimizing again moves the window to the top of the stack.
+        minimized.observe(&minimize(10));
+        let second = windows
+            .call("restore-last-minimized", &Value::Null)
+            .unwrap();
+        assert_eq!(second["window"], 10);
+        assert_eq!(second["remaining"], 0);
+
+        // An empty stack is a clean no-op without a niri request.
+        let third = windows
+            .call("restore-last-minimized", &Value::Null)
+            .unwrap();
+        assert_eq!(third["restored"], false);
+        assert_eq!(third["window"], Value::Null);
+
+        let requests = server.join().unwrap();
+        assert_eq!(requests.len(), 2);
+        assert!(matches!(
+            requests[0],
+            Request::Action(Action::UnminimizeWindow { id: Some(11) })
+        ));
+        assert!(matches!(
+            requests[1],
+            Request::Action(Action::UnminimizeWindow { id: Some(10) })
+        ));
+    }
+
+    #[test]
+    fn a_minimized_window_that_closes_is_dropped_from_the_stack() {
+        let dir = temp_dir("restore-last-closed");
+        let socket = dir.join("niri.sock");
+        let server = fake_sequence(
+            &socket,
+            vec![json!({ "Ok": "Handled" }), json!({ "Ok": "Handled" })],
+        );
+        let minimized = Minimized::new();
+        let windows = Windows::new(Compositor::at(&socket)).with_minimized(minimized.clone());
+
+        minimized.observe(&minimize(10));
+        minimized.observe(&minimize(11));
+        minimized.observe(&minimize(12));
+        // The middle window closes while minimized: the stack skips it.
+        minimized.observe(&Event::WindowClosed { id: 11 });
+
+        let first = windows
+            .call("restore-last-minimized", &Value::Null)
+            .unwrap();
+        assert_eq!(first["window"], 12);
+        let second = windows
+            .call("restore-last-minimized", &Value::Null)
+            .unwrap();
+        assert_eq!(second["window"], 10);
+
+        let requests = server.join().unwrap();
+        assert_eq!(requests.len(), 2);
+    }
+
+    #[test]
+    fn a_reconnect_snapshot_prunes_the_minimized_stack() {
+        let minimized = Minimized::new();
+        minimized.observe(&minimize(10));
+        minimized.observe(&minimize(11));
+        // After a compositor restart only 11 is still open and minimized.
+        minimized.observe(&Event::WindowsChanged {
+            windows: vec![
+                serde_json::from_value(cache_window(11, "foot", true)).unwrap(),
+                serde_json::from_value(cache_window(12, "editor", false)).unwrap(),
+            ],
+        });
+        assert_eq!(minimized.ids(), vec![11]);
     }
 }

@@ -12,7 +12,8 @@
 //! `stage.pick` (or `stage.restore` with `pick: true`) runs the configured
 //! `menu` command over the staged windows and restores the selection. The
 //! command is bounded by `timeout_ms`, and an empty stage lot returns before
-//! any menu process is started.
+//! any menu process is started. The bounded menu helpers are shared with
+//! `windows.pick-minimized`, which lists a different set of windows.
 
 use std::io::Write;
 use std::time::Duration;
@@ -137,145 +138,15 @@ impl Stage {
     }
 
     /// One menu line per staged window: `"<id>\t<label>"`.
-    ///
-    /// The id stays first so the selection can be mapped back even when the
-    /// menu reorders or truncates the visible label.
     fn menu_items(&self) -> Vec<(u64, String)> {
         let entries = self.parking.lot(STAGE_LOT);
         self.staged_ids()
             .into_iter()
             .map(|id| {
                 let snapshot = entries.get(&format!("window:{id}"));
-                (id, format!("{id}\t{}", Self::label(snapshot)))
+                (id, menu_line(id, snapshot))
             })
             .collect()
-    }
-
-    fn label(snapshot: Option<&Value>) -> String {
-        let field = |key: &str| {
-            snapshot
-                .and_then(|snapshot| snapshot.get(key))
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|text| !text.is_empty())
-                // A control character would split one entry into several menu
-                // lines, so titles never reach the menu verbatim.
-                .map(|text| {
-                    text.chars()
-                        .map(|character| {
-                            if character.is_control() {
-                                ' '
-                            } else {
-                                character
-                            }
-                        })
-                        .collect::<String>()
-                })
-        };
-        match (field("title"), field("app_id")) {
-            (Some(title), Some(app_id)) => format!("{title} [{app_id}]"),
-            (Some(title), None) => title,
-            (None, Some(app_id)) => app_id,
-            (None, None) => "window".to_owned(),
-        }
-    }
-
-    fn timeout_ms(params: &Value) -> u64 {
-        params
-            .get("timeout_ms")
-            .and_then(Value::as_u64)
-            .unwrap_or(MENU_TIMEOUT_MS)
-            .max(1)
-    }
-
-    /// The `menu` parameter, else the first menu available on `PATH`.
-    ///
-    /// `vicinae dmenu` is preferred, then `fzf`; with neither, the caller falls
-    /// back to a numbered prompt on stdin.
-    fn menu(params: &Value) -> Option<String> {
-        let configured = params
-            .get("menu")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|menu| !menu.is_empty());
-        match configured {
-            Some(menu) => Some(menu.to_owned()),
-            None if command_present("vicinae") => Some("vicinae dmenu".to_owned()),
-            None if command_present("fzf") => Some("fzf".to_owned()),
-            None => None,
-        }
-    }
-
-    fn run_menu(menu: &str, input: &str, timeout_ms: u64) -> Result<Option<u64>, String> {
-        let mut lines = input.to_owned();
-        lines.push('\n');
-        let result = process::run_shell_with_input(
-            menu,
-            lines.as_bytes(),
-            Duration::from_millis(timeout_ms),
-            &[],
-        );
-        if result.timed_out {
-            return Err(format!(
-                "menu command `{menu}` timed out after {timeout_ms} ms"
-            ));
-        }
-        let stdout = result.stdout.trim();
-        if stdout.is_empty() {
-            // dmenu/fzf cancel with a non-zero code and no output; a genuinely
-            // broken command (127, 2, ...) must not look like a cancel.
-            return match result.code {
-                None | Some(0) | Some(1) | Some(130) => Ok(None),
-                Some(code) => Err(format!(
-                    "menu command `{menu}` failed with exit code {code}: {}",
-                    result.stderr.trim()
-                )),
-            };
-        }
-        let line = stdout.lines().next().unwrap_or_default().trim();
-        let id = line.split('\t').next().unwrap_or(line).trim();
-        id.parse::<u64>()
-            .map(Some)
-            .map_err(|_| format!("menu returned an unrecognized selection `{line}`"))
-    }
-
-    /// Numbered prompt on stdin, used when no menu program is available.
-    fn numbered_pick(items: &[(u64, String)]) -> Result<Option<u64>, String> {
-        let mut prompt = std::io::stderr();
-        writeln!(prompt, "Staged windows:").map_err(|err| format!("cannot write prompt: {err}"))?;
-        for (index, (_, line)) in items.iter().enumerate() {
-            let label = line
-                .split_once('\t')
-                .map(|(_, label)| label)
-                .unwrap_or(line);
-            writeln!(prompt, "  {:>2}. {label}", index + 1)
-                .map_err(|err| format!("cannot write prompt: {err}"))?;
-        }
-        write!(
-            prompt,
-            "Restore which window [1-{}] (empty to cancel)? ",
-            items.len()
-        )
-        .map_err(|err| format!("cannot write prompt: {err}"))?;
-        prompt
-            .flush()
-            .map_err(|err| format!("cannot write prompt: {err}"))?;
-
-        let mut input = String::new();
-        std::io::stdin()
-            .read_line(&mut input)
-            .map_err(|err| format!("cannot read selection: {err}"))?;
-        let input = input.trim();
-        if input.is_empty() {
-            return Ok(None);
-        }
-        let index: usize = input
-            .parse()
-            .map_err(|_| format!("invalid selection `{input}`"))?;
-        let Some((id, _)) = index.checked_sub(1).and_then(|index| items.get(index)) else {
-            return Err(format!("selection must be between 1 and {}", items.len()));
-        };
-        Ok(Some(*id))
     }
 
     fn pick(&self, params: &Value) -> Result<Value, String> {
@@ -293,16 +164,7 @@ impl Stage {
             }));
         }
 
-        let input = items
-            .iter()
-            .map(|(_, line)| line.as_str())
-            .collect::<Vec<_>>()
-            .join("\n");
-        let selected = match Self::menu(params) {
-            Some(menu) => Self::run_menu(&menu, &input, Self::timeout_ms(params))?,
-            None => Self::numbered_pick(&items)?,
-        };
-        let Some(id) = selected else {
+        let Some(id) = menu_pick(params, "Staged windows", &items)? else {
             return Ok(json!({
                 "lot": STAGE_LOT,
                 "window": Value::Null,
@@ -330,6 +192,162 @@ impl Stage {
             self.activate(params)
         }
     }
+}
+
+/// One menu line for `id`: `"<id>\t<label>"`.
+///
+/// The id stays first so the selection can be mapped back even when the menu
+/// reorders or truncates the visible label.
+pub(crate) fn menu_line(id: u64, snapshot: Option<&Value>) -> String {
+    format!("{id}\t{}", label(snapshot))
+}
+
+fn label(snapshot: Option<&Value>) -> String {
+    let field = |key: &str| {
+        snapshot
+            .and_then(|snapshot| snapshot.get(key))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            // A control character would split one entry into several menu
+            // lines, so titles never reach the menu verbatim.
+            .map(|text| {
+                text.chars()
+                    .map(|character| {
+                        if character.is_control() {
+                            ' '
+                        } else {
+                            character
+                        }
+                    })
+                    .collect::<String>()
+            })
+    };
+    match (field("title"), field("app_id")) {
+        (Some(title), Some(app_id)) => format!("{title} [{app_id}]"),
+        (Some(title), None) => title,
+        (None, Some(app_id)) => app_id,
+        (None, None) => "window".to_owned(),
+    }
+}
+
+/// Runs the configured menu over `items` and returns the selected id.
+///
+/// `params` carries the optional `menu` command and `timeout_ms` bound; when no
+/// menu program is available a numbered prompt is read from stdin. Callers
+/// handle an empty `items` themselves so no menu is started for nothing.
+pub(crate) fn menu_pick(
+    params: &Value,
+    heading: &str,
+    items: &[(u64, String)],
+) -> Result<Option<u64>, String> {
+    let input = items
+        .iter()
+        .map(|(_, line)| line.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    match menu(params) {
+        Some(menu) => run_menu(&menu, &input, timeout_ms(params)),
+        None => numbered_pick(heading, items),
+    }
+}
+
+fn timeout_ms(params: &Value) -> u64 {
+    params
+        .get("timeout_ms")
+        .and_then(Value::as_u64)
+        .unwrap_or(MENU_TIMEOUT_MS)
+        .max(1)
+}
+
+/// The `menu` parameter, else the first menu available on `PATH`.
+///
+/// `vicinae dmenu` is preferred, then `fzf`; with neither, the caller falls
+/// back to a numbered prompt on stdin.
+fn menu(params: &Value) -> Option<String> {
+    let configured = params
+        .get("menu")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|menu| !menu.is_empty());
+    match configured {
+        Some(menu) => Some(menu.to_owned()),
+        None if command_present("vicinae") => Some("vicinae dmenu".to_owned()),
+        None if command_present("fzf") => Some("fzf".to_owned()),
+        None => None,
+    }
+}
+
+fn run_menu(menu: &str, input: &str, timeout_ms: u64) -> Result<Option<u64>, String> {
+    let mut lines = input.to_owned();
+    lines.push('\n');
+    let result = process::run_shell_with_input(
+        menu,
+        lines.as_bytes(),
+        Duration::from_millis(timeout_ms),
+        &[],
+    );
+    if result.timed_out {
+        return Err(format!(
+            "menu command `{menu}` timed out after {timeout_ms} ms"
+        ));
+    }
+    let stdout = result.stdout.trim();
+    if stdout.is_empty() {
+        // dmenu/fzf cancel with a non-zero code and no output; a genuinely
+        // broken command (127, 2, ...) must not look like a cancel.
+        return match result.code {
+            None | Some(0) | Some(1) | Some(130) => Ok(None),
+            Some(code) => Err(format!(
+                "menu command `{menu}` failed with exit code {code}: {}",
+                result.stderr.trim()
+            )),
+        };
+    }
+    let line = stdout.lines().next().unwrap_or_default().trim();
+    let id = line.split('\t').next().unwrap_or(line).trim();
+    id.parse::<u64>()
+        .map(Some)
+        .map_err(|_| format!("menu returned an unrecognized selection `{line}`"))
+}
+
+/// Numbered prompt on stdin, used when no menu program is available.
+fn numbered_pick(heading: &str, items: &[(u64, String)]) -> Result<Option<u64>, String> {
+    let mut prompt = std::io::stderr();
+    writeln!(prompt, "{heading}:").map_err(|err| format!("cannot write prompt: {err}"))?;
+    for (index, (_, line)) in items.iter().enumerate() {
+        let label = line
+            .split_once('\t')
+            .map(|(_, label)| label)
+            .unwrap_or(line);
+        writeln!(prompt, "  {:>2}. {label}", index + 1)
+            .map_err(|err| format!("cannot write prompt: {err}"))?;
+    }
+    write!(
+        prompt,
+        "Restore which window [1-{}] (empty to cancel)? ",
+        items.len()
+    )
+    .map_err(|err| format!("cannot write prompt: {err}"))?;
+    prompt
+        .flush()
+        .map_err(|err| format!("cannot write prompt: {err}"))?;
+
+    let mut input = String::new();
+    std::io::stdin()
+        .read_line(&mut input)
+        .map_err(|err| format!("cannot read selection: {err}"))?;
+    let input = input.trim();
+    if input.is_empty() {
+        return Ok(None);
+    }
+    let index: usize = input
+        .parse()
+        .map_err(|_| format!("invalid selection `{input}`"))?;
+    let Some((id, _)) = index.checked_sub(1).and_then(|index| items.get(index)) else {
+        return Err(format!("selection must be between 1 and {}", items.len()));
+    };
+    Ok(Some(*id))
 }
 
 /// Whether `program` is an executable file on `PATH`.

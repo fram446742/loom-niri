@@ -62,7 +62,7 @@ pub use scratchpad::{SCRATCHPAD_LOT, Scratchpad, ScratchpadConfig};
 pub use screentime::ScreenTime;
 pub use stage::{STAGE_LOT, Stage};
 pub use swallow::{SWALLOW_LOT, Swallow, SwallowOutcome, SwallowRule, proc_age, proc_parent};
-pub use windows::Windows;
+pub use windows::{Minimized, Windows};
 
 /// The niri IPC client. Cheap to clone; clones share no mutable state.
 #[derive(Clone)]

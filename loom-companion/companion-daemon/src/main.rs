@@ -93,6 +93,7 @@ fn run(
         bus,
         swallow,
         plugins,
+        minimized,
         ..
     } = runtime;
     adapters.start_worker();
@@ -118,7 +119,12 @@ fn run(
                 parking,
                 swallow,
                 || tracker_adapters.reset_niri(),
-                |event| tracker_adapters.niri_event(event),
+                |event| {
+                    // Keep the last-minimized stack in step with the stream
+                    // before adapters and rules see the event.
+                    minimized.observe(event);
+                    tracker_adapters.niri_event(event);
+                },
                 move |kind, window| {
                     let window_state = match serde_json::to_value(window) {
                         Ok(window_state) => window_state,

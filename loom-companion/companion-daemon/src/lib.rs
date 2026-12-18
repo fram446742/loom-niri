@@ -114,6 +114,10 @@ pub struct Runtime {
     /// Plugin ids the `plugins` config section registered: a reload only
     /// reconfigures or removes these, never plugins registered by the daemon.
     pub owned_plugins: Arc<Mutex<BTreeSet<String>>>,
+    /// The last-minimized stack shared by the `windows` context and the niri
+    /// event tracker: `windows.restore-last-minimized` pops what the tracker
+    /// pushed.
+    pub minimized: companion_niri::Minimized,
 }
 
 impl Runtime {
@@ -419,8 +423,13 @@ pub fn build_runtime(
         parking.clone(),
         companion_niri::Compositor::from_env(),
     ));
+    // The tracker pushes minimized windows here and `windows` pops them, so
+    // one handle is shared by both sides.
+    let minimized = companion_niri::Minimized::new();
     let windows = companion_niri::Windows::new(companion_niri::Compositor::from_env())
-        .with_marks(marks.clone());
+        .with_marks(marks.clone())
+        .with_parking(parking.clone())
+        .with_minimized(minimized.clone());
     let stage = companion_niri::Stage::new(parking.clone(), companion_niri::Compositor::from_env());
     let scratchpad =
         companion_niri::Scratchpad::new(parking.clone(), companion_niri::Compositor::from_env());
@@ -475,6 +484,7 @@ pub fn build_runtime(
         automation,
         plugins,
         owned_plugins,
+        minimized,
     })
 }
 
@@ -1518,6 +1528,44 @@ mod tests {
         drop(writer);
         drop(reader);
         handle.join().unwrap().unwrap();
+    }
+
+    #[test]
+    fn the_runtime_minimized_stack_tracks_niri_events() {
+        let socket = temp_socket("minimized");
+        let runtime = build_runtime(&socket, companion_idle::ActivityClock::new()).unwrap();
+
+        // No event has arrived: restoring is a clean no-op that never contacts
+        // niri (there is no compositor behind this runtime).
+        let Response::Value { value, .. } = runtime.registry.handle(Request::Call {
+            namespace: "windows".into(),
+            action: "restore-last-minimized".into(),
+            params: serde_json::json!({}),
+            id: None,
+        }) else {
+            panic!("unexpected response");
+        };
+        assert_eq!(value["restored"], false);
+        assert_eq!(value["window"], serde_json::Value::Null);
+
+        runtime
+            .minimized
+            .observe(&companion_niri::Event::WindowMinimizedChanged {
+                id: 10,
+                is_minimized: true,
+            });
+        runtime
+            .minimized
+            .observe(&companion_niri::Event::WindowMinimizedChanged {
+                id: 11,
+                is_minimized: true,
+            });
+        runtime
+            .minimized
+            .observe(&companion_niri::Event::WindowClosed { id: 11 });
+        assert_eq!(runtime.minimized.ids(), vec![10]);
+
+        let _ = std::fs::remove_file(&socket);
     }
 
     #[test]

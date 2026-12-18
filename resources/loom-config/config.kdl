@@ -1,0 +1,13 @@
+// Loom starting configuration: see README.md in this directory.
+include "./cfg/animation.kdl"
+include "./cfg/input.kdl"
+include "./cfg/layout.kdl"
+include "./cfg/rules.kdl"
+include "./cfg/misc.kdl"
+include "./cfg/keybinds.kdl"
+include "./cfg/loom.kdl"
+include "./cfg/loom-binds.kdl"
+
+// Add your own, e.g. a display block, autostart and shell integration:
+// include "./cfg/display.kdl"
+// include "./cfg/autostart.kdl"

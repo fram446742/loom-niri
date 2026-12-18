@@ -1,0 +1,32 @@
+input {
+    keyboard {
+        // cambia a tu distribución y variante
+        xkb {
+            layout "us"
+        }
+        repeat-delay 600
+        repeat-rate 25
+    }
+
+    touchpad {
+        tap
+        natural-scroll
+        click-method "clickfinger"
+        scroll-method "two-finger"
+        accel-profile "adaptive"
+    }
+
+    mouse {
+        accel-profile "adaptive"
+    }
+
+    // cambia si prefieres que el foco siga al ratón
+    // focus-follows-mouse
+    // warp-mouse-to-focus
+    workspace-auto-back-and-forth
+}
+
+cursor {
+    hide-when-typing
+    hide-after-inactive-ms 3000
+}

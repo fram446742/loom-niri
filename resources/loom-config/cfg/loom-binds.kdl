@@ -1,0 +1,38 @@
+binds {
+    // Loom additions. These keys are outside the plain niri bind set.
+
+    // ─── Ventanas escondidas (Space = traer ventanas escondidas) ───
+    Mod+Shift+N         repeat=false hotkey-overlay-title="Restore last minimized" { spawn "loomctl" "companion" "call" "windows" "restore-last-minimized"; }
+    Mod+Ctrl+Space      repeat=false hotkey-overlay-title="Pick minimized" { spawn "loomctl" "companion" "call" "windows" "pick-minimized"; }
+    Mod+Alt+Space       repeat=false hotkey-overlay-title="Toggle stage" { spawn "loomctl" "companion" "call" "nsticky" "stage.toggle-active"; }
+    Mod+Ctrl+Alt+Space  repeat=false hotkey-overlay-title="Restore from stage" { spawn "loomctl" "companion" "call" "stage" "restore"; }
+
+    // ─── Sticky y overview ───
+    Mod+Alt+S         repeat=false hotkey-overlay-title="Toggle sticky window" { toggle-window-sticky; }
+    Mod+Shift+O       repeat=false hotkey-overlay-title="Toggle Grid Overview" { toggle-grid-overview; }
+
+    // ─── Shaders (una letra, niveles) ───
+    Mod+Alt+E              repeat=false hotkey-overlay-title="Toggle window shader" { toggle-window-shader; }
+    Mod+Alt+Shift+E        repeat=false hotkey-overlay-title="Cycle window shader" { cycle-window-shader; }
+    Mod+Alt+Ctrl+E         repeat=false hotkey-overlay-title="Toggle output shader" { toggle-output-shader; }
+    Mod+Alt+Ctrl+Shift+E    repeat=false hotkey-overlay-title="Cycle output shader" { cycle-output-shader; }
+
+    // ─── Lupa ───
+    Mod+Alt+Z         repeat=false hotkey-overlay-title="Toggle magnifier" { toggle-magnifier; }
+    Mod+Alt+Minus     { adjust-magnifier-zoom -0.2; }
+    Mod+Alt+Plus      { adjust-magnifier-zoom 0.2; }
+
+    // ─── Extras ───
+    Mod+Alt+F         repeat=false hotkey-overlay-title="Toggle windowed fullscreen" { toggle-windowed-fullscreen; }
+    Mod+Alt+P         repeat=false hotkey-overlay-title="Toggle window opacity rule" { toggle-window-rule-opacity; }
+    Mod+Alt+T         repeat=false hotkey-overlay-title="Toggle disable-while-typing" { toggle-dwt; }
+    Mod+Alt+BracketLeft  { swap-window-left; }
+    Mod+Alt+BracketRight { swap-window-right; }
+
+    // ─── Stack flotante de sidepanels ───
+    Mod+Ctrl+Alt+S   repeat=false hotkey-overlay-title="Stack window right" { spawn "loom-sidepanels-stack" "toggle-window" "right"; }
+    Mod+Ctrl+Alt+A   repeat=false hotkey-overlay-title="Stack window left" { spawn "loom-sidepanels-stack" "toggle-window" "left"; }
+    Mod+Ctrl+Alt+C   repeat=false hotkey-overlay-title="Return window to tape" { spawn "loom-sidepanels-stack" "send" "center"; }
+    Mod+Ctrl+Alt+F   repeat=false hotkey-overlay-title="Flip right stack" { spawn "loom-sidepanels-stack" "flip" "right"; }
+    Mod+Ctrl+Alt+R   repeat=false hotkey-overlay-title="Reorder sidepanel stacks" { spawn "loom-sidepanels-stack" "reorder"; }
+}

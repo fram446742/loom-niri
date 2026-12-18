@@ -1,0 +1,35 @@
+layout {
+    gaps 16
+    center-focused-column "never"
+    background-color "transparent"
+
+    preset-column-widths {
+        proportion 0.33333
+        proportion 0.5
+        proportion 0.66667
+    }
+
+    shadow {
+        on
+    }
+
+    focus-ring {
+        on
+        width 4
+    }
+
+    border {
+        off
+        width 4
+    }
+
+    tab-indicator {
+        hide-when-single-tab
+        place-within-column
+        corner-radius 4
+        width 4
+        length total-proportion=1.0
+        gap 4
+        gaps-between-tabs 2
+    }
+}

@@ -1,0 +1,50 @@
+// Redondeo y recorte para todas las ventanas.
+window-rule {
+    geometry-corner-radius 12
+    clip-to-geometry true
+    draw-border-with-background true
+}
+
+// Ventanas inactivas ligeramente transparentes (el PiP se excluye).
+window-rule {
+    match is-active=false
+    exclude title="^Picture-in-Picture$"
+    opacity 0.85
+}
+
+// PiP: flotante, sticky y con tamaño/posición fijos.
+window-rule {
+    match title="^Picture-in-Picture$"
+    open-floating true
+    open-sticky true
+    default-floating-position x=8 y=8 relative-to="top-left"
+    default-window-height { proportion 0.2; }
+    default-column-width { proportion 0.2; }
+}
+
+window-rule {
+    match title="^Picture-in-Picture$"
+    match is-active=false
+    opacity 1.0
+}
+
+// Los gestores de contraseñas nunca salen en capturas.
+window-rule {
+    match app-id=r#"^(org\.keepassxc\.KeePassXC|org\.gnome\.World\.Secrets)$"#
+    block-out-from "screencast"
+}
+
+// Las notificaciones tampoco.
+layer-rule {
+    match namespace="^notifications$"
+    block-out-from "screencast"
+}
+
+// Ejemplo: terminal desplegable (descomenta si usas el scratchpad "term" de companion).
+// window-rule {
+//     match app-id=r#"^dropdown-terminal$"#
+//     open-floating true
+//     default-floating-position x=0 y=60 relative-to="top"
+//     default-window-height { fixed 480; }
+//     default-column-width { fixed 1100; }
+// }

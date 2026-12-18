@@ -146,7 +146,7 @@ _install_compositor_completions() {
   install -Dm644 "${srcdir}/${bin}.zsh" \
     "${pkgdir}/usr/share/zsh/site-functions/_${bin}"
   install -Dm644 "${srcdir}/${bin}.nushell" \
-    "${pkgdir}/usr/share/nushell/completions/${bin}.nu"
+    "${pkgdir}/usr/share/nushell/vendor/autoload/${bin}.nu"
 }
 
 _compositor_depends=(

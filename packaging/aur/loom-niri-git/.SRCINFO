@@ -1,10 +1,9 @@
 pkgbase = loom-niri-git
 	pkgdesc = Loom: a connected desktop ecosystem built around niri
-	pkgver = r4716.g95654e8
+	pkgver = r4717.gcfbbbce
 	pkgrel = 1
 	url = https://github.com/fram446742/loom-niri
 	arch = x86_64
-	arch = aarch64
 	license = GPL-3.0-or-later
 	makedepends = cairo
 	makedepends = clang
@@ -75,7 +74,6 @@ pkgname = loom-niri-git
 	provides = loom-niri=0
 	provides = wayland-compositor
 	provides = xdg-desktop-portal-impl
-	options = !strip
 
 pkgname = loom-niri-replace-git
 	pkgdesc = niri-based compositor for Loom, installed as niri
@@ -122,14 +120,13 @@ pkgname = loom-niri-replace-git
 	conflicts = niri-git
 	conflicts = niri-better
 	conflicts = niri-elite-git
-	options = !strip
 
 pkgname = loom-portal-git
 	pkgdesc = Standalone Screenshot/ScreenCast portal backend for Loom
 	depends = dbus
 	depends = gcc-libs
 	depends = glibc
-	depends = systemd
+	optdepends = systemd: user unit and D-Bus activation integration
 	optdepends = xdg-desktop-portal: broker that loads loom.portal
 	optdepends = xdg-desktop-portal-gtk: fallback for interfaces loom-portal does not implement
 

@@ -1999,9 +1999,9 @@ pub const CATALOG: &[SettingSpec] = &[
         path: "gestures.dnd-edge-view-scroll.trigger-width",
         label: "DnD edge scroll width",
         help: "Edge area that scrolls the view while dragging.",
-        kind: Kind::Int {
-            min: 0,
-            max: 10_000,
+        kind: Kind::Float {
+            min: 0.0,
+            max: 65535.0,
         },
         section: "Gestures",
     },
@@ -2011,7 +2011,7 @@ pub const CATALOG: &[SettingSpec] = &[
         help: "Delay before edge scrolling starts.",
         kind: Kind::Int {
             min: 0,
-            max: 10_000,
+            max: u16::MAX as i64,
         },
         section: "Gestures",
     },
@@ -2019,9 +2019,9 @@ pub const CATALOG: &[SettingSpec] = &[
         path: "gestures.dnd-edge-view-scroll.max-speed",
         label: "DnD edge scroll speed",
         help: "Maximum edge scroll speed in logical pixels per second.",
-        kind: Kind::Int {
-            min: 0,
-            max: 100_000,
+        kind: Kind::Float {
+            min: 0.0,
+            max: 1_000_000.0,
         },
         section: "Gestures",
     },
@@ -2029,9 +2029,9 @@ pub const CATALOG: &[SettingSpec] = &[
         path: "gestures.dnd-edge-workspace-switch.trigger-height",
         label: "DnD workspace edge height",
         help: "Edge area that switches workspaces while dragging.",
-        kind: Kind::Int {
-            min: 0,
-            max: 10_000,
+        kind: Kind::Float {
+            min: 0.0,
+            max: 65535.0,
         },
         section: "Gestures",
     },
@@ -2041,7 +2041,7 @@ pub const CATALOG: &[SettingSpec] = &[
         help: "Delay before edge workspace switching starts.",
         kind: Kind::Int {
             min: 0,
-            max: 10_000,
+            max: u16::MAX as i64,
         },
         section: "Gestures",
     },
@@ -2049,9 +2049,9 @@ pub const CATALOG: &[SettingSpec] = &[
         path: "gestures.dnd-edge-workspace-switch.max-speed",
         label: "DnD workspace switch speed",
         help: "Maximum workspace switch speed.",
-        kind: Kind::Int {
-            min: 0,
-            max: 100_000,
+        kind: Kind::Float {
+            min: 0.0,
+            max: 1_000_000.0,
         },
         section: "Gestures",
     },
@@ -3050,7 +3050,10 @@ pub const CATALOG: &[SettingSpec] = &[
         path: "global-shader.cursor-radius",
         label: "Cursor radius",
         help: "Logical-pixel radius around the cursor that is redrawn; 0 is the whole output.",
-        kind: Kind::Int { min: 0, max: 65535 },
+        kind: Kind::Int {
+            min: 0,
+            max: u32::MAX as i64,
+        },
         section: "Global shader",
     },
     SettingSpec {
@@ -3425,14 +3428,20 @@ pub const OUTPUT_TEMPLATES: &[OutputTemplate] = &[
         suffix: "hdr.reference-luminance",
         label: "HDR reference luminance (nits)",
         help: "Luminance SDR white maps to while HDR is active (1-10000, default 203).",
-        kind: Kind::Int { min: 1, max: 10000 },
+        kind: Kind::Float {
+            min: 1.0,
+            max: 10000.0,
+        },
         section: "Outputs",
     },
     OutputTemplate {
         suffix: "hdr.peak-luminance",
         label: "HDR peak luminance (nits)",
         help: "Peak luminance of the display, overriding EDID HDR metadata (1-10000).",
-        kind: Kind::Int { min: 1, max: 10000 },
+        kind: Kind::Float {
+            min: 1.0,
+            max: 10000.0,
+        },
         section: "Outputs",
     },
     OutputTemplate {
@@ -3494,7 +3503,7 @@ pub const OUTPUT_TEMPLATES: &[OutputTemplate] = &[
     OutputTemplate {
         suffix: "shader.preset",
         label: "Shader preset",
-        help: "Preset reference and properties, for example temperature kelvin=3200.",
+        help: "Preset reference and properties, for example \"temperature\" kelvin=3200.",
         kind: Kind::Raw,
         section: "Outputs / Shader",
     },
@@ -3836,7 +3845,8 @@ const BLOCK_VALUED_SETTINGS: &[&str] = &[
 /// path. Shader `pass` children likewise collapse into the parent's
 /// `pass-chain` row, because the whole pass chain is edited as one multi-line
 /// value. Paths are dotted `Segment` strings, exactly as the catalog writes
-/// them; nothing is expanded.
+/// them; nothing is expanded. Consecutive identical paths (a repeated key) are
+/// collapsed to one entry.
 pub fn config_paths(text: &str) -> Result<Vec<String>, PatchError> {
     let scan = scan(text)?;
     let mut paths: Vec<String> = Vec::new();
@@ -3973,6 +3983,49 @@ mod tests {
             assert!(!spec.label.is_empty(), "{} has no label", spec.path);
             assert!(!spec.section.is_empty(), "{} has no section", spec.path);
         }
+    }
+
+    #[test]
+    fn catalog_bounds_accept_values_the_compositor_accepts() {
+        let kind = |path: &str| CATALOG.iter().find(|spec| spec.path == path).unwrap().kind;
+
+        // cursor-radius is a u32.
+        let radius = u32::MAX.to_string();
+        assert!(normalize(kind("global-shader.cursor-radius"), &radius).is_ok());
+        let config = format!("global-shader {{\n    cursor-radius {radius}\n}}\n");
+        niri_config::Config::parse_mem(&config).expect("niri accepts the largest cursor radius");
+
+        // hdr luminances are FloatOrInt.
+        let luminance = "203.5";
+        for path in [
+            "output.<output>.hdr.reference-luminance",
+            "output.<output>.hdr.peak-luminance",
+        ] {
+            let spec = OUTPUT_TEMPLATES
+                .iter()
+                .find(|template| path.ends_with(template.suffix))
+                .unwrap();
+            assert!(normalize(spec.kind, luminance).is_ok(), "{path}");
+        }
+        let config = "output \"eDP-1\" {\n    hdr {\n        reference-luminance 203.5\n        peak-luminance 500.5\n    }\n}\n";
+        niri_config::Config::parse_mem(config).expect("niri accepts fractional luminances");
+
+        // Gesture lengths and speeds are FloatOrInt, delays are u16.
+        for (path, value) in [
+            ("gestures.dnd-edge-view-scroll.trigger-width", "65535"),
+            ("gestures.dnd-edge-view-scroll.delay-ms", "65535"),
+            ("gestures.dnd-edge-view-scroll.max-speed", "1000000"),
+            ("gestures.dnd-edge-workspace-switch.trigger-height", "65535"),
+            ("gestures.dnd-edge-workspace-switch.delay-ms", "65535"),
+            ("gestures.dnd-edge-workspace-switch.max-speed", "1000000"),
+        ] {
+            assert!(
+                normalize(kind(path), value).is_ok(),
+                "{path} rejected {value}"
+            );
+        }
+        let config = "gestures {\n    dnd-edge-view-scroll {\n        trigger-width 123.5\n        delay-ms 65535\n        max-speed 1000000\n    }\n    dnd-edge-workspace-switch {\n        trigger-height 123.5\n        delay-ms 65535\n        max-speed 1000000\n    }\n}\n";
+        niri_config::Config::parse_mem(config).expect("niri accepts the widest gesture values");
     }
 
     #[test]

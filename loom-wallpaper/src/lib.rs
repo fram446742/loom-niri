@@ -297,6 +297,11 @@ pub fn local_now() -> (i64, u32) {
 /// narrow it to one workspace or monitor, and
 /// `output:<connector>/workspace:<name>` to one workspace on one monitor.
 pub fn target_key(workspace: Option<&str>, output: Option<&str>) -> Option<String> {
+    // Empty names count as absent, matching `target_candidates`: otherwise a
+    // key like `output:/workspace:` could be written that resolution never
+    // looks up.
+    let workspace = workspace.filter(|name| !name.is_empty());
+    let output = output.filter(|name| !name.is_empty());
     match (workspace, output) {
         (Some(workspace), Some(output)) => Some(format!("output:{output}/workspace:{workspace}")),
         (Some(workspace), None) => Some(format!("workspace:{workspace}")),
@@ -413,12 +418,19 @@ fn scene_image<'a>(scene: &'a Scene, image: &str) -> Option<&'a String> {
 /// wallpapers and the default), deduplicated deterministically.
 pub fn scene_candidates(scene: &Scene) -> Vec<String> {
     let mut candidates = Vec::new();
-    if let Some(playlist) = &scene.playlist {
+    let push_playlist = |playlist: &Playlist, candidates: &mut Vec<String>| {
         for image in &playlist.images {
             if !candidates.contains(image) {
                 candidates.push(image.clone());
             }
         }
+    };
+    if let Some(playlist) = &scene.playlist {
+        push_playlist(playlist, &mut candidates);
+    }
+    // Per-target playlists are images a random scene can show too.
+    for playlist in scene.playlists.values() {
+        push_playlist(playlist, &mut candidates);
     }
     for image in scene.wallpapers.values() {
         if !candidates.contains(image) {
@@ -951,6 +963,21 @@ mod tests {
     }
 
     #[test]
+    fn empty_workspace_or_output_names_count_as_absent() {
+        assert_eq!(target_key(Some(""), Some("")), Some("default".to_owned()));
+        assert_eq!(
+            target_key(Some("chat"), Some("")),
+            Some("workspace:chat".to_owned())
+        );
+        assert_eq!(
+            target_key(Some(""), Some("DP-1")),
+            Some("output:DP-1".to_owned())
+        );
+        // The key written for empty names is one resolution actually tries.
+        assert_eq!(target_candidates(Some(""), Some("")), ["default"]);
+    }
+
+    #[test]
     fn resolution_prefers_the_most_specific_target() {
         let mut scene = Scene::default();
         scene
@@ -1009,6 +1036,22 @@ mod tests {
             resolve_at(&scene, Some("chat"), Some("DP-1"), 0, 0).unwrap(),
             "/p2.png"
         );
+    }
+
+    #[test]
+    fn random_scene_candidates_include_per_target_playlists() {
+        let mut scene = Scene {
+            random: true,
+            ..Scene::default()
+        };
+        scene.playlists.insert(
+            "workspace:chat".into(),
+            Playlist {
+                images: vec!["/target.png".into()],
+                ..Playlist::default()
+            },
+        );
+        assert_eq!(scene_candidates(&scene), ["/target.png"]);
     }
 
     #[test]

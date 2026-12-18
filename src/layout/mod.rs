@@ -2057,6 +2057,7 @@ impl<W: LayoutElement> Layout<W> {
         }
 
         let mut monitor_changed = false;
+        let prev_monitor_idx;
 
         {
             let MonitorSet::Normal {
@@ -2067,6 +2068,8 @@ impl<W: LayoutElement> Layout<W> {
             else {
                 return;
             };
+
+            prev_monitor_idx = *active_monitor_idx;
 
             let mut handled_sticky = false;
             for (monitor_idx, mon) in monitors.iter_mut().enumerate() {
@@ -2123,6 +2126,7 @@ impl<W: LayoutElement> Layout<W> {
             // recompute per-monitor overview participation for the new
             // active monitor so it doesn't go stale.
             self.on_active_monitor_changed();
+            self.sticky_follow_active_monitor(prev_monitor_idx);
         }
     }
 
@@ -2150,6 +2154,7 @@ impl<W: LayoutElement> Layout<W> {
         }
 
         let mut monitor_changed = false;
+        let prev_monitor_idx;
 
         {
             let MonitorSet::Normal {
@@ -2160,6 +2165,8 @@ impl<W: LayoutElement> Layout<W> {
             else {
                 return;
             };
+
+            prev_monitor_idx = *active_monitor_idx;
 
             let mut handled_sticky = false;
             for (monitor_idx, mon) in monitors.iter_mut().enumerate() {
@@ -2216,6 +2223,7 @@ impl<W: LayoutElement> Layout<W> {
             // recompute per-monitor overview participation for the new
             // active monitor so it doesn't go stale.
             self.on_active_monitor_changed();
+            self.sticky_follow_active_monitor(prev_monitor_idx);
         }
     }
 
@@ -5959,6 +5967,49 @@ impl<W: LayoutElement> Layout<W> {
                 mon.set_zoom_target_no_anim(pullback.restore_zoom);
             }
         }
+
+        if let Some(prev_idx) = prev_idx {
+            self.sticky_follow_active_monitor(prev_idx);
+        }
+    }
+
+    /// Moves the sticky windows of `source_idx` to the active monitor when
+    /// `sticky-follow` is `focused`.
+    ///
+    /// The tiles are removed from the source sticky space before they are
+    /// added to the target one, so a window is never on two outputs. Focus is
+    /// left alone: the target monitor keeps whichever space it was focused on.
+    fn sticky_follow_active_monitor(&mut self, source_idx: usize) {
+        if self.options.overview.sticky_follow != niri_config::StickyFollow::Focused {
+            return;
+        }
+
+        let (output, windows) = {
+            let MonitorSet::Normal {
+                monitors,
+                active_monitor_idx,
+                ..
+            } = &mut self.monitor_set
+            else {
+                return;
+            };
+
+            let target_idx = *active_monitor_idx;
+            if source_idx == target_idx || source_idx >= monitors.len() {
+                return;
+            }
+
+            let windows = monitors[source_idx]
+                .sticky
+                .tiles()
+                .map(|tile| tile.window().id().clone())
+                .collect::<Vec<_>>();
+            (monitors[target_idx].output.clone(), windows)
+        };
+
+        for window in windows {
+            self.move_to_output(Some(&window), &output, None, ActivateWindow::No);
+        }
     }
 
     pub fn move_to_output(
@@ -6286,6 +6337,7 @@ impl<W: LayoutElement> Layout<W> {
 
         if activate {
             *active_monitor_idx = target_idx;
+            self.sticky_follow_active_monitor(current_idx);
         }
 
         activate

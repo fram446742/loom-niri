@@ -3051,6 +3051,7 @@ Config {
             order: Recent,
             custom_order: [],
         },
+        sticky_follow: OwnOutput,
     },
     grid_overview: GridOverview {
         gap: 16.0,

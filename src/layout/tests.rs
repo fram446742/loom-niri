@@ -15446,6 +15446,92 @@ fn sticky_focus_switches_between_tiling_and_sticky() {
     layout.verify_invariants();
 }
 
+/// Options with the given cross-output sticky follow mode.
+fn sticky_follow_options(follow: niri_config::StickyFollow) -> Options {
+    Options {
+        overview: niri_config::Overview {
+            sticky_follow: follow,
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+#[test]
+fn sticky_follow_focused_moves_sticky_to_the_focused_output() {
+    let mut layout = check_ops_with_options(
+        sticky_follow_options(niri_config::StickyFollow::Focused),
+        [
+            Op::AddOutput(1),
+            Op::AddWindow {
+                params: TestWindowParams::new(1),
+            },
+        ],
+    );
+    layout.toggle_window_sticky(Some(&1));
+
+    check_ops_on_layout(&mut layout, [Op::AddOutput(2), Op::FocusOutput(2)]);
+
+    let first = layout
+        .monitors()
+        .find(|mon| mon.output_name() == "output1")
+        .unwrap();
+    assert!(!first.sticky_has_window(&1), "the sticky window must leave");
+    let second = layout
+        .monitors()
+        .find(|mon| mon.output_name() == "output2")
+        .unwrap();
+    assert!(
+        second.sticky_has_window(&1),
+        "the sticky window must follow the focused output"
+    );
+    assert!(
+        !second.sticky_is_active(),
+        "the focused workspace must keep focus after the sticky window follows"
+    );
+    assert_eq!(
+        layout.active_output().map(|output| output.name()),
+        Some(String::from("output2"))
+    );
+    assert_eq!(
+        layout
+            .monitors()
+            .filter(|mon| mon.sticky_has_window(&1))
+            .count(),
+        1,
+        "the sticky window must be on exactly one output"
+    );
+    layout.verify_invariants();
+}
+
+#[test]
+fn sticky_follow_own_output_keeps_sticky_on_its_output() {
+    let mut layout = check_ops([
+        Op::AddOutput(1),
+        Op::AddWindow {
+            params: TestWindowParams::new(1),
+        },
+    ]);
+    layout.toggle_window_sticky(Some(&1));
+
+    check_ops_on_layout(&mut layout, [Op::AddOutput(2), Op::FocusOutput(2)]);
+
+    let first = layout
+        .monitors()
+        .find(|mon| mon.output_name() == "output1")
+        .unwrap();
+    assert!(
+        first.sticky_has_window(&1),
+        "the sticky window must stay on its own output"
+    );
+    let second = layout
+        .monitors()
+        .find(|mon| mon.output_name() == "output2")
+        .unwrap();
+    assert!(!second.sticky_has_window(&1));
+    layout.verify_invariants();
+}
+
 /// Options with the given normal-overview sticky strip.
 fn sticky_strip_options(strip: niri_config::StickyStrip) -> Options {
     Options {

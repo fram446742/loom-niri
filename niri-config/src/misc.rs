@@ -462,6 +462,8 @@ pub struct Overview {
     /// reveals sibling outputs as a carousel.
     pub consolidated_carousel: Option<ConsolidatedCarousel>,
     pub sticky_strip: StickyStrip,
+    /// Where sticky windows live when focus moves to another output.
+    pub sticky_follow: StickyFollow,
 }
 
 impl Default for Overview {
@@ -475,6 +477,7 @@ impl Default for Overview {
             zoom_presets: None,
             consolidated_carousel: None,
             sticky_strip: StickyStrip::default(),
+            sticky_follow: StickyFollow::default(),
         }
     }
 }
@@ -516,6 +519,8 @@ pub struct OverviewPart {
     pub consolidated_carousel: Option<ConsolidatedCarouselPart>,
     #[knuffel(child)]
     pub sticky_strip: Option<StickyStripPart>,
+    #[knuffel(child, unwrap(argument))]
+    pub sticky_follow: Option<StickyFollow>,
 }
 
 impl MergeWith<OverviewPart> for Overview {
@@ -528,6 +533,7 @@ impl MergeWith<OverviewPart> for Overview {
             shadow,
             sticky_strip
         );
+        merge_clone!((self, part), sticky_follow);
         merge_clone!((self, part), backdrop_color);
         if let Some(presets) = &part.zoom_presets {
             self.zoom_presets = Some(presets.0.clone());
@@ -897,6 +903,16 @@ impl MergeWith<GridOverviewPart> for GridOverview {
         }
         merge!((self, part), minimized_highlight, sticky_strip);
     }
+}
+
+/// Where sticky windows live when focus moves to another output.
+#[derive(knuffel::DecodeScalar, Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum StickyFollow {
+    /// Follow the focused workspace, moving to its output.
+    Focused,
+    /// Stay on the output the window was made sticky on.
+    #[default]
+    OwnOutput,
 }
 
 /// Options for the sticky-window strip shown by an overview.
@@ -1303,6 +1319,21 @@ mod tests {
             config.grid_overview.sticky_strip.height,
             StickyStripHeight::Px(120.0)
         );
+    }
+
+    #[test]
+    fn sticky_follow_parses_and_defaults_to_own_output() {
+        let config = Config::default();
+        assert_eq!(config.overview.sticky_follow, StickyFollow::OwnOutput);
+
+        let config = Config::parse_mem(r#"overview { sticky-follow "focused"; }"#).unwrap();
+        assert_eq!(config.overview.sticky_follow, StickyFollow::Focused);
+
+        let config = Config::parse_mem(r#"overview { sticky-follow "own-output"; }"#).unwrap();
+        assert_eq!(config.overview.sticky_follow, StickyFollow::OwnOutput);
+
+        // The nsticky `on-hide` mode is not implemented.
+        assert!(Config::parse_mem(r#"overview { sticky-follow "on-hide"; }"#).is_err());
     }
 
     #[test]

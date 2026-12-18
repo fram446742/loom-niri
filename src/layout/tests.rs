@@ -15505,6 +15505,79 @@ fn sticky_follow_focused_moves_sticky_to_the_focused_output() {
 }
 
 #[test]
+fn sticky_follow_focused_follows_a_moved_workspace() {
+    let mut layout = check_ops_with_options(
+        sticky_follow_options(niri_config::StickyFollow::Focused),
+        [
+            Op::AddOutput(1),
+            Op::AddOutput(2),
+            Op::FocusOutput(1),
+            Op::AddWindow {
+                params: TestWindowParams::new(1),
+            },
+        ],
+    );
+    layout.toggle_window_sticky(Some(&1));
+
+    // Moving the focused workspace to another output activates that output,
+    // so the sticky window must follow it.
+    check_ops_on_layout(&mut layout, [Op::MoveWorkspaceToOutput(2)]);
+
+    let first = layout
+        .monitors()
+        .find(|mon| mon.output_name() == "output1")
+        .unwrap();
+    assert!(!first.sticky_has_window(&1), "the sticky window must leave");
+    let second = layout
+        .monitors()
+        .find(|mon| mon.output_name() == "output2")
+        .unwrap();
+    assert!(
+        second.sticky_has_window(&1),
+        "the sticky window must follow the moved workspace"
+    );
+    layout.verify_invariants();
+}
+
+#[test]
+fn sticky_follow_focused_follows_an_activated_window() {
+    let mut layout = check_ops_with_options(
+        sticky_follow_options(niri_config::StickyFollow::Focused),
+        [
+            Op::AddOutput(1),
+            Op::AddOutput(2),
+            Op::FocusOutput(2),
+            Op::AddWindow {
+                params: TestWindowParams::new(2),
+            },
+            Op::FocusOutput(1),
+            Op::AddWindow {
+                params: TestWindowParams::new(1),
+            },
+        ],
+    );
+    layout.toggle_window_sticky(Some(&1));
+
+    // Activating the window on the other output moves the active monitor.
+    check_ops_on_layout(&mut layout, [Op::FocusWindow(2)]);
+
+    let first = layout
+        .monitors()
+        .find(|mon| mon.output_name() == "output1")
+        .unwrap();
+    assert!(!first.sticky_has_window(&1), "the sticky window must leave");
+    let second = layout
+        .monitors()
+        .find(|mon| mon.output_name() == "output2")
+        .unwrap();
+    assert!(
+        second.sticky_has_window(&1),
+        "the sticky window must follow the activated output"
+    );
+    layout.verify_invariants();
+}
+
+#[test]
 fn sticky_follow_own_output_keeps_sticky_on_its_output() {
     let mut layout = check_ops([
         Op::AddOutput(1),

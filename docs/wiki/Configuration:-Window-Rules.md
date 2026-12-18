@@ -36,6 +36,7 @@ window-rule {
     match is-floating=true
     match is-sticky=true
     match is-window-cast-target=true
+    match is-agent=true
     match is-urgent=true
     match at-startup=true
 
@@ -49,6 +50,7 @@ window-rule {
     open-fullscreen true
     open-floating true
     open-sticky true
+    open-minimized true
     open-focused false
 
     // Properties that apply continuously.
@@ -335,6 +337,17 @@ Example:
 
 ![A screenshot showing that only the is-window-cast-target=true windows receive the special border colors](https://github.com/user-attachments/assets/375b381e-3a87-4e94-8676-44404971d893)
 
+#### `is-agent`
+
+Can be `true` or `false`.
+Matches windows created by clients connected to the agent seat (the automation seat) rather than the user's seat.
+
+```kdl
+window-rule {
+    match is-agent=true
+}
+```
+
 #### `is-urgent`
 
 <sup>Since: 25.05</sup>
@@ -576,6 +589,16 @@ window-rule {
     match app-id="firefox$" title="^Picture-in-Picture$"
 
     open-sticky true
+}
+```
+
+#### `open-minimized`
+
+Open the window minimized: it keeps its place in the layout as a placeholder and is only visible in the [grid overview](./Grid-Overview.md#minimized-windows), where it can be restored.
+
+```kdl
+window-rule {
+    open-minimized true
 }
 ```
 
@@ -1217,6 +1240,9 @@ Override the background effect options for this window.
 - `saturation`: color saturation of the background (`0` is desaturated, `1` is normal, `2` is 200% saturation).
 - `ignore-opacity`: set to `true` to skip blur where the window is fully transparent, or to a `0.0`–`1.0` alpha threshold to skip blur where the window's alpha is at or below that value. Defaults to unset (always blur).
 - `draw-interval`: minimum time in milliseconds between non-xray blur redraws for this window (`0`, the default, redraws on every damage event). Overrides the global [`draw-interval`](./Configuration:-Miscellaneous.md#draw-interval). Has no effect on xray blur.
+- `brightness`: brightness multiplier for the background effect.
+- `contrast`: contrast multiplier for the background effect.
+- `liquid-glass`: refraction/lighting parameters, see [Liquid glass](./Window-Effects.md#liquid-glass).
 
 See the [window effects page](./Window-Effects.md) for an overview of background effects.
 

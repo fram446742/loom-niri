@@ -9,7 +9,7 @@ They can be enabled in the `background-effect {}` section of [window](./Configur
 ![Screenshot with blur](./img/blur.png)
 
 The window needs to be semitransparent for you to see the background effect (otherwise it's fully covered by the opaque window).
-Focus ring and border can also cover the background effect, see [this FAQ entry](./FAQ.md#why-are-transparent-windows-tinted-why-is-the-borderfocus-ring-showing-up-through-semitransparent-windows) for how to change this.
+Focus ring and border can also cover the background effect, see [this FAQ entry](./FAQ.md) for how to change this.
 
 ### Blur
 
@@ -81,6 +81,27 @@ Keep in mind that non-xray blur and other non-xray effects are more expensive as
 >
 > - They disappear during window open/close animations and while dragging a tiled window.
 > Fixing this requires a refactor to the niri rendering code to defer offscreen rendering, and possibly other refactors.
+
+### Liquid glass
+
+Liquid glass is an optional background-effect style that refracts and lights the backdrop like a curved glass sheet.
+Add a `liquid-glass {}` block inside `background-effect` in a [window](./Configuration:-Window-Rules.md#background-effect) or [layer](./Configuration:-Layer-Rules.md#background-effect) rule:
+
+```kdl
+window-rule {
+    match app-id="^Alacritty$"
+
+    background-effect {
+        liquid-glass {
+            refraction-strength 1.0
+            lens-distortion 0.5
+        }
+    }
+}
+```
+
+Every field is optional; omitted ones keep their defaults.
+The block accepts `refraction-strength`, `power-factor`, `refraction-a`, `refraction-b`, `refraction-c`, `refraction-d`, `refraction-power`, `glow-weight`, `glow-bias`, `glow-edge0`, `glow-edge1`, `edge-lighting`, `fringing`, `refraction-dilute`, `dilute-strength`, `dilute-fringing`, `physical-refraction`, `lens-distortion`, `brightness`, `contrast`, `saturation`, `vibrancy`, `adaptive-dim`, `adaptive-boost`, `edge-thickness` and `edge-padding`.
 
 ### Wallpaper scenes
 

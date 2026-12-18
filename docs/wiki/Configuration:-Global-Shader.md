@@ -6,15 +6,15 @@ Use it for effects such as colour grading, CRT scanlines, night-light tints, mot
 > [!NOTE]
 > The global shader runs on the **TTY/DRM backend only**.
 > It has no effect on the winit (nested/X11) backend.
-> Screenshots and screen recordings (screencopy / screencast) render **without** the shader; they always capture the unprocessed frame.
+> Screenshots and screen recordings (screencopy / screencast) render **without** the shader by default; set `shaders-in-capture` to include it.
 
 > [!WARNING]
-> **Performance cost — read this before enabling.** While a global shader is active, the compositor cannot take any of its normal power-saving shortcuts for that output:
-> - **The entire output is redrawn every frame**, continuously, even when nothing on screen changed. There are no partial-damage savings — expect constant GPU load and **significantly higher battery drain** on a laptop.
-> - **Direct scanout and overlay-plane offload are disabled**, so full-screen video / games lose their zero-copy fast path while the shader is on.
+> **Performance cost — read this before enabling.** While a global shader is active, the compositor cannot take all of its normal power-saving shortcuts for that output:
+> - **An animated shader redraws the output continuously**, even when nothing on screen changed, and `redraw "continuous"` does the same for a static one. A static shader with the default `redraw "auto"` only redraws on damage. Expect higher GPU load and battery drain for animated effects.
+> - **Direct scanout and overlay-plane offload are disabled for the area the shader covers**, so full-screen video / games lose their zero-copy fast path. With `cursor-radius`, only the cursor box is reshaded and the rest of the output stays scanout-eligible.
 > - With `reads-cursor` set, the **hardware cursor is forced to software**, adding extra per-frame GPU cost (and it's worse on NVIDIA).
 >
-> This is inherent to a whole-screen post-process pass, not a tuning problem. Treat a global shader as an always-on GPU effect, and turn it off when you don't need it.
+> Treat an animated or whole-output global shader as an always-on GPU effect, and turn it off when you don't need it.
 
 When no `global-shader` block is present (or `enable` is not set), there is **zero overhead** — the compositor renders exactly as it does without the feature.
 
@@ -386,7 +386,7 @@ Region mode applies only when the shader uses `niri_cursor` and is **not** anima
 |---|---|
 | No `global-shader` block | Zero |
 | `global-shader` block present, `enable` absent | Zero |
-| `enable` set, valid shader | Full-frame redraw every frame; no direct scanout; overlay planes disabled |
+| `enable` set, valid shader | Animated: full-frame redraw every frame. Static: redraw on damage unless `redraw "continuous"`. No direct scanout under the shaded area |
 | `reads-cursor` additionally set | As above, plus software cursor (extra GPU cost) |
 
 ---
@@ -715,6 +715,6 @@ When the flag is present, the global shader, all region shaders, and all per-win
 
 ### Scope and Limitations
 
-- **TTY/DRM only.** The effect applies on the real (DRM/KMS) output. It is intentionally **not** applied on the nested winit backend (running niri in a window), nor to screenshots or screen recordings (screencast/screencopy) — those render without the effect.
+- **TTY/DRM only.** The effect applies on the real (DRM/KMS) output. It is intentionally **not** applied on the nested winit backend (running niri in a window). Screenshots and screen recordings (screencast/screencopy) render without the effect unless `shaders-in-capture` is set (see above).
 - **Output transform.** The effect is verified on outputs with the default (`normal`) transform. On outputs configured with a non-default `transform` (e.g. `90`, `270`, `flipped`), the shader's view of `niri_screen`/`niri_prev` may be mis-oriented. If you use a rotated or flipped output, verify your shader there before relying on it.
 - **Whole-output `global-shader`.** The `global-shader` block applies to all outputs; per-layer global shaders are not supported. For a shader scoped to one output, use a [per-output shader](#per-output-shaders) (`output { shader {} }`); for sub-output scoping, use a [region shader](#region-shaders) (a screen rectangle) or a [per-window shader](#per-window-shaders) (`window-rule { shader {} }`). Multi-pass chains are supported (see [Multi-pass chains](#multi-pass-chains-pass)) but a chain of two or more passes is always whole-output (no `cursor-radius` region mode).

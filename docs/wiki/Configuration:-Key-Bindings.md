@@ -742,7 +742,7 @@ binds {
 
 #### `toggle-grid-overview`
 
-Toggle the grid overview on or off. The grid overview shows all windows in a grid layout, allowing you to navigate between them with the arrow keys.
+Toggle the grid overview on or off. The grid overview shows all windows in a grid layout, allowing you to navigate between them with the focus actions or with H/J/K/L (bare arrow keys still go to the focused window).
 
 ```kdl
 binds {

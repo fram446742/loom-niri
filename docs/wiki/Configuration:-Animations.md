@@ -20,6 +20,18 @@ animations {
         spring damping-ratio=1.0 stiffness=1000 epsilon=0.0001
     }
 
+    layer-open {
+        // off (opt-in)
+        duration-ms 0
+        curve "linear"
+    }
+
+    layer-close {
+        // off (opt-in)
+        duration-ms 0
+        curve "linear"
+    }
+
     window-open {
         duration-ms 150
         curve "ease-out-expo"
@@ -65,6 +77,10 @@ animations {
     }
 
     overview-open-close {
+        spring damping-ratio=1.0 stiffness=800 epsilon=0.0001
+    }
+
+    grid-overview-open-close {
         spring damping-ratio=1.0 stiffness=800 epsilon=0.0001
     }
 
@@ -186,6 +202,24 @@ Animation when switching workspaces up and down, including after the vertical to
 animations {
     workspace-switch {
         spring damping-ratio=1.0 stiffness=1000 epsilon=0.0001
+    }
+}
+```
+
+#### `layer-open` and `layer-close`
+
+Fade of layer-shell surfaces when they open and close.
+Both are opt-in: the defaults are `off`, so bars and panels do not fade on startup.
+
+```kdl
+animations {
+    layer-open {
+        duration-ms 150
+        curve "ease-out-quad"
+    }
+    layer-close {
+        duration-ms 150
+        curve "ease-out-quad"
     }
 }
 ```
@@ -533,6 +567,18 @@ The open/close zoom animation of the [Overview](./Overview.md).
 ```kdl
 animations {
     overview-open-close {
+        spring damping-ratio=1.0 stiffness=800 epsilon=0.0001
+    }
+}
+```
+
+#### `grid-overview-open-close`
+
+The open/close animation of the [Grid Overview](./Grid-Overview.md).
+
+```kdl
+animations {
+    grid-overview-open-close {
         spring damping-ratio=1.0 stiffness=800 epsilon=0.0001
     }
 }

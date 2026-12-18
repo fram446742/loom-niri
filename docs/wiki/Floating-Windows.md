@@ -2,7 +2,9 @@
 
 <sup>Since: 25.01</sup>
 
-Floating windows in niri always show on top of the tiled windows.
+Floating windows in niri show on top of the tiled windows by default.
+With [`layout.focused-window-above-floating`](./Configuration:-Layout.md#focused-window-above-floating),
+a focused tiled window can stay above them instead.
 The floating layout does not scroll.
 Each workspace/monitor has its own floating layout, just like each workspace/monitor has its own tiling layout.
 

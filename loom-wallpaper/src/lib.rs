@@ -297,6 +297,11 @@ pub fn local_now() -> (i64, u32) {
 /// narrow it to one workspace or monitor, and
 /// `output:<connector>/workspace:<name>` to one workspace on one monitor.
 pub fn target_key(workspace: Option<&str>, output: Option<&str>) -> Option<String> {
+    // Empty names count as absent, matching `target_candidates`: otherwise a
+    // key like `output:/workspace:` could be written that resolution never
+    // looks up.
+    let workspace = workspace.filter(|name| !name.is_empty());
+    let output = output.filter(|name| !name.is_empty());
     match (workspace, output) {
         (Some(workspace), Some(output)) => Some(format!("output:{output}/workspace:{workspace}")),
         (Some(workspace), None) => Some(format!("workspace:{workspace}")),
@@ -948,6 +953,21 @@ mod tests {
         assert_eq!(resolve(&scene, None).unwrap(), "/default.png");
         let empty = Scene::default();
         assert!(resolve(&empty, Some("main")).is_none());
+    }
+
+    #[test]
+    fn empty_workspace_or_output_names_count_as_absent() {
+        assert_eq!(target_key(Some(""), Some("")), Some("default".to_owned()));
+        assert_eq!(
+            target_key(Some("chat"), Some("")),
+            Some("workspace:chat".to_owned())
+        );
+        assert_eq!(
+            target_key(Some(""), Some("DP-1")),
+            Some("output:DP-1".to_owned())
+        );
+        // The key written for empty names is one resolution actually tries.
+        assert_eq!(target_candidates(Some(""), Some("")), ["default"]);
     }
 
     #[test]

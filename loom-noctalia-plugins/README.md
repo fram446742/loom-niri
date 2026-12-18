@@ -81,6 +81,9 @@ Noctalia runtime: callbacks must not hit undefined handlers, `runInTerminal`
 must receive a string, and `loom-screentime` must read the tagged `loom-companion`
 response.
 
-No live Noctalia instance is available in this repository's test environment,
-so the widgets are syntax- and manifest-checked but not exercised against the
-shell. That remains a manual check together with the hardware validation pass.
+No live Noctalia instance is available in this repository's test environment. A
+live Noctalia `v5.6.0` session did load eight of the nine plugins on 2026-11-24
+(see `docs/validation/noctalia-live-2026-11-24.md`); `loom-screentime` was added
+after that run and still needs a live load. A widget instance was also exercised
+against an isolated headless niri session. Re-running these checks remains
+manual, together with the hardware validation pass.

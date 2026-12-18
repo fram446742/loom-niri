@@ -1,6 +1,6 @@
 # loom-sidepanels-stack
 
-A lightweight, external sidepanel manager for the [niri](https://github.com/YaLTeR/niri) window manager.
+A lightweight, external sidepanel manager for the [niri](https://github.com/niri-wm/niri) window manager.
 
 `loom-sidepanels-stack` lets you toggle any window into one of two independent floating sidepanel stacks — one anchored to the left edge of the screen, the other to the right. Stacks divide the available vertical space equally between their windows, so you can keep utility apps (terminals, music players, chats) accessible alongside the regular niri scrolling tape.
 
@@ -80,6 +80,10 @@ window-rule {
 Run `loom-sidepanels-stack init` to generate `~/.config/loom-sidepanels-stack/config.toml` with defaults.
 
 ### Default config
+
+The file below is an abridged copy of the commented defaults; `init` writes the full
+`default_config.toml` (including the top-level `enabled` switch and the `[bars]` and
+`[animation]` examples).
 
 ```toml
 # loom-sidepanels-stack configuration

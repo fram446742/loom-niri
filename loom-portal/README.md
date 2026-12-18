@@ -216,7 +216,7 @@ restores the backup. Pass `--no-portals-conf` to manage the file yourself.
 
 PickColor is part of `org.freedesktop.impl.portal.Screenshot` version 2, so
 there is no separate `PickColor` interface or `portals.conf` key. The
-`loom.portal` descriptor uses `UseIn=loom-niri`; the explicit `portals.conf`
+`loom.portal` descriptor uses `UseIn=loom-niri;niri`; the explicit `portals.conf`
 entries make `loom` win over niri's own Screenshot/ScreenCast backend. The
 portal frontend restarts when the configuration changes.
 
@@ -353,7 +353,7 @@ definition.
   `[preferred]` keys above. Unusual hand-written syntax, includes, or another
   tool rewriting the file afterwards can defeat it; use `--no-portals-conf`
   and manage the preference yourself if that matters.
-- `loom.portal` selects the backend with `UseIn=loom-niri`. Other compositors need
+- `loom.portal` selects the backend with `UseIn=loom-niri;niri`. Other compositors need
   their own `portals.conf` entry or an edited descriptor; PickColor and
   Screenshot still delegate to niri's compositor interfaces, so loom-portal
   is not a standalone capture implementation.

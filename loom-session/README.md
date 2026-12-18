@@ -466,9 +466,9 @@ that saves state. The legacy file is not deleted automatically.
 
 - Restoring output modes assumes the saved mode is still advertised by the
   output. A disconnected output is skipped, not queued.
-- A `loom-monitor` profile applied over IPC only carries fields niri exposes
-  over IPC. Config-only fields (`max_bpc`, HDR, startup focus, isolation,
-  mirroring) are ignored; use `apply = "command"` if they matter.
+- A `loom-monitor` profile applied over IPC only carries the shared output
+  shape. Fields outside it (`max_bpc`, HDR, `vrr_on_demand`, startup focus,
+  isolation, mirroring) are ignored; use `apply = "command"` if they matter.
 - When a profile-level `match` matches several outputs and the profile has one
   output block, the same settings are applied to each match.
 - `loom-audio` has rules files rather than named profiles in its CLI; the

@@ -2,10 +2,9 @@
 
 > Part of [Loom](https://github.com/fram446742/loom).
 
-One daemon with bounded-context crates, reachable over a Unix socket. This is
-the first slice of the Loom companion plan: the shared protocol, the
-parking/automation/hooks/system/idle/rotate contexts, the daemon (`loom-companion-daemon`) and
-the `loom-companion` CLI.
+One daemon with bounded-context crates, reachable over a Unix socket. It holds
+the shared protocol, the parking/automation/hooks/system/idle/rotate contexts, the
+daemon (`loom-companion-daemon`) and the `loom-companion` CLI.
 
 It is its own Cargo workspace with its own lockfile and build.
 
@@ -19,6 +18,7 @@ It is its own Cargo workspace with its own lockfile and build.
 | `companion-history` | `history.*` | Bounded persisted log of recent rule/automation runs |
 | `companion-hooks` | `hooks.*` | Commands registered per event (resolution only; no implicit execution) |
 | `companion-config` | `config.*` | Optional user config file, validation and hot reload |
+| `companion-plugin` | `plugins.*` | Runtime-neutral plugin manager: compiled modules and UDS services, manifests, permissions and audit |
 | `companion-system` | `system.*` | Ping, status and paths |
 | `companion-rules` | `rules.*` | Declarative window/workspace rules with explain/apply/run |
 | `companion-adapters` | `session.*`, `monitor.*`, `audio.*`, `wallpaper.*`, `adapters.*` | Optional ecosystem adapters: event subscriptions, command templates, timeouts, dedup and failure policy |

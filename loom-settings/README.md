@@ -60,7 +60,7 @@ The catalog pages are split into tabs (see [Pages](#pages)):
 | Screen cast picker | `background-color`, `accent-color`, `text-color`, `accent-text-color`, `corner-radius` |
 | Debug | `renderer`, `preview-render`, `dbus-interfaces-in-non-session-instances`, `wait-for-frame-completion-before-queueing`, `enable-overlay-planes`, `disable-cursor-plane`, `disable-cursor-plane-on-hdr`, `scanout-post-blend-encode`, `disable-direct-scanout`, `restrict-primary-scanout-to-matching-format`, `force-disable-connectors-on-resume`, `render-drm-device`, `ignore-drm-device`, `force-pipewire-invalid-modifier`, `disable-pipewire-dmabuf`, `emulate-zero-presentation-time`, `disable-resize-throttling`, `disable-transactions`, `keep-laptop-panel-on-when-lid-is-closed`, `disable-monitor-names`, `strict-new-window-focus-policy`, `honor-xdg-activation-with-invalid-serial`, `deactivate-unfocused-windows`, `skip-cursor-only-updates-during-vrr`, `disable-10bit-output`, `nested-show-host-cursor`, `force-tearing` |
 | Xwayland satellite | `off`, `on`, `path` |
-| Agent | `off`, `on`, `hide-seat-from` |
+| Agent | `off`, `on`, `hide-seat-from` (deprecated, ignored) |
 | Global shader | `global-shader.enable`, `source`, `path`, `mode`, `reads-cursor`, `cursor-radius`, `redraw`, pass chain |
 | Region shader | `region-shader.geometry`, `output`, `source`, `path`, `mode`, pass chain |
 | Decoration shader | `layout.focus-ring.shader.source/path/enable/animated/speed/padding/draw-inside/light` and the same keys for `layout.border.shader` |
@@ -173,13 +173,19 @@ Values present in the config are loaded; changing a row and pressing **Save**
 patches only those lines. **Preview** shows the diff without writing. **Reload**
 re-reads the file, rebuilds every page, and reports structural/round-trip
 validation errors. Companion pages use the same explicit split: their own dry
-run where the CLI supports one, otherwise a confirmation dialog. No companion
-config is rewritten silently: `loom-sidepanels`' JSON is edited only through
-its explicit tabs (atomic writes with a backup), and every other app changes
-through its own CLI; see [Other apps (integrations)](#other-apps-integrations).
+run where the CLI supports one, otherwise a confirmation dialog. Structured
+changes go through each app's own CLI, while the Advanced JSON editors edit the
+owning tool's state file directly (sidepanels config and layouts, monitor
+profiles/rules, audio rules, session contexts, wallpaper scenes and companion
+config): a save validates the syntax, keeps a timestamped backup and replaces
+the file atomically, and the owning tool still validates its schema. No companion
+config is rewritten silently; see
+[Other apps (integrations)](#other-apps-integrations).
 
-Config path: `$LOOM_SETTINGS_CONFIG`, then `$NIRI_CONFIG`, then
-`$XDG_CONFIG_HOME/niri/config.kdl`, then `~/.config/niri/config.kdl`.
+Config path: `$LOOM_SETTINGS_CONFIG`, then `$LOOM_NIRI_CONFIG`, then
+`$NIRI_CONFIG`, then the first existing of
+`$XDG_CONFIG_HOME/loom-niri/config.kdl` and `$XDG_CONFIG_HOME/niri/config.kdl`
+(the same under `~/.config`; when neither exists, the `loom-niri` path is used).
 
 Every save copies the previous file to `<name>.bak-<epoch>` (with a numeric
 suffix if the same second is saved twice), writes through a temporary file, and

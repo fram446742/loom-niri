@@ -2,12 +2,13 @@
 
 > Part of [Loom](https://github.com/fram446742/loom).
 
-This workspace contains two binaries:
+This directory contains two binaries, each built from its own Cargo workspace:
 
 - `loom-sidepanels` — the layer-shell panel/bar described below.
 - `loom-sidepanels-stack` (in `stack/`) — the floating left/right window-stack
-  manager adapted from [zgavin/niri-sidepanels](https://github.com/zgavin/niri-sidepanels)
-  (MIT). It provides `toggle-window`, `send`, `toggle-visibility`, `flip`,
+  manager, a fork of [Vigintillionn/niri-sidebar](https://github.com/Vigintillionn/niri-sidebar)
+  adapted from [zgavin/niri-sidepanels](https://github.com/zgavin/niri-sidepanels)
+  (both MIT). It provides `toggle-window`, `send`, `toggle-visibility`, `flip`,
   `focus`, `reorder`, `close`, `move-from`, `init` and `listen`, with the
   reference's TOML config and layer-shell edge reservations. Build/run it from `stack/`; it owns
   its own `~/.config/loom-sidepanels-stack/config.toml` so it does not clash
@@ -464,8 +465,8 @@ kill -HUP $(pgrep -f '^(\S*/)?loom-sidepanels( |$)')
   `sh -c`. Treat the config as executable code; prefer absolute paths.
 - Workspace clicks send only a numeric workspace id in a fixed JSON request;
   display names are never sent to a shell.
-- The niri client sends only `Workspaces`, `FocusedWindow` and
-  `FocusWorkspace*` requests, with a 500 ms socket timeout.
+- The niri client sends only `Workspaces`, `FocusedWindow`, `FocusWorkspace*`
+  and `FocusWindow` requests, with a 500 ms socket timeout.
 - Module readers parse `/proc` and `/sys` entries defensively and treat every
   parse failure as blank output.
 
@@ -501,7 +502,7 @@ cargo fmt --check
 cargo clippy --all-targets
 ```
 
-The 75 library tests cover config v1/v2 parsing, defaults, per-output overrides,
+The library tests cover config v1/v2 parsing, defaults, per-output overrides,
 named profiles/layouts, application rules and workspace/app row visibility,
 auto-hide/peek and floating geometry, session state persistence and reload
 latching, validation, layout (vertical and horizontal), hit testing and

@@ -33,7 +33,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use companion_adapters::ADAPTER_NAMESPACES;
-use companion_core::{ActionInfo, Context, ParamInfo, PluginPermissions, Step};
+use companion_core::{
+    ActionInfo, Context, ParamInfo, PluginPermissions, Step, permission_pattern_problem,
+};
 use companion_niri::ScratchpadConfig;
 use companion_rules::{Rule, WORKSPACE_EVENTS, validate_rule};
 use serde::{Deserialize, Serialize};
@@ -41,15 +43,13 @@ use serde_json::{Value, json};
 
 /// One configured plugin instance.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
 pub struct PluginConfig {
     /// Whether the plugin is loaded. Defaults to enabled.
-    #[serde(default = "default_true")]
     pub enabled: bool,
     /// Socket of the plugin's service, when it runs out of process.
-    #[serde(default)]
     pub socket: Option<PathBuf>,
     /// Capabilities granted to the plugin.
-    #[serde(default)]
     pub permissions: PluginPermissions,
 }
 
@@ -61,10 +61,6 @@ impl Default for PluginConfig {
             permissions: PluginPermissions::default(),
         }
     }
-}
-
-fn default_true() -> bool {
-    true
 }
 
 /// One config file. All sections are optional.
@@ -143,21 +139,21 @@ impl ConfigFile {
                 errors.push("plugin id must not be empty".to_owned());
             }
             if let Some(socket) = &plugin.socket
-                && socket.as_os_str().is_empty()
+                && socket.as_os_str().to_string_lossy().trim().is_empty()
             {
                 errors.push(format!("plugin `{id}` has an empty socket path"));
             }
             for pattern in &plugin.permissions.actions {
-                if pattern.is_empty() || pattern.chars().any(char::is_whitespace) {
+                if let Some(problem) = permission_pattern_problem(pattern) {
                     errors.push(format!(
-                        "plugin `{id}` action permission `{pattern}` is empty or contains whitespace"
+                        "plugin `{id}` action permission `{pattern}` {problem}"
                     ));
                 }
             }
             for pattern in &plugin.permissions.events {
-                if pattern.is_empty() || pattern.chars().any(char::is_whitespace) {
+                if let Some(problem) = permission_pattern_problem(pattern) {
                     errors.push(format!(
-                        "plugin `{id}` event permission `{pattern}` is empty or contains whitespace"
+                        "plugin `{id}` event permission `{pattern}` {problem}"
                     ));
                 }
             }
@@ -249,7 +245,9 @@ pub struct ReloadReport {
     pub hooks: usize,
     pub automation: usize,
     pub adapters: usize,
+    #[serde(default)]
     pub plugins: usize,
+    #[serde(default)]
     pub scratchpads: usize,
 }
 
@@ -731,6 +729,43 @@ mod tests {
 
         let bad: ConfigFile = serde_json::from_str(r#"{"plugins":{"":{"socket":""}}}"#).unwrap();
         assert!(!bad.validate().is_empty());
+
+        // A whitespace-only socket is as unusable as an empty one.
+        let blank: ConfigFile =
+            serde_json::from_str(r#"{"plugins":{"echo":{"socket":"   "}}}"#).unwrap();
+        let errors = blank.validate();
+        assert!(
+            errors.iter().any(|error| error.contains("empty socket")),
+            "{errors:?}"
+        );
+
+        // A star in the middle grants nothing, so it is a validation error.
+        let glob: ConfigFile = serde_json::from_str(
+            r#"{"plugins":{"echo":{"permissions":{"actions":["echo.*.say"]}}}}"#,
+        )
+        .unwrap();
+        let errors = glob.validate();
+        assert!(
+            errors.iter().any(|error| error.contains("not at the end")),
+            "{errors:?}"
+        );
+
+        // Unknown keys inside a plugin entry are typos, not silently ignored.
+        assert!(
+            serde_json::from_str::<ConfigFile>(r#"{"plugins":{"echo":{"enabledd":false}}}"#)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn an_old_reload_report_without_the_new_sections_still_deserializes() {
+        let report: ReloadReport = serde_json::from_str(
+            r#"{"path":"/tmp/config.json","exists":true,"reloaded":true,"rules":1,"hooks":0,
+                "automation":0,"adapters":0}"#,
+        )
+        .unwrap();
+        assert_eq!(report.plugins, 0);
+        assert_eq!(report.scratchpads, 0);
     }
 
     #[test]

@@ -34,7 +34,8 @@ fn usage() -> &'static str {
      \x20 loom-companion status\n\
      \x20 loom-companion call automation run '{\"name\":\"focus\"}'\n\
      \x20 loom-companion explain windows '{\"app_id\":\"firefox\"}'\n\
-     \x20 loom-companion subscribe park restore\n"}
+     \x20 loom-companion subscribe park restore\n"
+}
 
 #[derive(Debug, Clone, Default)]
 struct Options {
@@ -165,6 +166,13 @@ fn build_command(args: &[String], options: &Options) -> Result<Command, String> 
             {
                 return Err(
                     "--menu/--timeout-ms only apply to `stage pick` or `stage restore`".to_owned(),
+                );
+            }
+            if action == "restore" && window.is_some() && (menu.is_some() || timeout_ms.is_some()) {
+                return Err(
+                    "--menu/--timeout-ms only apply to a picker restore; omit the window or pass \
+                     --pick"
+                        .to_owned(),
                 );
             }
             let window_params = || match window {
@@ -516,8 +524,36 @@ mod tests {
             )
             .is_err()
         );
+        // An id-based restore cannot use the picker options.
+        assert!(
+            build_command(
+                &[
+                    "stage".to_owned(),
+                    "restore".to_owned(),
+                    "7".to_owned(),
+                    "--menu".to_owned(),
+                    "fzf".to_owned()
+                ],
+                &Options::default()
+            )
+            .is_err()
+        );
+        assert!(
+            build_command(
+                &[
+                    "stage".to_owned(),
+                    "restore".to_owned(),
+                    "7".to_owned(),
+                    "--timeout-ms".to_owned(),
+                    "5".to_owned()
+                ],
+                &Options::default()
+            )
+            .is_err()
+        );
     }
 
+    #[test]
     fn usage_lists_every_command_and_option() {
         let text = usage();
         for command in [

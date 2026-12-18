@@ -18,26 +18,50 @@ _loomctl() {
             --codec) skip=1; continue ;;
         esac
         case "$path|$word" in
-            '|companion') path=companion ;;
-            '|companion-daemon') path=companion-daemon ;;
-            '|portal') path=portal ;;
-            '|portal-picker') path=portal-picker ;;
-            '|monitor') path=monitor ;;
-            '|session') path=session ;;
-            '|shot') path=shot ;;
-            '|wallpaper') path=wallpaper ;;
-            '|settings') path=settings ;;
-            '|settingsctl') path=settingsctl ;;
-            '|audio') path=audio ;;
-            '|sidepanels') path=sidepanels ;;
-            '|sidepanels-stack') path=sidepanels-stack ;;
-            '|brightness') path=brightness ;;
-            '|auto-hdr') path=auto-hdr ;;
-            '|auto-hdr-pick') path=auto-hdr-pick ;;
-            '|doctor') path=doctor ;;
-            '|tui') path=tui ;;
+            '|help') path=help ;;
             '|search') path=search ;;
             '|completions') path=completions ;;
+            '|list') path=list ;;
+            '|version') path=version ;;
+            '|companion') path=companion ;;
+            '|automation') path=automation ;;
+            '|companion-daemon') path=companion-daemon ;;
+            '|monitor') path=monitor ;;
+            '|outputs') path=outputs ;;
+            '|displays') path=displays ;;
+            '|brightness') path=brightness ;;
+            '|auto-hdr') path=auto-hdr ;;
+            '|gamescope-hdr') path=gamescope-hdr ;;
+            '|auto-hdr-pick') path=auto-hdr-pick ;;
+            '|pick-hdr') path=pick-hdr ;;
+            '|shot') path=shot ;;
+            '|screenshot') path=screenshot ;;
+            '|capture') path=capture ;;
+            '|session') path=session ;;
+            '|sessions') path=sessions ;;
+            '|wallpaper') path=wallpaper ;;
+            '|sidepanels') path=sidepanels ;;
+            '|panels') path=panels ;;
+            '|sidepanels-stack') path=sidepanels-stack ;;
+            '|stack') path=stack ;;
+            '|audio') path=audio ;;
+            '|sound') path=sound ;;
+            '|settings') path=settings ;;
+            '|gui') path=gui ;;
+            '|config-gui') path=config-gui ;;
+            '|settingsctl') path=settingsctl ;;
+            '|config') path=config ;;
+            '|settings-cli') path=settings-cli ;;
+            '|portal') path=portal ;;
+            '|portal-picker') path=portal-picker ;;
+            '|doctor') path=doctor ;;
+            '|health') path=health ;;
+            '|check') path=check ;;
+            '|tui') path=tui ;;
+            '|dashboard') path=dashboard ;;
+            'completions|bash') path='completions bash' ;;
+            'completions|zsh') path='completions zsh' ;;
+            'completions|fish') path='completions fish' ;;
             'shot|record') path='shot record' ;;
         esac
     done
@@ -51,13 +75,16 @@ _loomctl() {
     if [[ $cur == -* ]]; then
         case "$path" in
             '')
-                COMPREPLY=($(compgen -W '--list --all --version --help' -- "$cur"))
+                COMPREPLY=($(compgen -W '--list --list-all --version --help' -- "$cur"))
                 ;;
-            'shot record')
-                COMPREPLY=($(compgen -W '--codec' -- "$cur"))
+            list)
+                COMPREPLY=($(compgen -W '--all' -- "$cur"))
                 ;;
             auto-hdr-pick)
                 COMPREPLY=($(compgen -W '--remove' -- "$cur"))
+                ;;
+            'shot record')
+                COMPREPLY=($(compgen -W '--codec' -- "$cur"))
                 ;;
         esac
         return 0
@@ -65,48 +92,48 @@ _loomctl() {
 
     case "$path" in
         '')
-            COMPREPLY=($(compgen -W 'companion companion-daemon portal portal-picker monitor session shot wallpaper settings settingsctl audio sidepanels sidepanels-stack brightness auto-hdr auto-hdr-pick doctor tui search completions' -- "$cur"))
+            COMPREPLY=($(compgen -W 'help search completions list version companion automation companion-daemon monitor outputs displays brightness auto-hdr gamescope-hdr auto-hdr-pick pick-hdr shot screenshot capture session sessions wallpaper sidepanels panels sidepanels-stack stack audio sound settings gui config-gui settingsctl config settings-cli portal portal-picker doctor health check tui dashboard' -- "$cur"))
+            ;;
+        help)
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        search)
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        completions)
+            COMPREPLY=($(compgen -W 'bash zsh fish' -- "$cur"))
+            ;;
+        'completions bash')
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        'completions zsh')
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        'completions fish')
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        list)
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        version)
+            COMPREPLY=($(compgen -f -- "$cur"))
             ;;
         companion)
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        automation)
             COMPREPLY=($(compgen -f -- "$cur"))
             ;;
         companion-daemon)
             COMPREPLY=($(compgen -f -- "$cur"))
             ;;
-        portal)
-            COMPREPLY=($(compgen -f -- "$cur"))
-            ;;
-        portal-picker)
-            COMPREPLY=($(compgen -f -- "$cur"))
-            ;;
         monitor)
             COMPREPLY=($(compgen -f -- "$cur"))
             ;;
-        session)
+        outputs)
             COMPREPLY=($(compgen -f -- "$cur"))
             ;;
-        shot)
-            COMPREPLY=($(compgen -W 'record' -- "$cur"))
-            ;;
-        'shot record')
-            COMPREPLY=($(compgen -f -- "$cur"))
-            ;;
-        wallpaper)
-            COMPREPLY=($(compgen -f -- "$cur"))
-            ;;
-        settings)
-            COMPREPLY=($(compgen -f -- "$cur"))
-            ;;
-        settingsctl)
-            COMPREPLY=($(compgen -f -- "$cur"))
-            ;;
-        audio)
-            COMPREPLY=($(compgen -f -- "$cur"))
-            ;;
-        sidepanels)
-            COMPREPLY=($(compgen -f -- "$cur"))
-            ;;
-        sidepanels-stack)
+        displays)
             COMPREPLY=($(compgen -f -- "$cur"))
             ;;
         brightness)
@@ -115,19 +142,91 @@ _loomctl() {
         auto-hdr)
             COMPREPLY=($(compgen -f -- "$cur"))
             ;;
+        gamescope-hdr)
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
         auto-hdr-pick)
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        pick-hdr)
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        shot)
+            COMPREPLY=($(compgen -W 'record' -- "$cur"))
+            ;;
+        'shot record')
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        screenshot)
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        capture)
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        session)
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        sessions)
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        wallpaper)
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        sidepanels)
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        panels)
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        sidepanels-stack)
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        stack)
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        audio)
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        sound)
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        settings)
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        gui)
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        config-gui)
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        settingsctl)
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        config)
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        settings-cli)
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        portal)
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        portal-picker)
             COMPREPLY=($(compgen -f -- "$cur"))
             ;;
         doctor)
             COMPREPLY=($(compgen -f -- "$cur"))
             ;;
+        health)
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
+        check)
+            COMPREPLY=($(compgen -f -- "$cur"))
+            ;;
         tui)
             COMPREPLY=($(compgen -f -- "$cur"))
             ;;
-        search)
-            COMPREPLY=($(compgen -f -- "$cur"))
-            ;;
-        completions)
+        dashboard)
             COMPREPLY=($(compgen -f -- "$cur"))
             ;;
     esac

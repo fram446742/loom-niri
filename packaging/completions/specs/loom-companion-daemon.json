@@ -1,0 +1,13 @@
+{
+  "bin": "loom-companion-daemon",
+  "about": "One daemon serving parking, automation, hooks, system, windows, idle, rotate and optional adapters over a Unix socket",
+  "options": [
+    { "name": "socket", "value": "PATH", "choices": null, "about": "Override the socket path (default: $XDG_RUNTIME_DIR/loom-companion.sock)" },
+    { "name": "config", "value": "PATH", "choices": null, "about": "Config file (default: $XDG_CONFIG_HOME/loom-companion/config.json)" },
+    { "name": "once", "value": null, "choices": null, "about": "Serve a single connection and exit (useful for tests)" },
+    { "name": "no-track", "value": null, "choices": null, "about": "Do not subscribe to the niri event stream" },
+    { "name": "help", "value": null, "choices": null, "about": "Show help" },
+    { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+  ],
+  "commands": []
+}

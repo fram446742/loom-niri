@@ -25,8 +25,7 @@ _loom_companion() {
             '|subscribe') path=subscribe ;;
             'explain|rules') path='explain rules' ;;
             'explain|windows') path='explain windows' ;;
-            'history|list') path='history list' ;;
-            'history|clear') path='history clear' ;;
+            'explain|adapters') path='explain adapters' ;;
             'config|show') path='config show' ;;
             'config|validate') path='config validate' ;;
             'config|reload') path='config reload' ;;
@@ -45,369 +44,86 @@ _loom_companion() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --id
-                    --dry-run
-                    --help
-                    --version
+                    '--socket:Socket path (default\: $XDG_RUNTIME_DIR/loom-companion.sock)'
+                    '--id:Echo this request id on the response'
+                    '--dry-run:Add `dry_run\: true` to call/explain params'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else
                 commands=(
-                    list
-                    describe
-                    status
-                    call
-                    explain
-                    history
-                    config
-                    subscribe
+                    'list:List namespaces and actions'
+                    'describe:Protocol version and full action schema'
+                    'status:Daemon status'
+                    'call:Call an action\: call <namespace> <action> [json]'
+                    'explain:Explain matches without acting\: explain <target> [json]'
+                    'history:Show recent rule/automation runs\: history [limit]'
+                    'config:Inspect or reload the config file'
+                    'subscribe:Stream events until interrupted\: subscribe [topic ...]'
                 )
                 _describe 'command' commands
             fi
             ;;
         list)
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --id ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT]} == -* ]]; then
-                options=(
-                    --socket
-                    --id
-                    --dry-run
-                    --help
-                    --version
-                )
-                _describe 'option' options
-            else
-                _files
-            fi
+            _files
             ;;
         describe)
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --id ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT]} == -* ]]; then
-                options=(
-                    --socket
-                    --id
-                    --dry-run
-                    --help
-                    --version
-                )
-                _describe 'option' options
-            else
-                _files
-            fi
+            _files
             ;;
         status)
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --id ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT]} == -* ]]; then
-                options=(
-                    --socket
-                    --id
-                    --dry-run
-                    --help
-                    --version
-                )
-                _describe 'option' options
-            else
-                _files
-            fi
+            _files
             ;;
         call)
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --id ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT]} == -* ]]; then
-                options=(
-                    --socket
-                    --id
-                    --dry-run
-                    --help
-                    --version
-                )
-                _describe 'option' options
-            else
-                _files
-            fi
+            _files
             ;;
         explain)
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --id ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
-                options=(
-                    --socket
-                    --id
-                    --dry-run
-                    --help
-                    --version
-                )
-                _describe 'option' options
+                _files
             else
                 commands=(
-                    rules
-                    windows
+                    'rules:Explain which rules match'
+                    'windows:Find matching windows'
+                    'adapters:Explain adapter matches for an event'
                 )
                 _describe 'command' commands
             fi
             ;;
         'explain rules')
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --id ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT]} == -* ]]; then
-                options=(
-                    --socket
-                    --id
-                    --dry-run
-                    --help
-                    --version
-                )
-                _describe 'option' options
-            else
-                _files
-            fi
+            _files
             ;;
         'explain windows')
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --id ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT]} == -* ]]; then
-                options=(
-                    --socket
-                    --id
-                    --dry-run
-                    --help
-                    --version
-                )
-                _describe 'option' options
-            else
-                _files
-            fi
+            _files
+            ;;
+        'explain adapters')
+            _files
             ;;
         history)
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --id ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT]} == -* ]]; then
-                options=(
-                    --socket
-                    --id
-                    --dry-run
-                    --help
-                    --version
-                )
-                _describe 'option' options
-            else
-                commands=(
-                    list
-                    clear
-                )
-                _describe 'command' commands
-            fi
-            ;;
-        'history list')
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --id ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT]} == -* ]]; then
-                options=(
-                    --socket
-                    --id
-                    --dry-run
-                    --help
-                    --version
-                )
-                _describe 'option' options
-            else
-                _files
-            fi
-            ;;
-        'history clear')
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --id ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT]} == -* ]]; then
-                options=(
-                    --socket
-                    --id
-                    --dry-run
-                    --help
-                    --version
-                )
-                _describe 'option' options
-            else
-                _files
-            fi
+            _files
             ;;
         config)
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --id ]]; then
-                _files
-                return
-            fi
             if [[ ${words[CURRENT]} == -* ]]; then
-                options=(
-                    --socket
-                    --id
-                    --dry-run
-                    --help
-                    --version
-                )
-                _describe 'option' options
+                _files
             else
                 commands=(
-                    show
-                    validate
-                    reload
+                    'show:Print the effective config'
+                    'validate:Validate a config file or the default one'
+                    'reload:Ask the daemon to reload its config'
                 )
                 _describe 'command' commands
             fi
             ;;
         'config show')
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --id ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT]} == -* ]]; then
-                options=(
-                    --socket
-                    --id
-                    --dry-run
-                    --help
-                    --version
-                )
-                _describe 'option' options
-            else
-                _files
-            fi
+            _files
             ;;
         'config validate')
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --id ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT]} == -* ]]; then
-                options=(
-                    --socket
-                    --id
-                    --dry-run
-                    --help
-                    --version
-                )
-                _describe 'option' options
-            else
-                _files
-            fi
+            _files
             ;;
         'config reload')
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --id ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT]} == -* ]]; then
-                options=(
-                    --socket
-                    --id
-                    --dry-run
-                    --help
-                    --version
-                )
-                _describe 'option' options
-            else
-                _files
-            fi
+            _files
             ;;
         subscribe)
-            if [[ ${words[CURRENT-1]} == --socket ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT-1]} == --id ]]; then
-                _files
-                return
-            fi
-            if [[ ${words[CURRENT]} == -* ]]; then
-                options=(
-                    --socket
-                    --id
-                    --dry-run
-                    --help
-                    --version
-                )
-                _describe 'option' options
-            else
-                _files
-            fi
+            _files
             ;;
     esac
 }

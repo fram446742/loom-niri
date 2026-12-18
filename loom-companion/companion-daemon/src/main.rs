@@ -6,12 +6,19 @@ use std::time::Duration;
 use companion_core::{Registry, Request, Response};
 use companion_daemon::{bind, build_runtime, serve_stream_with_events, socket_default};
 
-const USAGE: &str = "loom-companion-daemon [--socket PATH] [--config PATH] [--once] [--no-track] [--help]\n\n\
-     One daemon serving parking, automation, hooks, system, windows, idle, rotate and optional adapters over a Unix socket.\n\
-     --socket PATH  Override the socket path (default: $XDG_RUNTIME_DIR/loom-companion.sock)\n\
-     --config PATH  Config file (default: $XDG_CONFIG_HOME/loom-companion/config.json)\n\
-     --once         Serve a single connection and exit (useful for tests)\n\
-     --no-track     Do not subscribe to the niri event stream\n";
+const USAGE: &str = "loom-companion-daemon [--socket PATH] [--config PATH] [--once] [--no-track]\n\n\
+     One daemon serving parking, automation, hooks, system, windows, idle, rotate and optional adapters over a Unix socket.\n\n\
+     Options:\n\
+     \x20 --socket PATH  Override the socket path (default: $XDG_RUNTIME_DIR/loom-companion.sock)\n\
+     \x20 --config PATH  Config file (default: $XDG_CONFIG_HOME/loom-companion/config.json)\n\
+     \x20 --once         Serve a single connection and exit (useful for tests)\n\
+     \x20 --no-track     Do not subscribe to the niri event stream\n\
+     \x20 --help, -h     Show this help\n\
+     \x20 --version, -V  Print the version\n\n\
+     Examples:\n\
+     \x20 loom-companion-daemon\n\
+     \x20 loom-companion-daemon --config ~/.config/loom-companion/config.json\n\
+     \x20 loom-companion-daemon --once --socket /tmp/loom-test.sock\n";
 
 /// Bounded queue between the niri tracker and window-rule dispatch.
 ///
@@ -220,4 +227,23 @@ fn spawn_ticker(
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::USAGE;
+
+    #[test]
+    fn usage_lists_every_option() {
+        for option in [
+            "--socket",
+            "--config",
+            "--once",
+            "--no-track",
+            "--help",
+            "--version",
+        ] {
+            assert!(USAGE.contains(option), "missing option {option}");
+        }
+    }
 }

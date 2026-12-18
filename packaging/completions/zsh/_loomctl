@@ -15,26 +15,50 @@ _loomctl() {
             --codec) skip=1; continue ;;
         esac
         case "$path|$word" in
-            '|companion') path=companion ;;
-            '|companion-daemon') path=companion-daemon ;;
-            '|portal') path=portal ;;
-            '|portal-picker') path=portal-picker ;;
-            '|monitor') path=monitor ;;
-            '|session') path=session ;;
-            '|shot') path=shot ;;
-            '|wallpaper') path=wallpaper ;;
-            '|settings') path=settings ;;
-            '|settingsctl') path=settingsctl ;;
-            '|audio') path=audio ;;
-            '|sidepanels') path=sidepanels ;;
-            '|sidepanels-stack') path=sidepanels-stack ;;
-            '|brightness') path=brightness ;;
-            '|auto-hdr') path=auto-hdr ;;
-            '|auto-hdr-pick') path=auto-hdr-pick ;;
-            '|doctor') path=doctor ;;
-            '|tui') path=tui ;;
+            '|help') path=help ;;
             '|search') path=search ;;
             '|completions') path=completions ;;
+            '|list') path=list ;;
+            '|version') path=version ;;
+            '|companion') path=companion ;;
+            '|automation') path=automation ;;
+            '|companion-daemon') path=companion-daemon ;;
+            '|monitor') path=monitor ;;
+            '|outputs') path=outputs ;;
+            '|displays') path=displays ;;
+            '|brightness') path=brightness ;;
+            '|auto-hdr') path=auto-hdr ;;
+            '|gamescope-hdr') path=gamescope-hdr ;;
+            '|auto-hdr-pick') path=auto-hdr-pick ;;
+            '|pick-hdr') path=pick-hdr ;;
+            '|shot') path=shot ;;
+            '|screenshot') path=screenshot ;;
+            '|capture') path=capture ;;
+            '|session') path=session ;;
+            '|sessions') path=sessions ;;
+            '|wallpaper') path=wallpaper ;;
+            '|sidepanels') path=sidepanels ;;
+            '|panels') path=panels ;;
+            '|sidepanels-stack') path=sidepanels-stack ;;
+            '|stack') path=stack ;;
+            '|audio') path=audio ;;
+            '|sound') path=sound ;;
+            '|settings') path=settings ;;
+            '|gui') path=gui ;;
+            '|config-gui') path=config-gui ;;
+            '|settingsctl') path=settingsctl ;;
+            '|config') path=config ;;
+            '|settings-cli') path=settings-cli ;;
+            '|portal') path=portal ;;
+            '|portal-picker') path=portal-picker ;;
+            '|doctor') path=doctor ;;
+            '|health') path=health ;;
+            '|check') path=check ;;
+            '|tui') path=tui ;;
+            '|dashboard') path=dashboard ;;
+            'completions|bash') path='completions bash' ;;
+            'completions|zsh') path='completions zsh' ;;
+            'completions|fish') path='completions fish' ;;
             'shot|record') path='shot record' ;;
         esac
     done
@@ -44,53 +68,136 @@ _loomctl() {
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
                     '--list:List the available tools'
-                    '--all:Show every tool, including unavailable ones'
+                    '--list-all:List every tool, including unavailable ones'
                     '--version:Print the version'
                     '--help:Show help'
                 )
                 _describe 'option' options
             else
                 commands=(
+                    'help:Show help, or a tool'"'"'s own help'
+                    'search:Search tool names, aliases, summaries and categories'
+                    'completions:Print shell completions'
+                    'list:List the available tools'
+                    'version:Print the version'
                     'companion:Automation, staging, scratchpads, rules and window marks'
+                    'automation:Alias for companion'
                     'companion-daemon:Run the companion automation daemon in the foreground'
-                    'portal:Desktop portal backend'
-                    'portal-picker:Portal selection UI'
                     'monitor:Output profiles, rules and safe apply/rollback'
-                    'session:Save and restore work contexts'
-                    'shot:Capture, recording, annotations, OCR and pins'
-                    'wallpaper:Scenes and per-workspace wallpapers'
-                    'settings:Graphical settings'
-                    'settingsctl:Read, validate and patch the Loom config from the terminal'
-                    'audio:PipeWire routing by application and window'
-                    'sidepanels:Layer-shell utility panel with workspaces and quick actions'
-                    'sidepanels-stack:Floating left/right window stacks (the niri-sidepanels workflow)'
+                    'outputs:Alias for monitor'
+                    'displays:Alias for monitor'
                     'brightness:Brightness keys\: DDC in SDR, software reference luminance in HDR'
                     'auto-hdr:Run a command under gamescope SDR->HDR inverse tone mapping'
+                    'gamescope-hdr:Alias for auto-hdr'
                     'auto-hdr-pick:Pick a window or remove an app from per-application Auto HDR'
+                    'pick-hdr:Alias for auto-hdr-pick'
+                    'shot:Capture, recording, annotations, OCR and pins'
+                    'screenshot:Alias for shot'
+                    'capture:Alias for shot'
+                    'session:Save and restore work contexts'
+                    'sessions:Alias for session'
+                    'wallpaper:Scenes and per-workspace wallpapers'
+                    'sidepanels:Layer-shell utility panel with workspaces and quick actions'
+                    'panels:Alias for sidepanels'
+                    'sidepanels-stack:Floating left/right window stacks (the niri-sidepanels workflow)'
+                    'stack:Alias for sidepanels-stack'
+                    'audio:PipeWire routing by application and window'
+                    'sound:Alias for audio'
+                    'settings:Graphical settings'
+                    'gui:Alias for settings'
+                    'config-gui:Alias for settings'
+                    'settingsctl:Read, validate and patch the Loom config from the terminal'
+                    'config:Alias for settingsctl'
+                    'settings-cli:Alias for settingsctl'
+                    'portal:Desktop portal backend'
+                    'portal-picker:Portal selection UI'
                     'doctor:Check compositor, config, tools, HDR, services and portal health'
+                    'health:Alias for doctor'
+                    'check:Alias for doctor'
                     'tui:Dashboard for outputs, workspaces and windows'
-                    'search:Search Loom documentation and tools'
-                    'completions:Print shell completions'
+                    'dashboard:Alias for tui'
                 )
                 _describe 'command' commands
             fi
             ;;
+        help)
+            _files
+            ;;
+        search)
+            _files
+            ;;
+        completions)
+            if [[ ${words[CURRENT]} == -* ]]; then
+                _files
+            else
+                commands=(
+                    'bash:Print bash completions'
+                    'zsh:Print zsh completions'
+                    'fish:Print fish completions'
+                )
+                _describe 'command' commands
+            fi
+            ;;
+        'completions bash')
+            _files
+            ;;
+        'completions zsh')
+            _files
+            ;;
+        'completions fish')
+            _files
+            ;;
+        list)
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--all:Show every tool, including unavailable ones'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        version)
+            _files
+            ;;
         companion)
+            _files
+            ;;
+        automation)
             _files
             ;;
         companion-daemon)
             _files
             ;;
-        portal)
-            _files
-            ;;
-        portal-picker)
-            _files
-            ;;
         monitor)
             _files
             ;;
-        session)
+        outputs)
+            _files
+            ;;
+        displays)
+            _files
+            ;;
+        brightness)
+            _files
+            ;;
+        auto-hdr)
+            _files
+            ;;
+        gamescope-hdr)
+            _files
+            ;;
+        auto-hdr-pick)
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--remove:Remove an application from per-application Auto HDR'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
+            ;;
+        pick-hdr)
             _files
             ;;
         shot)
@@ -118,50 +225,76 @@ _loomctl() {
                 _files
             fi
             ;;
+        screenshot)
+            _files
+            ;;
+        capture)
+            _files
+            ;;
+        session)
+            _files
+            ;;
+        sessions)
+            _files
+            ;;
         wallpaper)
-            _files
-            ;;
-        settings)
-            _files
-            ;;
-        settingsctl)
-            _files
-            ;;
-        audio)
             _files
             ;;
         sidepanels)
             _files
             ;;
+        panels)
+            _files
+            ;;
         sidepanels-stack)
             _files
             ;;
-        brightness)
+        stack)
             _files
             ;;
-        auto-hdr)
+        audio)
             _files
             ;;
-        auto-hdr-pick)
-            if [[ ${words[CURRENT]} == -* ]]; then
-                options=(
-                    '--remove:Remove an application from per-application Auto HDR'
-                )
-                _describe 'option' options
-            else
-                _files
-            fi
+        sound)
+            _files
+            ;;
+        settings)
+            _files
+            ;;
+        gui)
+            _files
+            ;;
+        config-gui)
+            _files
+            ;;
+        settingsctl)
+            _files
+            ;;
+        config)
+            _files
+            ;;
+        settings-cli)
+            _files
+            ;;
+        portal)
+            _files
+            ;;
+        portal-picker)
+            _files
             ;;
         doctor)
+            _files
+            ;;
+        health)
+            _files
+            ;;
+        check)
             _files
             ;;
         tui)
             _files
             ;;
-        search)
-            _files
-            ;;
-        completions)
+        dashboard)
             _files
             ;;
     esac

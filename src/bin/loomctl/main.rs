@@ -237,11 +237,18 @@ fn usage() -> String {
     let mut text = String::from(
         "Loom tools\n\n\
          Usage: loomctl <tool> [args...]\n\
-         \x20      loomctl help [tool]\n\
+         \x20      loomctl help [tool]        (aliases: -h, --help)\n\
          \x20      loomctl search <term>\n\
          \x20      loomctl completions <bash|zsh|fish>\n\
-         \x20      loomctl --list [--all]  (alias: --list-all)\n\
-         \x20      loomctl --version\n\n",
+         \x20      loomctl list [--all]       (aliases: --list, --list-all)\n\
+         \x20      loomctl version            (aliases: -V, --version)\n\n\
+         Commands:\n\
+         \x20 help [tool]          Show this help, or a tool's own help\n\
+         \x20 search <term>        Search tool names, aliases, summaries and categories\n\
+         \x20 completions <shell>  Print shell completions (bash, zsh or fish)\n\
+         \x20 list [--all|-a]      List the available tools\n\
+         \x20 version              Print the version\n\
+         \x20 <tool>               Run a Loom tool (see the groups below)\n\n",
     );
     let installed: Vec<&Tool> = TOOLS.iter().filter(|tool| tool_available(tool)).collect();
     let mut categories: Vec<&str> = installed.iter().map(|tool| tool.category).collect();
@@ -258,14 +265,25 @@ fn usage() -> String {
             .unwrap_or(0);
         for tool in installed.iter().filter(|tool| tool.category == category) {
             text.push_str(&format!(
-                "  {:<width$}  {}\n",
+                "  {:<width$}  {}",
                 tool.name,
                 tool.summary,
                 width = width
             ));
+            if !tool.aliases.is_empty() {
+                text.push_str(&format!(" (aliases: {})", tool.aliases.join(", ")));
+            }
+            text.push('\n');
         }
         text.push('\n');
     }
+    text.push_str(
+        "Examples:\n\
+         \x20 loomctl shot record --codec h264\n\
+         \x20 loomctl search audio\n\
+         \x20 loomctl completions fish\n\
+         \x20 loomctl list --all\n\n",
+    );
     text.push_str("Run `loomctl <tool> --help` for that tool's own options.\n");
     text
 }
@@ -385,6 +403,8 @@ fn command_names() -> Vec<String> {
     names.push("help".to_owned());
     names.push("search".to_owned());
     names.push("completions".to_owned());
+    names.push("list".to_owned());
+    names.push("version".to_owned());
     names
 }
 
@@ -615,6 +635,27 @@ mod tests {
                 "missing category {}",
                 tool.category
             );
+        }
+    }
+
+    #[test]
+    fn usage_lists_every_alias_and_helper() {
+        let text = usage();
+        for tool in TOOLS {
+            for alias in tool.aliases {
+                assert!(text.contains(alias), "missing alias {alias}");
+            }
+        }
+        for helper in ["help", "search", "completions", "list", "version"] {
+            assert!(text.contains(helper), "missing helper {helper}");
+        }
+    }
+
+    #[test]
+    fn completions_include_command_words() {
+        let names = command_names();
+        for name in ["help", "search", "completions", "list", "version"] {
+            assert!(names.iter().any(|entry| entry == name), "missing {name}");
         }
     }
 

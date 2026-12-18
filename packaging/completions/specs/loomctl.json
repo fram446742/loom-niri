@@ -3,17 +3,50 @@
   "about": "One entry point for the Loom tools",
   "options": [
     { "name": "list", "value": null, "choices": null, "about": "List the available tools" },
-    { "name": "all", "value": null, "choices": null, "about": "Show every tool, including unavailable ones" },
+    { "name": "list-all", "value": null, "choices": null, "about": "List every tool, including unavailable ones" },
     { "name": "version", "value": null, "choices": null, "about": "Print the version" },
     { "name": "help", "value": null, "choices": null, "about": "Show help" }
   ],
   "commands": [
+    { "name": "help", "about": "Show help, or a tool's own help", "options": [], "commands": [] },
+    { "name": "search", "about": "Search tool names, aliases, summaries and categories", "options": [], "commands": [] },
+    {
+      "name": "completions",
+      "about": "Print shell completions",
+      "options": [],
+      "commands": [
+        { "name": "bash", "about": "Print bash completions", "options": [], "commands": [] },
+        { "name": "zsh", "about": "Print zsh completions", "options": [], "commands": [] },
+        { "name": "fish", "about": "Print fish completions", "options": [], "commands": [] }
+      ]
+    },
+    {
+      "name": "list",
+      "about": "List the available tools",
+      "options": [
+        { "name": "all", "value": null, "choices": null, "about": "Show every tool, including unavailable ones" }
+      ],
+      "commands": []
+    },
+    { "name": "version", "about": "Print the version", "options": [], "commands": [] },
     { "name": "companion", "about": "Automation, staging, scratchpads, rules and window marks", "options": [], "commands": [] },
+    { "name": "automation", "about": "Alias for companion", "options": [], "commands": [] },
     { "name": "companion-daemon", "about": "Run the companion automation daemon in the foreground", "options": [], "commands": [] },
-    { "name": "portal", "about": "Desktop portal backend", "options": [], "commands": [] },
-    { "name": "portal-picker", "about": "Portal selection UI", "options": [], "commands": [] },
     { "name": "monitor", "about": "Output profiles, rules and safe apply/rollback", "options": [], "commands": [] },
-    { "name": "session", "about": "Save and restore work contexts", "options": [], "commands": [] },
+    { "name": "outputs", "about": "Alias for monitor", "options": [], "commands": [] },
+    { "name": "displays", "about": "Alias for monitor", "options": [], "commands": [] },
+    { "name": "brightness", "about": "Brightness keys: DDC in SDR, software reference luminance in HDR", "options": [], "commands": [] },
+    { "name": "auto-hdr", "about": "Run a command under gamescope SDR->HDR inverse tone mapping", "options": [], "commands": [] },
+    { "name": "gamescope-hdr", "about": "Alias for auto-hdr", "options": [], "commands": [] },
+    {
+      "name": "auto-hdr-pick",
+      "about": "Pick a window or remove an app from per-application Auto HDR",
+      "options": [
+        { "name": "remove", "value": null, "choices": null, "about": "Remove an application from per-application Auto HDR" }
+      ],
+      "commands": []
+    },
+    { "name": "pick-hdr", "about": "Alias for auto-hdr-pick", "options": [], "commands": [] },
     {
       "name": "shot",
       "about": "Capture, recording, annotations, OCR and pins",
@@ -34,25 +67,29 @@
         }
       ]
     },
+    { "name": "screenshot", "about": "Alias for shot", "options": [], "commands": [] },
+    { "name": "capture", "about": "Alias for shot", "options": [], "commands": [] },
+    { "name": "session", "about": "Save and restore work contexts", "options": [], "commands": [] },
+    { "name": "sessions", "about": "Alias for session", "options": [], "commands": [] },
     { "name": "wallpaper", "about": "Scenes and per-workspace wallpapers", "options": [], "commands": [] },
-    { "name": "settings", "about": "Graphical settings", "options": [], "commands": [] },
-    { "name": "settingsctl", "about": "Read, validate and patch the Loom config from the terminal", "options": [], "commands": [] },
-    { "name": "audio", "about": "PipeWire routing by application and window", "options": [], "commands": [] },
     { "name": "sidepanels", "about": "Layer-shell utility panel with workspaces and quick actions", "options": [], "commands": [] },
+    { "name": "panels", "about": "Alias for sidepanels", "options": [], "commands": [] },
     { "name": "sidepanels-stack", "about": "Floating left/right window stacks (the niri-sidepanels workflow)", "options": [], "commands": [] },
-    { "name": "brightness", "about": "Brightness keys: DDC in SDR, software reference luminance in HDR", "options": [], "commands": [] },
-    { "name": "auto-hdr", "about": "Run a command under gamescope SDR->HDR inverse tone mapping", "options": [], "commands": [] },
-    {
-      "name": "auto-hdr-pick",
-      "about": "Pick a window or remove an app from per-application Auto HDR",
-      "options": [
-        { "name": "remove", "value": null, "choices": null, "about": "Remove an application from per-application Auto HDR" }
-      ],
-      "commands": []
-    },
+    { "name": "stack", "about": "Alias for sidepanels-stack", "options": [], "commands": [] },
+    { "name": "audio", "about": "PipeWire routing by application and window", "options": [], "commands": [] },
+    { "name": "sound", "about": "Alias for audio", "options": [], "commands": [] },
+    { "name": "settings", "about": "Graphical settings", "options": [], "commands": [] },
+    { "name": "gui", "about": "Alias for settings", "options": [], "commands": [] },
+    { "name": "config-gui", "about": "Alias for settings", "options": [], "commands": [] },
+    { "name": "settingsctl", "about": "Read, validate and patch the Loom config from the terminal", "options": [], "commands": [] },
+    { "name": "config", "about": "Alias for settingsctl", "options": [], "commands": [] },
+    { "name": "settings-cli", "about": "Alias for settingsctl", "options": [], "commands": [] },
+    { "name": "portal", "about": "Desktop portal backend", "options": [], "commands": [] },
+    { "name": "portal-picker", "about": "Portal selection UI", "options": [], "commands": [] },
     { "name": "doctor", "about": "Check compositor, config, tools, HDR, services and portal health", "options": [], "commands": [] },
+    { "name": "health", "about": "Alias for doctor", "options": [], "commands": [] },
+    { "name": "check", "about": "Alias for doctor", "options": [], "commands": [] },
     { "name": "tui", "about": "Dashboard for outputs, workspaces and windows", "options": [], "commands": [] },
-    { "name": "search", "about": "Search Loom documentation and tools", "options": [], "commands": [] },
-    { "name": "completions", "about": "Print shell completions", "options": [], "commands": [] }
+    { "name": "dashboard", "about": "Alias for tui", "options": [], "commands": [] }
   ]
 }

@@ -28,8 +28,7 @@ _loom_companion() {
             '|subscribe') path=subscribe ;;
             'explain|rules') path='explain rules' ;;
             'explain|windows') path='explain windows' ;;
-            'history|list') path='history list' ;;
-            'history|clear') path='history clear' ;;
+            'explain|adapters') path='explain adapters' ;;
             'config|show') path='config show' ;;
             'config|validate') path='config validate' ;;
             'config|reload') path='config reload' ;;
@@ -45,51 +44,6 @@ _loom_companion() {
     if [[ $cur == -* ]]; then
         case "$path" in
             '')
-                COMPREPLY=($(compgen -W '--socket --id --dry-run --help --version' -- "$cur"))
-                ;;
-            list)
-                COMPREPLY=($(compgen -W '--socket --id --dry-run --help --version' -- "$cur"))
-                ;;
-            describe)
-                COMPREPLY=($(compgen -W '--socket --id --dry-run --help --version' -- "$cur"))
-                ;;
-            status)
-                COMPREPLY=($(compgen -W '--socket --id --dry-run --help --version' -- "$cur"))
-                ;;
-            call)
-                COMPREPLY=($(compgen -W '--socket --id --dry-run --help --version' -- "$cur"))
-                ;;
-            explain)
-                COMPREPLY=($(compgen -W '--socket --id --dry-run --help --version' -- "$cur"))
-                ;;
-            'explain rules')
-                COMPREPLY=($(compgen -W '--socket --id --dry-run --help --version' -- "$cur"))
-                ;;
-            'explain windows')
-                COMPREPLY=($(compgen -W '--socket --id --dry-run --help --version' -- "$cur"))
-                ;;
-            history)
-                COMPREPLY=($(compgen -W '--socket --id --dry-run --help --version' -- "$cur"))
-                ;;
-            'history list')
-                COMPREPLY=($(compgen -W '--socket --id --dry-run --help --version' -- "$cur"))
-                ;;
-            'history clear')
-                COMPREPLY=($(compgen -W '--socket --id --dry-run --help --version' -- "$cur"))
-                ;;
-            config)
-                COMPREPLY=($(compgen -W '--socket --id --dry-run --help --version' -- "$cur"))
-                ;;
-            'config show')
-                COMPREPLY=($(compgen -W '--socket --id --dry-run --help --version' -- "$cur"))
-                ;;
-            'config validate')
-                COMPREPLY=($(compgen -W '--socket --id --dry-run --help --version' -- "$cur"))
-                ;;
-            'config reload')
-                COMPREPLY=($(compgen -W '--socket --id --dry-run --help --version' -- "$cur"))
-                ;;
-            subscribe)
                 COMPREPLY=($(compgen -W '--socket --id --dry-run --help --version' -- "$cur"))
                 ;;
         esac
@@ -113,7 +67,7 @@ _loom_companion() {
             COMPREPLY=($(compgen -f -- "$cur"))
             ;;
         explain)
-            COMPREPLY=($(compgen -W 'rules windows' -- "$cur"))
+            COMPREPLY=($(compgen -W 'rules windows adapters' -- "$cur"))
             ;;
         'explain rules')
             COMPREPLY=($(compgen -f -- "$cur"))
@@ -121,13 +75,10 @@ _loom_companion() {
         'explain windows')
             COMPREPLY=($(compgen -f -- "$cur"))
             ;;
-        history)
-            COMPREPLY=($(compgen -W 'list clear' -- "$cur"))
-            ;;
-        'history list')
+        'explain adapters')
             COMPREPLY=($(compgen -f -- "$cur"))
             ;;
-        'history clear')
+        history)
             COMPREPLY=($(compgen -f -- "$cur"))
             ;;
         config)

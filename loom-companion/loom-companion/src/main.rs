@@ -8,23 +8,33 @@ use std::process::ExitCode;
 use companion_core::{Request, Response};
 
 fn usage() -> &'static str {
-    "loom-companion [--socket PATH] [--id N] [--dry-run] <command>\n\n\
+    "loom-companion [--socket PATH] [--id N] [--dry-run] <command> [args...]\n\n\
+     A small client for the loom-companion socket.\n\n\
      Commands:\n\
-       list                                   List namespaces and actions\n\
-       describe                               Protocol version and full action schema\n\
-       status                                 Daemon status\n\
-       call <namespace> <action> [json]       Call an action (json defaults to {{}})\n\
-       explain <rules|windows|adapters|...> [json]\n\
-                                              Explain matches without acting\n\
-       stage <list|pick|restore|activate|toggle|stage> [id] [--pick]\n\
-         [--menu CMD] [--timeout-ms N]         Stage shortcuts; restore without an\n\
-                                              id (or with --pick) opens the picker\n\
-       history [limit]                        Show recent rule/automation runs\n\
-       config <show|validate|reload> [json]   Inspect or reload the config file\n\
-       subscribe [topic ...]                  Stream events until interrupted\n\n\
-     --id N       Echo this request id on the response\n\
-     --dry-run    Add `dry_run: true` to call/explain params\n"
-}
+     \x20 list                                List namespaces and actions\n\
+     \x20 describe                            Protocol version and full action schema\n\
+     \x20 status                              Daemon status\n\
+     \x20 call <namespace> <action> [json]    Call an action (json defaults to {})\n\
+     \x20 explain <rules|windows|adapters|...> [json]\n\
+     \x20                                     Explain matches without acting\n\
+     \x20 stage <list|pick|restore|activate|toggle|stage> [id] [--pick]\n\
+     \x20   [--menu CMD] [--timeout-ms N]     Stage shortcuts; restore without an\n\
+     \x20                                     id (or with --pick) opens the picker\n\
+     \x20 history [limit]                     Show recent rule/automation runs\n\
+     \x20 config <show|validate|reload> [json]\n\
+     \x20                                     Inspect or reload the config file\n\
+     \x20 subscribe [topic ...]               Stream events until interrupted\n\n\
+     Options:\n\
+     \x20 --socket PATH  Socket path (default: $XDG_RUNTIME_DIR/loom-companion.sock)\n\
+     \x20 --id N         Echo this request id on the response\n\
+     \x20 --dry-run      Add `dry_run: true` to call/explain params\n\
+     \x20 --help, -h     Show this help\n\
+     \x20 --version, -V  Print the version\n\n\
+     Examples:\n\
+     \x20 loom-companion status\n\
+     \x20 loom-companion call automation run '{"name":"focus"}'\n\
+     \x20 loom-companion explain windows '{"app_id":"firefox"}'\n\
+     \x20 loom-companion subscribe park restore\n"}
 
 #[derive(Debug, Clone, Default)]
 struct Options {
@@ -506,6 +516,23 @@ mod tests {
             )
             .is_err()
         );
+    fn usage_lists_every_command_and_option() {
+        let text = usage();
+        for command in [
+            "list",
+            "describe",
+            "status",
+            "call",
+            "explain",
+            "history",
+            "config",
+            "subscribe",
+        ] {
+            assert!(text.contains(command), "missing command {command}");
+        }
+        for option in ["--socket", "--id", "--dry-run", "--help", "--version"] {
+            assert!(text.contains(option), "missing option {option}");
+        }
     }
 
     #[test]

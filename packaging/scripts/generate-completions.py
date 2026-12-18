@@ -33,27 +33,6 @@ CLIS: dict[str, tuple[list[str], list[tuple[str, bool]], dict[str, list[str]]]] 
         [("help", False), ("version", False)],
         {},
     ),
-    "loom-companion-daemon": (
-        [],
-        [
-            ("socket", True),
-            ("once", False),
-            ("config", True),
-            ("no-track", False),
-            ("help", False),
-            ("version", False),
-        ],
-        {},
-    ),
-    "loom-companion": (
-        ["list", "describe", "status", "call", "explain", "history", "config", "subscribe"],
-        [("socket", True), ("id", True), ("dry-run", False), ("help", False), ("version", False)],
-        {
-            "config": ["show", "validate", "reload"],
-            "history": ["list", "clear"],
-            "explain": ["rules", "windows"],
-        },
-    ),
     "loom-portal": (
         [],
         [("help", False), ("version", False)],

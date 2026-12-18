@@ -30,7 +30,7 @@ _loom_companion_daemon() {
     if [[ $cur == -* ]]; then
         case "$path" in
             '')
-                COMPREPLY=($(compgen -W '--socket --once --config --no-track --help --version' -- "$cur"))
+                COMPREPLY=($(compgen -W '--socket --config --once --no-track --help --version' -- "$cur"))
                 ;;
         esac
         return 0

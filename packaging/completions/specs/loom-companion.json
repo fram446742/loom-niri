@@ -1,0 +1,39 @@
+{
+  "bin": "loom-companion",
+  "about": "Client for the loom-companion socket",
+  "options": [
+    { "name": "socket", "value": "PATH", "choices": null, "about": "Socket path (default: $XDG_RUNTIME_DIR/loom-companion.sock)" },
+    { "name": "id", "value": "N", "choices": null, "about": "Echo this request id on the response" },
+    { "name": "dry-run", "value": null, "choices": null, "about": "Add `dry_run: true` to call/explain params" },
+    { "name": "help", "value": null, "choices": null, "about": "Show help" },
+    { "name": "version", "value": null, "choices": null, "about": "Print the version" }
+  ],
+  "commands": [
+    { "name": "list", "about": "List namespaces and actions", "options": [], "commands": [] },
+    { "name": "describe", "about": "Protocol version and full action schema", "options": [], "commands": [] },
+    { "name": "status", "about": "Daemon status", "options": [], "commands": [] },
+    { "name": "call", "about": "Call an action: call <namespace> <action> [json]", "options": [], "commands": [] },
+    {
+      "name": "explain",
+      "about": "Explain matches without acting: explain <target> [json]",
+      "options": [],
+      "commands": [
+        { "name": "rules", "about": "Explain which rules match", "options": [], "commands": [] },
+        { "name": "windows", "about": "Find matching windows", "options": [], "commands": [] },
+        { "name": "adapters", "about": "Explain adapter matches for an event", "options": [], "commands": [] }
+      ]
+    },
+    { "name": "history", "about": "Show recent rule/automation runs: history [limit]", "options": [], "commands": [] },
+    {
+      "name": "config",
+      "about": "Inspect or reload the config file",
+      "options": [],
+      "commands": [
+        { "name": "show", "about": "Print the effective config", "options": [], "commands": [] },
+        { "name": "validate", "about": "Validate a config file or the default one", "options": [], "commands": [] },
+        { "name": "reload", "about": "Ask the daemon to reload its config", "options": [], "commands": [] }
+      ]
+    },
+    { "name": "subscribe", "about": "Stream events until interrupted: subscribe [topic ...]", "options": [], "commands": [] }
+  ]
+}

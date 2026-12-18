@@ -30,12 +30,12 @@ _loom_companion_daemon() {
             fi
             if [[ ${words[CURRENT]} == -* ]]; then
                 options=(
-                    --socket
-                    --once
-                    --config
-                    --no-track
-                    --help
-                    --version
+                    '--socket:Override the socket path (default\: $XDG_RUNTIME_DIR/loom-companion.sock)'
+                    '--config:Config file (default\: $XDG_CONFIG_HOME/loom-companion/config.json)'
+                    '--once:Serve a single connection and exit (useful for tests)'
+                    '--no-track:Do not subscribe to the niri event stream'
+                    '--help:Show help'
+                    '--version:Print the version'
                 )
                 _describe 'option' options
             else

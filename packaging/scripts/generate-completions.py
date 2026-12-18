@@ -1,50 +1,33 @@
 #!/usr/bin/env python3
 """Generate bash, fish and zsh completions for the Loom CLIs.
 
-The companion CLIs parse their arguments by hand, so the completion lists are
-declared here instead of being derived from clap. Run this script after adding a
-command or option; the generated files are committed under packaging/completions
-and installed by the split packages.
+The companion CLIs parse their arguments by hand, so the completion trees are
+declared instead of being derived from clap. Each binary is described by one
+JSON spec under packaging/completions/specs/<bin>.json: a nested command tree
+where every command carries its own options, optional value names and choices.
+The legacy CLIS table below still describes the binaries that have not been
+moved to a spec yet. Run this script after adding a command or option; the
+generated files are committed under packaging/completions and installed by the
+split packages.
 
-Usage: python3 packaging/scripts/generate-completions.py [--check]
+Usage: python3 packaging/scripts/generate-completions.py [--bin NAME] [--check]
 """
 
 from __future__ import annotations
 
+import json
 import pathlib
+import shlex
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 OUT = ROOT / "packaging" / "completions"
+SPECS = OUT / "specs"
 
 # bin: (commands, options (name, takes_value), nested {group: [subcommands]})
+# Legacy declaration for binaries without a spec yet. Entries of `nested` that
+# start with a dash are options of the group, the rest are subcommands.
 CLIS: dict[str, tuple[list[str], list[tuple[str, bool]], dict[str, list[str]]]] = {
-    "loomctl": (
-        [
-            "companion",
-            "companion-daemon",
-            "portal",
-            "portal-picker",
-            "monitor",
-            "session",
-            "shot",
-            "wallpaper",
-            "settings",
-            "settingsctl",
-            "audio",
-            "sidepanels",
-            "sidepanels-stack",
-            "brightness",
-            "auto-hdr",
-            "auto-hdr-pick",
-            "doctor",
-            "tui",
-            "search",
-            "completions",
-        ],
-        [("list", False), ("all", False), ("version", False), ("help", False)],
-        {"auto-hdr-pick": ["--remove"]},
-    ),
     "loom-tui": (
         [],
         [("help", False), ("version", False)],
@@ -387,131 +370,445 @@ CLIS: dict[str, tuple[list[str], list[tuple[str, bool]], dict[str, list[str]]]] 
 }
 
 
-def bash(binary: str, commands, options, nested) -> str:
-    opts = " ".join(f"--{name}" for name, _ in options)
+def _dedupe(items: list, key) -> list:
+    seen = set()
+    kept = []
+    for item in items:
+        marker = key(item)
+        if marker in seen:
+            continue
+        seen.add(marker)
+        kept.append(item)
+    return kept
+
+
+def _normalize_option(raw, where: str) -> dict:
+    if not isinstance(raw, dict):
+        raise SystemExit(f"{where}: option must be an object, got {type(raw).__name__}")
+    name = str(raw.get("name", "")).lstrip("-")
+    if not name:
+        raise SystemExit(f"{where}: option needs a name")
+    choices = raw.get("choices")
+    value = raw.get("value")
+    if choices:
+        if not isinstance(choices, list):
+            raise SystemExit(f"{where}: --{name} choices must be a list")
+        choices = _dedupe([str(choice) for choice in choices], lambda choice: choice)
+        if value is None:
+            value = name.upper().replace("-", "_")
+    else:
+        choices = None
+    return {
+        "name": name,
+        "value": None if value is None else str(value),
+        "choices": choices,
+        "about": str(raw.get("about", "")),
+    }
+
+
+def _normalize_command(raw, where: str) -> dict:
+    if not isinstance(raw, dict):
+        raise SystemExit(f"{where}: command must be an object, got {type(raw).__name__}")
+    name = str(raw.get("name", "")).strip()
+    if not name:
+        raise SystemExit(f"{where}: command needs a name")
+    commands = [
+        _normalize_command(child, f"{where} {name}")
+        for child in raw.get("commands", [])
+    ]
+    options = [
+        _normalize_option(option, f"{where} {name}")
+        for option in raw.get("options", [])
+    ]
+    return {
+        "name": name,
+        "about": str(raw.get("about", "")),
+        "options": _dedupe(options, lambda option: option["name"]),
+        "commands": _dedupe(commands, lambda command: command["name"]),
+    }
+
+
+def _normalize_spec(raw, where: str) -> dict:
+    if not isinstance(raw, dict):
+        raise SystemExit(f"{where}: spec must be a JSON object")
+    binary = raw.get("bin")
+    if not isinstance(binary, str) or not binary:
+        raise SystemExit(f"{where}: spec needs a non-empty string 'bin'")
+    commands = [_normalize_command(command, where) for command in raw.get("commands", [])]
+    options = [_normalize_option(option, where) for option in raw.get("options", [])]
+    return {
+        "bin": binary,
+        "about": str(raw.get("about", "")),
+        "options": _dedupe(options, lambda option: option["name"]),
+        "commands": _dedupe(commands, lambda command: command["name"]),
+    }
+
+
+def _legacy_spec(binary: str, commands, options, nested) -> dict:
+    tree = [
+        {"name": name, "about": "", "options": [], "commands": []}
+        for name in commands
+    ]
+    by_name = {command["name"]: command for command in tree}
+    for group, entries in nested.items():
+        command = by_name.get(group)
+        if command is None:
+            command = {"name": group, "about": "", "options": [], "commands": []}
+            tree.append(command)
+            by_name[group] = command
+        for entry in entries:
+            if entry.startswith("-"):
+                command["options"].append(
+                    {"name": entry.lstrip("-"), "about": "", "value": None, "choices": None}
+                )
+            else:
+                command["commands"].append(
+                    {"name": entry, "about": "", "options": [], "commands": []}
+                )
+    return _normalize_spec(
+        {
+            "bin": binary,
+            "about": "",
+            "options": [
+                {
+                    "name": name,
+                    "value": name.upper().replace("-", "_") if takes_value else None,
+                    "choices": None,
+                    "about": "",
+                }
+                for name, takes_value in options
+            ],
+            "commands": tree,
+        },
+        binary,
+    )
+
+
+def load_specs() -> dict[str, dict]:
+    specs: dict[str, dict] = {}
+    if SPECS.is_dir():
+        for path in sorted(SPECS.glob("*.json")):
+            try:
+                raw = json.loads(path.read_text())
+            except json.JSONDecodeError as error:
+                raise SystemExit(f"{path}: invalid JSON: {error}")
+            spec = _normalize_spec(raw, str(path))
+            if spec["bin"] != path.stem:
+                raise SystemExit(
+                    f"{path}: bin is {spec['bin']!r}, expected {path.stem!r}"
+                )
+            if spec["bin"] in specs:
+                raise SystemExit(f"duplicate spec for {spec['bin']}")
+            specs[spec["bin"]] = spec
+    for binary, legacy in CLIS.items():
+        specs.setdefault(binary, _legacy_spec(binary, *legacy))
+    return specs
+
+
+def _root(spec: dict) -> dict:
+    return {
+        "name": "",
+        "about": spec["about"],
+        "options": spec["options"],
+        "commands": spec["commands"],
+    }
+
+
+def _walk(node: dict, path: tuple[str, ...] = ()):
+    here = path if not node["name"] else path + (node["name"],)
+    yield here, node
+    for child in node["commands"]:
+        yield from _walk(child, here)
+
+
+def _value_options(root: dict) -> list[str]:
+    names = []
+    for _, node in _walk(root):
+        for option in node["options"]:
+            if option["value"] and option["name"] not in names:
+                names.append(option["name"])
+    return names
+
+
+def _transitions(root: dict) -> list[tuple[str, str]]:
+    pairs = []
+    for path, node in _walk(root):
+        parent = " ".join(path)
+        for child in node["commands"]:
+            pairs.append((f"{parent}|{child['name']}", " ".join(path + (child["name"],))))
+    return pairs
+
+
+def _bash_words(words: list[str]) -> str:
+    text = " ".join(words)
+    return "'" + text.replace("'", "'\\''") + "'"
+
+
+def bash(binary: str, spec: dict) -> str:
+    function = "_" + binary.replace("-", "_")
+    root = _root(spec)
+    nodes = list(_walk(root))
     lines = [
         f"# bash completion for {binary} (generated by packaging/scripts/generate-completions.py)",
-        f"_{binary.replace('-', '_')}() {{",
-        "    local cur prev cmd",
+        f"{function}() {{",
+        "    local cur prev path word skip i",
         "    COMPREPLY=()",
         '    cur="${COMP_WORDS[COMP_CWORD]}"',
         '    prev="${COMP_WORDS[COMP_CWORD-1]}"',
-        f'    local commands="{" ".join(commands)}"',
-        f'    local options="{opts}"',
+        '    path=""',
+        "    skip=0",
         "",
-        '    if [[ $cur == -* ]]; then',
-        '        COMPREPLY=($(compgen -W "$options" -- "$cur"))',
-        "        return 0",
-        "    fi",
+        "    # A word consumed as an option value is never a command.",
+        "    for ((i = 1; i < COMP_CWORD; i++)); do",
+        '        word="${COMP_WORDS[i]}"',
+        "        if [[ $skip == 1 ]]; then",
+        "            skip=0",
+        "            continue",
+        "        fi",
     ]
-    if commands:
+    values = _value_options(root)
+    if values:
         lines += [
-            "    if [[ $COMP_CWORD -eq 1 ]]; then",
-            '        COMPREPLY=($(compgen -W "$commands" -- "$cur"))',
-            "        return 0",
-            "    fi",
-            '    cmd="${COMP_WORDS[1]}"',
+            '        case "$word" in',
+            f"            {'|'.join('--' + name for name in values)}) skip=1; continue ;;",
+            "        esac",
         ]
-        if nested:
-            lines.append('    case "$cmd" in')
-            for group, subs in nested.items():
-                lines += [
-                    f"        {group})",
-                    f'            COMPREPLY=($(compgen -W "{" ".join(subs)}" -- "$cur"))',
-                    "            ;;",
-                ]
-            lines += ["    esac"]
+    lines.append('        case "$path|$word" in')
+    for pattern, target in _transitions(root):
+        lines.append(f"            {shlex.quote(pattern)}) path={shlex.quote(target)} ;;")
+    lines += ["        esac", "    done", ""]
+
+    choices = [
+        (f"{' '.join(path)}|--{option['name']}", option["choices"])
+        for path, node in nodes
+        for option in node["options"]
+        if option["choices"]
+    ]
+    if choices:
+        lines.append('    case "$path|$prev" in')
+        for pattern, options in choices:
+            lines += [
+                f"        {shlex.quote(pattern)})",
+                f"            COMPREPLY=($(compgen -W {_bash_words(options)} -- \"$cur\"))",
+                "            return 0",
+                "            ;;",
+            ]
+        lines.append("    esac")
+
+    plain_values = _dedupe(
+        [
+            option["name"]
+            for _, node in nodes
+            for option in node["options"]
+            if option["value"] and not option["choices"]
+        ],
+        lambda name: name,
+    )
+    if plain_values:
+        lines += [
+            '    case "$prev" in',
+            f"        {'|'.join('--' + name for name in plain_values)})",
+            '            COMPREPLY=($(compgen -f -- "$cur"))',
+            "            return 0",
+            "            ;;",
+            "    esac",
+        ]
+
+    lines += ["    if [[ $cur == -* ]]; then", '        case "$path" in']
+    for path, node in nodes:
+        if not node["options"]:
+            continue
+        flags = ["--" + option["name"] for option in node["options"]]
+        lines += [
+            f"            {shlex.quote(' '.join(path))})",
+            f"                COMPREPLY=($(compgen -W {_bash_words(flags)} -- \"$cur\"))",
+            "                ;;",
+        ]
+    lines += ["        esac", "        return 0", "    fi", "", '    case "$path" in']
+    for path, node in nodes:
+        lines.append(f"        {shlex.quote(' '.join(path))})")
+        if node["commands"]:
+            names = [child["name"] for child in node["commands"]]
+            lines.append(f"            COMPREPLY=($(compgen -W {_bash_words(names)} -- \"$cur\"))")
         else:
-            lines.append("    COMPREPLY=($(compgen -f -- \"$cur\"))")
-    else:
-        lines.append("    COMPREPLY=($(compgen -f -- \"$cur\"))")
-    lines += ["}", f"complete -F _{binary.replace('-', '_')} {binary}", ""]
+            lines.append('            COMPREPLY=($(compgen -f -- "$cur"))')
+        lines.append("            ;;")
+    lines += ["    esac", "}", f"complete -F {function} {binary}", ""]
     return "\n".join(lines)
 
 
-def fish(binary: str, commands, options, nested) -> str:
+def _fish_quote(text: str) -> str:
+    return "'" + text.replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+
+def fish(binary: str, spec: dict) -> str:
+    root = _root(spec)
     lines = [
         f"# fish completion for {binary} (generated by packaging/scripts/generate-completions.py)",
         f"complete -c {binary} -f",
     ]
-    for name, takes_value in options:
-        flag = f"complete -c {binary} -l {name}"
-        if takes_value:
-            flag += " -r"
-        lines.append(flag)
-    for command in commands:
-        lines.append(
-            f"complete -c {binary} -n '__fish_use_subcommand' -a '{command}'"
+    seen = set()
+
+    def emit(line: str) -> None:
+        if line not in seen:
+            seen.add(line)
+            lines.append(line)
+
+    for path, node in _walk(root):
+        condition = " and ".join(
+            f"__fish_seen_subcommand_from {name}" for name in path
         )
-    for group, subs in nested.items():
-        for sub in subs:
-            lines.append(
-                f"complete -c {binary} -n '__fish_seen_subcommand_from {group}' -a '{sub}'"
-            )
+        for option in node["options"]:
+            parts = [f"complete -c {binary}"]
+            if condition:
+                parts.append(f"-n {_fish_quote(condition)}")
+            parts.append(f"-l {option['name']}")
+            if option["choices"]:
+                parts.append("-x")
+                parts.append(f"-a {_fish_quote(' '.join(option['choices']))}")
+            elif option["value"]:
+                parts.append("-r")
+            if option["about"]:
+                parts.append(f"-d {_fish_quote(option['about'])}")
+            emit(" ".join(parts))
+        for child in node["commands"]:
+            if path:
+                siblings = " ".join(c["name"] for c in node["commands"])
+                child_condition = f"{condition} and not __fish_seen_subcommand_from {siblings}"
+            else:
+                child_condition = "__fish_use_subcommand"
+            parts = [
+                f"complete -c {binary}",
+                f"-n {_fish_quote(child_condition)}",
+                f"-a {_fish_quote(child['name'])}",
+            ]
+            if child["about"]:
+                parts.append(f"-d {_fish_quote(child['about'])}")
+            emit(" ".join(parts))
     lines.append("")
     return "\n".join(lines)
 
 
-def zsh(binary: str, commands, options, nested) -> str:
-    func = f"_{binary.replace('-', '_')}"
+def _zsh_description(text: str) -> str:
+    return text.replace("\\", "\\\\").replace(":", "\\:")
+
+
+def zsh(binary: str, spec: dict) -> str:
+    function = "_" + binary.replace("-", "_")
+    root = _root(spec)
+    nodes = list(_walk(root))
     lines = [
         f"#compdef {binary}",
         f"# zsh completion for {binary} (generated by packaging/scripts/generate-completions.py)",
-        f"{func}() {{",
+        f"{function}() {{",
+        "    local path word skip i",
+        "    local -a commands options values",
+        '    path=""',
+        "    skip=0",
+        "    for (( i = 2; i < CURRENT; i++ )); do",
+        '        word="${words[i]}"',
+        "        if (( skip )); then",
+        "            skip=0",
+        "            continue",
+        "        fi",
     ]
-    if commands:
+    values = _value_options(root)
+    if values:
         lines += [
-            "    local -a commands",
-            "    commands=(",
+            '        case "$word" in',
+            f"            {'|'.join('--' + name for name in values)}) skip=1; continue ;;",
+            "        esac",
         ]
-        for command in commands:
-            lines.append(f"        '{command}'")
-        lines += [
-            "    )",
-            "    if (( CURRENT == 2 )); then",
-            "        _describe 'command' commands",
-        ]
-        if binary == "loom-settingsctl" and nested:
-            lines += [
-                "    else",
-                "        case \"${words[2]}\" in",
-            ]
-            for group, subs in nested.items():
-                lines.append(
-                    f"            {group}) _values 'subcommand' {' '.join(subs)} ;;"
-                )
-            lines += [
-                "            *) _files ;;",
-                "        esac",
-                "    fi",
-            ]
+    lines.append('        case "$path|$word" in')
+    for pattern, target in _transitions(root):
+        lines.append(f"            {shlex.quote(pattern)}) path={shlex.quote(target)} ;;")
+    lines += ["        esac", "    done", "", '    case "$path" in']
+    for path, node in nodes:
+        lines.append(f"        {shlex.quote(' '.join(path))})")
+        for option in node["options"]:
+            if option["choices"]:
+                choices = " ".join(shlex.quote(choice) for choice in option["choices"])
+                lines += [
+                    f"            if [[ ${{words[CURRENT-1]}} == --{option['name']} ]]; then",
+                    f"                values=({choices})",
+                    "                _describe 'value' values",
+                    "                return",
+                    "            fi",
+                ]
+        for option in node["options"]:
+            if option["value"] and not option["choices"]:
+                lines += [
+                    f"            if [[ ${{words[CURRENT-1]}} == --{option['name']} ]]; then",
+                    "                _files",
+                    "                return",
+                    "            fi",
+                ]
+        if not node["options"] and not node["commands"]:
+            lines += ["            _files", "            ;;"]
+            continue
+        lines.append('            if [[ ${words[CURRENT]} == -* ]]; then')
+        if node["options"]:
+            lines.append("                options=(")
+            for option in node["options"]:
+                entry = "--" + option["name"]
+                if option["about"]:
+                    entry += ":" + _zsh_description(option["about"])
+                lines.append(f"                    {shlex.quote(entry)}")
+            lines += ["                )", "                _describe 'option' options"]
         else:
-            lines += [
-                "    else",
-                "        _files",
-                "    fi",
-            ]
-        lines += [
-            "}",
-            f'{func} "$@"',
-        ]
-    else:
-        lines += [
-            "    _files",
-            "}",
-            f'{func} "$@"',
-        ]
-    lines.append("")
+            lines.append("                _files")
+        lines.append("            else")
+        if node["commands"]:
+            lines.append("                commands=(")
+            for child in node["commands"]:
+                entry = child["name"]
+                if child["about"]:
+                    entry += ":" + _zsh_description(child["about"])
+                lines.append(f"                    {shlex.quote(entry)}")
+            lines += ["                )", "                _describe 'command' commands"]
+        else:
+            lines.append("                _files")
+        lines += ["            fi", "            ;;"]
+    lines += ["    esac", "}", f'{function} "$@"', ""]
     return "\n".join(lines)
 
 
-def main() -> int:
-    check = "--check" in sys.argv[1:]
+def _parse_args(argv: list[str]) -> tuple[str | None, bool]:
+    only = None
+    check = False
+    index = 0
+    while index < len(argv):
+        argument = argv[index]
+        if argument == "--check":
+            check = True
+        elif argument == "--bin":
+            index += 1
+            if index >= len(argv):
+                raise SystemExit("--bin needs a binary name")
+            only = argv[index]
+        elif argument in ("-h", "--help"):
+            print(__doc__.strip())
+            raise SystemExit(0)
+        else:
+            raise SystemExit(f"unknown argument: {argument}")
+        index += 1
+    return only, check
+
+
+def main(argv: list[str]) -> int:
+    only, check = _parse_args(argv)
+    specs = load_specs()
+    if only is not None and only not in specs:
+        known = ", ".join(sorted(specs))
+        raise SystemExit(f"unknown binary: {only} (known: {known})")
+    binaries = [only] if only else sorted(specs)
+
     rendered: dict[pathlib.Path, str] = {}
-    for binary, (commands, options, nested) in CLIS.items():
-        rendered[OUT / "bash" / binary] = bash(binary, commands, options, nested)
-        rendered[OUT / "fish" / f"{binary}.fish"] = fish(binary, commands, options, nested)
-        rendered[OUT / "zsh" / f"_{binary}"] = zsh(binary, commands, options, nested)
+    for binary in binaries:
+        spec = specs[binary]
+        rendered[OUT / "bash" / binary] = bash(binary, spec)
+        rendered[OUT / "fish" / f"{binary}.fish"] = fish(binary, spec)
+        rendered[OUT / "zsh" / f"_{binary}"] = zsh(binary, spec)
 
     stale = []
     for path, content in rendered.items():
@@ -533,4 +830,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(sys.argv[1:]))

@@ -1,0 +1,58 @@
+{
+  "bin": "loomctl",
+  "about": "One entry point for the Loom tools",
+  "options": [
+    { "name": "list", "value": null, "choices": null, "about": "List the available tools" },
+    { "name": "all", "value": null, "choices": null, "about": "Show every tool, including unavailable ones" },
+    { "name": "version", "value": null, "choices": null, "about": "Print the version" },
+    { "name": "help", "value": null, "choices": null, "about": "Show help" }
+  ],
+  "commands": [
+    { "name": "companion", "about": "Automation, staging, scratchpads, rules and window marks", "options": [], "commands": [] },
+    { "name": "companion-daemon", "about": "Run the companion automation daemon in the foreground", "options": [], "commands": [] },
+    { "name": "portal", "about": "Desktop portal backend", "options": [], "commands": [] },
+    { "name": "portal-picker", "about": "Portal selection UI", "options": [], "commands": [] },
+    { "name": "monitor", "about": "Output profiles, rules and safe apply/rollback", "options": [], "commands": [] },
+    { "name": "session", "about": "Save and restore work contexts", "options": [], "commands": [] },
+    {
+      "name": "shot",
+      "about": "Capture, recording, annotations, OCR and pins",
+      "options": [],
+      "commands": [
+        {
+          "name": "record",
+          "about": "Record the screen to a video file",
+          "options": [
+            {
+              "name": "codec",
+              "value": "CODEC",
+              "choices": ["h264", "hevc", "av1", "auto"],
+              "about": "Video codec for the recording (default: auto)"
+            }
+          ],
+          "commands": []
+        }
+      ]
+    },
+    { "name": "wallpaper", "about": "Scenes and per-workspace wallpapers", "options": [], "commands": [] },
+    { "name": "settings", "about": "Graphical settings", "options": [], "commands": [] },
+    { "name": "settingsctl", "about": "Read, validate and patch the Loom config from the terminal", "options": [], "commands": [] },
+    { "name": "audio", "about": "PipeWire routing by application and window", "options": [], "commands": [] },
+    { "name": "sidepanels", "about": "Layer-shell utility panel with workspaces and quick actions", "options": [], "commands": [] },
+    { "name": "sidepanels-stack", "about": "Floating left/right window stacks (the niri-sidepanels workflow)", "options": [], "commands": [] },
+    { "name": "brightness", "about": "Brightness keys: DDC in SDR, software reference luminance in HDR", "options": [], "commands": [] },
+    { "name": "auto-hdr", "about": "Run a command under gamescope SDR->HDR inverse tone mapping", "options": [], "commands": [] },
+    {
+      "name": "auto-hdr-pick",
+      "about": "Pick a window or remove an app from per-application Auto HDR",
+      "options": [
+        { "name": "remove", "value": null, "choices": null, "about": "Remove an application from per-application Auto HDR" }
+      ],
+      "commands": []
+    },
+    { "name": "doctor", "about": "Check compositor, config, tools, HDR, services and portal health", "options": [], "commands": [] },
+    { "name": "tui", "about": "Dashboard for outputs, workspaces and windows", "options": [], "commands": [] },
+    { "name": "search", "about": "Search Loom documentation and tools", "options": [], "commands": [] },
+    { "name": "completions", "about": "Print shell completions", "options": [], "commands": [] }
+  ]
+}

@@ -22,7 +22,7 @@ fn group_title(section: &str) -> &'static str {
     if section.starts_with("Input") {
         return "Input";
     }
-    if section == "Outputs" {
+    if section == "Outputs" || section.starts_with("Outputs /") {
         return "Outputs";
     }
     if section == "Animations" {
@@ -32,6 +32,20 @@ fn group_title(section: &str) -> &'static str {
         return "Cursor";
     }
     "Misc"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::group_title;
+
+    #[test]
+    fn output_subsections_stay_under_outputs() {
+        assert_eq!(group_title("Outputs"), "Outputs");
+        assert_eq!(group_title("Outputs / Hot corners"), "Outputs");
+        assert_eq!(group_title("Outputs / Shader"), "Outputs");
+        // Layout overrides are layout, not output, rows.
+        assert_eq!(group_title("Outputs / Layout"), "Layout");
+    }
 }
 
 fn group_description(title: &str) -> Option<&'static str> {

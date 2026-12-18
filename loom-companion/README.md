@@ -179,6 +179,23 @@ Parking minimizes the window(s) and records their snapshots in the `parker`
 lot; restoring unminimizes them (and optionally focuses the workspace).
 `park-workspace` minimizes every window tracked for that workspace.
 
+Minimized windows can also be restored from a menu or one at a time, most
+recent first:
+
+```sh
+loom-companion call windows pick-minimized '{"menu":"fzf"}'
+loom-companion call windows restore-last-minimized
+```
+
+`pick-minimized` lists the minimized windows as `<id>\t<title> [<app-id>]`
+from the tracker cache (one live query when no tracker is running), reuses the
+same bounded menu as `stage.pick` (`menu`, `timeout_ms`), restores the selection
+with `toggle-window-minimized --id`, and returns cleanly without starting a menu
+when nothing is minimized. `restore-last-minimized` pops a per-daemon stack fed
+by niri's minimize/restore/close events and unminimizes the most recent entry;
+an empty stack is a no-op, and a failed request keeps the entry for the next
+call.
+
 ## Staged windows and scratchpads (nsticky absorption)
 
 nsticky's staged-window workflow is part of the companion daemon. Its native
@@ -207,6 +224,20 @@ numeric window id, so repeated calls and scripted diffs are stable.
 `"activated": false` and sends no extra niri action. Staged windows persist in
 the `stage` lot of `$XDG_STATE_HOME/loom-companion/parking.json`, so they
 survive a daemon restart.
+
+`stage.pick` (or `stage.restore` with `pick: true`) lists the staged windows as
+`<window id>\t<title> [<app-id>]` and runs a menu over them:
+
+```sh
+loom-companion stage pick --menu "fzf"     # same as `loom-companion stage restore --pick`
+loom-companion call stage pick '{"timeout_ms":5000}'
+```
+
+`menu` overrides the menu command; otherwise `vicinae dmenu` is used when
+`vicinae` is on `PATH`, then `fzf`, then a numbered stdin prompt. The menu is
+bounded by `timeout_ms` (120 s by default), an empty stage lot returns before
+any menu process starts, and a cancelled menu (empty selection) returns
+`cancelled: true` rather than an error.
 
 ### Named scratchpads (`scratchpad.*`)
 
@@ -237,6 +268,28 @@ another slot moves it and reports `"moved_from"`.
 loom-companion call scratchpad toggle '{"name":"term"}'
 loom-companion call scratchpad toggle '{"name":"music"}'
 ```
+
+A slot can also own a spawn command through the `scratchpads` companion config
+section:
+
+```json
+{
+  "scratchpads": {
+    "term": {
+      "spawn": ["foot", "--app-id", "dropdown-terminal"],
+      "app_id": "dropdown-terminal",
+      "float": true
+    }
+  }
+}
+```
+
+Toggling an empty configured slot adopts the newest open window with that
+`app_id`; when none matches and a `spawn` is configured, it starts the command
+once (detached) and waits up to 500 ms for the window so it can be tracked by
+app id. `float` moves an adopted window to the floating layout. A slot without
+a config entry keeps the old behaviour (toggle assigns the focused window), and
+an explicit `window` parameter still wins.
 
 `assign` returns `{action, slot, window, hidden, replaced, moved_from}`;
 `toggle`/`show`/`hide` return the slot, window, `hidden` and whether the call
@@ -295,6 +348,45 @@ nsticky ...` while the standalone nsticky repository remains untouched.
 error; scripts should pass explicit window ids or use `windows.find` first. The
 scratchpad aliases keep the named-slot policy, so `scratchpad.add` is not a LIFO
 push and `scratchpad.restore` does not pop.
+
+### nsticky parity
+
+The 18-row parity record from the nsticky migration plan, as implemented:
+
+| # | nsticky | Loom | Status |
+| --- | --- | --- | --- |
+| 1 | `[sticky.pip_zen]` | native `open-sticky` window rule | Parity |
+| 2 | `[sticky.pip_firefox]` | native `open-sticky` window rule | Parity |
+| 3 | `[sticky.mpv_floating]` | `window-opened`/`window-changed` rule matching `is_floating`, step `windows.set-sticky` | Parity |
+| 4 | `[sticky.calculator]` | native `open-floating` + `open-sticky` rule | Parity |
+| 5 | `[sticky.volume]` | native `open-on-output`; add `open-sticky` only if floating is acceptable | Partial |
+| 6 | `[sticky.system_monitor]` | native `open-on-output`; same floating caveat | Partial |
+| 7 | `[sticky.discord_popouts]` | native rule with excludes, `open-sticky`, `open-on-output` fallback | Parity |
+| 8 | `[scratchpad.term]` | `scratchpads` config (`spawn`, `app_id`, `float`) + `scratchpad.toggle` | Parity |
+| 9 | scratchpad toggle | named `scratchpad.*` slots | Parity |
+| 10 | `[stage.games]` auto-stage | `window-opened` rule, step `stage.stage` | Parity |
+| 11 | `stage-workspace` | companion minimizes into the `stage` parking lot | Equivalent (different model) |
+| 12 | stage restore picker | `stage.pick` (menu, bounded, empty fast path) | Parity |
+| 13 | `sticky-follow = "focused"` | `overview { sticky-follow "focused" }` (default `own-output`) | Parity |
+| 14 | bind sticky toggle | `nsticky sticky.toggle-active` | Parity |
+| 15 | bind stage toggle | `nsticky stage.toggle-active` | Parity |
+| 16 | bind stage restore | `loom-companion stage pick` | Parity |
+| 17 | bind scratchpad term | `scratchpad.toggle '{"name":"term"}'` + `scratchpads` config | Parity |
+| 18 | bind scratchpad toggle | `nsticky scratchpad.toggle '{"name":"default"}'` | Parity |
+
+Rows 5 and 6 stay partial for the same reason as in the migration plan: native
+sticky implies floating, so an output-pinned window is sticky only if you
+accept that it floats. Row 11 is the stage-workspace equivalence: **the
+companion minimizes into the `stage` lot instead of a dedicated workspace**, so
+do not declare a `stage` named workspace; staged windows are restored from the
+lot (see `stage.pick`).
+
+Settings GUI status: the automation page lists live sticky, staged and
+scratchpad windows and can toggle or assign them. There are no GUI rows yet for
+the new configuration: the `scratchpads` section and `sticky-follow` are
+**pending** in the settings GUI, as is a window-trigger editor and the picker
+menu option. Until the owning settings tasks add them, the CLI and config
+paths above are the supported way to set them.
 
 ## Rules and run-or-raise (Phase B)
 
@@ -655,6 +747,34 @@ loom-companion call rules set '{
 }'
 ```
 
+### Window-triggered rules
+
+`"trigger": "window-opened"` or `"window-changed"` runs a rule for the window
+niri just opened or updated, with the usual window matchers (`is_floating`, app
+id/title, marks, workspace fields). The niri bridge evaluates them from the
+event stream, once per window id: the first event for a window is
+`window-opened`, later updates are `window-changed`. The first snapshot after a
+daemon (re)connect only seeds state, so open rules do not replay for windows
+that already existed.
+
+```sh
+# Floating-only windows (for example an mpv popout) become sticky when opened.
+loom-companion call rules set '{
+  "name":"mpv-floating-sticky",
+  "trigger":"window-opened",
+  "match":{"app_id":"mpv","is_floating":true},
+  "steps":[{"namespace":"windows","action":"set-sticky","params":{"sticky":true}}]
+}'
+# Simulate the event without a live niri window.
+loom-companion call rules explain '{"event":"window-opened","window_state":{"id":70,"app_id":"mpv","is_floating":true}}'
+```
+
+Steps of a window-triggered rule that do not name a target get `window` and
+`id` set to the matched window, so `windows.set-sticky` acts on it instead of
+on whatever is focused. Event-triggered rules never run from a plain
+`rules.run` without an event, and `rules.run`/`--dry-run` never mixes window
+rules into a workspace event (or vice versa).
+
 ## Automation history (`history.*`)
 
 `automation.run` and `rules.run` append a record to a bounded (256-entry)
@@ -691,6 +811,9 @@ works exactly as before. Sections merge listed entries into live contexts:
     "focus": [{ "namespace": "windows", "action": "focus-output", "params": { "output": "eDP-1" } }]
   },
   "adapters": { "audio": { "enabled": false, "dedup_ms": 250 } },
+  "scratchpads": {
+    "term": { "spawn": ["foot", "--app-id", "dropdown-terminal"], "app_id": "dropdown-terminal", "float": true }
+  },
   "plugins": {
     "echo": {
       "enabled": true,
@@ -718,8 +841,9 @@ loom-companion config reload
 `show` reports the path, existence, parsed content and section counts;
 `validate` returns `{valid, errors, sections}` without applying anything;
 `reload` validates first, then merges rules, hooks, automation sequences,
-adapter defaults and plugin entries into the same live contexts. Nothing is
-written back to the config file, and unlisted stored entries are kept.
+adapter defaults, scratchpad spawn entries and plugin entries into the same
+live contexts. Nothing is written back to the config file, and unlisted
+stored entries are kept.
 
 Each `plugins` entry is `enabled` (default `true`), an optional `socket` and
 `permissions`. A `socket` selects the UDS service runtime; without one the entry
@@ -984,21 +1108,23 @@ deterministic order.
   commands and payload; the daemon never executes commands implicitly.
 - `system.ping|status|paths`.
 - `windows.run-or-raise|singleton|find|move-to-workspace|follow-to-workspace|
-  move-to-output|focus-output|toggle-sticky|set-sticky|list-sticky`; `find`
-  accepts `mark` and reports each window's current mark.
+  move-to-output|focus-output|toggle-sticky|set-sticky|list-sticky|
+  pick-minimized|restore-last-minimized`; `find` accepts `mark` and reports
+  each window's current mark.
 - `marks.set|remove|get|list|reconcile`: persistent unique window marks.
 - `history.list|clear`: bounded record of completed rule/automation runs.
 - `parker.park|restore|park-workspace|restore-workspace|list`.
-- `stage.stage|list|activate|unstage|restore|toggle`.
+- `stage.stage|list|activate|unstage|restore|pick|toggle`.
 - `scratchpad.assign|add|toggle|show|restore|hide|list|remove|reconcile`.
 - `nsticky.sticky.add|remove|toggle-active|list`,
   `nsticky.stage.add|remove|restore|toggle-active|list`,
   `nsticky.scratchpad.add|restore|toggle|list|remove` (compatibility aliases).
 - `swallow.enable|disable|status|list|restore|add-terminal|remove-terminal|
   add-rule|remove-rule|set-ignore|configure|reconcile|reload`.
-- `rules.set|remove|list|explain|apply|run`: window rules and
-  workspace-event rules (`trigger`, `event`/`workspace_state` for explain/run).
-- `config.show|validate|reload`: optional config file without writing it.
+- `rules.set|remove|list|explain|apply|run`: window rules and event rules
+  (`trigger`, `event` with `window_state`/`workspace_state` for explain/run).
+- `config.show|validate|reload`: optional config file (rules, hooks, automation,
+  adapters, plugins, scratchpads) without writing it.
 - `plugins.list|status|enable|disable|reload|explain`: plugin manager control
   and diagnostics for compiled and UDS service plugins.
 - `idle.status|explain|tick|configure|enable|disable|inhibit|uninhibit|reset`.

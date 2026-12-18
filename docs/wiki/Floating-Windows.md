@@ -16,6 +16,18 @@ The overviews present them deliberately: the overview shows a reorderable strip 
 [Overview](./Overview.md#sticky-windows) and [Grid Overview](./Grid-Overview.md#sticky-windows).
 With the overview strip disabled, they keep their floating presentation and can only be dragged inside the focused workspace.
 
+By default sticky windows stay on their own output (`sticky-follow "own-output"`).
+In the `overview` section, `sticky-follow "focused"` makes them follow the
+focused output instead: when focus moves to a workspace on another output, the
+sticky windows of the output that lost focus move with it. A sticky window is
+always on exactly one output.
+
+```kdl
+overview {
+    sticky-follow "focused" // or "own-output" (default)
+}
+```
+
 Use `switch-focus-between-floating-and-tiling` to switch the focus between the two layouts.
 When focused on the floating layout, binds (like `focus-column-right`) will operate on the floating window.
 

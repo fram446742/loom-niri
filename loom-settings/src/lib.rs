@@ -1438,7 +1438,8 @@ fn set_vrr_on_demand(text: &str, parent: &[Segment], value: &str) -> Result<Stri
 ///
 /// `raw_header` must be a single-line KDL property list: braces, semicolons
 /// and comments outside strings, unbalanced quotes and anything the scanner
-/// does not read back unchanged are rejected before writing.
+/// does not read back unchanged are rejected before writing, and the result is
+/// probed against the compositor's own parser in a minimal parent config.
 pub fn set_block_header(text: &str, path: &str, raw_header: &str) -> Result<String, PatchError> {
     let path = parse_path(path)?;
     let raw_header = raw_header.trim();

@@ -86,6 +86,28 @@ pub fn run_program(program: &str, args: &[&str], timeout: Duration) -> CommandRe
     run(cmd, timeout, &[], true)
 }
 
+/// Starts `program` with `args`, detached from the caller, and returns its pid.
+///
+/// Unlike [`run_program`] this never waits or kills: a scratchpad spawn is a
+/// long-lived window (a terminal), so a deadline would close it. The child gets
+/// its own process group and null stdio, so it outlives the daemon and never
+/// holds the daemon's pipes; a reaper thread collects it when it exits.
+pub fn spawn_program(program: &str, args: &[String]) -> Result<u32, String> {
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
+        .map_err(|err| format!("cannot spawn `{program}`: {err}"))?;
+    let pid = child.id();
+    thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(pid)
+}
+
 fn run(
     command: Command,
     timeout: Duration,
@@ -320,5 +342,17 @@ mod tests {
         assert!(result.still_running);
         assert!(result.timed_out);
         assert!(!result.success);
+    }
+
+    #[test]
+    fn spawn_program_returns_without_waiting_for_the_child() {
+        let started = Instant::now();
+        let pid = spawn_program("sh", &["-c".to_owned(), "sleep 2".to_owned()]).unwrap();
+        assert!(pid > 0);
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "spawn waited: {:?}",
+            started.elapsed()
+        );
     }
 }

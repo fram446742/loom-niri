@@ -10,12 +10,20 @@
 //! unminimizes it and focuses it. Assignments live in the `scratchpad` lot of
 //! `parking.json`, so they survive a daemon restart; [`Scratchpad::call`]'s
 //! `reconcile` action drops slots whose window no longer exists.
+//!
+//! The optional `scratchpads` companion config section maps a slot name to
+//! `{ "spawn": [...], "app_id": "...", "float": true }`. Toggling an empty
+//! configured slot adopts an open window with that app id, or spawns the
+//! command and tracks the window it opens by the same app id.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
-use companion_core::{ActionInfo, Context, ParamInfo};
+use companion_core::{ActionInfo, Context, ParamInfo, process};
 use companion_parking::Parking;
 use niri_ipc::{Action, WorkspaceReferenceArg};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::{Compositor, ops};
@@ -23,19 +31,122 @@ use crate::{Compositor, ops};
 /// Parking lot used for scratchpad slot assignments.
 pub const SCRATCHPAD_LOT: &str = "scratchpad";
 
+/// How long a spawned window may take to appear before the toggle returns.
+const SPAWN_MATCH_TIMEOUT: Duration = Duration::from_millis(500);
+
+/// Poll interval while waiting for a spawned window.
+const SPAWN_MATCH_INTERVAL: Duration = Duration::from_millis(20);
+
+/// One entry of the `scratchpads` config section.
+///
+/// `app_id` identifies the window that belongs to the slot: an already open
+/// window with that app id is adopted instead of spawning a duplicate.
+/// `spawn` is the command (program and arguments) started when no window
+/// matches, and `float` moves an adopted window to the floating layout.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScratchpadConfig {
+    /// Command started when no window matches, as program plus arguments.
+    #[serde(default)]
+    pub spawn: Vec<String>,
+    /// Window app id that identifies this scratchpad.
+    #[serde(default)]
+    pub app_id: Option<String>,
+    /// Move the matched window to the floating layout.
+    #[serde(default)]
+    pub float: bool,
+}
+
+impl ScratchpadConfig {
+    /// The configured app id, ignoring an empty value.
+    pub fn app_id(&self) -> Option<&str> {
+        self.app_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|app_id| !app_id.is_empty())
+    }
+
+    /// Checks one entry of the `scratchpads` section.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.app_id().is_none() {
+            return Err("needs a non-empty `app_id` to match its window".to_owned());
+        }
+        if let Some(program) = self.spawn.first()
+            && program.trim().is_empty()
+        {
+            return Err("`spawn` program must not be empty".to_owned());
+        }
+        if self.spawn.iter().any(|argument| argument.contains('\0')) {
+            return Err("`spawn` arguments must not contain NUL bytes".to_owned());
+        }
+        Ok(())
+    }
+}
+
+type Spawner = Arc<dyn Fn(&[String]) -> Result<(), String> + Send + Sync>;
+
 /// Named scratchpad slots layered on the parking lot.
 #[derive(Clone)]
 pub struct Scratchpad {
     parking: Parking,
     compositor: Compositor,
+    /// The `scratchpads` config section, replaced on config reload.
+    scratchpads: Arc<Mutex<BTreeMap<String, ScratchpadConfig>>>,
+    spawner: Spawner,
 }
 
 impl Scratchpad {
     pub fn new(parking: Parking, compositor: Compositor) -> Self {
+        Self::with_spawner(parking, compositor, |command| {
+            let Some((program, args)) = command.split_first() else {
+                return Err("spawn command is empty".to_owned());
+            };
+            process::spawn_program(program, args).map(|_pid| ())
+        })
+    }
+
+    /// Builds a scratchpad with a custom spawner (tests, or a caller that
+    /// launches windows differently).
+    pub fn with_spawner(
+        parking: Parking,
+        compositor: Compositor,
+        spawner: impl Fn(&[String]) -> Result<(), String> + Send + Sync + 'static,
+    ) -> Self {
         Self {
             parking,
             compositor,
+            scratchpads: Arc::new(Mutex::new(BTreeMap::new())),
+            spawner: Arc::new(spawner),
         }
+    }
+
+    /// Replaces the configured slots (the `scratchpads` config section).
+    pub fn apply_config(
+        &self,
+        scratchpads: &BTreeMap<String, ScratchpadConfig>,
+    ) -> Result<usize, String> {
+        for (name, scratchpad) in scratchpads {
+            if name.trim().is_empty() {
+                return Err("scratchpad name must not be empty".to_owned());
+            }
+            scratchpad
+                .validate()
+                .map_err(|error| format!("scratchpad `{name}`: {error}"))?;
+        }
+        let mut configs = self
+            .scratchpads
+            .lock()
+            .map_err(|_| "the scratchpad config lock is poisoned".to_owned())?;
+        configs.clone_from(scratchpads);
+        Ok(configs.len())
+    }
+
+    fn config(&self, slot: &str) -> Result<Option<ScratchpadConfig>, String> {
+        let configs = self
+            .scratchpads
+            .lock()
+            .map_err(|_| "the scratchpad config lock is poisoned".to_owned())?;
+        Ok(configs.get(slot).cloned())
     }
 
     fn lot(&self) -> BTreeMap<String, Value> {
@@ -207,20 +318,156 @@ impl Scratchpad {
         }))
     }
 
+    /// Newest auto-tracked window with `app_id`, without touching niri.
+    fn window_in_auto(&self, app_id: &str) -> Option<u64> {
+        ops::auto_windows(&self.parking)
+            .into_iter()
+            .filter(|(_, window)| window.get("app_id").and_then(Value::as_str) == Some(app_id))
+            .filter_map(|(id, _)| id.parse::<u64>().ok())
+            .max()
+    }
+
+    /// Open window with `app_id`: the tracker's view, else one live query.
+    ///
+    /// A populated auto lot is the tracker's complete window set, so querying
+    /// niri would only repeat it. An empty lot means no tracker is running
+    /// (`--no-track`), and only then is the compositor asked directly.
+    fn match_window(&self, app_id: &str) -> Result<Option<u64>, String> {
+        if let Some(id) = self.window_in_auto(app_id) {
+            return Ok(Some(id));
+        }
+        if !ops::auto_windows(&self.parking).is_empty() {
+            return Ok(None);
+        }
+        Ok(ops::window_query(&self.compositor)?
+            .into_iter()
+            .find(|window| window.app_id.as_deref() == Some(app_id))
+            .map(|window| window.id))
+    }
+
+    /// Records `id` in `slot`, applying the configured floating layout, and
+    /// reports whether the window is minimized.
+    fn track(&self, slot: &str, id: u64, config: &ScratchpadConfig) -> Result<bool, String> {
+        let snapshot = ops::window_snapshot(&self.parking, &self.compositor, id)?;
+        let minimized = snapshot
+            .get("is_minimized")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let floating = snapshot
+            .get("is_floating")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        // One window lives in one slot.
+        for (other, entry) in self.lot() {
+            if other != slot && Self::entry_window(&entry) == Some(id) {
+                self.parking.take(SCRATCHPAD_LOT, &other)?;
+            }
+        }
+        self.store(
+            slot,
+            json!({
+                "window": id,
+                "hidden": minimized,
+                "app_id": config.app_id(),
+                "snapshot": snapshot,
+            }),
+        )?;
+        if config.float && !floating {
+            ops::send_action(
+                &self.compositor,
+                Action::MoveWindowToFloating { id: Some(id) },
+            )?;
+        }
+        Ok(minimized)
+    }
+
+    /// Waits briefly for a spawned window to show up in the tracker's lot.
+    fn wait_for_window(&self, app_id: &str) -> Result<Option<u64>, String> {
+        let deadline = Instant::now() + SPAWN_MATCH_TIMEOUT;
+        loop {
+            if let Some(id) = self.window_in_auto(app_id) {
+                return Ok(Some(id));
+            }
+            if Instant::now() >= deadline {
+                break;
+            }
+            std::thread::sleep(SPAWN_MATCH_INTERVAL);
+        }
+        if ops::auto_windows(&self.parking).is_empty() {
+            return Ok(ops::window_query(&self.compositor)?
+                .into_iter()
+                .find(|window| window.app_id.as_deref() == Some(app_id))
+                .map(|window| window.id));
+        }
+        Ok(None)
+    }
+
+    /// Toggle for a slot that has a `scratchpads` config entry.
+    ///
+    /// Adopts an open window with the configured app id, otherwise spawns the
+    /// configured command once; the next toggle finds the spawned window by
+    /// the same app id.
+    fn toggle_configured(
+        &self,
+        slot: &str,
+        config: &ScratchpadConfig,
+        params: &Value,
+    ) -> Result<Value, String> {
+        if let Some(app_id) = config.app_id()
+            && let Some(id) = self.match_window(app_id)?
+        {
+            let hidden = self.track(slot, id, config)?;
+            return if hidden {
+                self.show(params)
+            } else {
+                self.hide(params)
+            };
+        }
+        if config.spawn.is_empty() {
+            return self.assign(params);
+        }
+        (self.spawner)(&config.spawn)?;
+        let window = match config.app_id() {
+            Some(app_id) => self.wait_for_window(app_id)?,
+            None => None,
+        };
+        if let Some(id) = window {
+            self.track(slot, id, config)?;
+        }
+        Ok(json!({
+            "action": "spawned",
+            "slot": slot,
+            "app_id": config.app_id(),
+            "window": window,
+            "command": config.spawn,
+        }))
+    }
+
     fn toggle(&self, params: &Value) -> Result<Value, String> {
         let slot = ops::slot_name(params)?;
-        let Some(entry) = self.lot().get(&slot).cloned() else {
-            return self.assign(params);
+        let entry = match self.lot().get(&slot).cloned() {
+            Some(entry) if Self::entry_window(&entry).is_some() => Some(entry),
+            Some(_) => {
+                self.parking.take(SCRATCHPAD_LOT, &slot)?;
+                None
+            }
+            None => None,
         };
-        if Self::entry_window(&entry).is_none() {
-            self.parking.take(SCRATCHPAD_LOT, &slot)?;
-            return self.assign(params);
+        if let Some(entry) = entry {
+            return if Self::hidden(&entry) {
+                self.show(params)
+            } else {
+                self.hide(params)
+            };
         }
-        if Self::hidden(&entry) {
-            self.show(params)
-        } else {
-            self.hide(params)
+        // An explicit window keeps the old assign behavior; otherwise a
+        // configured slot matches its app id or spawns its command.
+        if ops::param_window(params).is_none()
+            && let Some(config) = self.config(&slot)?
+        {
+            return self.toggle_configured(&slot, &config, params);
         }
+        self.assign(params)
     }
 
     fn list(&self) -> Value {
@@ -327,7 +574,7 @@ impl Context for Scratchpad {
             .with_permissions(&["niri"]),
             ActionInfo::new(
                 "toggle",
-                "Hide or show scratchpad `name`; assigns the focused window when the slot is empty",
+                "Hide or show scratchpad `name`; adopts a matching window or spawns the configured command when the slot is empty",
             )
             .with_params([
                 ParamInfo::string("name", false, "slot name (default `default`)"),
@@ -386,6 +633,7 @@ mod tests {
     use std::io::{BufRead, BufReader, Write};
     use std::os::unix::net::UnixListener;
     use std::path::PathBuf;
+    use std::sync::{Arc, Mutex};
 
     use companion_core::{AUTO_WINDOWS, AUTO_WORKSPACES};
     use niri_ipc::{Action, Request, WorkspaceReferenceArg};
@@ -832,5 +1080,148 @@ mod tests {
             requests[0],
             Request::Action(Action::UnminimizeWindow { id: Some(10) })
         ));
+    }
+
+    /// Spawner double: records every command and opens one window with
+    /// `app_id` in the auto lot, as the compositor eventually would.
+    fn scripted_spawner(
+        parking: Parking,
+        app_id: &'static str,
+        commands: Arc<Mutex<Vec<Vec<String>>>>,
+    ) -> impl Fn(&[String]) -> Result<(), String> + Send + Sync + 'static {
+        move |command: &[String]| {
+            commands.lock().unwrap().push(command.to_vec());
+            let mut windows = parking.lot(AUTO_WINDOWS);
+            windows.insert(
+                "20".to_owned(),
+                json!({
+                    "id": 20,
+                    "workspace_id": 3,
+                    "is_focused": false,
+                    "is_floating": false,
+                    "is_minimized": false,
+                    "title": "dropdown",
+                    "app_id": app_id,
+                }),
+            );
+            parking.replace_lot(AUTO_WINDOWS, windows).unwrap();
+            Ok(())
+        }
+    }
+
+    fn term_config(app_id: &str) -> ScratchpadConfig {
+        ScratchpadConfig {
+            spawn: vec!["foot".to_owned(), "--app-id".to_owned(), app_id.to_owned()],
+            app_id: Some(app_id.to_owned()),
+            float: true,
+        }
+    }
+
+    #[test]
+    fn toggle_spawns_a_configured_window_once_and_the_next_toggle_hides_it() {
+        let dir = temp_dir("spawn");
+        let parking = Parking::load(dir.join("parking.json")).unwrap();
+        seed(&parking);
+        let socket = dir.join("niri.sock");
+        let server = fake_sequence(&socket, handled(2));
+        let commands = Arc::new(Mutex::new(Vec::new()));
+        let scratchpad = Scratchpad::with_spawner(
+            parking.clone(),
+            Compositor::at(&socket),
+            scripted_spawner(parking.clone(), "dropdown-terminal", commands.clone()),
+        );
+        scratchpad
+            .apply_config(&BTreeMap::from([(
+                "term".to_owned(),
+                term_config("dropdown-terminal"),
+            )]))
+            .unwrap();
+
+        let spawned = scratchpad
+            .call("toggle", &json!({ "name": "term" }))
+            .unwrap();
+        assert_eq!(spawned["action"], "spawned");
+        assert_eq!(spawned["window"], 20);
+        assert_eq!(spawned["app_id"], "dropdown-terminal");
+        assert_eq!(commands.lock().unwrap().len(), 1);
+
+        let hidden = scratchpad
+            .call("toggle", &json!({ "name": "term" }))
+            .unwrap();
+        assert_eq!(hidden["action"], "hidden");
+        assert_eq!(hidden["window"], 20);
+        assert_eq!(hidden["hidden"], true);
+        assert_eq!(commands.lock().unwrap().len(), 1);
+
+        let requests = server.join().unwrap();
+        assert!(matches!(
+            requests[0],
+            Request::Action(Action::MoveWindowToFloating { id: Some(20) })
+        ));
+        assert!(matches!(
+            requests[1],
+            Request::Action(Action::MinimizeWindow { id: Some(20) })
+        ));
+    }
+
+    #[test]
+    fn a_configured_slot_matches_an_open_window_before_spawning() {
+        let dir = temp_dir("match");
+        let parking = Parking::load(dir.join("parking.json")).unwrap();
+        seed(&parking);
+        let socket = dir.join("niri.sock");
+        let server = fake_sequence(&socket, handled(1));
+        let commands = Arc::new(Mutex::new(Vec::new()));
+        let scratchpad = Scratchpad::with_spawner(
+            parking.clone(),
+            Compositor::at(&socket),
+            scripted_spawner(parking.clone(), "dropdown-terminal", commands.clone()),
+        );
+        scratchpad
+            .apply_config(&BTreeMap::from([(
+                "term".to_owned(),
+                ScratchpadConfig {
+                    spawn: Vec::new(),
+                    app_id: Some("editor".to_owned()),
+                    float: false,
+                },
+            )]))
+            .unwrap();
+
+        let hidden = scratchpad
+            .call("toggle", &json!({ "name": "term" }))
+            .unwrap();
+        assert_eq!(hidden["action"], "hidden");
+        assert_eq!(hidden["window"], 11);
+        assert!(commands.lock().unwrap().is_empty());
+
+        let requests = server.join().unwrap();
+        assert!(matches!(
+            requests[0],
+            Request::Action(Action::MinimizeWindow { id: Some(11) })
+        ));
+    }
+
+    #[test]
+    fn toggle_without_the_section_still_assigns_the_focused_window() {
+        let dir = temp_dir("no-section");
+        let parking = Parking::load(dir.join("parking.json")).unwrap();
+        seed(&parking);
+        let socket = dir.join("niri.sock");
+        let server = fake_sequence(&socket, handled(1));
+        let commands = Arc::new(Mutex::new(Vec::new()));
+        let scratchpad = Scratchpad::with_spawner(
+            parking.clone(),
+            Compositor::at(&socket),
+            scripted_spawner(parking.clone(), "dropdown-terminal", commands.clone()),
+        );
+
+        let assigned = scratchpad
+            .call("toggle", &json!({ "name": "term" }))
+            .unwrap();
+        assert_eq!(assigned["action"], "assigned");
+        assert_eq!(assigned["window"], 10);
+        assert!(commands.lock().unwrap().is_empty());
+        server.join().unwrap();
     }
 }

@@ -101,6 +101,8 @@ pub struct Runtime {
     /// tracker must consume events through this instance so live config edits
     /// are honoured.
     pub swallow: companion_niri::Swallow,
+    /// The `scratchpad` context, shared so config reloads reach it.
+    pub scratchpad: companion_niri::Scratchpad,
     pub history: Arc<companion_history::History>,
     pub marks: companion_niri::Marks,
     pub rules: Arc<companion_rules::Rules>,
@@ -137,6 +139,7 @@ impl Runtime {
             adapters: self.adapters.clone(),
             plugins: self.plugins.clone(),
             owned_plugins: self.owned_plugins.clone(),
+            scratchpad: self.scratchpad.clone(),
             startup,
         })
     }
@@ -167,6 +170,7 @@ pub struct DaemonConfigTarget {
     adapters: companion_adapters::Adapters,
     plugins: Arc<Mutex<PluginManager>>,
     owned_plugins: Arc<Mutex<BTreeSet<String>>>,
+    scratchpad: companion_niri::Scratchpad,
     /// Startup applies plugins best-effort; reload reports failures.
     startup: bool,
 }
@@ -209,6 +213,13 @@ impl ConfigTarget for DaemonConfigTarget {
         } else {
             reconcile_plugins(&mut manager, &mut owned, plugins)
         }
+    }
+
+    fn apply_scratchpads(
+        &self,
+        scratchpads: &BTreeMap<String, companion_niri::ScratchpadConfig>,
+    ) -> Result<usize, String> {
+        self.scratchpad.apply_config(scratchpads)
     }
 }
 
@@ -416,7 +427,11 @@ pub fn build_runtime(
     registry.register(stage.clone());
     registry.register(scratchpad.clone());
     registry.register(windows.clone());
-    registry.register(companion_niri::Nsticky::new(stage, scratchpad, windows));
+    registry.register(companion_niri::Nsticky::new(
+        stage,
+        scratchpad.clone(),
+        windows,
+    ));
     registry.register(companion_niri::Compositor::from_env());
     registry.register(rules.clone());
     let swallow = companion_niri::Swallow::from_state_dir(
@@ -452,6 +467,7 @@ pub fn build_runtime(
         adapters,
         bus,
         swallow,
+        scratchpad,
         history,
         marks,
         rules,

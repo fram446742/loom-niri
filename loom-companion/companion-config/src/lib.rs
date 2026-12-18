@@ -16,7 +16,10 @@
 //!   "automation": {
 //!     "focus": [{ "namespace": "system", "action": "ping" }]
 //!   },
-//!   "adapters": { "audio": { "enabled": false } }
+//!   "adapters": { "audio": { "enabled": false } },
+//!   "scratchpads": {
+//!     "term": { "spawn": ["foot", "--app-id", "dropdown-terminal"], "app_id": "dropdown-terminal", "float": true }
+//!   }
 //! }
 //! ```
 //!
@@ -31,6 +34,7 @@ use std::sync::Arc;
 
 use companion_adapters::ADAPTER_NAMESPACES;
 use companion_core::{ActionInfo, Context, ParamInfo, PluginPermissions, Step};
+use companion_niri::ScratchpadConfig;
 use companion_rules::{Rule, WORKSPACE_EVENTS, validate_rule};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -77,6 +81,8 @@ pub struct ConfigFile {
     pub adapters: BTreeMap<String, Value>,
     #[serde(default)]
     pub plugins: BTreeMap<String, PluginConfig>,
+    #[serde(default)]
+    pub scratchpads: BTreeMap<String, ScratchpadConfig>,
 }
 
 impl ConfigFile {
@@ -156,6 +162,14 @@ impl ConfigFile {
                 }
             }
         }
+        for (name, scratchpad) in &self.scratchpads {
+            if name.trim().is_empty() {
+                errors.push("scratchpad name must not be empty".to_owned());
+            }
+            if let Err(error) = scratchpad.validate() {
+                errors.push(format!("scratchpad `{name}`: {error}"));
+            }
+        }
         errors
     }
 
@@ -167,6 +181,7 @@ impl ConfigFile {
             "automation": self.automation.len(),
             "adapters": self.adapters.len(),
             "plugins": self.plugins.len(),
+            "scratchpads": self.scratchpads.len(),
         })
     }
 }
@@ -179,6 +194,10 @@ pub trait ConfigTarget: Send + Sync {
     fn apply_automation(&self, sequences: &BTreeMap<String, Vec<Step>>) -> Result<usize, String>;
     fn apply_adapter(&self, namespace: &str, patch: &Value) -> Result<(), String>;
     fn apply_plugins(&self, plugins: &BTreeMap<String, PluginConfig>) -> Result<usize, String>;
+    fn apply_scratchpads(
+        &self,
+        scratchpads: &BTreeMap<String, ScratchpadConfig>,
+    ) -> Result<usize, String>;
 }
 
 impl<T: ConfigTarget + ?Sized> ConfigTarget for Arc<T> {
@@ -205,6 +224,13 @@ impl<T: ConfigTarget + ?Sized> ConfigTarget for Arc<T> {
     fn apply_plugins(&self, plugins: &BTreeMap<String, PluginConfig>) -> Result<usize, String> {
         (**self).apply_plugins(plugins)
     }
+
+    fn apply_scratchpads(
+        &self,
+        scratchpads: &BTreeMap<String, ScratchpadConfig>,
+    ) -> Result<usize, String> {
+        (**self).apply_scratchpads(scratchpads)
+    }
 }
 
 /// The `config.*` context.
@@ -224,6 +250,7 @@ pub struct ReloadReport {
     pub automation: usize,
     pub adapters: usize,
     pub plugins: usize,
+    pub scratchpads: usize,
 }
 
 impl Config {
@@ -272,6 +299,7 @@ impl Config {
                 automation: 0,
                 adapters: 0,
                 plugins: 0,
+                scratchpads: 0,
             });
         };
         let errors = self.validate_with_target(&config);
@@ -289,6 +317,7 @@ impl Config {
             self.target.apply_adapter(namespace, patch)?;
         }
         let plugins = self.target.apply_plugins(&config.plugins)?;
+        let scratchpads = self.target.apply_scratchpads(&config.scratchpads)?;
         Ok(ReloadReport {
             path: self.path.display().to_string(),
             exists: true,
@@ -298,6 +327,7 @@ impl Config {
             automation,
             adapters: config.adapters.len(),
             plugins,
+            scratchpads,
         })
     }
 
@@ -313,7 +343,7 @@ impl Config {
                 "path": self.path.display().to_string(),
                 "exists": false,
                 "config": Value::Null,
-                "sections": {"rules": 0, "hooks": 0, "automation": 0, "adapters": 0, "plugins": 0},
+                "sections": {"rules": 0, "hooks": 0, "automation": 0, "adapters": 0, "plugins": 0, "scratchpads": 0},
             }),
             Err(error) => json!({
                 "path": self.path.display().to_string(),
@@ -356,7 +386,7 @@ impl Config {
                 "exists": false,
                 "valid": true,
                 "errors": [],
-                "sections": {"rules": 0, "hooks": 0, "automation": 0, "adapters": 0, "plugins": 0},
+                "sections": {"rules": 0, "hooks": 0, "automation": 0, "adapters": 0, "plugins": 0, "scratchpads": 0},
             });
         };
         let errors = self.validate_with_target(&config);
@@ -392,7 +422,7 @@ impl Context for Config {
             )]),
             ActionInfo::new(
                 "reload",
-                "Re-read, validate and apply rules, hooks, automation and adapter defaults",
+                "Re-read, validate and apply rules, hooks, automation, adapter defaults, plugins and scratchpads",
             ),
         ]
     }
@@ -450,6 +480,7 @@ mod tests {
         automation: Mutex<usize>,
         adapters: Mutex<usize>,
         plugins: Mutex<usize>,
+        scratchpads: Mutex<usize>,
     }
 
     impl ConfigTarget for Recorder {
@@ -486,6 +517,14 @@ mod tests {
         fn apply_plugins(&self, plugins: &BTreeMap<String, PluginConfig>) -> Result<usize, String> {
             *self.plugins.lock().unwrap() = plugins.len();
             Ok(plugins.len())
+        }
+
+        fn apply_scratchpads(
+            &self,
+            scratchpads: &BTreeMap<String, ScratchpadConfig>,
+        ) -> Result<usize, String> {
+            *self.scratchpads.lock().unwrap() = scratchpads.len();
+            Ok(scratchpads.len())
         }
     }
 
@@ -538,7 +577,8 @@ mod tests {
             "hooks": { "workspace-activated": ["notify-send hi"] },
             "automation": { "focus": [{ "namespace": "system", "action": "ping" }] },
             "adapters": { "session": { "enabled": false } },
-            "plugins": { "echo": { "enabled": false, "socket": "/run/echo.sock" } }
+            "plugins": { "echo": { "enabled": false, "socket": "/run/echo.sock" } },
+            "scratchpads": { "term": { "spawn": ["foot"], "app_id": "dropdown-terminal" } }
         }))
         .unwrap();
         std::fs::write(&path, &body).unwrap();
@@ -552,8 +592,10 @@ mod tests {
         assert_eq!(report["automation"], 1);
         assert_eq!(report["adapters"], 1);
         assert_eq!(report["plugins"], 1);
+        assert_eq!(report["scratchpads"], 1);
         assert_eq!(*target.rules.lock().unwrap(), 1);
         assert_eq!(*target.plugins.lock().unwrap(), 1);
+        assert_eq!(*target.scratchpads.lock().unwrap(), 1);
         assert_eq!(std::fs::read(&path).unwrap(), before);
     }
 
@@ -604,6 +646,7 @@ mod tests {
             hooks: Arc<Hooks>,
             automation: Arc<Automation>,
             adapters: Adapters,
+            scratchpad: companion_niri::Scratchpad,
         }
         impl ConfigTarget for RealTarget {
             fn validate_adapter(&self, namespace: &str, patch: &Value) -> Result<(), String> {
@@ -630,6 +673,12 @@ mod tests {
             ) -> Result<usize, String> {
                 Ok(0)
             }
+            fn apply_scratchpads(
+                &self,
+                scratchpads: &BTreeMap<String, ScratchpadConfig>,
+            ) -> Result<usize, String> {
+                self.scratchpad.apply_config(scratchpads)
+            }
         }
 
         let path = dir.join("config.json");
@@ -639,7 +688,8 @@ mod tests {
                 "rules": { "browser": rule() },
                 "hooks": { "workspace-activated": ["notify-send hi"] },
                 "automation": { "focus": [{ "namespace": "system", "action": "ping" }] },
-                "adapters": { "audio": { "enabled": true, "dedup_ms": 0 } }
+                "adapters": { "audio": { "enabled": true, "dedup_ms": 0 } },
+                "scratchpads": { "term": { "app_id": "dropdown-terminal" } }
             }))
             .unwrap(),
         )
@@ -651,6 +701,10 @@ mod tests {
                 hooks: hooks.clone(),
                 automation: automation.clone(),
                 adapters: adapters.clone(),
+                scratchpad: companion_niri::Scratchpad::new(
+                    Parking::load(dir.join("scratchpad.json")).unwrap(),
+                    companion_niri::Compositor::at(dir.join("niri.sock")),
+                ),
             }),
         );
         config.apply().unwrap();
@@ -677,5 +731,43 @@ mod tests {
 
         let bad: ConfigFile = serde_json::from_str(r#"{"plugins":{"":{"socket":""}}}"#).unwrap();
         assert!(!bad.validate().is_empty());
+    }
+
+    #[test]
+    fn parses_and_validates_the_scratchpads_section() {
+        let file: ConfigFile = serde_json::from_str(
+            r#"{"scratchpads":{"term":{"spawn":["foot","--app-id","dropdown-terminal"],"app_id":"dropdown-terminal","float":true}}}"#,
+        )
+        .unwrap();
+        assert!(file.validate().is_empty());
+        let term = &file.scratchpads["term"];
+        assert_eq!(term.spawn, vec!["foot", "--app-id", "dropdown-terminal"]);
+        assert_eq!(term.app_id.as_deref(), Some("dropdown-terminal"));
+        assert!(term.float);
+        assert_eq!(file.counts()["scratchpads"], 1);
+
+        // A section entry needs an app id to be matchable, and its spawn
+        // program must not be empty.
+        let bad: ConfigFile =
+            serde_json::from_str(r#"{"scratchpads":{"term":{"spawn":[""]}}}"#).unwrap();
+        let errors = bad.validate();
+        assert!(!errors.is_empty());
+        assert!(
+            errors.iter().any(|error| error.contains("app_id")),
+            "{errors:?}"
+        );
+
+        let bad: ConfigFile =
+            serde_json::from_str(r#"{"scratchpads":{"term":{"app_id":"x","spawn":[" "]}}}"#)
+                .unwrap();
+        assert!(!bad.validate().is_empty());
+
+        // Unknown keys inside a scratchpad entry are rejected at parse time.
+        assert!(
+            serde_json::from_str::<ConfigFile>(
+                r#"{"scratchpads":{"term":{"appid":"dropdown-terminal"}}}"#
+            )
+            .is_err()
+        );
     }
 }

@@ -58,7 +58,7 @@ pub use layout::{WorkspaceTarget, resolve_live_workspace};
 pub use marks::Marks;
 pub use nsticky::Nsticky;
 pub use parker::{DEFAULT_LOT, Parker};
-pub use scratchpad::{SCRATCHPAD_LOT, Scratchpad};
+pub use scratchpad::{SCRATCHPAD_LOT, Scratchpad, ScratchpadConfig};
 pub use screentime::ScreenTime;
 pub use stage::{STAGE_LOT, Stage};
 pub use swallow::{SWALLOW_LOT, Swallow, SwallowOutcome, SwallowRule, proc_age, proc_parent};

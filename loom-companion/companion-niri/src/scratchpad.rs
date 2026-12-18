@@ -85,6 +85,24 @@ impl ScratchpadConfig {
 
 type Spawner = Arc<dyn Fn(&[String]) -> Result<(), String> + Send + Sync>;
 
+/// Marks one slot as spawning until it is dropped.
+///
+/// The guard lives in the caller's frame across the spawn and the wait for the
+/// window, so a concurrent toggle of the same slot sees it and never starts a
+/// second process. Dropping it (including on an error path) clears the slot.
+struct SpawnGuard {
+    slot: String,
+    spawning: Arc<Mutex<BTreeSet<String>>>,
+}
+
+impl Drop for SpawnGuard {
+    fn drop(&mut self) {
+        if let Ok(mut spawning) = self.spawning.lock() {
+            spawning.remove(&self.slot);
+        }
+    }
+}
+
 /// Named scratchpad slots layered on the parking lot.
 #[derive(Clone)]
 pub struct Scratchpad {
@@ -92,6 +110,8 @@ pub struct Scratchpad {
     compositor: Compositor,
     /// The `scratchpads` config section, replaced on config reload.
     scratchpads: Arc<Mutex<BTreeMap<String, ScratchpadConfig>>>,
+    /// Slots with a spawn in flight.
+    spawning: Arc<Mutex<BTreeSet<String>>>,
     spawner: Spawner,
 }
 
@@ -116,6 +136,7 @@ impl Scratchpad {
             parking,
             compositor,
             scratchpads: Arc::new(Mutex::new(BTreeMap::new())),
+            spawning: Arc::new(Mutex::new(BTreeSet::new())),
             spawner: Arc::new(spawner),
         }
     }
@@ -147,6 +168,24 @@ impl Scratchpad {
             .lock()
             .map_err(|_| "the scratchpad config lock is poisoned".to_owned())?;
         Ok(configs.get(slot).cloned())
+    }
+
+    /// Claims the spawn for `slot` until the returned guard is dropped.
+    ///
+    /// `None` means another toggle already holds the slot: it has spawned and
+    /// is waiting for the window, so this caller must not spawn again.
+    fn begin_spawn(&self, slot: &str) -> Result<Option<SpawnGuard>, String> {
+        let mut spawning = self
+            .spawning
+            .lock()
+            .map_err(|_| "the scratchpad spawn lock is poisoned".to_owned())?;
+        if !spawning.insert(slot.to_owned()) {
+            return Ok(None);
+        }
+        Ok(Some(SpawnGuard {
+            slot: slot.to_owned(),
+            spawning: self.spawning.clone(),
+        }))
     }
 
     fn lot(&self) -> BTreeMap<String, Value> {
@@ -426,6 +465,28 @@ impl Scratchpad {
         if config.spawn.is_empty() {
             return self.assign(params);
         }
+        let Some(spawn_guard) = self.begin_spawn(slot)? else {
+            // Another toggle already spawned this slot and is waiting for its
+            // window: adopt the window if it appeared, but never spawn twice.
+            let matched = match config.app_id() {
+                Some(app_id) => self.match_window(app_id)?,
+                None => None,
+            };
+            if let Some(id) = matched {
+                let hidden = self.track(slot, id, config)?;
+                return if hidden {
+                    self.show(params)
+                } else {
+                    self.hide(params)
+                };
+            }
+            return Ok(json!({
+                "action": "spawning",
+                "slot": slot,
+                "app_id": config.app_id(),
+                "window": Value::Null,
+            }));
+        };
         (self.spawner)(&config.spawn)?;
         let window = match config.app_id() {
             Some(app_id) => self.wait_for_window(app_id)?,
@@ -434,6 +495,7 @@ impl Scratchpad {
         if let Some(id) = window {
             self.track(slot, id, config)?;
         }
+        drop(spawn_guard);
         Ok(json!({
             "action": "spawned",
             "slot": slot,
@@ -1162,6 +1224,51 @@ mod tests {
             requests[1],
             Request::Action(Action::MinimizeWindow { id: Some(20) })
         ));
+    }
+
+    #[test]
+    fn a_second_toggle_during_a_spawn_does_not_spawn_again() {
+        let dir = temp_dir("spawn-guard");
+        let parking = Parking::load(dir.join("parking.json")).unwrap();
+        seed(&parking);
+        let commands = Arc::new(Mutex::new(Vec::new()));
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let spawner_commands = commands.clone();
+        let scratchpad = Scratchpad::with_spawner(
+            parking.clone(),
+            // No IPC is expected: a missing socket fails any request.
+            Compositor::at(dir.join("absent.sock")),
+            move |command: &[String]| {
+                spawner_commands.lock().unwrap().push(command.to_vec());
+                started_tx.send(()).unwrap();
+                // The window never appears, so the first toggle stays in its
+                // bounded wait while the second one runs.
+                Ok(())
+            },
+        );
+        scratchpad
+            .apply_config(&BTreeMap::from([(
+                "term".to_owned(),
+                term_config("dropdown-terminal"),
+            )]))
+            .unwrap();
+
+        let first = {
+            let scratchpad = scratchpad.clone();
+            std::thread::spawn(move || scratchpad.call("toggle", &json!({ "name": "term" })))
+        };
+        started_rx.recv().unwrap();
+        let second = scratchpad
+            .call("toggle", &json!({ "name": "term" }))
+            .unwrap();
+        assert_eq!(second["action"], "spawning");
+        assert_eq!(second["window"], Value::Null);
+        assert_eq!(commands.lock().unwrap().len(), 1);
+
+        let first = first.join().unwrap().unwrap();
+        assert_eq!(first["action"], "spawned");
+        assert_eq!(first["window"], Value::Null);
+        assert_eq!(commands.lock().unwrap().len(), 1);
     }
 
     #[test]

@@ -255,6 +255,19 @@ pub enum StickyStripOrder {
     Custom,
 }
 
+impl std::fmt::Display for StickyStripOrder {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Keep this in step with the serde wire spelling.
+        let name = match self {
+            Self::Recent => "recent",
+            Self::NewestFirst => "newest-first",
+            Self::OldestFirst => "oldest-first",
+            Self::Custom => "custom",
+        };
+        f.write_str(name)
+    }
+}
+
 /// Features the running compositor build supports.
 ///
 /// This is the capability query companions use to degrade gracefully on a stock niri. Every field
@@ -2906,6 +2919,19 @@ mod tests {
             let json = serde_json::to_string(&action).unwrap();
             let back: Action = serde_json::from_str(&json).unwrap();
             assert_eq!(serde_json::to_string(&back).unwrap(), json);
+        }
+    }
+
+    #[test]
+    fn sticky_strip_order_display_matches_the_wire_spelling() {
+        for order in [
+            StickyStripOrder::Recent,
+            StickyStripOrder::NewestFirst,
+            StickyStripOrder::OldestFirst,
+            StickyStripOrder::Custom,
+        ] {
+            let wire = serde_json::to_value(order).unwrap();
+            assert_eq!(order.to_string(), wire.as_str().unwrap());
         }
     }
 

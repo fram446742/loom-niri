@@ -1,5 +1,9 @@
 # Contributing to niri
 
+> Loom is a niri-based desktop, and this compositor tree is the Loom fork of
+> niri. This guide comes from upstream niri; the Loom-specific process for
+> rejected references and ported tests is at the end.
+
 Thanks for your interest in niri!
 The project has grown quite a bit, and we could use all help that we can.
 

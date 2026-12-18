@@ -66,20 +66,108 @@ _loom_companion() {
             fi
             ;;
         list)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --id ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--socket:Socket path (default\: $XDG_RUNTIME_DIR/loom-companion.sock)'
+                    '--id:Echo this request id on the response'
+                    '--help:Show help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         describe)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --id ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--socket:Socket path (default\: $XDG_RUNTIME_DIR/loom-companion.sock)'
+                    '--id:Echo this request id on the response'
+                    '--help:Show help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         status)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --id ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--socket:Socket path (default\: $XDG_RUNTIME_DIR/loom-companion.sock)'
+                    '--id:Echo this request id on the response'
+                    '--help:Show help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         call)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --id ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--socket:Socket path (default\: $XDG_RUNTIME_DIR/loom-companion.sock)'
+                    '--id:Echo this request id on the response'
+                    '--dry-run:Add `dry_run\: true` to call/explain params'
+                    '--help:Show help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         explain)
-            if [[ ${words[CURRENT]} == -* ]]; then
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --id ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--socket:Socket path (default\: $XDG_RUNTIME_DIR/loom-companion.sock)'
+                    '--id:Echo this request id on the response'
+                    '--dry-run:Add `dry_run\: true` to call/explain params'
+                    '--help:Show help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
             else
                 commands=(
                     'rules:Explain which rules match'
@@ -90,20 +178,109 @@ _loom_companion() {
             fi
             ;;
         'explain rules')
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --id ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--socket:Socket path (default\: $XDG_RUNTIME_DIR/loom-companion.sock)'
+                    '--id:Echo this request id on the response'
+                    '--dry-run:Add `dry_run\: true` to call/explain params'
+                    '--help:Show help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'explain windows')
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --id ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--socket:Socket path (default\: $XDG_RUNTIME_DIR/loom-companion.sock)'
+                    '--id:Echo this request id on the response'
+                    '--dry-run:Add `dry_run\: true` to call/explain params'
+                    '--help:Show help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'explain adapters')
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --id ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--socket:Socket path (default\: $XDG_RUNTIME_DIR/loom-companion.sock)'
+                    '--id:Echo this request id on the response'
+                    '--dry-run:Add `dry_run\: true` to call/explain params'
+                    '--help:Show help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         history)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --id ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--socket:Socket path (default\: $XDG_RUNTIME_DIR/loom-companion.sock)'
+                    '--id:Echo this request id on the response'
+                    '--help:Show help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         config)
-            if [[ ${words[CURRENT]} == -* ]]; then
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --id ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--socket:Socket path (default\: $XDG_RUNTIME_DIR/loom-companion.sock)'
+                    '--id:Echo this request id on the response'
+                    '--help:Show help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
             else
                 commands=(
                     'show:Print the effective config'
@@ -114,16 +291,88 @@ _loom_companion() {
             fi
             ;;
         'config show')
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --id ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--socket:Socket path (default\: $XDG_RUNTIME_DIR/loom-companion.sock)'
+                    '--id:Echo this request id on the response'
+                    '--help:Show help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'config validate')
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --id ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--socket:Socket path (default\: $XDG_RUNTIME_DIR/loom-companion.sock)'
+                    '--id:Echo this request id on the response'
+                    '--help:Show help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'config reload')
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --id ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--socket:Socket path (default\: $XDG_RUNTIME_DIR/loom-companion.sock)'
+                    '--id:Echo this request id on the response'
+                    '--help:Show help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         subscribe)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --id ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    '--socket:Socket path (default\: $XDG_RUNTIME_DIR/loom-companion.sock)'
+                    '--id:Echo this request id on the response'
+                    '--help:Show help'
+                    '--version:Print the version'
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
     esac
 }

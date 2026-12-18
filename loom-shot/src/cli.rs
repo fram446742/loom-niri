@@ -61,7 +61,8 @@ loom-shot ocr PATH [options]
     --version, -V       Print the version
 
   The interactive UI mode rejects --copy/--annotate/--annotations/--metadata/
-  --format/--hdr/--ocr/--output/--stitch because it saves asynchronously.
+  --format/--hdr/--ocr/--ocr-sidecar/--output/--stitch because it saves
+  asynchronously.
 "#;
 
 #[derive(Debug, Clone, PartialEq)]

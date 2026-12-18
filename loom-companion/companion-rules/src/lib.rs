@@ -427,21 +427,31 @@ fn steps_for_window(steps: &[Step], window: Option<u64>) -> Vec<Step> {
     steps
         .iter()
         .cloned()
-        .map(|mut step| match &mut step.params {
-            Value::Object(params) => {
-                if !params.contains_key("window") && !params.contains_key("id") {
-                    // `window` is the common context selector; `windows.*`
-                    // resolve either and `id` is the documented target there.
-                    params.insert("window".to_owned(), json!(window));
-                    params.insert("id".to_owned(), json!(window));
+        .map(|mut step| {
+            // `window` is the common context selector; `id` is the documented
+            // window target only for `windows.*`. Injecting a numeric `id`
+            // into every step would make `plugins.*` (whose `id` is a plugin
+            // name) see a present-but-invalid id.
+            let wants_id = step.namespace == "windows";
+            match &mut step.params {
+                Value::Object(params) => {
+                    if !params.contains_key("window") {
+                        params.insert("window".to_owned(), json!(window));
+                    }
+                    if wants_id && !params.contains_key("id") {
+                        params.insert("id".to_owned(), json!(window));
+                    }
                 }
-                step
+                Value::Null => {
+                    step.params = if wants_id {
+                        json!({ "window": window, "id": window })
+                    } else {
+                        json!({ "window": window })
+                    };
+                }
+                _ => {}
             }
-            Value::Null => {
-                step.params = json!({ "window": window, "id": window });
-                step
-            }
-            _ => step,
+            step
         })
         .collect()
 }
@@ -1803,7 +1813,10 @@ mod tests {
                     "name": "mpv-sticky",
                     "trigger": "window-opened",
                     "match": { "app_id": "mpv", "is_floating": true },
-                    "steps": [{ "namespace": "windows", "action": "set-sticky", "params": { "sticky": true } }]
+                    "steps": [
+                        { "namespace": "windows", "action": "set-sticky", "params": { "sticky": true } },
+                        { "namespace": "plugins", "action": "list" }
+                    ]
                 }),
             )
             .unwrap();
@@ -1832,6 +1845,15 @@ mod tests {
             explained["matches"][0]["steps"][0]["params"]["sticky"],
             true
         );
+        // A `plugins.*` step takes a plugin id, not a window id: injecting the
+        // numeric window id would make its `id` argument look present but
+        // invalid.
+        assert_eq!(explained["matches"][0]["steps"][1]["namespace"], "plugins");
+        assert_eq!(
+            explained["matches"][0]["steps"][1]["params"]["id"],
+            Value::Null
+        );
+        assert_eq!(explained["matches"][0]["steps"][1]["params"]["window"], 42);
 
         let explained = rules
             .call(

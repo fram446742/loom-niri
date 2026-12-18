@@ -3845,7 +3845,8 @@ const BLOCK_VALUED_SETTINGS: &[&str] = &[
 /// path. Shader `pass` children likewise collapse into the parent's
 /// `pass-chain` row, because the whole pass chain is edited as one multi-line
 /// value. Paths are dotted `Segment` strings, exactly as the catalog writes
-/// them; nothing is expanded.
+/// them; nothing is expanded. Consecutive identical paths (a repeated key) are
+/// collapsed to one entry.
 pub fn config_paths(text: &str) -> Result<Vec<String>, PatchError> {
     let scan = scan(text)?;
     let mut paths: Vec<String> = Vec::new();
@@ -4018,7 +4019,10 @@ mod tests {
             ("gestures.dnd-edge-workspace-switch.delay-ms", "65535"),
             ("gestures.dnd-edge-workspace-switch.max-speed", "1000000"),
         ] {
-            assert!(normalize(kind(path), value).is_ok(), "{path} rejected {value}");
+            assert!(
+                normalize(kind(path), value).is_ok(),
+                "{path} rejected {value}"
+            );
         }
         let config = "gestures {\n    dnd-edge-view-scroll {\n        trigger-width 123.5\n        delay-ms 65535\n        max-speed 1000000\n    }\n    dnd-edge-workspace-switch {\n        trigger-height 123.5\n        delay-ms 65535\n        max-speed 1000000\n    }\n}\n";
         niri_config::Config::parse_mem(config).expect("niri accepts the widest gesture values");

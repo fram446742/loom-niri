@@ -126,26 +126,477 @@ _loom_audio() {
             fi
             ;;
         sinks)
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pactl ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wpctl ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pw-dump ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pw-cli ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --focus-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --volume ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mute ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --interval-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --backend
+                    --pactl
+                    --wpctl
+                    --pw-dump
+                    --pw-cli
+                    --focus-command
+                    --json
+                    --dry-run
+                    --priority
+                    --volume
+                    --mute
+                    --interval-ms
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         sources)
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pactl ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wpctl ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pw-dump ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pw-cli ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --focus-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --volume ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mute ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --interval-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --backend
+                    --pactl
+                    --wpctl
+                    --pw-dump
+                    --pw-cli
+                    --focus-command
+                    --json
+                    --dry-run
+                    --priority
+                    --volume
+                    --mute
+                    --interval-ms
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         streams)
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pactl ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wpctl ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pw-dump ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pw-cli ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --focus-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --volume ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mute ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --interval-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --backend
+                    --pactl
+                    --wpctl
+                    --pw-dump
+                    --pw-cli
+                    --focus-command
+                    --json
+                    --dry-run
+                    --priority
+                    --volume
+                    --mute
+                    --interval-ms
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         links)
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pactl ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wpctl ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pw-dump ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pw-cli ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --focus-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --volume ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mute ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --interval-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --backend
+                    --pactl
+                    --wpctl
+                    --pw-dump
+                    --pw-cli
+                    --focus-command
+                    --json
+                    --dry-run
+                    --priority
+                    --volume
+                    --mute
+                    --interval-ms
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         volume)
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pactl ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wpctl ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pw-dump ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pw-cli ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --focus-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --volume ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mute ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --interval-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --backend
+                    --pactl
+                    --wpctl
+                    --pw-dump
+                    --pw-cli
+                    --focus-command
+                    --json
+                    --dry-run
+                    --priority
+                    --volume
+                    --mute
+                    --interval-ms
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         mute)
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pactl ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wpctl ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pw-dump ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pw-cli ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --focus-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --volume ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mute ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --interval-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --backend
+                    --pactl
+                    --wpctl
+                    --pw-dump
+                    --pw-cli
+                    --focus-command
+                    --json
+                    --dry-run
+                    --priority
+                    --volume
+                    --mute
+                    --interval-ms
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         rules)
-            if [[ ${words[CURRENT]} == -* ]]; then
+            if [[ ${words[CURRENT-1]} == --config ]]; then
                 _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pactl ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wpctl ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pw-dump ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pw-cli ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --focus-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --volume ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mute ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --interval-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --backend
+                    --pactl
+                    --wpctl
+                    --pw-dump
+                    --pw-cli
+                    --focus-command
+                    --json
+                    --dry-run
+                    --priority
+                    --volume
+                    --mute
+                    --interval-ms
+                    --help
+                    --version
+                )
+                _describe 'option' options
             else
                 commands=(
                     add
@@ -155,20 +606,341 @@ _loom_audio() {
             fi
             ;;
         'rules add')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pactl ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wpctl ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pw-dump ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pw-cli ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --focus-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --volume ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mute ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --interval-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --backend
+                    --pactl
+                    --wpctl
+                    --pw-dump
+                    --pw-cli
+                    --focus-command
+                    --json
+                    --dry-run
+                    --priority
+                    --volume
+                    --mute
+                    --interval-ms
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'rules remove')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pactl ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wpctl ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pw-dump ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pw-cli ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --focus-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --volume ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mute ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --interval-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --backend
+                    --pactl
+                    --wpctl
+                    --pw-dump
+                    --pw-cli
+                    --focus-command
+                    --json
+                    --dry-run
+                    --priority
+                    --volume
+                    --mute
+                    --interval-ms
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         default)
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pactl ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wpctl ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pw-dump ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pw-cli ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --focus-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --volume ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mute ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --interval-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --backend
+                    --pactl
+                    --wpctl
+                    --pw-dump
+                    --pw-cli
+                    --focus-command
+                    --json
+                    --dry-run
+                    --priority
+                    --volume
+                    --mute
+                    --interval-ms
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         default-source)
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pactl ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wpctl ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pw-dump ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pw-cli ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --focus-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --volume ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mute ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --interval-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --backend
+                    --pactl
+                    --wpctl
+                    --pw-dump
+                    --pw-cli
+                    --focus-command
+                    --json
+                    --dry-run
+                    --priority
+                    --volume
+                    --mute
+                    --interval-ms
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         profile)
-            if [[ ${words[CURRENT]} == -* ]]; then
+            if [[ ${words[CURRENT-1]} == --config ]]; then
                 _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pactl ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wpctl ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pw-dump ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pw-cli ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --focus-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --volume ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mute ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --interval-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --backend
+                    --pactl
+                    --wpctl
+                    --pw-dump
+                    --pw-cli
+                    --focus-command
+                    --json
+                    --dry-run
+                    --priority
+                    --volume
+                    --mute
+                    --interval-ms
+                    --help
+                    --version
+                )
+                _describe 'option' options
             else
                 commands=(
                     list
@@ -180,31 +952,616 @@ _loom_audio() {
             fi
             ;;
         'profile list')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pactl ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wpctl ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pw-dump ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pw-cli ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --focus-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --volume ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mute ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --interval-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --backend
+                    --pactl
+                    --wpctl
+                    --pw-dump
+                    --pw-cli
+                    --focus-command
+                    --json
+                    --dry-run
+                    --priority
+                    --volume
+                    --mute
+                    --interval-ms
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'profile show')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pactl ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wpctl ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pw-dump ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pw-cli ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --focus-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --volume ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mute ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --interval-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --backend
+                    --pactl
+                    --wpctl
+                    --pw-dump
+                    --pw-cli
+                    --focus-command
+                    --json
+                    --dry-run
+                    --priority
+                    --volume
+                    --mute
+                    --interval-ms
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'profile apply')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pactl ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wpctl ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pw-dump ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pw-cli ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --focus-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --volume ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mute ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --interval-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --backend
+                    --pactl
+                    --wpctl
+                    --pw-dump
+                    --pw-cli
+                    --focus-command
+                    --json
+                    --dry-run
+                    --priority
+                    --volume
+                    --mute
+                    --interval-ms
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'profile restore')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pactl ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wpctl ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pw-dump ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pw-cli ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --focus-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --volume ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mute ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --interval-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --backend
+                    --pactl
+                    --wpctl
+                    --pw-dump
+                    --pw-cli
+                    --focus-command
+                    --json
+                    --dry-run
+                    --priority
+                    --volume
+                    --mute
+                    --interval-ms
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         apply)
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pactl ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wpctl ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pw-dump ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pw-cli ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --focus-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --volume ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mute ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --interval-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --backend
+                    --pactl
+                    --wpctl
+                    --pw-dump
+                    --pw-cli
+                    --focus-command
+                    --json
+                    --dry-run
+                    --priority
+                    --volume
+                    --mute
+                    --interval-ms
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         restore)
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pactl ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wpctl ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pw-dump ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pw-cli ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --focus-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --volume ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mute ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --interval-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --backend
+                    --pactl
+                    --wpctl
+                    --pw-dump
+                    --pw-cli
+                    --focus-command
+                    --json
+                    --dry-run
+                    --priority
+                    --volume
+                    --mute
+                    --interval-ms
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         watch)
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pactl ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wpctl ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pw-dump ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pw-cli ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --focus-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --volume ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mute ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --interval-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --backend
+                    --pactl
+                    --wpctl
+                    --pw-dump
+                    --pw-cli
+                    --focus-command
+                    --json
+                    --dry-run
+                    --priority
+                    --volume
+                    --mute
+                    --interval-ms
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         diagnose)
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pactl ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wpctl ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pw-dump ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pw-cli ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --focus-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --volume ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mute ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --interval-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --backend
+                    --pactl
+                    --wpctl
+                    --pw-dump
+                    --pw-cli
+                    --focus-command
+                    --json
+                    --dry-run
+                    --priority
+                    --volume
+                    --mute
+                    --interval-ms
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         status)
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pactl ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wpctl ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pw-dump ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pw-cli ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --focus-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --volume ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mute ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --interval-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --backend
+                    --pactl
+                    --wpctl
+                    --pw-dump
+                    --pw-cli
+                    --focus-command
+                    --json
+                    --dry-run
+                    --priority
+                    --volume
+                    --mute
+                    --interval-ms
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
     esac
 }

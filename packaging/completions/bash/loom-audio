@@ -53,6 +53,69 @@ _loom_audio() {
             '')
                 COMPREPLY=($(compgen -W '--config --backend --pactl --wpctl --pw-dump --pw-cli --focus-command --json --dry-run --priority --volume --mute --interval-ms --help --version' -- "$cur"))
                 ;;
+            sinks)
+                COMPREPLY=($(compgen -W '--config --backend --pactl --wpctl --pw-dump --pw-cli --focus-command --json --dry-run --priority --volume --mute --interval-ms --help --version' -- "$cur"))
+                ;;
+            sources)
+                COMPREPLY=($(compgen -W '--config --backend --pactl --wpctl --pw-dump --pw-cli --focus-command --json --dry-run --priority --volume --mute --interval-ms --help --version' -- "$cur"))
+                ;;
+            streams)
+                COMPREPLY=($(compgen -W '--config --backend --pactl --wpctl --pw-dump --pw-cli --focus-command --json --dry-run --priority --volume --mute --interval-ms --help --version' -- "$cur"))
+                ;;
+            links)
+                COMPREPLY=($(compgen -W '--config --backend --pactl --wpctl --pw-dump --pw-cli --focus-command --json --dry-run --priority --volume --mute --interval-ms --help --version' -- "$cur"))
+                ;;
+            volume)
+                COMPREPLY=($(compgen -W '--config --backend --pactl --wpctl --pw-dump --pw-cli --focus-command --json --dry-run --priority --volume --mute --interval-ms --help --version' -- "$cur"))
+                ;;
+            mute)
+                COMPREPLY=($(compgen -W '--config --backend --pactl --wpctl --pw-dump --pw-cli --focus-command --json --dry-run --priority --volume --mute --interval-ms --help --version' -- "$cur"))
+                ;;
+            rules)
+                COMPREPLY=($(compgen -W '--config --backend --pactl --wpctl --pw-dump --pw-cli --focus-command --json --dry-run --priority --volume --mute --interval-ms --help --version' -- "$cur"))
+                ;;
+            'rules add')
+                COMPREPLY=($(compgen -W '--config --backend --pactl --wpctl --pw-dump --pw-cli --focus-command --json --dry-run --priority --volume --mute --interval-ms --help --version' -- "$cur"))
+                ;;
+            'rules remove')
+                COMPREPLY=($(compgen -W '--config --backend --pactl --wpctl --pw-dump --pw-cli --focus-command --json --dry-run --priority --volume --mute --interval-ms --help --version' -- "$cur"))
+                ;;
+            default)
+                COMPREPLY=($(compgen -W '--config --backend --pactl --wpctl --pw-dump --pw-cli --focus-command --json --dry-run --priority --volume --mute --interval-ms --help --version' -- "$cur"))
+                ;;
+            default-source)
+                COMPREPLY=($(compgen -W '--config --backend --pactl --wpctl --pw-dump --pw-cli --focus-command --json --dry-run --priority --volume --mute --interval-ms --help --version' -- "$cur"))
+                ;;
+            profile)
+                COMPREPLY=($(compgen -W '--config --backend --pactl --wpctl --pw-dump --pw-cli --focus-command --json --dry-run --priority --volume --mute --interval-ms --help --version' -- "$cur"))
+                ;;
+            'profile list')
+                COMPREPLY=($(compgen -W '--config --backend --pactl --wpctl --pw-dump --pw-cli --focus-command --json --dry-run --priority --volume --mute --interval-ms --help --version' -- "$cur"))
+                ;;
+            'profile show')
+                COMPREPLY=($(compgen -W '--config --backend --pactl --wpctl --pw-dump --pw-cli --focus-command --json --dry-run --priority --volume --mute --interval-ms --help --version' -- "$cur"))
+                ;;
+            'profile apply')
+                COMPREPLY=($(compgen -W '--config --backend --pactl --wpctl --pw-dump --pw-cli --focus-command --json --dry-run --priority --volume --mute --interval-ms --help --version' -- "$cur"))
+                ;;
+            'profile restore')
+                COMPREPLY=($(compgen -W '--config --backend --pactl --wpctl --pw-dump --pw-cli --focus-command --json --dry-run --priority --volume --mute --interval-ms --help --version' -- "$cur"))
+                ;;
+            apply)
+                COMPREPLY=($(compgen -W '--config --backend --pactl --wpctl --pw-dump --pw-cli --focus-command --json --dry-run --priority --volume --mute --interval-ms --help --version' -- "$cur"))
+                ;;
+            restore)
+                COMPREPLY=($(compgen -W '--config --backend --pactl --wpctl --pw-dump --pw-cli --focus-command --json --dry-run --priority --volume --mute --interval-ms --help --version' -- "$cur"))
+                ;;
+            watch)
+                COMPREPLY=($(compgen -W '--config --backend --pactl --wpctl --pw-dump --pw-cli --focus-command --json --dry-run --priority --volume --mute --interval-ms --help --version' -- "$cur"))
+                ;;
+            diagnose)
+                COMPREPLY=($(compgen -W '--config --backend --pactl --wpctl --pw-dump --pw-cli --focus-command --json --dry-run --priority --volume --mute --interval-ms --help --version' -- "$cur"))
+                ;;
+            status)
+                COMPREPLY=($(compgen -W '--config --backend --pactl --wpctl --pw-dump --pw-cli --focus-command --json --dry-run --priority --volume --mute --interval-ms --help --version' -- "$cur"))
+                ;;
         esac
         return 0
     fi

@@ -147,68 +147,400 @@ _loom_settingsctl() {
             fi
             ;;
         get)
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         set)
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         unset)
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         add-bind)
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         remove-bind)
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         add-window-rule)
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         remove-window-rule)
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         add-layer-rule)
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         remove-layer-rule)
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         add-startup)
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         remove-startup)
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         add-preset-width)
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         remove-preset-width)
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         list)
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         validate)
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         export)
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         import)
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         diff)
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         integrations)
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         overview)
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         compositor)
-            if [[ ${words[CURRENT]} == -* ]]; then
+            if [[ ${words[CURRENT-1]} == --config ]]; then
                 _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
             else
                 commands=(
                     status
@@ -218,14 +550,58 @@ _loom_settingsctl() {
             fi
             ;;
         'compositor status')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'compositor reload')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         portal)
-            if [[ ${words[CURRENT]} == -* ]]; then
+            if [[ ${words[CURRENT-1]} == --config ]]; then
                 _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
             else
                 commands=(
                     status
@@ -234,11 +610,39 @@ _loom_settingsctl() {
             fi
             ;;
         'portal status')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         noctalia)
-            if [[ ${words[CURRENT]} == -* ]]; then
+            if [[ ${words[CURRENT-1]} == --config ]]; then
                 _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
             else
                 commands=(
                     status
@@ -247,11 +651,39 @@ _loom_settingsctl() {
             fi
             ;;
         'noctalia status')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         displays)
-            if [[ ${words[CURRENT]} == -* ]]; then
+            if [[ ${words[CURRENT-1]} == --config ]]; then
                 _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
             else
                 commands=(
                     list
@@ -268,35 +700,191 @@ _loom_settingsctl() {
             fi
             ;;
         'displays list')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'displays show')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'displays preview')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'displays apply')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'displays restore')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'displays positions')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'displays arrange')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'displays confirm')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'displays cancel')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         sessions)
-            if [[ ${words[CURRENT]} == -* ]]; then
+            if [[ ${words[CURRENT-1]} == --config ]]; then
                 _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
             else
                 commands=(
                     list
@@ -310,26 +898,134 @@ _loom_settingsctl() {
             fi
             ;;
         'sessions list')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'sessions show')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'sessions explain')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'sessions history')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'sessions capture')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'sessions activate')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         wallpaper)
-            if [[ ${words[CURRENT]} == -* ]]; then
+            if [[ ${words[CURRENT-1]} == --config ]]; then
                 _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
             else
                 commands=(
                     status
@@ -341,20 +1037,96 @@ _loom_settingsctl() {
             fi
             ;;
         'wallpaper status')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'wallpaper scenes')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'wallpaper use')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'wallpaper apply')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         audio)
-            if [[ ${words[CURRENT]} == -* ]]; then
+            if [[ ${words[CURRENT-1]} == --config ]]; then
                 _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
             else
                 commands=(
                     status
@@ -371,35 +1143,191 @@ _loom_settingsctl() {
             fi
             ;;
         'audio status')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'audio sinks')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'audio rules')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'audio devices')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'audio volume')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'audio mute')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'audio default')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'audio apply')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'audio restore')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         sidepanels)
-            if [[ ${words[CURRENT]} == -* ]]; then
+            if [[ ${words[CURRENT-1]} == --config ]]; then
                 _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
             else
                 commands=(
                     status
@@ -413,26 +1341,134 @@ _loom_settingsctl() {
             fi
             ;;
         'sidepanels status')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'sidepanels layouts')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'sidepanels check')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'sidepanels path')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'sidepanels validate')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'sidepanels open')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         companion)
-            if [[ ${words[CURRENT]} == -* ]]; then
+            if [[ ${words[CURRENT-1]} == --config ]]; then
                 _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
             else
                 commands=(
                     describe
@@ -450,34 +1486,194 @@ _loom_settingsctl() {
             fi
             ;;
         'companion describe')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'companion status')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'companion list')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'companion history')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'companion explain')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'companion rules')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'companion idle')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'companion rotate')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'companion marks')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'companion run')
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --dry-run
+                    --raw
+                    --apply
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
     esac
 }

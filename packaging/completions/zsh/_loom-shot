@@ -153,28 +153,924 @@ _loom_shot() {
             fi
             ;;
         ui)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --path ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --id ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --annotate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hdr ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --format ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --quality ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --duration ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --fps ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --codec ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --region ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --window ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --output ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --stitch ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --stitch-path ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --op ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --annotations ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --path
+                    --id
+                    --no-pointer
+                    --pointer
+                    --copy
+                    --annotate
+                    --hdr
+                    --format
+                    --quality
+                    --metadata
+                    --dry-run
+                    --json
+                    --stop
+                    --duration
+                    --fps
+                    --codec
+                    --region
+                    --window
+                    --output
+                    --audio
+                    --stitch
+                    --stitch-path
+                    --no-history
+                    --ocr
+                    --ocr-sidecar
+                    --preview
+                    --op
+                    --annotations
+                    --clear-log
+                    --history
+                    --list-ops
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         screen)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --path ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --id ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --annotate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hdr ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --format ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --quality ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --duration ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --fps ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --codec ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --region ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --window ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --output ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --stitch ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --stitch-path ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --op ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --annotations ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --path
+                    --id
+                    --no-pointer
+                    --pointer
+                    --copy
+                    --annotate
+                    --hdr
+                    --format
+                    --quality
+                    --metadata
+                    --dry-run
+                    --json
+                    --stop
+                    --duration
+                    --fps
+                    --codec
+                    --region
+                    --window
+                    --output
+                    --audio
+                    --stitch
+                    --stitch-path
+                    --no-history
+                    --ocr
+                    --ocr-sidecar
+                    --preview
+                    --op
+                    --annotations
+                    --clear-log
+                    --history
+                    --list-ops
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         window)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --path ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --id ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --annotate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hdr ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --format ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --quality ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --duration ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --fps ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --codec ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --region ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --window ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --output ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --stitch ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --stitch-path ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --op ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --annotations ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --path
+                    --id
+                    --no-pointer
+                    --pointer
+                    --copy
+                    --annotate
+                    --hdr
+                    --format
+                    --quality
+                    --metadata
+                    --dry-run
+                    --json
+                    --stop
+                    --duration
+                    --fps
+                    --codec
+                    --region
+                    --window
+                    --output
+                    --audio
+                    --stitch
+                    --stitch-path
+                    --no-history
+                    --ocr
+                    --ocr-sidecar
+                    --preview
+                    --op
+                    --annotations
+                    --clear-log
+                    --history
+                    --list-ops
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         record)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --path ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --id ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --annotate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hdr ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --format ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --quality ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --duration ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --fps ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --codec ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --region ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --window ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --output ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --stitch ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --stitch-path ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --op ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --annotations ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --path
+                    --id
+                    --no-pointer
+                    --pointer
+                    --copy
+                    --annotate
+                    --hdr
+                    --format
+                    --quality
+                    --metadata
+                    --dry-run
+                    --json
+                    --stop
+                    --duration
+                    --fps
+                    --codec
+                    --region
+                    --window
+                    --output
+                    --audio
+                    --stitch
+                    --stitch-path
+                    --no-history
+                    --ocr
+                    --ocr-sidecar
+                    --preview
+                    --op
+                    --annotations
+                    --clear-log
+                    --history
+                    --list-ops
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         annotate)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --path ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --id ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --annotate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hdr ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --format ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --quality ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --duration ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --fps ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --codec ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --region ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --window ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --output ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --stitch ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --stitch-path ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --op ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --annotations ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --path
+                    --id
+                    --no-pointer
+                    --pointer
+                    --copy
+                    --annotate
+                    --hdr
+                    --format
+                    --quality
+                    --metadata
+                    --dry-run
+                    --json
+                    --stop
+                    --duration
+                    --fps
+                    --codec
+                    --region
+                    --window
+                    --output
+                    --audio
+                    --stitch
+                    --stitch-path
+                    --no-history
+                    --ocr
+                    --ocr-sidecar
+                    --preview
+                    --op
+                    --annotations
+                    --clear-log
+                    --history
+                    --list-ops
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         history)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --path ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --id ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --annotate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hdr ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --format ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --quality ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --duration ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --fps ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --codec ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --region ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --window ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --output ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --stitch ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --stitch-path ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --op ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --annotations ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --path
+                    --id
+                    --no-pointer
+                    --pointer
+                    --copy
+                    --annotate
+                    --hdr
+                    --format
+                    --quality
+                    --metadata
+                    --dry-run
+                    --json
+                    --stop
+                    --duration
+                    --fps
+                    --codec
+                    --region
+                    --window
+                    --output
+                    --audio
+                    --stitch
+                    --stitch-path
+                    --no-history
+                    --ocr
+                    --ocr-sidecar
+                    --preview
+                    --op
+                    --annotations
+                    --clear-log
+                    --history
+                    --list-ops
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         pin)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --path ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --id ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --annotate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hdr ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --format ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --quality ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --duration ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --fps ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --codec ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --region ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --window ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --output ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --stitch ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --stitch-path ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --op ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --annotations ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --path
+                    --id
+                    --no-pointer
+                    --pointer
+                    --copy
+                    --annotate
+                    --hdr
+                    --format
+                    --quality
+                    --metadata
+                    --dry-run
+                    --json
+                    --stop
+                    --duration
+                    --fps
+                    --codec
+                    --region
+                    --window
+                    --output
+                    --audio
+                    --stitch
+                    --stitch-path
+                    --no-history
+                    --ocr
+                    --ocr-sidecar
+                    --preview
+                    --op
+                    --annotations
+                    --clear-log
+                    --history
+                    --list-ops
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         ocr)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --path ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --id ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --annotate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hdr ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --format ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --quality ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --duration ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --fps ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --codec ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --region ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --window ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --output ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --stitch ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --stitch-path ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --op ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --annotations ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --path
+                    --id
+                    --no-pointer
+                    --pointer
+                    --copy
+                    --annotate
+                    --hdr
+                    --format
+                    --quality
+                    --metadata
+                    --dry-run
+                    --json
+                    --stop
+                    --duration
+                    --fps
+                    --codec
+                    --region
+                    --window
+                    --output
+                    --audio
+                    --stitch
+                    --stitch-path
+                    --no-history
+                    --ocr
+                    --ocr-sidecar
+                    --preview
+                    --op
+                    --annotations
+                    --clear-log
+                    --history
+                    --list-ops
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
     esac
 }

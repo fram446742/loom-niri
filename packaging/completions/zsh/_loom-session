@@ -230,35 +230,1731 @@ _loom_session() {
             fi
             ;;
         list)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --launch ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-pre ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-activate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-post ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --template ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --set ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wallpaper-scene ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wallpaper-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-rule ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --keep ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --max-age-days ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --interval-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --count ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --dry-run
+                    --explain
+                    --wait-ms
+                    --poll-ms
+                    --retry
+                    --force
+                    --snapshot-before
+                    --launch
+                    --hook-pre
+                    --hook-activate
+                    --hook-post
+                    --hook-deactivate
+                    --template
+                    --set
+                    --monitor-profile
+                    --monitor-via
+                    --monitor-command
+                    --audio-profile
+                    --audio-config
+                    --audio-command
+                    --wallpaper-scene
+                    --wallpaper-command
+                    --companion-rule
+                    --companion-call
+                    --companion-mark
+                    --companion-command
+                    --profile-activate
+                    --profile-deactivate
+                    --file
+                    --merge
+                    --replace
+                    --keep
+                    --max-age-days
+                    --auto
+                    --name
+                    --interval-ms
+                    --count
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         show)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --launch ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-pre ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-activate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-post ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --template ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --set ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wallpaper-scene ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wallpaper-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-rule ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --keep ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --max-age-days ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --interval-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --count ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --dry-run
+                    --explain
+                    --wait-ms
+                    --poll-ms
+                    --retry
+                    --force
+                    --snapshot-before
+                    --launch
+                    --hook-pre
+                    --hook-activate
+                    --hook-post
+                    --hook-deactivate
+                    --template
+                    --set
+                    --monitor-profile
+                    --monitor-via
+                    --monitor-command
+                    --audio-profile
+                    --audio-config
+                    --audio-command
+                    --wallpaper-scene
+                    --wallpaper-command
+                    --companion-rule
+                    --companion-call
+                    --companion-mark
+                    --companion-command
+                    --profile-activate
+                    --profile-deactivate
+                    --file
+                    --merge
+                    --replace
+                    --keep
+                    --max-age-days
+                    --auto
+                    --name
+                    --interval-ms
+                    --count
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         capture)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --launch ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-pre ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-activate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-post ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --template ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --set ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wallpaper-scene ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wallpaper-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-rule ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --keep ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --max-age-days ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --interval-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --count ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --dry-run
+                    --explain
+                    --wait-ms
+                    --poll-ms
+                    --retry
+                    --force
+                    --snapshot-before
+                    --launch
+                    --hook-pre
+                    --hook-activate
+                    --hook-post
+                    --hook-deactivate
+                    --template
+                    --set
+                    --monitor-profile
+                    --monitor-via
+                    --monitor-command
+                    --audio-profile
+                    --audio-config
+                    --audio-command
+                    --wallpaper-scene
+                    --wallpaper-command
+                    --companion-rule
+                    --companion-call
+                    --companion-mark
+                    --companion-command
+                    --profile-activate
+                    --profile-deactivate
+                    --file
+                    --merge
+                    --replace
+                    --keep
+                    --max-age-days
+                    --auto
+                    --name
+                    --interval-ms
+                    --count
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         save)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --launch ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-pre ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-activate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-post ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --template ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --set ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wallpaper-scene ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wallpaper-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-rule ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --keep ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --max-age-days ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --interval-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --count ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --dry-run
+                    --explain
+                    --wait-ms
+                    --poll-ms
+                    --retry
+                    --force
+                    --snapshot-before
+                    --launch
+                    --hook-pre
+                    --hook-activate
+                    --hook-post
+                    --hook-deactivate
+                    --template
+                    --set
+                    --monitor-profile
+                    --monitor-via
+                    --monitor-command
+                    --audio-profile
+                    --audio-config
+                    --audio-command
+                    --wallpaper-scene
+                    --wallpaper-command
+                    --companion-rule
+                    --companion-call
+                    --companion-mark
+                    --companion-command
+                    --profile-activate
+                    --profile-deactivate
+                    --file
+                    --merge
+                    --replace
+                    --keep
+                    --max-age-days
+                    --auto
+                    --name
+                    --interval-ms
+                    --count
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         restore)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --launch ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-pre ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-activate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-post ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --template ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --set ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wallpaper-scene ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wallpaper-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-rule ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --keep ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --max-age-days ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --interval-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --count ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --dry-run
+                    --explain
+                    --wait-ms
+                    --poll-ms
+                    --retry
+                    --force
+                    --snapshot-before
+                    --launch
+                    --hook-pre
+                    --hook-activate
+                    --hook-post
+                    --hook-deactivate
+                    --template
+                    --set
+                    --monitor-profile
+                    --monitor-via
+                    --monitor-command
+                    --audio-profile
+                    --audio-config
+                    --audio-command
+                    --wallpaper-scene
+                    --wallpaper-command
+                    --companion-rule
+                    --companion-call
+                    --companion-mark
+                    --companion-command
+                    --profile-activate
+                    --profile-deactivate
+                    --file
+                    --merge
+                    --replace
+                    --keep
+                    --max-age-days
+                    --auto
+                    --name
+                    --interval-ms
+                    --count
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         explain)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --launch ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-pre ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-activate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-post ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --template ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --set ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wallpaper-scene ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wallpaper-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-rule ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --keep ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --max-age-days ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --interval-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --count ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --dry-run
+                    --explain
+                    --wait-ms
+                    --poll-ms
+                    --retry
+                    --force
+                    --snapshot-before
+                    --launch
+                    --hook-pre
+                    --hook-activate
+                    --hook-post
+                    --hook-deactivate
+                    --template
+                    --set
+                    --monitor-profile
+                    --monitor-via
+                    --monitor-command
+                    --audio-profile
+                    --audio-config
+                    --audio-command
+                    --wallpaper-scene
+                    --wallpaper-command
+                    --companion-rule
+                    --companion-call
+                    --companion-mark
+                    --companion-command
+                    --profile-activate
+                    --profile-deactivate
+                    --file
+                    --merge
+                    --replace
+                    --keep
+                    --max-age-days
+                    --auto
+                    --name
+                    --interval-ms
+                    --count
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         deactivate)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --launch ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-pre ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-activate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-post ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --template ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --set ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wallpaper-scene ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wallpaper-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-rule ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --keep ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --max-age-days ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --interval-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --count ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --dry-run
+                    --explain
+                    --wait-ms
+                    --poll-ms
+                    --retry
+                    --force
+                    --snapshot-before
+                    --launch
+                    --hook-pre
+                    --hook-activate
+                    --hook-post
+                    --hook-deactivate
+                    --template
+                    --set
+                    --monitor-profile
+                    --monitor-via
+                    --monitor-command
+                    --audio-profile
+                    --audio-config
+                    --audio-command
+                    --wallpaper-scene
+                    --wallpaper-command
+                    --companion-rule
+                    --companion-call
+                    --companion-mark
+                    --companion-command
+                    --profile-activate
+                    --profile-deactivate
+                    --file
+                    --merge
+                    --replace
+                    --keep
+                    --max-age-days
+                    --auto
+                    --name
+                    --interval-ms
+                    --count
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         rename)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --launch ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-pre ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-activate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-post ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --template ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --set ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wallpaper-scene ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wallpaper-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-rule ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --keep ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --max-age-days ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --interval-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --count ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --dry-run
+                    --explain
+                    --wait-ms
+                    --poll-ms
+                    --retry
+                    --force
+                    --snapshot-before
+                    --launch
+                    --hook-pre
+                    --hook-activate
+                    --hook-post
+                    --hook-deactivate
+                    --template
+                    --set
+                    --monitor-profile
+                    --monitor-via
+                    --monitor-command
+                    --audio-profile
+                    --audio-config
+                    --audio-command
+                    --wallpaper-scene
+                    --wallpaper-command
+                    --companion-rule
+                    --companion-call
+                    --companion-mark
+                    --companion-command
+                    --profile-activate
+                    --profile-deactivate
+                    --file
+                    --merge
+                    --replace
+                    --keep
+                    --max-age-days
+                    --auto
+                    --name
+                    --interval-ms
+                    --count
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         delete)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --launch ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-pre ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-activate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-post ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --template ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --set ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wallpaper-scene ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wallpaper-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-rule ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --keep ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --max-age-days ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --interval-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --count ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --dry-run
+                    --explain
+                    --wait-ms
+                    --poll-ms
+                    --retry
+                    --force
+                    --snapshot-before
+                    --launch
+                    --hook-pre
+                    --hook-activate
+                    --hook-post
+                    --hook-deactivate
+                    --template
+                    --set
+                    --monitor-profile
+                    --monitor-via
+                    --monitor-command
+                    --audio-profile
+                    --audio-config
+                    --audio-command
+                    --wallpaper-scene
+                    --wallpaper-command
+                    --companion-rule
+                    --companion-call
+                    --companion-mark
+                    --companion-command
+                    --profile-activate
+                    --profile-deactivate
+                    --file
+                    --merge
+                    --replace
+                    --keep
+                    --max-age-days
+                    --auto
+                    --name
+                    --interval-ms
+                    --count
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         history)
-            if [[ ${words[CURRENT]} == -* ]]; then
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --launch ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-pre ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-activate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-post ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --template ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --set ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wallpaper-scene ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wallpaper-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-rule ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --keep ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --max-age-days ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --interval-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --count ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --dry-run
+                    --explain
+                    --wait-ms
+                    --poll-ms
+                    --retry
+                    --force
+                    --snapshot-before
+                    --launch
+                    --hook-pre
+                    --hook-activate
+                    --hook-post
+                    --hook-deactivate
+                    --template
+                    --set
+                    --monitor-profile
+                    --monitor-via
+                    --monitor-command
+                    --audio-profile
+                    --audio-config
+                    --audio-command
+                    --wallpaper-scene
+                    --wallpaper-command
+                    --companion-rule
+                    --companion-call
+                    --companion-mark
+                    --companion-command
+                    --profile-activate
+                    --profile-deactivate
+                    --file
+                    --merge
+                    --replace
+                    --keep
+                    --max-age-days
+                    --auto
+                    --name
+                    --interval-ms
+                    --count
+                    --help
+                    --version
+                )
+                _describe 'option' options
             else
                 commands=(
                     list
@@ -270,29 +1966,1385 @@ _loom_session() {
             fi
             ;;
         'history list')
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --launch ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-pre ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-activate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-post ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --template ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --set ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wallpaper-scene ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wallpaper-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-rule ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --keep ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --max-age-days ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --interval-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --count ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --dry-run
+                    --explain
+                    --wait-ms
+                    --poll-ms
+                    --retry
+                    --force
+                    --snapshot-before
+                    --launch
+                    --hook-pre
+                    --hook-activate
+                    --hook-post
+                    --hook-deactivate
+                    --template
+                    --set
+                    --monitor-profile
+                    --monitor-via
+                    --monitor-command
+                    --audio-profile
+                    --audio-config
+                    --audio-command
+                    --wallpaper-scene
+                    --wallpaper-command
+                    --companion-rule
+                    --companion-call
+                    --companion-mark
+                    --companion-command
+                    --profile-activate
+                    --profile-deactivate
+                    --file
+                    --merge
+                    --replace
+                    --keep
+                    --max-age-days
+                    --auto
+                    --name
+                    --interval-ms
+                    --count
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'history show')
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --launch ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-pre ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-activate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-post ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --template ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --set ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wallpaper-scene ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wallpaper-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-rule ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --keep ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --max-age-days ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --interval-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --count ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --dry-run
+                    --explain
+                    --wait-ms
+                    --poll-ms
+                    --retry
+                    --force
+                    --snapshot-before
+                    --launch
+                    --hook-pre
+                    --hook-activate
+                    --hook-post
+                    --hook-deactivate
+                    --template
+                    --set
+                    --monitor-profile
+                    --monitor-via
+                    --monitor-command
+                    --audio-profile
+                    --audio-config
+                    --audio-command
+                    --wallpaper-scene
+                    --wallpaper-command
+                    --companion-rule
+                    --companion-call
+                    --companion-mark
+                    --companion-command
+                    --profile-activate
+                    --profile-deactivate
+                    --file
+                    --merge
+                    --replace
+                    --keep
+                    --max-age-days
+                    --auto
+                    --name
+                    --interval-ms
+                    --count
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'history restore')
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --launch ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-pre ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-activate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-post ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --template ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --set ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wallpaper-scene ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wallpaper-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-rule ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --keep ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --max-age-days ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --interval-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --count ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --dry-run
+                    --explain
+                    --wait-ms
+                    --poll-ms
+                    --retry
+                    --force
+                    --snapshot-before
+                    --launch
+                    --hook-pre
+                    --hook-activate
+                    --hook-post
+                    --hook-deactivate
+                    --template
+                    --set
+                    --monitor-profile
+                    --monitor-via
+                    --monitor-command
+                    --audio-profile
+                    --audio-config
+                    --audio-command
+                    --wallpaper-scene
+                    --wallpaper-command
+                    --companion-rule
+                    --companion-call
+                    --companion-mark
+                    --companion-command
+                    --profile-activate
+                    --profile-deactivate
+                    --file
+                    --merge
+                    --replace
+                    --keep
+                    --max-age-days
+                    --auto
+                    --name
+                    --interval-ms
+                    --count
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'history prune')
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --launch ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-pre ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-activate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-post ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --template ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --set ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wallpaper-scene ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wallpaper-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-rule ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --keep ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --max-age-days ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --interval-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --count ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --dry-run
+                    --explain
+                    --wait-ms
+                    --poll-ms
+                    --retry
+                    --force
+                    --snapshot-before
+                    --launch
+                    --hook-pre
+                    --hook-activate
+                    --hook-post
+                    --hook-deactivate
+                    --template
+                    --set
+                    --monitor-profile
+                    --monitor-via
+                    --monitor-command
+                    --audio-profile
+                    --audio-config
+                    --audio-command
+                    --wallpaper-scene
+                    --wallpaper-command
+                    --companion-rule
+                    --companion-call
+                    --companion-mark
+                    --companion-command
+                    --profile-activate
+                    --profile-deactivate
+                    --file
+                    --merge
+                    --replace
+                    --keep
+                    --max-age-days
+                    --auto
+                    --name
+                    --interval-ms
+                    --count
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         snapshot)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --launch ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-pre ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-activate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-post ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --template ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --set ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wallpaper-scene ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wallpaper-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-rule ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --keep ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --max-age-days ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --interval-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --count ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --dry-run
+                    --explain
+                    --wait-ms
+                    --poll-ms
+                    --retry
+                    --force
+                    --snapshot-before
+                    --launch
+                    --hook-pre
+                    --hook-activate
+                    --hook-post
+                    --hook-deactivate
+                    --template
+                    --set
+                    --monitor-profile
+                    --monitor-via
+                    --monitor-command
+                    --audio-profile
+                    --audio-config
+                    --audio-command
+                    --wallpaper-scene
+                    --wallpaper-command
+                    --companion-rule
+                    --companion-call
+                    --companion-mark
+                    --companion-command
+                    --profile-activate
+                    --profile-deactivate
+                    --file
+                    --merge
+                    --replace
+                    --keep
+                    --max-age-days
+                    --auto
+                    --name
+                    --interval-ms
+                    --count
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         export)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --launch ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-pre ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-activate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-post ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --template ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --set ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wallpaper-scene ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wallpaper-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-rule ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --keep ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --max-age-days ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --interval-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --count ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --dry-run
+                    --explain
+                    --wait-ms
+                    --poll-ms
+                    --retry
+                    --force
+                    --snapshot-before
+                    --launch
+                    --hook-pre
+                    --hook-activate
+                    --hook-post
+                    --hook-deactivate
+                    --template
+                    --set
+                    --monitor-profile
+                    --monitor-via
+                    --monitor-command
+                    --audio-profile
+                    --audio-config
+                    --audio-command
+                    --wallpaper-scene
+                    --wallpaper-command
+                    --companion-rule
+                    --companion-call
+                    --companion-mark
+                    --companion-command
+                    --profile-activate
+                    --profile-deactivate
+                    --file
+                    --merge
+                    --replace
+                    --keep
+                    --max-age-days
+                    --auto
+                    --name
+                    --interval-ms
+                    --count
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         import)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --launch ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-pre ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-activate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-post ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --template ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --set ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wallpaper-scene ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wallpaper-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-rule ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --keep ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --max-age-days ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --interval-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --count ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --dry-run
+                    --explain
+                    --wait-ms
+                    --poll-ms
+                    --retry
+                    --force
+                    --snapshot-before
+                    --launch
+                    --hook-pre
+                    --hook-activate
+                    --hook-post
+                    --hook-deactivate
+                    --template
+                    --set
+                    --monitor-profile
+                    --monitor-via
+                    --monitor-command
+                    --audio-profile
+                    --audio-config
+                    --audio-command
+                    --wallpaper-scene
+                    --wallpaper-command
+                    --companion-rule
+                    --companion-call
+                    --companion-mark
+                    --companion-command
+                    --profile-activate
+                    --profile-deactivate
+                    --file
+                    --merge
+                    --replace
+                    --keep
+                    --max-age-days
+                    --auto
+                    --name
+                    --interval-ms
+                    --count
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         template)
-            if [[ ${words[CURRENT]} == -* ]]; then
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --launch ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-pre ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-activate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-post ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --template ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --set ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wallpaper-scene ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wallpaper-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-rule ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --keep ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --max-age-days ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --interval-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --count ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --dry-run
+                    --explain
+                    --wait-ms
+                    --poll-ms
+                    --retry
+                    --force
+                    --snapshot-before
+                    --launch
+                    --hook-pre
+                    --hook-activate
+                    --hook-post
+                    --hook-deactivate
+                    --template
+                    --set
+                    --monitor-profile
+                    --monitor-via
+                    --monitor-command
+                    --audio-profile
+                    --audio-config
+                    --audio-command
+                    --wallpaper-scene
+                    --wallpaper-command
+                    --companion-rule
+                    --companion-call
+                    --companion-mark
+                    --companion-command
+                    --profile-activate
+                    --profile-deactivate
+                    --file
+                    --merge
+                    --replace
+                    --keep
+                    --max-age-days
+                    --auto
+                    --name
+                    --interval-ms
+                    --count
+                    --help
+                    --version
+                )
+                _describe 'option' options
             else
                 commands=(
                     list
@@ -303,13 +3355,523 @@ _loom_session() {
             fi
             ;;
         'template list')
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --launch ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-pre ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-activate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-post ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --template ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --set ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wallpaper-scene ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wallpaper-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-rule ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --keep ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --max-age-days ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --interval-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --count ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --dry-run
+                    --explain
+                    --wait-ms
+                    --poll-ms
+                    --retry
+                    --force
+                    --snapshot-before
+                    --launch
+                    --hook-pre
+                    --hook-activate
+                    --hook-post
+                    --hook-deactivate
+                    --template
+                    --set
+                    --monitor-profile
+                    --monitor-via
+                    --monitor-command
+                    --audio-profile
+                    --audio-config
+                    --audio-command
+                    --wallpaper-scene
+                    --wallpaper-command
+                    --companion-rule
+                    --companion-call
+                    --companion-mark
+                    --companion-command
+                    --profile-activate
+                    --profile-deactivate
+                    --file
+                    --merge
+                    --replace
+                    --keep
+                    --max-age-days
+                    --auto
+                    --name
+                    --interval-ms
+                    --count
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'template show')
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --launch ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-pre ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-activate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-post ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --template ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --set ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wallpaper-scene ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wallpaper-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-rule ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --keep ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --max-age-days ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --interval-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --count ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --dry-run
+                    --explain
+                    --wait-ms
+                    --poll-ms
+                    --retry
+                    --force
+                    --snapshot-before
+                    --launch
+                    --hook-pre
+                    --hook-activate
+                    --hook-post
+                    --hook-deactivate
+                    --template
+                    --set
+                    --monitor-profile
+                    --monitor-via
+                    --monitor-command
+                    --audio-profile
+                    --audio-config
+                    --audio-command
+                    --wallpaper-scene
+                    --wallpaper-command
+                    --companion-rule
+                    --companion-call
+                    --companion-mark
+                    --companion-command
+                    --profile-activate
+                    --profile-deactivate
+                    --file
+                    --merge
+                    --replace
+                    --keep
+                    --max-age-days
+                    --auto
+                    --name
+                    --interval-ms
+                    --count
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'template apply')
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wait-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --retry ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --launch ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-pre ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-activate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-post ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --hook-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --template ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --set ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-via ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --monitor-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --audio-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wallpaper-scene ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --wallpaper-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-rule ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-call ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-mark ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --companion-command ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile-activate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile-deactivate ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --keep ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --max-age-days ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --interval-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --count ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --dry-run
+                    --explain
+                    --wait-ms
+                    --poll-ms
+                    --retry
+                    --force
+                    --snapshot-before
+                    --launch
+                    --hook-pre
+                    --hook-activate
+                    --hook-post
+                    --hook-deactivate
+                    --template
+                    --set
+                    --monitor-profile
+                    --monitor-via
+                    --monitor-command
+                    --audio-profile
+                    --audio-config
+                    --audio-command
+                    --wallpaper-scene
+                    --wallpaper-command
+                    --companion-rule
+                    --companion-call
+                    --companion-mark
+                    --companion-command
+                    --profile-activate
+                    --profile-deactivate
+                    --file
+                    --merge
+                    --replace
+                    --keep
+                    --max-age-days
+                    --auto
+                    --name
+                    --interval-ms
+                    --count
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
     esac
 }

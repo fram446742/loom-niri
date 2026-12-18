@@ -109,6 +109,237 @@ _loom_settingsctl() {
             '')
                 COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
                 ;;
+            get)
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            set)
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            unset)
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            add-bind)
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            remove-bind)
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            add-window-rule)
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            remove-window-rule)
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            add-layer-rule)
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            remove-layer-rule)
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            add-startup)
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            remove-startup)
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            add-preset-width)
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            remove-preset-width)
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            list)
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            validate)
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            export)
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            import)
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            diff)
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            integrations)
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            overview)
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            compositor)
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'compositor status')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'compositor reload')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            portal)
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'portal status')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            noctalia)
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'noctalia status')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            displays)
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'displays list')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'displays show')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'displays preview')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'displays apply')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'displays restore')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'displays positions')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'displays arrange')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'displays confirm')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'displays cancel')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            sessions)
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'sessions list')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'sessions show')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'sessions explain')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'sessions history')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'sessions capture')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'sessions activate')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            wallpaper)
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'wallpaper status')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'wallpaper scenes')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'wallpaper use')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'wallpaper apply')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            audio)
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'audio status')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'audio sinks')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'audio rules')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'audio devices')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'audio volume')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'audio mute')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'audio default')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'audio apply')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'audio restore')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            sidepanels)
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'sidepanels status')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'sidepanels layouts')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'sidepanels check')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'sidepanels path')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'sidepanels validate')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'sidepanels open')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            companion)
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'companion describe')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'companion status')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'companion list')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'companion history')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'companion explain')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'companion rules')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'companion idle')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'companion rotate')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'companion marks')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
+            'companion run')
+                COMPREPLY=($(compgen -W '--config --dry-run --raw --apply --help --version' -- "$cur"))
+                ;;
         esac
         return 0
     fi

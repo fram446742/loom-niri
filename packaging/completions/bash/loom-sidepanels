@@ -34,6 +34,12 @@ _loom_sidepanels() {
             '')
                 COMPREPLY=($(compgen -W '--config --profile --layout --check --validate --init --help --version' -- "$cur"))
                 ;;
+            tray-list)
+                COMPREPLY=($(compgen -W '--config --profile --layout --check --validate --init --help --version' -- "$cur"))
+                ;;
+            tray-click)
+                COMPREPLY=($(compgen -W '--config --profile --layout --check --validate --init --help --version' -- "$cur"))
+                ;;
         esac
         return 0
     fi

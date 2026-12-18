@@ -50,34 +50,114 @@ _loom_sidepanels_stack() {
             fi
             ;;
         toggle-window)
-            _files
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         send)
-            _files
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         toggle-visibility)
-            _files
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         flip)
-            _files
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         reorder)
-            _files
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         close)
-            _files
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         focus)
-            _files
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         move-from)
-            _files
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         init)
-            _files
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         listen)
-            _files
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
     esac
 }

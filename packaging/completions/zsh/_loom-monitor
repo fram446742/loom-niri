@@ -156,41 +156,1189 @@ _loom_monitor() {
             fi
             ;;
         list)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --state ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --rules-file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --plan ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --confirm-timeout ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pending ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --match-name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --make ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --model ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --serial ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --output ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mirror-of ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --debounce-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --cooldown-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --state
+                    --rules-file
+                    --plan
+                    --json
+                    --dry-run
+                    --once
+                    --confirm-timeout
+                    --pending
+                    --profile
+                    --priority
+                    --match-name
+                    --make
+                    --model
+                    --serial
+                    --output
+                    --mirror-of
+                    --debounce-ms
+                    --poll-ms
+                    --cooldown-ms
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         show)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --state ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --rules-file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --plan ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --confirm-timeout ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pending ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --match-name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --make ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --model ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --serial ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --output ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mirror-of ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --debounce-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --cooldown-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --state
+                    --rules-file
+                    --plan
+                    --json
+                    --dry-run
+                    --once
+                    --confirm-timeout
+                    --pending
+                    --profile
+                    --priority
+                    --match-name
+                    --make
+                    --model
+                    --serial
+                    --output
+                    --mirror-of
+                    --debounce-ms
+                    --poll-ms
+                    --cooldown-ms
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         save)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --state ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --rules-file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --plan ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --confirm-timeout ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pending ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --match-name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --make ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --model ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --serial ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --output ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mirror-of ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --debounce-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --cooldown-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --state
+                    --rules-file
+                    --plan
+                    --json
+                    --dry-run
+                    --once
+                    --confirm-timeout
+                    --pending
+                    --profile
+                    --priority
+                    --match-name
+                    --make
+                    --model
+                    --serial
+                    --output
+                    --mirror-of
+                    --debounce-ms
+                    --poll-ms
+                    --cooldown-ms
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         apply)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --state ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --rules-file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --plan ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --confirm-timeout ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pending ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --match-name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --make ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --model ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --serial ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --output ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mirror-of ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --debounce-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --cooldown-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --state
+                    --rules-file
+                    --plan
+                    --json
+                    --dry-run
+                    --once
+                    --confirm-timeout
+                    --pending
+                    --profile
+                    --priority
+                    --match-name
+                    --make
+                    --model
+                    --serial
+                    --output
+                    --mirror-of
+                    --debounce-ms
+                    --poll-ms
+                    --cooldown-ms
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         confirm)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --state ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --rules-file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --plan ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --confirm-timeout ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pending ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --match-name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --make ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --model ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --serial ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --output ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mirror-of ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --debounce-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --cooldown-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --state
+                    --rules-file
+                    --plan
+                    --json
+                    --dry-run
+                    --once
+                    --confirm-timeout
+                    --pending
+                    --profile
+                    --priority
+                    --match-name
+                    --make
+                    --model
+                    --serial
+                    --output
+                    --mirror-of
+                    --debounce-ms
+                    --poll-ms
+                    --cooldown-ms
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         cancel)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --state ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --rules-file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --plan ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --confirm-timeout ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pending ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --match-name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --make ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --model ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --serial ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --output ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mirror-of ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --debounce-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --cooldown-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --state
+                    --rules-file
+                    --plan
+                    --json
+                    --dry-run
+                    --once
+                    --confirm-timeout
+                    --pending
+                    --profile
+                    --priority
+                    --match-name
+                    --make
+                    --model
+                    --serial
+                    --output
+                    --mirror-of
+                    --debounce-ms
+                    --poll-ms
+                    --cooldown-ms
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         restore)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --state ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --rules-file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --plan ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --confirm-timeout ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pending ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --match-name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --make ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --model ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --serial ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --output ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mirror-of ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --debounce-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --cooldown-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --state
+                    --rules-file
+                    --plan
+                    --json
+                    --dry-run
+                    --once
+                    --confirm-timeout
+                    --pending
+                    --profile
+                    --priority
+                    --match-name
+                    --make
+                    --model
+                    --serial
+                    --output
+                    --mirror-of
+                    --debounce-ms
+                    --poll-ms
+                    --cooldown-ms
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         delete)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --state ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --rules-file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --plan ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --confirm-timeout ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pending ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --match-name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --make ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --model ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --serial ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --output ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mirror-of ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --debounce-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --cooldown-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --state
+                    --rules-file
+                    --plan
+                    --json
+                    --dry-run
+                    --once
+                    --confirm-timeout
+                    --pending
+                    --profile
+                    --priority
+                    --match-name
+                    --make
+                    --model
+                    --serial
+                    --output
+                    --mirror-of
+                    --debounce-ms
+                    --poll-ms
+                    --cooldown-ms
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         migrate)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --state ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --rules-file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --plan ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --confirm-timeout ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pending ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --match-name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --make ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --model ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --serial ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --output ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mirror-of ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --debounce-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --cooldown-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --state
+                    --rules-file
+                    --plan
+                    --json
+                    --dry-run
+                    --once
+                    --confirm-timeout
+                    --pending
+                    --profile
+                    --priority
+                    --match-name
+                    --make
+                    --model
+                    --serial
+                    --output
+                    --mirror-of
+                    --debounce-ms
+                    --poll-ms
+                    --cooldown-ms
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         position)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --state ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --rules-file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --plan ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --confirm-timeout ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pending ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --match-name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --make ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --model ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --serial ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --output ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mirror-of ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --debounce-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --cooldown-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --state
+                    --rules-file
+                    --plan
+                    --json
+                    --dry-run
+                    --once
+                    --confirm-timeout
+                    --pending
+                    --profile
+                    --priority
+                    --match-name
+                    --make
+                    --model
+                    --serial
+                    --output
+                    --mirror-of
+                    --debounce-ms
+                    --poll-ms
+                    --cooldown-ms
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         arrange)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --state ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --rules-file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --plan ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --confirm-timeout ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pending ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --match-name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --make ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --model ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --serial ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --output ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mirror-of ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --debounce-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --cooldown-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --state
+                    --rules-file
+                    --plan
+                    --json
+                    --dry-run
+                    --once
+                    --confirm-timeout
+                    --pending
+                    --profile
+                    --priority
+                    --match-name
+                    --make
+                    --model
+                    --serial
+                    --output
+                    --mirror-of
+                    --debounce-ms
+                    --poll-ms
+                    --cooldown-ms
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         mirror)
-            if [[ ${words[CURRENT]} == -* ]]; then
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --state ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --rules-file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --plan ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --confirm-timeout ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pending ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --match-name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --make ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --model ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --serial ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --output ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mirror-of ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --debounce-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --cooldown-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --state
+                    --rules-file
+                    --plan
+                    --json
+                    --dry-run
+                    --once
+                    --confirm-timeout
+                    --pending
+                    --profile
+                    --priority
+                    --match-name
+                    --make
+                    --model
+                    --serial
+                    --output
+                    --mirror-of
+                    --debounce-ms
+                    --poll-ms
+                    --cooldown-ms
+                    --help
+                    --version
+                )
+                _describe 'option' options
             else
                 commands=(
                     set
@@ -200,14 +1348,298 @@ _loom_monitor() {
             fi
             ;;
         'mirror set')
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --state ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --rules-file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --plan ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --confirm-timeout ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pending ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --match-name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --make ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --model ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --serial ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --output ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mirror-of ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --debounce-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --cooldown-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --state
+                    --rules-file
+                    --plan
+                    --json
+                    --dry-run
+                    --once
+                    --confirm-timeout
+                    --pending
+                    --profile
+                    --priority
+                    --match-name
+                    --make
+                    --model
+                    --serial
+                    --output
+                    --mirror-of
+                    --debounce-ms
+                    --poll-ms
+                    --cooldown-ms
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'mirror clear')
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --state ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --rules-file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --plan ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --confirm-timeout ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pending ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --match-name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --make ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --model ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --serial ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --output ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mirror-of ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --debounce-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --cooldown-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --state
+                    --rules-file
+                    --plan
+                    --json
+                    --dry-run
+                    --once
+                    --confirm-timeout
+                    --pending
+                    --profile
+                    --priority
+                    --match-name
+                    --make
+                    --model
+                    --serial
+                    --output
+                    --mirror-of
+                    --debounce-ms
+                    --poll-ms
+                    --cooldown-ms
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         rules)
-            if [[ ${words[CURRENT]} == -* ]]; then
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --state ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --rules-file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --plan ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --confirm-timeout ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pending ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --match-name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --make ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --model ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --serial ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --output ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mirror-of ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --debounce-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --cooldown-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --state
+                    --rules-file
+                    --plan
+                    --json
+                    --dry-run
+                    --once
+                    --confirm-timeout
+                    --pending
+                    --profile
+                    --priority
+                    --match-name
+                    --make
+                    --model
+                    --serial
+                    --output
+                    --mirror-of
+                    --debounce-ms
+                    --poll-ms
+                    --cooldown-ms
+                    --help
+                    --version
+                )
+                _describe 'option' options
             else
                 commands=(
                     list
@@ -220,22 +1652,598 @@ _loom_monitor() {
             fi
             ;;
         'rules list')
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --state ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --rules-file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --plan ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --confirm-timeout ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pending ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --match-name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --make ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --model ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --serial ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --output ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mirror-of ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --debounce-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --cooldown-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --state
+                    --rules-file
+                    --plan
+                    --json
+                    --dry-run
+                    --once
+                    --confirm-timeout
+                    --pending
+                    --profile
+                    --priority
+                    --match-name
+                    --make
+                    --model
+                    --serial
+                    --output
+                    --mirror-of
+                    --debounce-ms
+                    --poll-ms
+                    --cooldown-ms
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'rules add')
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --state ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --rules-file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --plan ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --confirm-timeout ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pending ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --match-name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --make ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --model ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --serial ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --output ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mirror-of ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --debounce-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --cooldown-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --state
+                    --rules-file
+                    --plan
+                    --json
+                    --dry-run
+                    --once
+                    --confirm-timeout
+                    --pending
+                    --profile
+                    --priority
+                    --match-name
+                    --make
+                    --model
+                    --serial
+                    --output
+                    --mirror-of
+                    --debounce-ms
+                    --poll-ms
+                    --cooldown-ms
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'rules remove')
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --state ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --rules-file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --plan ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --confirm-timeout ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pending ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --match-name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --make ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --model ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --serial ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --output ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mirror-of ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --debounce-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --cooldown-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --state
+                    --rules-file
+                    --plan
+                    --json
+                    --dry-run
+                    --once
+                    --confirm-timeout
+                    --pending
+                    --profile
+                    --priority
+                    --match-name
+                    --make
+                    --model
+                    --serial
+                    --output
+                    --mirror-of
+                    --debounce-ms
+                    --poll-ms
+                    --cooldown-ms
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'rules explain')
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --state ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --rules-file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --plan ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --confirm-timeout ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pending ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --match-name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --make ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --model ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --serial ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --output ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mirror-of ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --debounce-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --cooldown-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --state
+                    --rules-file
+                    --plan
+                    --json
+                    --dry-run
+                    --once
+                    --confirm-timeout
+                    --pending
+                    --profile
+                    --priority
+                    --match-name
+                    --make
+                    --model
+                    --serial
+                    --output
+                    --mirror-of
+                    --debounce-ms
+                    --poll-ms
+                    --cooldown-ms
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'rules apply')
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --state ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --rules-file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --plan ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --confirm-timeout ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pending ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --match-name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --make ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --model ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --serial ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --output ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mirror-of ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --debounce-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --cooldown-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --state
+                    --rules-file
+                    --plan
+                    --json
+                    --dry-run
+                    --once
+                    --confirm-timeout
+                    --pending
+                    --profile
+                    --priority
+                    --match-name
+                    --make
+                    --model
+                    --serial
+                    --output
+                    --mirror-of
+                    --debounce-ms
+                    --poll-ms
+                    --cooldown-ms
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         watch)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --state ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --rules-file ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --plan ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --confirm-timeout ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --pending ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --priority ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --match-name ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --make ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --model ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --serial ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --output ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --mirror-of ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --debounce-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --poll-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --cooldown-ms ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --state
+                    --rules-file
+                    --plan
+                    --json
+                    --dry-run
+                    --once
+                    --confirm-timeout
+                    --pending
+                    --profile
+                    --priority
+                    --match-name
+                    --make
+                    --model
+                    --serial
+                    --output
+                    --mirror-of
+                    --debounce-ms
+                    --poll-ms
+                    --cooldown-ms
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
     esac
 }

@@ -481,7 +481,7 @@ def _legacy_spec(binary: str, commands, options, nested) -> dict:
             "commands": tree,
         },
         binary,
-    )
+    ) | {"legacy": True}
 
 
 def load_specs() -> dict[str, dict]:
@@ -501,7 +501,12 @@ def load_specs() -> dict[str, dict]:
                 raise SystemExit(f"duplicate spec for {spec['bin']}")
             specs[spec["bin"]] = spec
     for binary, legacy in CLIS.items():
-        specs.setdefault(binary, _legacy_spec(binary, *legacy))
+        if binary in specs:
+            raise SystemExit(
+                f"{binary} is declared both in {SPECS / (binary + '.json')} and in "
+                "the legacy CLIS table; remove the CLIS entry"
+            )
+        specs[binary] = _legacy_spec(binary, *legacy)
     return specs
 
 
@@ -537,6 +542,21 @@ def _transitions(root: dict) -> list[tuple[str, str]]:
         for child in node["commands"]:
             pairs.append((f"{parent}|{child['name']}", " ".join(path + (child["name"],))))
     return pairs
+
+
+def _node_options(spec: dict, node: dict) -> list[dict]:
+    """Options offered at a command.
+
+    A legacy binary (one still declared in CLIS) keeps the old behaviour where
+    every option was offered at every command level, so its root options are
+    merged into each node. Spec-backed binaries are strictly contextual.
+    """
+    if not spec.get("legacy"):
+        return node["options"]
+    return _dedupe(
+        list(spec["options"]) + list(node["options"]),
+        lambda option: option["name"],
+    )
 
 
 def _bash_words(words: list[str]) -> str:
@@ -616,9 +636,10 @@ def bash(binary: str, spec: dict) -> str:
 
     lines += ["    if [[ $cur == -* ]]; then", '        case "$path" in']
     for path, node in nodes:
-        if not node["options"]:
+        options = _node_options(spec, node)
+        if not options:
             continue
-        flags = ["--" + option["name"] for option in node["options"]]
+        flags = ["--" + option["name"] for option in options]
         lines += [
             f"            {shlex.quote(' '.join(path))})",
             f"                COMPREPLY=($(compgen -W {_bash_words(flags)} -- \"$cur\"))",
@@ -658,7 +679,11 @@ def fish(binary: str, spec: dict) -> str:
         condition = " and ".join(
             f"__fish_seen_subcommand_from {name}" for name in path
         )
+        root_names = {option["name"] for option in spec["options"]}
         for option in node["options"]:
+            if spec.get("legacy") and path and option["name"] in root_names:
+                # Root options are emitted once, unconditionally, below.
+                continue
             parts = [f"complete -c {binary}"]
             if condition:
                 parts.append(f"-n {_fish_quote(condition)}")
@@ -725,7 +750,8 @@ def zsh(binary: str, spec: dict) -> str:
     lines += ["        esac", "    done", "", '    case "$path" in']
     for path, node in nodes:
         lines.append(f"        {shlex.quote(' '.join(path))})")
-        for option in node["options"]:
+        options = _node_options(spec, node)
+        for option in options:
             if option["choices"]:
                 choices = " ".join(shlex.quote(choice) for choice in option["choices"])
                 lines += [
@@ -735,7 +761,7 @@ def zsh(binary: str, spec: dict) -> str:
                     "                return",
                     "            fi",
                 ]
-        for option in node["options"]:
+        for option in options:
             if option["value"] and not option["choices"]:
                 lines += [
                     f"            if [[ ${{words[CURRENT-1]}} == --{option['name']} ]]; then",
@@ -743,13 +769,13 @@ def zsh(binary: str, spec: dict) -> str:
                     "                return",
                     "            fi",
                 ]
-        if not node["options"] and not node["commands"]:
+        if not options and not node["commands"]:
             lines += ["            _files", "            ;;"]
             continue
         lines.append('            if [[ ${words[CURRENT]} == -* ]]; then')
-        if node["options"]:
+        if options:
             lines.append("                options=(")
-            for option in node["options"]:
+            for option in options:
                 entry = "--" + option["name"]
                 if option["about"]:
                     entry += ":" + _zsh_description(option["about"])
@@ -795,6 +821,16 @@ def _parse_args(argv: list[str]) -> tuple[str | None, bool]:
     return only, check
 
 
+def _committed_completion_files() -> list[pathlib.Path]:
+    files = []
+    for shell in ("bash", "fish", "zsh"):
+        directory = OUT / shell
+        if not directory.is_dir():
+            continue
+        files.extend(path for path in sorted(directory.iterdir()) if path.is_file())
+    return files
+
+
 def main(argv: list[str]) -> int:
     only, check = _parse_args(argv)
     specs = load_specs()
@@ -810,6 +846,12 @@ def main(argv: list[str]) -> int:
         rendered[OUT / "fish" / f"{binary}.fish"] = fish(binary, spec)
         rendered[OUT / "zsh" / f"_{binary}"] = zsh(binary, spec)
 
+    orphans = []
+    if check and only is None:
+        orphans = [
+            path for path in _committed_completion_files() if path not in rendered
+        ]
+
     stale = []
     for path, content in rendered.items():
         if check:
@@ -819,9 +861,11 @@ def main(argv: list[str]) -> int:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content)
     if check:
-        if stale:
+        if stale or orphans:
             for path in stale:
                 print(f"stale: {path.relative_to(ROOT)}", file=sys.stderr)
+            for path in orphans:
+                print(f"orphan: {path.relative_to(ROOT)}", file=sys.stderr)
             return 1
         print(f"completions up to date ({len(rendered)} files)")
         return 0

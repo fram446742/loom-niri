@@ -55,10 +55,62 @@ _loom_sidepanels() {
             fi
             ;;
         tray-list)
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --layout ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --profile
+                    --layout
+                    --check
+                    --validate
+                    --init
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         tray-click)
-            _files
+            if [[ ${words[CURRENT-1]} == --config ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --profile ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --layout ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --config
+                    --profile
+                    --layout
+                    --check
+                    --validate
+                    --init
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
     esac
 }

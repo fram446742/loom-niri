@@ -33,6 +33,36 @@ _loom_sidepanels_stack() {
             '')
                 COMPREPLY=($(compgen -W '--help --version' -- "$cur"))
                 ;;
+            toggle-window)
+                COMPREPLY=($(compgen -W '--help --version' -- "$cur"))
+                ;;
+            send)
+                COMPREPLY=($(compgen -W '--help --version' -- "$cur"))
+                ;;
+            toggle-visibility)
+                COMPREPLY=($(compgen -W '--help --version' -- "$cur"))
+                ;;
+            flip)
+                COMPREPLY=($(compgen -W '--help --version' -- "$cur"))
+                ;;
+            reorder)
+                COMPREPLY=($(compgen -W '--help --version' -- "$cur"))
+                ;;
+            close)
+                COMPREPLY=($(compgen -W '--help --version' -- "$cur"))
+                ;;
+            focus)
+                COMPREPLY=($(compgen -W '--help --version' -- "$cur"))
+                ;;
+            move-from)
+                COMPREPLY=($(compgen -W '--help --version' -- "$cur"))
+                ;;
+            init)
+                COMPREPLY=($(compgen -W '--help --version' -- "$cur"))
+                ;;
+            listen)
+                COMPREPLY=($(compgen -W '--help --version' -- "$cur"))
+                ;;
         esac
         return 0
     fi

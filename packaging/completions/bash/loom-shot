@@ -40,6 +40,30 @@ _loom_shot() {
             '')
                 COMPREPLY=($(compgen -W '--socket --path --id --no-pointer --pointer --copy --annotate --hdr --format --quality --metadata --dry-run --json --stop --duration --fps --codec --region --window --output --audio --stitch --stitch-path --no-history --ocr --ocr-sidecar --preview --op --annotations --clear-log --history --list-ops --help --version' -- "$cur"))
                 ;;
+            ui)
+                COMPREPLY=($(compgen -W '--socket --path --id --no-pointer --pointer --copy --annotate --hdr --format --quality --metadata --dry-run --json --stop --duration --fps --codec --region --window --output --audio --stitch --stitch-path --no-history --ocr --ocr-sidecar --preview --op --annotations --clear-log --history --list-ops --help --version' -- "$cur"))
+                ;;
+            screen)
+                COMPREPLY=($(compgen -W '--socket --path --id --no-pointer --pointer --copy --annotate --hdr --format --quality --metadata --dry-run --json --stop --duration --fps --codec --region --window --output --audio --stitch --stitch-path --no-history --ocr --ocr-sidecar --preview --op --annotations --clear-log --history --list-ops --help --version' -- "$cur"))
+                ;;
+            window)
+                COMPREPLY=($(compgen -W '--socket --path --id --no-pointer --pointer --copy --annotate --hdr --format --quality --metadata --dry-run --json --stop --duration --fps --codec --region --window --output --audio --stitch --stitch-path --no-history --ocr --ocr-sidecar --preview --op --annotations --clear-log --history --list-ops --help --version' -- "$cur"))
+                ;;
+            record)
+                COMPREPLY=($(compgen -W '--socket --path --id --no-pointer --pointer --copy --annotate --hdr --format --quality --metadata --dry-run --json --stop --duration --fps --codec --region --window --output --audio --stitch --stitch-path --no-history --ocr --ocr-sidecar --preview --op --annotations --clear-log --history --list-ops --help --version' -- "$cur"))
+                ;;
+            annotate)
+                COMPREPLY=($(compgen -W '--socket --path --id --no-pointer --pointer --copy --annotate --hdr --format --quality --metadata --dry-run --json --stop --duration --fps --codec --region --window --output --audio --stitch --stitch-path --no-history --ocr --ocr-sidecar --preview --op --annotations --clear-log --history --list-ops --help --version' -- "$cur"))
+                ;;
+            history)
+                COMPREPLY=($(compgen -W '--socket --path --id --no-pointer --pointer --copy --annotate --hdr --format --quality --metadata --dry-run --json --stop --duration --fps --codec --region --window --output --audio --stitch --stitch-path --no-history --ocr --ocr-sidecar --preview --op --annotations --clear-log --history --list-ops --help --version' -- "$cur"))
+                ;;
+            pin)
+                COMPREPLY=($(compgen -W '--socket --path --id --no-pointer --pointer --copy --annotate --hdr --format --quality --metadata --dry-run --json --stop --duration --fps --codec --region --window --output --audio --stitch --stitch-path --no-history --ocr --ocr-sidecar --preview --op --annotations --clear-log --history --list-ops --help --version' -- "$cur"))
+                ;;
+            ocr)
+                COMPREPLY=($(compgen -W '--socket --path --id --no-pointer --pointer --copy --annotate --hdr --format --quality --metadata --dry-run --json --stop --duration --fps --codec --region --window --output --audio --stitch --stitch-path --no-history --ocr --ocr-sidecar --preview --op --annotations --clear-log --history --list-ops --help --version' -- "$cur"))
+                ;;
         esac
         return 0
     fi

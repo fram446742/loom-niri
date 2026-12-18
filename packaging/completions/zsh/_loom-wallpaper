@@ -83,8 +83,28 @@ _loom_wallpaper() {
             fi
             ;;
         scene)
-            if [[ ${words[CURRENT]} == -* ]]; then
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
                 _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --session ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --backend
+                    --dry-run
+                    --session
+                    --help
+                    --version
+                )
+                _describe 'option' options
             else
                 commands=(
                     set
@@ -110,79 +130,679 @@ _loom_wallpaper() {
             fi
             ;;
         'scene set')
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --session ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --backend
+                    --dry-run
+                    --session
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'scene unset')
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --session ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --backend
+                    --dry-run
+                    --session
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'scene use')
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --session ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --backend
+                    --dry-run
+                    --session
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'scene disable')
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --session ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --backend
+                    --dry-run
+                    --session
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'scene session')
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --session ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --backend
+                    --dry-run
+                    --session
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'scene fit')
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --session ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --backend
+                    --dry-run
+                    --session
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'scene backdrop')
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --session ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --backend
+                    --dry-run
+                    --session
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'scene color')
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --session ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --backend
+                    --dry-run
+                    --session
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'scene icc')
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --session ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --backend
+                    --dry-run
+                    --session
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'scene playlist')
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --session ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --backend
+                    --dry-run
+                    --session
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'scene rule')
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --session ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --backend
+                    --dry-run
+                    --session
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'scene transition')
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --session ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --backend
+                    --dry-run
+                    --session
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'scene random')
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --session ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --backend
+                    --dry-run
+                    --session
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'scene list')
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --session ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --backend
+                    --dry-run
+                    --session
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'scene show')
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --session ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --backend
+                    --dry-run
+                    --session
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'scene export')
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --session ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --backend
+                    --dry-run
+                    --session
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'scene import')
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --session ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --backend
+                    --dry-run
+                    --session
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         'scene delete')
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --session ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --backend
+                    --dry-run
+                    --session
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         enable)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --session ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --backend
+                    --dry-run
+                    --session
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         disable)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --session ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --backend
+                    --dry-run
+                    --session
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         fallback)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --session ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --backend
+                    --dry-run
+                    --session
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         apply)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --session ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --backend
+                    --dry-run
+                    --session
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         stop)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --session ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --backend
+                    --dry-run
+                    --session
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         watch)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --session ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --backend
+                    --dry-run
+                    --session
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
         status)
-            _files
+            if [[ ${words[CURRENT-1]} == --socket ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --backend ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT-1]} == --session ]]; then
+                _files
+                return
+            fi
+            if [[ ${words[CURRENT]} == -* ]]; then
+                options=(
+                    --socket
+                    --backend
+                    --dry-run
+                    --session
+                    --help
+                    --version
+                )
+                _describe 'option' options
+            else
+                _files
+            fi
             ;;
     esac
 }

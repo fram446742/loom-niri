@@ -53,6 +53,69 @@ _loom_monitor() {
             '')
                 COMPREPLY=($(compgen -W '--socket --state --rules-file --plan --json --dry-run --once --confirm-timeout --pending --profile --priority --match-name --make --model --serial --output --mirror-of --debounce-ms --poll-ms --cooldown-ms --help --version' -- "$cur"))
                 ;;
+            list)
+                COMPREPLY=($(compgen -W '--socket --state --rules-file --plan --json --dry-run --once --confirm-timeout --pending --profile --priority --match-name --make --model --serial --output --mirror-of --debounce-ms --poll-ms --cooldown-ms --help --version' -- "$cur"))
+                ;;
+            show)
+                COMPREPLY=($(compgen -W '--socket --state --rules-file --plan --json --dry-run --once --confirm-timeout --pending --profile --priority --match-name --make --model --serial --output --mirror-of --debounce-ms --poll-ms --cooldown-ms --help --version' -- "$cur"))
+                ;;
+            save)
+                COMPREPLY=($(compgen -W '--socket --state --rules-file --plan --json --dry-run --once --confirm-timeout --pending --profile --priority --match-name --make --model --serial --output --mirror-of --debounce-ms --poll-ms --cooldown-ms --help --version' -- "$cur"))
+                ;;
+            apply)
+                COMPREPLY=($(compgen -W '--socket --state --rules-file --plan --json --dry-run --once --confirm-timeout --pending --profile --priority --match-name --make --model --serial --output --mirror-of --debounce-ms --poll-ms --cooldown-ms --help --version' -- "$cur"))
+                ;;
+            confirm)
+                COMPREPLY=($(compgen -W '--socket --state --rules-file --plan --json --dry-run --once --confirm-timeout --pending --profile --priority --match-name --make --model --serial --output --mirror-of --debounce-ms --poll-ms --cooldown-ms --help --version' -- "$cur"))
+                ;;
+            cancel)
+                COMPREPLY=($(compgen -W '--socket --state --rules-file --plan --json --dry-run --once --confirm-timeout --pending --profile --priority --match-name --make --model --serial --output --mirror-of --debounce-ms --poll-ms --cooldown-ms --help --version' -- "$cur"))
+                ;;
+            restore)
+                COMPREPLY=($(compgen -W '--socket --state --rules-file --plan --json --dry-run --once --confirm-timeout --pending --profile --priority --match-name --make --model --serial --output --mirror-of --debounce-ms --poll-ms --cooldown-ms --help --version' -- "$cur"))
+                ;;
+            delete)
+                COMPREPLY=($(compgen -W '--socket --state --rules-file --plan --json --dry-run --once --confirm-timeout --pending --profile --priority --match-name --make --model --serial --output --mirror-of --debounce-ms --poll-ms --cooldown-ms --help --version' -- "$cur"))
+                ;;
+            migrate)
+                COMPREPLY=($(compgen -W '--socket --state --rules-file --plan --json --dry-run --once --confirm-timeout --pending --profile --priority --match-name --make --model --serial --output --mirror-of --debounce-ms --poll-ms --cooldown-ms --help --version' -- "$cur"))
+                ;;
+            position)
+                COMPREPLY=($(compgen -W '--socket --state --rules-file --plan --json --dry-run --once --confirm-timeout --pending --profile --priority --match-name --make --model --serial --output --mirror-of --debounce-ms --poll-ms --cooldown-ms --help --version' -- "$cur"))
+                ;;
+            arrange)
+                COMPREPLY=($(compgen -W '--socket --state --rules-file --plan --json --dry-run --once --confirm-timeout --pending --profile --priority --match-name --make --model --serial --output --mirror-of --debounce-ms --poll-ms --cooldown-ms --help --version' -- "$cur"))
+                ;;
+            mirror)
+                COMPREPLY=($(compgen -W '--socket --state --rules-file --plan --json --dry-run --once --confirm-timeout --pending --profile --priority --match-name --make --model --serial --output --mirror-of --debounce-ms --poll-ms --cooldown-ms --help --version' -- "$cur"))
+                ;;
+            'mirror set')
+                COMPREPLY=($(compgen -W '--socket --state --rules-file --plan --json --dry-run --once --confirm-timeout --pending --profile --priority --match-name --make --model --serial --output --mirror-of --debounce-ms --poll-ms --cooldown-ms --help --version' -- "$cur"))
+                ;;
+            'mirror clear')
+                COMPREPLY=($(compgen -W '--socket --state --rules-file --plan --json --dry-run --once --confirm-timeout --pending --profile --priority --match-name --make --model --serial --output --mirror-of --debounce-ms --poll-ms --cooldown-ms --help --version' -- "$cur"))
+                ;;
+            rules)
+                COMPREPLY=($(compgen -W '--socket --state --rules-file --plan --json --dry-run --once --confirm-timeout --pending --profile --priority --match-name --make --model --serial --output --mirror-of --debounce-ms --poll-ms --cooldown-ms --help --version' -- "$cur"))
+                ;;
+            'rules list')
+                COMPREPLY=($(compgen -W '--socket --state --rules-file --plan --json --dry-run --once --confirm-timeout --pending --profile --priority --match-name --make --model --serial --output --mirror-of --debounce-ms --poll-ms --cooldown-ms --help --version' -- "$cur"))
+                ;;
+            'rules add')
+                COMPREPLY=($(compgen -W '--socket --state --rules-file --plan --json --dry-run --once --confirm-timeout --pending --profile --priority --match-name --make --model --serial --output --mirror-of --debounce-ms --poll-ms --cooldown-ms --help --version' -- "$cur"))
+                ;;
+            'rules remove')
+                COMPREPLY=($(compgen -W '--socket --state --rules-file --plan --json --dry-run --once --confirm-timeout --pending --profile --priority --match-name --make --model --serial --output --mirror-of --debounce-ms --poll-ms --cooldown-ms --help --version' -- "$cur"))
+                ;;
+            'rules explain')
+                COMPREPLY=($(compgen -W '--socket --state --rules-file --plan --json --dry-run --once --confirm-timeout --pending --profile --priority --match-name --make --model --serial --output --mirror-of --debounce-ms --poll-ms --cooldown-ms --help --version' -- "$cur"))
+                ;;
+            'rules apply')
+                COMPREPLY=($(compgen -W '--socket --state --rules-file --plan --json --dry-run --once --confirm-timeout --pending --profile --priority --match-name --make --model --serial --output --mirror-of --debounce-ms --poll-ms --cooldown-ms --help --version' -- "$cur"))
+                ;;
+            watch)
+                COMPREPLY=($(compgen -W '--socket --state --rules-file --plan --json --dry-run --once --confirm-timeout --pending --profile --priority --match-name --make --model --serial --output --mirror-of --debounce-ms --poll-ms --cooldown-ms --help --version' -- "$cur"))
+                ;;
         esac
         return 0
     fi

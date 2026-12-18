@@ -418,12 +418,19 @@ fn scene_image<'a>(scene: &'a Scene, image: &str) -> Option<&'a String> {
 /// wallpapers and the default), deduplicated deterministically.
 pub fn scene_candidates(scene: &Scene) -> Vec<String> {
     let mut candidates = Vec::new();
-    if let Some(playlist) = &scene.playlist {
+    let push_playlist = |playlist: &Playlist, candidates: &mut Vec<String>| {
         for image in &playlist.images {
             if !candidates.contains(image) {
                 candidates.push(image.clone());
             }
         }
+    };
+    if let Some(playlist) = &scene.playlist {
+        push_playlist(playlist, &mut candidates);
+    }
+    // Per-target playlists are images a random scene can show too.
+    for playlist in scene.playlists.values() {
+        push_playlist(playlist, &mut candidates);
     }
     for image in scene.wallpapers.values() {
         if !candidates.contains(image) {
@@ -1029,6 +1036,22 @@ mod tests {
             resolve_at(&scene, Some("chat"), Some("DP-1"), 0, 0).unwrap(),
             "/p2.png"
         );
+    }
+
+    #[test]
+    fn random_scene_candidates_include_per_target_playlists() {
+        let mut scene = Scene {
+            random: true,
+            ..Scene::default()
+        };
+        scene.playlists.insert(
+            "workspace:chat".into(),
+            Playlist {
+                images: vec!["/target.png".into()],
+                ..Playlist::default()
+            },
+        );
+        assert_eq!(scene_candidates(&scene), ["/target.png"]);
     }
 
     #[test]

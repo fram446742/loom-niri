@@ -916,9 +916,14 @@ fn create_scene(store: &mut Store, name: &str) -> Result<serde_json::Value, Stri
 /// Renames a scene, keeping its images, playlists and metadata. The active
 /// scene and session bindings follow the new name.
 fn rename_scene(store: &mut Store, old: &str, new: &str) -> Result<serde_json::Value, String> {
-    check_new_scene_name(new)?;
+    // Report an unknown source before judging the new name, so
+    // `rename missing ""` does not blame the empty name for a missing scene.
     if !store.scenes.contains_key(old) {
         return Err(format!("unknown scene `{old}`"));
+    }
+    check_new_scene_name(new)?;
+    if old == new {
+        return Ok(serde_json::json!({ "renamed": { "from": old, "to": new } }));
     }
     if store.scenes.contains_key(new) {
         return Err(format!("scene `{new}` already exists"));
@@ -1564,6 +1569,12 @@ mod tests {
         assert_eq!(store.active.as_deref(), Some("office"));
         assert_eq!(store.session_scenes["work"], "office");
 
+        // Renaming a scene to itself is a no-op, not an "already exists" error.
+        let out = rename_scene(&mut store, "office", "office").unwrap();
+        assert_eq!(out["renamed"]["to"], "office");
+        // An unknown source is reported before the new name is judged.
+        let err = rename_scene(&mut store, "missing", "").unwrap_err();
+        assert!(err.contains("unknown scene"), "{err}");
         // A rejected rename or duplicate leaves the existing scenes alone.
         assert!(rename_scene(&mut store, "office", "night").is_err());
         assert!(store.scenes.contains_key("office"));

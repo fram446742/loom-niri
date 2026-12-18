@@ -15,8 +15,8 @@
 | Component | Source | Revision | Notes |
 | --- | --- | --- | --- |
 | loom-niri | `fram446742/loom-niri` | branch `main` | niri upstream + niri-elite feature base, reconciled. |
-| loom-smithay | `fram446742/loom-smithay` | `f57c8bf9d3ab1e088fa4991ef0021f79d357190b` | MEKCCK/smithay `66b0670` + losnoco Vulkan/DRM-colour/SurfaceBarrier, plus the hybrid-NVIDIA GL fence workaround. |
-| smithay-drm-extras | same loom-smithay commit | `f57c8bf9…` | |
+| loom-smithay | `fram446742/loom-smithay` | `c845a96c7d7a238d33652f1e3af43b1a2d00c866` | MEKCCK/smithay `66b0670` + losnoco Vulkan/DRM-colour/SurfaceBarrier lineage, later upstream Smithay updates, and the hybrid-NVIDIA GL fence workaround. |
+| smithay-drm-extras | same loom-smithay commit | `c845a96c…` | |
 | niri-config / niri-ipc | workspace | `26.4.0+loom.1` | Loom build metadata, no elite suffix. |
 | Rust | toolchain | MSRV 1.95 (edition 2024) | |
 
@@ -88,12 +88,12 @@ clean checkouts and CI.
 | Combination | Status | Required validation |
 | --- | --- | --- |
 | GLES + SDR | Supported upstream | CI build + hardware smoke. |
-| GLES + HDR | Planned | GPU/driver matrix; colour and transparency tests. |
+| GLES + HDR | Supported (the main HDR path) | GPU/driver matrix; colour and transparency tests. |
 | Vulkan + SDR | Experimental, opt-in (`NIRI_RENDERER=vulkan`) | Core output rendering via `TtyRenderer`; GLSL-only visuals skipped. |
 | Vulkan + HDR | Experimental: fullscreen passthrough validated; hybrid implemented, hardware validation pending | The TTY HDR signalling is renderer-independent; a fullscreen HDR10 clip works (mpv, 1083-nit peak). Hybrid mode also engages for windowed HDR surfaces and composites SDR around them. |
 | Vulkan requested but unsupported | Must fall back to GLES with a clear log/config error | Implemented: `NIRI_RENDERER=vulkan` logs the reason; `niri --check-vulkan` prints the plan. Test with a Vulkan-less build/GPU. |
-| Software EGL (llvmpipe) | Upstream rejects; planned support | VM test. |
-| Multi-GPU (render on dGPU, scan out on iGPU) | Partial upstream | Hybrid laptop test; format list `Abgr2101010` already accounts for Nvidia copy quirks. |
+| Software EGL (llvmpipe) | Supported with a warning | VM test. |
+| Multi-GPU (render on dGPU, scan out on iGPU) | Implemented (hardware validation pending) | Hybrid laptop test; format list `Abgr2101010` already accounts for Nvidia copy quirks. |
 
 ## 6. System dependencies (Arch/CachyOS reference)
 

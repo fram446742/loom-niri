@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-11-29.
+Last updated: 2026-11-29 (Smithay pin refreshed 2026-12-18; current pins are in [`COMPATIBILITY.md`](COMPATIBILITY.md)).
 
 Validation campaign: the reproducible infrastructure, baselines, headless E2E,
 live AMD evidence and blocked register live in [`validation/`](../validation/).
@@ -19,10 +19,10 @@ This is now the main integration line. It keeps niri upstream history as its
 base and merges niri-elite as the feature base, then reconciles with current
 upstream.
 
-### loom-smithay `main` @ `f57c8bf9`
+### loom-smithay pin `c845a96c`
 
-The branch starts from the merged `66b0670` + losnoco lineage (`2e8e9edb`) and
-is consumed by `rev = f57c8bf9d3ab1e088fa4991ef0021f79d357190b`.
+The fork starts from the merged `66b0670` + losnoco lineage (`2e8e9edb`) and
+is consumed by `rev = c845a96c7d7a238d33652f1e3af43b1a2d00c866`.
 
 - Hybrid NVIDIA/iGPU fix: once an NVIDIA GL renderer exists, GL fence sync is
   disabled for every renderer and shared-context uploads fall back to
@@ -148,7 +148,7 @@ unverified; only pipeline/capture evidence exists. See
 
 ## What is published
 
-- `fram446742/loom-smithay` branch `main` (`f57c8bf9`).
+- `fram446742/loom-smithay` (pinned at `c845a96c` by this tree).
 - `fram446742/loom-smithay` branch `integration/hdr-color` (`344be37b`, the
   previous losnoco-base experiment; kept for comparison).
 - `fram446742/loom-niri` branch `main` is the integration line. The old
@@ -336,7 +336,8 @@ they cite.
    the compatibility matrix. The Arch/AUR recipes are now split into
    `loom-niri`, `loom-portal`, `loom-companion`, `loom-monitor`,
    `loom-session`, `loom-shot`, `loom-wallpaper`, `loom-settings`,
-   `loom-audio`, `loom-sidepanels` and the `loom-desktop` meta package,
+   `loom-audio`, `loom-sidepanels`, `loom-tui`, `loom-noctalia-plugins` and the
+   `loom-desktop` meta package,
    with ownership/staging checks in `verify.sh`. Remaining release tasks: AUR
    publishing/signing and the subjective hardware checklist. `loom-settings/` now covers layout, input
    (keyboard/touchpad/mouse/trackpoint/touch/tablet), per-output settings,

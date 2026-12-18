@@ -22,19 +22,23 @@ bindgen does not always search `/usr/lib` for libclang, so point it there:
 LIBCLANG_PATH=/usr/lib cargo build --release
 ```
 
-Install:
+Install the Loom-named binary and its session launcher:
 
 ```sh
-sudo install -Dm755 target/release/niri /usr/local/bin/niri
+sudo install -Dm755 target/release/loom-niri /usr/local/bin/loom-niri
+sudo install -Dm755 resources/loom-niri-session /usr/local/bin/loom-niri-session
 ```
 
-`niri-session` resolves `niri` through `PATH`, so a binary in `/usr/local/bin`
-wins over a distribution package in `/usr/bin` and survives package upgrades.
-If you would rather replace the packaged binary (keeping a backup):
+`loom-niri-session` resolves `loom-niri` through `PATH`, so a binary in
+`/usr/local/bin` wins over a distribution package in `/usr/bin` and survives
+package upgrades.
+If you would rather replace the packaged `niri` binary (keeping a backup),
+install the same build under the upstream names instead:
 
 ```sh
 sudo cp -a /usr/bin/niri /usr/bin/niri.bak
 sudo install -Dm755 target/release/niri /usr/bin/niri
+sudo install -Dm755 resources/niri-session /usr/bin/niri-session
 ```
 
 The version string carries the Loom metadata (`niri 26.4.0+loom.1 (...)`), so a
@@ -88,8 +92,8 @@ LIBCLANG_PATH=/usr/lib cargo test --workspace
 
 This build pins a single Smithay fork,
 [`fram446742/loom-smithay`](https://github.com/fram446742/loom-smithay), by commit
-(`f57c8bf9` at the time of writing; [`COMPATIBILITY.md`](COMPATIBILITY.md) has
-the current pin). It starts from the revision niri upstream pins and carries
+(see [`COMPATIBILITY.md`](COMPATIBILITY.md) for the current pin). It starts from
+the revision niri upstream pins and carries
 reviewed commits on top: colour management/HDR, DRM colour pipelines, async
 flips and tearing, SurfaceBarrier/commit timing, the Vulkan renderer, and
 per-client seat filtering for the agent seat.

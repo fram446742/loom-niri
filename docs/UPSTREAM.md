@@ -137,7 +137,7 @@ reviewing upstream merges.
 At audit time (2026-11-23) loom-niri was exactly upstream `02ee0585`; a merge
 was a no-op with zero conflicts. The safe-baseline branch pins loom-smithay
 `a38bb709` (the revision niri upstream pins); the integration line currently
-pins `f57c8bf9` (see [`COMPATIBILITY.md`](COMPATIBILITY.md)).
+pins `c845a96c` (see [`COMPATIBILITY.md`](COMPATIBILITY.md)).
 
 The first real sync simulation will be run after the Smithay consolidation and
 the first two feature series. Expected outcome from the conflict map:

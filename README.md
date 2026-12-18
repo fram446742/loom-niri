@@ -31,8 +31,8 @@ When a monitor disconnects, its workspaces will move to another monitor, but upo
 This tree is the Loom fork of niri. Alongside the compositor it ships
 a set of small, independent tools that share niri's IPC and configuration
 conventions: companion (automation, scratchpads, sticky workflow), session,
-monitor, settings, shot, audio, wallpaper, sidepanels and the Noctalia plugin
-source. They are maintained as separate workspaces (except the Noctalia plugin
+monitor, settings, shot, audio, wallpaper, sidepanels, portal, tui and the
+Noctalia plugin source. They are maintained as separate workspaces (except the Noctalia plugin
 source, which is plain Luau, and better-nsticky, which lives in its own
 repository) and mirrored to their own repositories, so each can be built,
 tested and released on its own:
@@ -61,7 +61,9 @@ Noctalia. Documentation, provenance and the status of every reference project ar
 holds the permanent record of rejected ideas: nothing is dropped without a
 written reason and the conditions that would make us revisit it. Ported and
 adapted reference tests are listed in `docs/REFERENCE_TESTS.md`; the HDR
-pipeline and its remaining hardware checks are in `docs/HDR.md`.
+pipeline and its remaining hardware checks are in `docs/HDR.md`. Current
+integration status is in `docs/STATUS.md` and packaging in
+`docs/PACKAGING.md`.
 
 ## Features
 
@@ -206,7 +208,7 @@ the root, or build one app in its own workspace for a fully isolated build.
 ## Contributing
 
 If you'd like to help with niri, there are plenty of both coding- and non-coding-related ways to do so.
-See [CONTRIBUTING.md](https://github.com/niri-wm/niri/blob/main/CONTRIBUTING.md) for an overview.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for an overview.
 
 ## Inspiration
 

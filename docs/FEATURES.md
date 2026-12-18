@@ -3,8 +3,8 @@
 Status legend:
 
 - **Upstream** — present in niri `main` at `02ee0585` (audited 2026-11-23).
-  The upstream base has since moved (current merge: `81367d1c`), so re-check
-  this column before relying on it.
+  The upstream base has since moved, so re-check this column before relying on
+  it.
 - **Partial** — the mechanism exists upstream but is incomplete for the feature as
   described (e.g. 10-bit formats exist, general HDR output does not).
 - **Absent** — not in upstream at this commit.
@@ -160,8 +160,8 @@ state.
 | Item | Decision |
 | --- | --- |
 | Dynamic `.so` plugins | Rejected; ABI and render-loop cost outweigh flexibility. |
-| Cargo workspace crates | The in-tree workspace keeps `niri-config`/`niri-ipc` (plus `niri-visual-tests` and the shared `loom-state`); no new crate until a second consumer exists. |
-| Cargo features | Heavy/platform modules only: `vulkan`, `agent`, `kde`, `cursor`, `effects`, `navigation` (default on), plus `dbus`, `systemd` and `xdp-gnome-screencast`; opt-in `dinit` and `profile-with-tracy*`; the portal backend is gated by `dbus`, SVG by `cursor`, shaders by `effects`. |
+| Cargo workspace crates | The in-tree workspace keeps `niri-config`/`niri-ipc` (plus `niri-visual-tests`, the shared `loom-state` and `loom-niri-connection`); no new crate until a second consumer exists. |
+| Cargo features | Heavy/platform modules only, all default on: `vulkan`, `agent`, `kde`, `cursor`, `effects`, `navigation`, `dbus`, `systemd`, `xdp-gnome-screencast`; opt-in `dinit` and `profile-with-tracy*`; the portal backend is gated by `dbus`, SVG by `cursor`, shaders by `effects`. |
 | Configuration | KDL, per-domain modules, defaults documented, runtime toggles where meaningful. |
 | IPC | Typed actions/events in `niri-ipc`, no scripts for native behaviour. |
 | Upstream sync | Merge-based, upstream first, drift script, no rebase of `main`. |

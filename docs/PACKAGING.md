@@ -46,7 +46,7 @@ Values below come from the current manifests. Re-run
 | Wayland / libinput / libdrm / libgbm / libEGL | current Arch packages | See `packaging/arch/PKGBUILD` `depends` for the packaged set. |
 | Vulkan loader + ICD | `vulkan-icd-loader` and a GPU driver | The pinned package builds the Vulkan renderer. Runtime use is opt-in. |
 | D-Bus | session bus | Required by `niri`'s `dbus`/`systemd` features and `loom-portal`. |
-| systemd | user manager | Needed for `niri.service`, `niri-session`, the optional `loom-portal.service` and `loom-companion.service` units and companion idle integration. |
+| systemd | user manager | Needed for `loom-niri.service`/`niri.service`, `loom-niri-session`/`niri-session`, the optional `loom-portal.service` and `loom-companion.service` units and companion idle integration. |
 | dinit | optional | Only the `full` profile enables niri's `dinit` feature. `resources/dinit/` is not installed by the packages yet. |
 
 ## Installation profiles
@@ -253,9 +253,10 @@ If the service is not enabled, the D-Bus activation file can start
 `busctl --user status org.freedesktop.impl.portal.desktop.loom` when capture
 fails.
 
-`niri-session` restarts `xdg-desktop-portal.service` after niri imports the
+`loom-niri-session`/`niri-session` restarts `xdg-desktop-portal.service` after the compositor imports the
 session environment, because the broker may have been D-Bus activated with the
-wrong environment. This is part of `resources/niri.service`.
+wrong environment. This is part of `resources/loom-niri.service` and
+`resources/niri.service`.
 
 ## Vulkan and GPU notes
 

@@ -10,10 +10,10 @@ small patch in the right existing seam, not a new abstraction.
 Measured at niri `02ee0585` (churn: `git rev-list --max-count=800 02ee0585 --
 <file>`):
 
-- `src/niri.rs` (7,634 lines at that base, 14,487 now) owns `State`, `Niri`, the
+- `src/niri.rs` (7,634 lines at that base, 14,531 now) owns `State`, `Niri`, the
   Wayland globals and the render entry point. It changed in 622 of the last 800
   upstream commits at that base.
-- `src/input/mod.rs` (6,584 lines at that base, 8,630 now) owns input dispatch
+- `src/input/mod.rs` (6,584 lines at that base, 8,867 now) owns input dispatch
   and grabs; 263 of those commits touched it. Layout modules
   (`layout/mod.rs`, `scrolling.rs`, `monitor.rs`,
   `workspace.rs`, `tile.rs`, `floating.rs`) change constantly.
@@ -92,7 +92,7 @@ Only heavy or platform-specific dependencies are optional:
 
 | Feature | Default | Purpose |
 | --- | --- | --- |
-| `vulkan` | on | Compiles loom-smithay's `renderer_vulkan`, probes physical devices at startup, applies `NIRI_RENDERER` (`auto`/`gles`/`vulkan`) and falls back to EGL/GLES with a logged reason. The TTY backend renders through `TtyRenderer`/`TtyFrame` enums over the GLES and Vulkan multi-GPU renderers, so `vulkan` drives outputs with `VulkanRenderer`; borders, shadows, textured shader elements (panel/decoration-light programs), the per-window blur/background composite and liquid glass recompile their GLSL to SPIR-V and draw. `OffscreenBuffer` is backend-agnostic, so panel-source bakes and the decoration-light emission prepass run on the active renderer; the decoration light blurs its emission with the Vulkan dual-Kawase ladder (`blur_vulkan.rs`), the same ladder as the per-window effect. Producers that remain GLES-only (xray backdrops, resize/screen transitions) stay on GLES and are skipped; xray falls back to the per-window background effect on Vulkan. Capture paths are renderer-generic too: `render_capture_paths()` runs wlr-screencopy and ext-image-copy-capture on the active renderer, SHM targets are filled from a generic offscreen readback, dma-buf targets are rendered directly through `Bind<Dmabuf>`, and the PipeWire screencast renders both its dma-buf and SHM buffers on Vulkan (advertising SHM only when no EGL render-format list exists). `niri --check-vulkan` prints the plan as JSON. |
+| `vulkan` | on | Compiles loom-smithay's `renderer_vulkan`, probes physical devices at startup, applies `NIRI_RENDERER` (`auto`/`gles`/`vulkan`) and falls back to EGL/GLES with a logged reason. The TTY backend renders through `TtyRenderer`/`TtyFrame` enums over the GLES and Vulkan multi-GPU renderers, so `vulkan` drives outputs with `VulkanRenderer`; borders, shadows, textured shader elements (panel/decoration-light programs), the per-window blur/background composite and liquid glass recompile their GLSL to SPIR-V and draw. `OffscreenBuffer` is backend-agnostic, so panel-source bakes and the decoration-light emission prepass run on the active renderer; the decoration light blurs its emission with the Vulkan dual-Kawase ladder (`blur_vulkan.rs`), the same ladder as the per-window effect. Producers that remain GLES-only stay on GLES and are skipped on Vulkan; `STATUS.md` tracks the current list. Capture paths are renderer-generic too: `render_capture_paths()` runs wlr-screencopy and ext-image-copy-capture on the active renderer, SHM targets are filled from a generic offscreen readback, dma-buf targets are rendered directly through `Bind<Dmabuf>`, and the PipeWire screencast renders both its dma-buf and SHM buffers on Vulkan (advertising SHM only when no EGL render-format list exists). `niri --check-vulkan` prints the plan as JSON. |
 | `agent` | on | Agent seat, agent IPC socket, automation helpers. No heavy dependency; default-on so the compositor is complete. `agent { off }` disables the seat at runtime. |
 | `kde` | on | `org_kde_kwin_blur`, KDE output order, colour picker, `org.kde.kwin.Screenshot` and `org.kde.KWin.ScreenShot2`; pulls in `dbus`. |
 | `cursor` | on | SVG cursor themes (`resvg`/`usvg`) and shake-to-enlarge. |
@@ -127,9 +127,9 @@ Features are classified before they are integrated:
   `vulkan`. The compositor also serves the built-in XDG portal backend
   (`org.freedesktop.impl.portal.desktop.niri`) under `dbus`;
   `loom-portal` is the separate installable backend with its own picker.
-- **Tier 3 companions** — separate repositories over IPC: loom-companion
+- **Tier 3 companions** — separate services over IPC: loom-companion
   (which absorbs nsticky's workflow), sessions, panels, shot, monitor, audio,
-  wallpaper, settings, portal.
+  wallpaper, settings, portal, tui.
 - **Tier 4 shell** — Noctalia plugins only (frozen).
 
 The complete boundary, naming and zero-cost rules are in

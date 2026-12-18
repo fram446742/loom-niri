@@ -55,7 +55,7 @@ The tiles take focus and clicks like any other window in the overview.
 
 The order of the tiles is set by `order`:
 
-- `recent` (default): the last focused window first. A window that was never focused sorts by when it became sticky, most recent first.
+- `recent` (default): the last focused window first. A window that was never focused sorts after the focused ones, by when it became sticky, most recent first.
 - `newest-first`: the most recently made sticky first.
 - `oldest-first`: the least recently made sticky first.
 - `custom`: the windows matched by `custom-order` first, in config order, then the rest in the default order; manual moves apply on top.
@@ -86,7 +86,8 @@ overview {
 `placement` picks whether the strip reserves space (`reserve`, the default in the overview: the workspaces shrink and recenter below it) or draws over them (`overlay`).
 `off` and `on` toggle the strip; without either, the block keeps its default.
 
-Each `match` entry in `custom-order` takes `app-id` (one app id or a comma-separated list; repeated properties append), `title` and `exclude-title` (regular expressions), `floating`, and `output`.
+Each `match` entry in `custom-order` takes `app-id` (one app id or a comma-separated list), `title` and `exclude-title` (regular expressions), `floating`, and `output`.
+A `match` with no properties matches every window.
 Entries are positional: the first matching entry wins, windows in a group keep their default order, and unmatched windows go last.
 `floating` is accepted for parity with better-nsticky, but a sticky window always is floating.
 Invalid regexes and unknown match fields are config errors.

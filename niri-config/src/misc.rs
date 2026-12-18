@@ -1106,7 +1106,8 @@ impl<S: knuffel::traits::ErrorSpan> knuffel::Decode<S> for StickyOrderMatch {
                 "app-id" => {
                     let app_id: String = knuffel::traits::DecodeScalar::decode(val, ctx)?;
                     // KDL has no list literal, so one property holds a comma-separated list.
-                    // Repeated `app-id` properties append as well.
+                    // A repeated property would be dropped by the KDL parser, so it does not
+                    // append.
                     result.app_id.extend(
                         app_id
                             .split(',')

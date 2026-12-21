@@ -14,9 +14,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, BufRead, BufReader, Read, Write};
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use companion_config::{ConfigTarget, PluginConfig, ReloadReport};
@@ -32,6 +34,146 @@ const MAX_REQUEST_BYTES: usize = 1024 * 1024;
 /// Per-subscriber event queue. A client that falls this far behind is
 /// disconnected rather than allowed to stall the daemon or grow memory.
 const SUBSCRIPTION_QUEUE: usize = 128;
+
+/// Write end of the shutdown wake-up socket, used by the signal handler.
+///
+/// `-1` means no handler is installed. Only [`Shutdown::install`] sets it.
+static SIGNAL_FD: AtomicI32 = AtomicI32::new(-1);
+
+/// Async-signal-safe half of the shutdown handling: record the signal by
+/// waking the poll in [`Shutdown::accept`]. Nothing else may run here.
+extern "C" fn wake_on_signal(_signal: libc::c_int) {
+    let fd = SIGNAL_FD.load(Ordering::Relaxed);
+    if fd >= 0 {
+        let byte = 1u8;
+        // SAFETY: `write` is async-signal-safe, and the fd is the write end of
+        // a socket pair owned by a `Shutdown` that outlives the handler.
+        unsafe {
+            libc::write(fd, (&byte as *const u8).cast(), 1);
+        }
+    }
+}
+
+/// A shutdown request (SIGINT/SIGTERM) the daemon's accept loop can wait on.
+///
+/// The handler only writes one byte to a socket pair; the accept loop polls
+/// that socket together with the listener, so a shutdown is noticed even
+/// while no client is connecting. Without a signal, the process would block
+/// in `accept` forever and never reach its plugin teardown.
+pub struct Shutdown {
+    triggered: Arc<AtomicBool>,
+    wake_reader: UnixStream,
+    wake_writer: UnixStream,
+}
+
+impl Shutdown {
+    /// Creates a shutdown handle without installing signal handlers.
+    pub fn new() -> io::Result<Self> {
+        let (wake_reader, wake_writer) = UnixStream::pair()?;
+        // A full wake buffer must never block the signal handler.
+        wake_writer.set_nonblocking(true)?;
+        Ok(Self {
+            triggered: Arc::new(AtomicBool::new(false)),
+            wake_reader,
+            wake_writer,
+        })
+    }
+
+    /// Creates a shutdown handle and installs the SIGINT/SIGTERM handlers.
+    pub fn install() -> io::Result<Self> {
+        let shutdown = Self::new()?;
+        SIGNAL_FD.store(shutdown.wake_writer.as_raw_fd(), Ordering::SeqCst);
+        // SAFETY: the handler only performs an async-signal-safe write to a
+        // live fd, and the sigaction struct is fully initialised below.
+        unsafe {
+            let mut action: libc::sigaction = std::mem::zeroed();
+            action.sa_sigaction = wake_on_signal as *const () as usize;
+            // No SA_RESTART: the poll below is re-entered on its own, and a
+            // shutdown must interrupt whatever was blocking.
+            action.sa_flags = 0;
+            libc::sigemptyset(&mut action.sa_mask);
+            for signal in [libc::SIGINT, libc::SIGTERM] {
+                if libc::sigaction(signal, &action, std::ptr::null_mut()) != 0 {
+                    return Err(io::Error::last_os_error());
+                }
+            }
+        }
+        Ok(shutdown)
+    }
+
+    /// Records a shutdown request and wakes [`Self::accept`].
+    ///
+    /// The signal handler does the same without the flag, which the accept
+    /// loop sets when it observes the wake byte.
+    pub fn trigger(&self) {
+        self.triggered.store(true, Ordering::SeqCst);
+        let _ = (&self.wake_writer).write(&[1u8]);
+    }
+
+    /// Whether a shutdown was requested.
+    pub fn is_triggered(&self) -> bool {
+        self.triggered.load(Ordering::SeqCst)
+    }
+
+    /// Accepts the next connection, or returns `None` once a shutdown was
+    /// requested.
+    ///
+    /// Waits on the listener and the wake-up socket together, so a pending
+    /// connection is still served while no shutdown is pending, and a
+    /// shutdown never waits for one.
+    pub fn accept(&self, listener: &UnixListener) -> io::Result<Option<UnixStream>> {
+        loop {
+            if self.is_triggered() {
+                return Ok(None);
+            }
+            let mut fds = [
+                libc::pollfd {
+                    fd: listener.as_raw_fd(),
+                    events: libc::POLLIN,
+                    revents: 0,
+                },
+                libc::pollfd {
+                    fd: self.wake_reader.as_raw_fd(),
+                    events: libc::POLLIN,
+                    revents: 0,
+                },
+            ];
+            // SAFETY: `fds` is a valid two-element pollfd array for the call.
+            let ready = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, -1) };
+            if ready < 0 {
+                let error = io::Error::last_os_error();
+                if error.kind() == io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return Err(error);
+            }
+            if fds[1].revents != 0 {
+                self.triggered.store(true, Ordering::SeqCst);
+                return Ok(None);
+            }
+            if fds[0].revents != 0 {
+                match listener.accept() {
+                    Ok((connection, _)) => return Ok(Some(connection)),
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(error) => return Err(error),
+                }
+            }
+        }
+    }
+}
+
+impl Drop for Shutdown {
+    fn drop(&mut self) {
+        // Only clear the handler's fd when it is still ours: another Shutdown
+        // may have installed its handler since (tests run in parallel).
+        let _ = SIGNAL_FD.compare_exchange(
+            self.wake_writer.as_raw_fd(),
+            -1,
+            Ordering::SeqCst,
+            Ordering::SeqCst,
+        );
+    }
+}
 
 pub fn build_registry(socket: &Path) -> io::Result<Registry> {
     Ok(build_registry_with_parking(socket)?.0)
@@ -110,7 +252,7 @@ pub struct Runtime {
     pub automation: Arc<companion_automation::Automation>,
     /// The plugin manager shared with the `plugins` context, so config reloads
     /// and `plugins.*` actions control the same plugins.
-    pub plugins: Arc<Mutex<PluginManager>>,
+    pub plugins: Arc<PluginManager>,
     /// Plugin ids the `plugins` config section registered: a reload only
     /// reconfigures or removes these, never plugins registered by the daemon.
     pub owned_plugins: Arc<Mutex<BTreeSet<String>>>,
@@ -172,7 +314,7 @@ pub struct DaemonConfigTarget {
     hooks: Arc<companion_hooks::Hooks>,
     automation: Arc<companion_automation::Automation>,
     adapters: companion_adapters::Adapters,
-    plugins: Arc<Mutex<PluginManager>>,
+    plugins: Arc<PluginManager>,
     owned_plugins: Arc<Mutex<BTreeSet<String>>>,
     scratchpad: companion_niri::Scratchpad,
     /// Startup applies plugins best-effort; reload reports failures.
@@ -208,14 +350,13 @@ impl ConfigTarget for DaemonConfigTarget {
             .owned_plugins
             .lock()
             .map_err(|_| "the plugin ownership lock is poisoned".to_owned())?;
-        let mut manager = self
-            .plugins
-            .lock()
-            .map_err(|_| "the plugin manager lock is poisoned".to_owned())?;
+        // No manager lock is held here: the manager serialises its own
+        // bookkeeping and runs service connects, descriptions and worker joins
+        // outside that lock, so a slow plugin cannot block the daemon.
         if self.startup {
-            Ok(apply_plugins_startup(&mut manager, &mut owned, plugins))
+            Ok(apply_plugins_startup(&self.plugins, &mut owned, plugins))
         } else {
-            reconcile_plugins(&mut manager, &mut owned, plugins)
+            reconcile_plugins(&self.plugins, &mut owned, plugins)
         }
     }
 
@@ -254,7 +395,7 @@ fn plugin_manifest(id: &str, config: &PluginConfig) -> PluginManifest {
 /// and `enabled` toggles load/unload. Entries are handled independently, so one
 /// broken plugin is reported without skipping the others.
 fn reconcile_plugins(
-    manager: &mut PluginManager,
+    manager: &PluginManager,
     owned: &mut BTreeSet<String>,
     plugins: &BTreeMap<String, PluginConfig>,
 ) -> Result<usize, String> {
@@ -276,7 +417,7 @@ fn reconcile_plugins(
 /// One unreachable plugin service must never prevent the daemon from starting;
 /// the failed plugin stays registered and is visible through `plugins.*`.
 pub fn apply_plugins_startup(
-    manager: &mut PluginManager,
+    manager: &PluginManager,
     owned: &mut BTreeSet<String>,
     plugins: &BTreeMap<String, PluginConfig>,
 ) -> usize {
@@ -289,7 +430,7 @@ pub fn apply_plugins_startup(
 
 /// Shared reconciliation used by startup and reload.
 fn reconcile(
-    manager: &mut PluginManager,
+    manager: &PluginManager,
     owned: &mut BTreeSet<String>,
     plugins: &BTreeMap<String, PluginConfig>,
 ) -> (usize, Vec<String>) {
@@ -324,7 +465,7 @@ fn reconcile(
 
 /// Reconciles one configured plugin against the manager's live state.
 fn apply_plugin(
-    manager: &mut PluginManager,
+    manager: &PluginManager,
     owned: &mut BTreeSet<String>,
     id: &str,
     config: &PluginConfig,
@@ -336,7 +477,7 @@ fn apply_plugin(
         manager.register_service(plugin_manifest(id, config), socket.clone())?;
         owned.insert(id.to_owned());
     } else {
-        let socket = manager.service_socket(id).map(Path::to_path_buf);
+        let socket = manager.service_socket(id);
         let permissions = manager
             .manifest(id)
             .map(|manifest| manifest.permissions.clone())
@@ -389,12 +530,9 @@ fn apply_plugin(
 ///
 /// Used on daemon shutdown: unloading drops each plugin's event subscription
 /// and service workers instead of leaving them to process exit.
-pub fn shutdown_plugins(plugins: &Mutex<PluginManager>) {
-    let Ok(mut manager) = plugins.lock() else {
-        return;
-    };
-    for id in manager.list().into_iter().map(|status| status.id) {
-        let _ = manager.unload(&id);
+pub fn shutdown_plugins(plugins: &PluginManager) {
+    for id in plugins.list().into_iter().map(|status| status.id) {
+        let _ = plugins.unload(&id);
     }
 }
 
@@ -466,10 +604,7 @@ pub fn build_runtime(
     }
     registry.register(adapters.context());
     registry.set_observer(adapters.observer());
-    let plugins = Arc::new(Mutex::new(PluginManager::new(
-        registry.shared_handle(),
-        bus.clone(),
-    )));
+    let plugins = Arc::new(PluginManager::new(registry.shared_handle(), bus.clone()));
     registry.register(Plugins::new(plugins.clone()));
     let owned_plugins = Arc::new(Mutex::new(BTreeSet::new()));
     Ok(Runtime {
@@ -843,6 +978,63 @@ mod tests {
         assert!(path.ends_with("loom-companion.sock"));
     }
 
+    #[test]
+    fn shutdown_wakes_a_blocked_accept() {
+        let socket = temp_socket("shutdown-wake");
+        let listener = bind(&socket).unwrap();
+        let shutdown = Arc::new(Shutdown::new().unwrap());
+        let waiter = Arc::clone(&shutdown);
+        let handle = std::thread::spawn(move || waiter.accept(&listener).unwrap());
+        // Give the waiter time to block in poll before waking it.
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(!shutdown.is_triggered());
+        shutdown.trigger();
+        assert!(handle.join().unwrap().is_none());
+        assert!(shutdown.is_triggered());
+    }
+
+    #[test]
+    fn shutdown_still_accepts_a_pending_connection() {
+        let socket = temp_socket("shutdown-connection");
+        let listener = bind(&socket).unwrap();
+        let shutdown = Shutdown::new().unwrap();
+        let client_socket = socket.clone();
+        let client = std::thread::spawn(move || UnixStream::connect(&client_socket).unwrap());
+        let accepted = shutdown.accept(&listener).unwrap();
+        assert!(
+            accepted.is_some(),
+            "a pending connection must not be dropped by the shutdown path"
+        );
+        drop(accepted);
+        drop(client.join().unwrap());
+
+        shutdown.trigger();
+        assert!(shutdown.accept(&listener).unwrap().is_none());
+    }
+
+    #[test]
+    fn sigterm_requests_a_shutdown() {
+        // Signal dispositions are process-wide; this is the only test that
+        // installs them.
+        static SIGNALS: Mutex<()> = Mutex::new(());
+        let _guard = SIGNALS
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let socket = temp_socket("shutdown-signal");
+        let listener = bind(&socket).unwrap();
+        let shutdown = Shutdown::install().unwrap();
+        // SAFETY: the handler is installed above, so raising runs it on this
+        // thread instead of terminating the process.
+        unsafe { libc::raise(libc::SIGTERM) };
+        assert!(shutdown.accept(&listener).unwrap().is_none());
+        // SAFETY: restore the default dispositions for the rest of the test
+        // process.
+        unsafe {
+            libc::signal(libc::SIGTERM, libc::SIG_DFL);
+            libc::signal(libc::SIGINT, libc::SIG_DFL);
+        }
+    }
+
     fn read_response(reader: &mut BufReader<UnixStream>) -> Response {
         let mut line = String::new();
         reader.read_line(&mut line).unwrap();
@@ -1047,6 +1239,87 @@ mod tests {
         }
     }
 
+    /// Serves a plugin service that takes `delay` to answer `describe`.
+    fn spawn_slow_plugin(socket: &Path, delay: Duration) {
+        let listener = UnixListener::bind(socket).unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else { break };
+                std::thread::spawn(move || {
+                    let mut reader = BufReader::new(stream.try_clone().unwrap());
+                    let mut writer = stream;
+                    let mut line = String::new();
+                    while reader.read_line(&mut line).unwrap_or(0) > 0 {
+                        let request: serde_json::Value = serde_json::from_str(line.trim()).unwrap();
+                        let response = match request["kind"].as_str() {
+                            Some("describe") => {
+                                std::thread::sleep(delay);
+                                serde_json::json!({
+                                    "kind": "description",
+                                    "protocol": "loom-plugin",
+                                    "version": 1,
+                                    "actions": [{"name": "ping", "description": "Ping", "params": [], "permissions": []}],
+                                })
+                            }
+                            Some("call") => serde_json::json!({
+                                "kind": "value",
+                                "id": request["id"],
+                                "value": "pong",
+                            }),
+                            _ => serde_json::json!({
+                                "kind": "error",
+                                "id": 0,
+                                "code": "bad_request",
+                                "message": "unknown request",
+                            }),
+                        };
+                        writeln!(writer, "{response}").unwrap();
+                        line.clear();
+                    }
+                });
+            }
+        });
+    }
+
+    #[test]
+    fn applying_a_slow_plugin_config_does_not_block_plugin_queries() {
+        let _guard = state_test_guard();
+        let socket = temp_socket("plugin-slow-apply");
+        let service = socket.with_file_name("slow.sock");
+        spawn_slow_plugin(&service, Duration::from_millis(300));
+        let mut runtime = build_runtime(&socket, companion_idle::ActivityClock::new()).unwrap();
+        let path = socket.with_file_name("config.json");
+        std::fs::write(
+            &path,
+            serde_json::to_vec(&serde_json::json!({
+                "plugins": {
+                    "slow": {
+                        "enabled": true,
+                        "socket": service,
+                        "permissions": {"actions": ["slow.*"]}
+                    }
+                }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        // The plugins handle stays reachable while the config pass is blocked
+        // in the service's describe.
+        let plugins = runtime.plugins.clone();
+        let applier = std::thread::spawn(move || runtime.apply_config(&path));
+        std::thread::sleep(Duration::from_millis(50));
+        let started = std::time::Instant::now();
+        assert!(plugins.status("slow").is_some());
+        assert_eq!(plugins.list().len(), 1);
+        assert!(
+            started.elapsed() < Duration::from_millis(100),
+            "a query waited for the service: {:?}",
+            started.elapsed()
+        );
+        applier.join().unwrap().unwrap();
+    }
+
     /// Serves one named action and counts how often the service is described.
     fn spawn_named_plugin(
         socket: &Path,
@@ -1184,7 +1457,7 @@ mod tests {
         let report = runtime.apply_config(&path).unwrap();
         assert_eq!(report.plugins, 0);
         assert!(!runtime.registry.shared_handle().contains("broken"));
-        let status = runtime.plugins.lock().unwrap().status("broken").unwrap();
+        let status = runtime.plugins.status("broken").unwrap();
         assert!(matches!(
             status.state,
             companion_core::PluginState::Failed(_)
@@ -1214,7 +1487,7 @@ mod tests {
     #[test]
     fn a_compiled_plugin_survives_a_config_entry_appearing_and_disappearing() {
         let registry = Registry::new();
-        let mut manager = PluginManager::new(registry.shared_handle(), EventBus::new());
+        let manager = PluginManager::new(registry.shared_handle(), EventBus::new());
         manager
             .register_compiled(
                 companion_core::PluginManifest {
@@ -1227,7 +1500,7 @@ mod tests {
                         ..Default::default()
                     },
                 },
-                Box::new(|| Box::new(BuiltinContext)),
+                Arc::new(|| Box::new(BuiltinContext)),
             )
             .unwrap();
         manager.load("builtin").unwrap();
@@ -1247,12 +1520,12 @@ mod tests {
                 },
             },
         )]);
-        reconcile_plugins(&mut manager, &mut owned, &entry).unwrap();
+        reconcile_plugins(&manager, &mut owned, &entry).unwrap();
         assert!(registry.shared_handle().contains("builtin"));
         assert!(!owned.contains("builtin"));
 
         // Removing the entry must not remove the daemon's compiled plugin.
-        reconcile_plugins(&mut manager, &mut owned, &BTreeMap::new()).unwrap();
+        reconcile_plugins(&manager, &mut owned, &BTreeMap::new()).unwrap();
         assert!(registry.shared_handle().contains("builtin"));
 
         // A config entry that wants to change the unowned plugin is refused
@@ -1268,12 +1541,12 @@ mod tests {
                 },
             },
         )]);
-        let error = reconcile_plugins(&mut manager, &mut owned, &conflicting).unwrap_err();
+        let error = reconcile_plugins(&manager, &mut owned, &conflicting).unwrap_err();
         assert!(error.contains("outside the plugins config"), "{error}");
         assert!(error.contains("0 entries applied"), "{error}");
         assert!(registry.shared_handle().contains("builtin"));
         assert!(!owned.contains("builtin"));
-        reconcile_plugins(&mut manager, &mut owned, &BTreeMap::new()).unwrap();
+        reconcile_plugins(&manager, &mut owned, &BTreeMap::new()).unwrap();
         assert!(registry.shared_handle().contains("builtin"));
 
         // A service registered by the config is owned and removed with it.
@@ -1290,17 +1563,16 @@ mod tests {
                 },
             },
         )]);
-        reconcile_plugins(&mut manager, &mut owned, &configured).unwrap();
+        reconcile_plugins(&manager, &mut owned, &configured).unwrap();
         assert!(registry.shared_handle().contains("echo"));
         assert!(owned.contains("echo"));
 
-        reconcile_plugins(&mut manager, &mut owned, &BTreeMap::new()).unwrap();
+        reconcile_plugins(&manager, &mut owned, &BTreeMap::new()).unwrap();
         assert!(!registry.shared_handle().contains("echo"));
         assert!(!owned.contains("echo"));
         assert!(registry.shared_handle().contains("builtin"));
 
-        let plugins = Mutex::new(manager);
-        shutdown_plugins(&plugins);
+        shutdown_plugins(&manager);
         assert!(!registry.shared_handle().contains("builtin"));
     }
 
@@ -1309,7 +1581,7 @@ mod tests {
         use std::sync::atomic::{AtomicUsize, Ordering};
 
         let registry = Registry::new();
-        let mut manager = PluginManager::new(registry.shared_handle(), EventBus::new());
+        let manager = PluginManager::new(registry.shared_handle(), EventBus::new());
         let mut owned = BTreeSet::new();
         let first = temp_socket("reconfigure-first").with_file_name("plugin.sock");
         let second = temp_socket("reconfigure-second").with_file_name("plugin.sock");
@@ -1332,7 +1604,7 @@ mod tests {
             )])
         };
 
-        reconcile_plugins(&mut manager, &mut owned, &config(&first, "echo.*")).unwrap();
+        reconcile_plugins(&manager, &mut owned, &config(&first, "echo.*")).unwrap();
         assert_eq!(
             registry
                 .shared_handle()
@@ -1343,7 +1615,7 @@ mod tests {
         assert_eq!(first_describes.load(Ordering::SeqCst), 1);
 
         // A changed socket replaces the context: only the new action exists.
-        reconcile_plugins(&mut manager, &mut owned, &config(&second, "echo.*")).unwrap();
+        reconcile_plugins(&manager, &mut owned, &config(&second, "echo.*")).unwrap();
         assert_eq!(
             registry
                 .shared_handle()
@@ -1360,10 +1632,10 @@ mod tests {
         assert_eq!(second_describes.load(Ordering::SeqCst), 1);
 
         // A changed permission set re-registers the same socket.
-        reconcile_plugins(&mut manager, &mut owned, &config(&second, "echo.beta")).unwrap();
+        reconcile_plugins(&manager, &mut owned, &config(&second, "echo.beta")).unwrap();
         assert_eq!(second_describes.load(Ordering::SeqCst), 2);
 
-        reconcile_plugins(&mut manager, &mut owned, &BTreeMap::new()).unwrap();
+        reconcile_plugins(&manager, &mut owned, &BTreeMap::new()).unwrap();
         assert!(!registry.shared_handle().contains("echo"));
         assert!(owned.is_empty());
     }

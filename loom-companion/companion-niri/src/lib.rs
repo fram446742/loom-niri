@@ -420,7 +420,10 @@ impl Tracker {
         self.snapshot(parking)?;
 
         if let Event::WindowClosed { id } = event {
-            prune_closed_window(parking, *id)?;
+            // Stage, parker and scratchpad lots would otherwise keep dead ids
+            // forever when a close event is the only notification (there is no
+            // automatic reconcile for `stage`).
+            prune_window_records(parking, *id)?;
         }
 
         if let Some(swallow) = &self.swallow {
@@ -500,23 +503,17 @@ impl Tracker {
     }
 }
 
-/// Drops per-window workflow records when niri says the window is gone.
+/// Drops every workflow record that still points at window `id`.
 ///
-/// Stage, parker and scratchpad lots would otherwise keep dead ids forever
-/// when a close event is the only notification (there is no automatic
-/// reconcile for `stage`).
-fn prune_closed_window(parking: &Parking, id: u64) -> Result<(), String> {
-    parking.take(STAGE_LOT, &format!("window:{id}"))?;
-    parking.take(DEFAULT_LOT, &format!("window:{id}"))?;
-    let slots: Vec<String> = parking
-        .lot(SCRATCHPAD_LOT)
-        .into_iter()
-        .filter(|(_, value)| value.get("window").and_then(Value::as_u64) == Some(id))
-        .map(|(slot, _)| slot)
-        .collect();
-    for slot in slots {
-        parking.take(SCRATCHPAD_LOT, &slot)?;
-    }
+/// Used when the window closes and when it is restored: stage, parker and
+/// scratchpad records left behind would list a window that is visible again
+/// (or gone) as parked. Matching is done inside the parking store, so a
+/// concurrent writer cannot re-add an entry between a read and a remove.
+pub(crate) fn prune_window_records(parking: &Parking, id: u64) -> Result<(), String> {
+    parking.take_everywhere(&format!("window:{id}"))?;
+    parking.take_matching(SCRATCHPAD_LOT, |value| {
+        value.get("window").and_then(Value::as_u64) == Some(id)
+    })?;
     Ok(())
 }
 

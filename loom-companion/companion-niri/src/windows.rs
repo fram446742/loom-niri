@@ -451,6 +451,7 @@ impl Windows {
         if let Some(minimized) = &self.minimized {
             minimized.remove(id);
         }
+        self.prune_restored_records(id);
         Ok(json!({
             "window": id,
             "picked": id,
@@ -476,7 +477,21 @@ impl Windows {
         self.apply_action(Action::UnminimizeWindow { id: Some(id) })
             .map_err(|err| format!("cannot restore window {id}: {err}"))?;
         minimized.remove(id);
+        self.prune_restored_records(id);
         Ok(json!({ "window": id, "restored": true, "remaining": minimized.len() }))
+    }
+
+    /// Drops parking records that still point at a window that was restored.
+    ///
+    /// One window can be recorded in several lots at once (staged, a
+    /// scratchpad slot, parked); restoring it through the minimized stack
+    /// leaves the other records listing it as parked. Cleanup failures are
+    /// logged, never turned into a failed restore.
+    fn prune_restored_records(&self, id: u64) {
+        let Some(parking) = &self.parking else { return };
+        if let Err(error) = crate::prune_window_records(parking, id) {
+            eprintln!("loom-companion: cannot prune records of restored window {id}: {error}");
+        }
     }
 }
 
@@ -1476,6 +1491,30 @@ mod tests {
             .unwrap();
     }
 
+    /// Records `id` in the lots a minimized window can be parked in: a stale
+    /// stage entry and a scratchpad slot.
+    fn seed_stale_records(parking: &Parking, id: u64) {
+        parking
+            .replace_lot(
+                crate::STAGE_LOT,
+                [(
+                    format!("window:{id}"),
+                    json!({ "title": "stale stage entry" }),
+                )]
+                .into_iter()
+                .collect(),
+            )
+            .unwrap();
+        parking
+            .replace_lot(
+                crate::SCRATCHPAD_LOT,
+                [("term".to_owned(), json!({ "window": id }))]
+                    .into_iter()
+                    .collect(),
+            )
+            .unwrap();
+    }
+
     #[test]
     fn pick_minimized_restores_the_window_selected_by_the_menu() {
         let dir = temp_dir("pick-minimized");
@@ -1489,9 +1528,10 @@ mod tests {
                 cache_window(11, "foot", true),
             ],
         );
+        seed_stale_records(&parking, 11);
         let socket = dir.join("niri.sock");
         let server = fake_sequence(&socket, vec![json!({ "Ok": "Handled" })]);
-        let windows = Windows::new(Compositor::at(&socket)).with_parking(parking);
+        let windows = Windows::new(Compositor::at(&socket)).with_parking(parking.clone());
 
         let captured = dir.join("menu-input");
         // The scripted menu records its input and returns the first entry.
@@ -1507,6 +1547,11 @@ mod tests {
         assert!(input.contains("11\tfoot window [foot]"), "{input}");
         assert!(input.contains("12\teditor window [editor]"), "{input}");
         assert!(!input.contains("10\t"), "{input}");
+        assert!(
+            parking.lot(crate::STAGE_LOT).is_empty(),
+            "a restored window must not stay staged"
+        );
+        assert!(parking.lot(crate::SCRATCHPAD_LOT).is_empty());
 
         let requests = server.join().unwrap();
         // Unminimize, never toggle: a stale cache entry must not minimize a
@@ -1637,8 +1682,12 @@ mod tests {
         let dir = temp_dir("restore-last-failure");
         let socket = dir.join("niri.sock");
         let server = fake_sequence(&socket, vec![json!({ "Err": "compositor hiccup" })]);
+        let parking = Parking::load(dir.join("parking.json")).unwrap();
+        seed_stale_records(&parking, 11);
         let minimized = Minimized::new();
-        let windows = Windows::new(Compositor::at(&socket)).with_minimized(minimized.clone());
+        let windows = Windows::new(Compositor::at(&socket))
+            .with_parking(parking.clone())
+            .with_minimized(minimized.clone());
 
         minimized.observe(&minimize(10));
         minimized.observe(&minimize(11));
@@ -1650,6 +1699,34 @@ mod tests {
         // The failed request must not lose the entry: a later retry still
         // restores the same window.
         assert_eq!(minimized.ids(), vec![10, 11]);
+        // Nor may it prune the records of a window that is still minimized.
+        assert!(!parking.lot(crate::STAGE_LOT).is_empty());
+        assert!(!parking.lot(crate::SCRATCHPAD_LOT).is_empty());
+
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn restore_last_minimized_prunes_cross_lot_records() {
+        let dir = temp_dir("restore-last-prune");
+        let parking = Parking::load(dir.join("parking.json")).unwrap();
+        seed_stale_records(&parking, 10);
+        let socket = dir.join("niri.sock");
+        let server = fake_sequence(&socket, vec![json!({ "Ok": "Handled" })]);
+        let minimized = Minimized::new();
+        let windows = Windows::new(Compositor::at(&socket))
+            .with_parking(parking.clone())
+            .with_minimized(minimized.clone());
+
+        minimized.observe(&minimize(10));
+        windows
+            .call("restore-last-minimized", &Value::Null)
+            .unwrap();
+        assert!(
+            parking.lot(crate::STAGE_LOT).is_empty(),
+            "a restored window must not stay staged"
+        );
+        assert!(parking.lot(crate::SCRATCHPAD_LOT).is_empty());
 
         server.join().unwrap();
     }

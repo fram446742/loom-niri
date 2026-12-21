@@ -119,6 +119,55 @@ impl Parking {
         })
     }
 
+    /// Removes `key` from every lot, returning the lots that held it.
+    ///
+    /// Workflow records live in several lots at once (a staged window can also
+    /// be a scratchpad slot), so a caller that knows an item is no longer
+    /// parked must clean it everywhere instead of only in the lot it restored.
+    /// Empty lots are removed; a key that is not parked anywhere is `Ok(vec![])`.
+    pub fn take_everywhere(&self, key: &str) -> Result<Vec<String>, String> {
+        self.update(|state| {
+            let mut removed = Vec::new();
+            for (lot, entries) in &mut state.lots {
+                if entries.remove(key).is_some() {
+                    removed.push(lot.clone());
+                }
+            }
+            state.lots.retain(|_, entries| !entries.is_empty());
+            Ok(removed)
+        })
+    }
+
+    /// Removes every entry of `lot` whose value matches `predicate`, returning
+    /// the removed keys.
+    ///
+    /// Matching and removal happen under one state lock, so a concurrent writer
+    /// cannot slip a matching entry in between a read and a remove. An unknown
+    /// lot is a clean `Ok(vec![])`.
+    pub fn take_matching(
+        &self,
+        lot: &str,
+        predicate: impl Fn(&Value) -> bool,
+    ) -> Result<Vec<String>, String> {
+        self.update(|state| {
+            let Some(entries) = state.lots.get_mut(lot) else {
+                return Ok(Vec::new());
+            };
+            let removed: Vec<String> = entries
+                .iter()
+                .filter(|(_, value)| predicate(value))
+                .map(|(key, _)| key.clone())
+                .collect();
+            for key in &removed {
+                entries.remove(key);
+            }
+            if entries.is_empty() {
+                state.lots.remove(lot);
+            }
+            Ok(removed)
+        })
+    }
+
     fn lot_name(params: &Value) -> String {
         params
             .get("lot")
@@ -348,6 +397,72 @@ mod tests {
         writer.join().unwrap().unwrap();
         unblock.join().unwrap();
         reader.join().unwrap();
+    }
+
+    #[test]
+    fn take_everywhere_removes_one_key_from_every_lot() {
+        let path = temp_path("take-everywhere");
+        let parking = Parking::load(&path).unwrap();
+        parking
+            .call(
+                "park",
+                &json!({ "lot": "stage", "id": "window:10", "value": 1 }),
+            )
+            .unwrap();
+        parking
+            .call(
+                "park",
+                &json!({ "lot": "parker", "id": "window:10", "value": 2 }),
+            )
+            .unwrap();
+        parking
+            .call(
+                "park",
+                &json!({ "lot": "parker", "id": "window:11", "value": 3 }),
+            )
+            .unwrap();
+
+        let removed = parking.take_everywhere("window:10").unwrap();
+        assert_eq!(removed, vec!["parker".to_owned(), "stage".to_owned()]);
+        assert!(parking.lot("stage").is_empty());
+        assert_eq!(
+            parking.lot("parker").keys().collect::<Vec<_>>(),
+            ["window:11"]
+        );
+        // A second call is a no-op, not an error.
+        assert!(parking.take_everywhere("window:10").unwrap().is_empty());
+    }
+
+    #[test]
+    fn take_matching_removes_only_matching_entries() {
+        let path = temp_path("take-matching");
+        let parking = Parking::load(&path).unwrap();
+        for (slot, window) in [("term", 10), ("editor", 11)] {
+            parking
+                .call(
+                    "park",
+                    &json!({ "lot": "scratchpad", "id": slot, "value": { "window": window } }),
+                )
+                .unwrap();
+        }
+
+        let removed = parking
+            .take_matching("scratchpad", |value| {
+                value.get("window").and_then(Value::as_u64) == Some(10)
+            })
+            .unwrap();
+        assert_eq!(removed, vec!["term".to_owned()]);
+        assert_eq!(
+            parking.lot("scratchpad").keys().collect::<Vec<_>>(),
+            ["editor"]
+        );
+        // An unknown lot is a clean no-op.
+        assert!(
+            parking
+                .take_matching("missing", |_| true)
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]

@@ -73,6 +73,7 @@ dependencies = [
  "companion-rotate",
  "companion-rules",
  "companion-system",
+ "libc",
  "serde_json",
 ]
 

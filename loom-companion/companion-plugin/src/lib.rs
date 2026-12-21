@@ -11,9 +11,9 @@
 use std::any::Any;
 use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -31,9 +31,13 @@ pub use context::Plugins;
 pub use service::{ServiceClient, ServiceContext};
 
 /// Builds a fresh context for a plugin instance.
-pub type ContextFactory = Box<dyn Fn() -> Box<dyn Context> + Send + Sync>;
+///
+/// Shared rather than boxed so a load can clone it, release the manager lock
+/// while the context is built, and still keep the source registered.
+pub type ContextFactory = Arc<dyn Fn() -> Box<dyn Context> + Send + Sync>;
 
 /// Where a plugin's context comes from.
+#[derive(Clone)]
 pub enum PluginSource {
     /// First-party module compiled into the daemon.
     Compiled(ContextFactory),
@@ -241,14 +245,49 @@ struct LoadedPlugin {
     state: PluginState,
     enabled: bool,
     failure: Failure,
+    /// Token of an in-flight load, if any.
+    ///
+    /// The context is built outside the manager lock; the token lets the
+    /// finishing load notice that an unload or disable happened meanwhile.
+    loading: Option<u64>,
+    /// Bumped by every unload/disable so a load that is building its context
+    /// outside the lock knows its result is no longer wanted.
+    generation: u64,
+}
+
+impl LoadedPlugin {
+    /// Resources whose teardown (joining worker threads) can block.
+    ///
+    /// Returned instead of dropped so the caller can release the manager lock
+    /// before dropping them.
+    fn detach(&mut self) -> (Option<PluginSubscription>, Option<Arc<dyn Context>>) {
+        self.generation += 1;
+        self.loading = None;
+        let subscription = self.subscription.take();
+        let context = self.context.take();
+        clear_failed(&self.failure);
+        self.state = PluginState::Disabled;
+        (subscription, context)
+    }
+}
+
+struct ManagerState {
+    plugins: BTreeMap<String, LoadedPlugin>,
+    audit: Vec<AuditEntry>,
+    /// Source of load tokens.
+    next_load: u64,
 }
 
 /// Owns plugin lifecycles and wires them into the registry and event bus.
+///
+/// Interior mutability is deliberate: a load or unload can block for seconds
+/// (connecting to a service, describing it, joining its workers), and the
+/// manager stays reachable while that happens. The lock below is only held
+/// for bookkeeping; slow work runs on data detached from it.
 pub struct PluginManager {
     registry: RegistryHandle,
     bus: EventBus,
-    plugins: BTreeMap<String, LoadedPlugin>,
-    audit: Vec<AuditEntry>,
+    state: Mutex<ManagerState>,
 }
 
 impl PluginManager {
@@ -256,14 +295,23 @@ impl PluginManager {
         Self {
             registry,
             bus,
-            plugins: BTreeMap::new(),
-            audit: Vec::new(),
+            state: Mutex::new(ManagerState {
+                plugins: BTreeMap::new(),
+                audit: Vec::new(),
+                next_load: 0,
+            }),
         }
+    }
+
+    fn lock(&self) -> Result<MutexGuard<'_, ManagerState>, String> {
+        self.state
+            .lock()
+            .map_err(|_| "the plugin manager lock is poisoned".to_owned())
     }
 
     /// Registers a plugin whose context is built by `factory`.
     pub fn register_compiled(
-        &mut self,
+        &self,
         manifest: PluginManifest,
         factory: ContextFactory,
     ) -> Result<(), String> {
@@ -276,14 +324,14 @@ impl PluginManager {
     /// here, so registration stays cheap and a missing service only fails its
     /// own plugin.
     pub fn register_service(
-        &mut self,
+        &self,
         manifest: PluginManifest,
         socket: PathBuf,
     ) -> Result<(), String> {
         self.register(manifest, PluginSource::Service(socket))
     }
 
-    fn register(&mut self, manifest: PluginManifest, source: PluginSource) -> Result<(), String> {
+    fn register(&self, manifest: PluginManifest, source: PluginSource) -> Result<(), String> {
         let problems = manifest.validate();
         if !problems.is_empty() {
             return Err(format!(
@@ -292,10 +340,11 @@ impl PluginManager {
                 problems.join("; ")
             ));
         }
-        if self.plugins.contains_key(&manifest.id) {
+        let mut state = self.lock()?;
+        if state.plugins.contains_key(&manifest.id) {
             return Err(format!("plugin `{}` is already registered", manifest.id));
         }
-        self.plugins.insert(
+        state.plugins.insert(
             manifest.id.clone(),
             LoadedPlugin {
                 manifest,
@@ -305,6 +354,8 @@ impl PluginManager {
                 state: PluginState::Disabled,
                 enabled: true,
                 failure: new_failure(),
+                loading: None,
+                generation: 0,
             },
         );
         Ok(())
@@ -313,49 +364,170 @@ impl PluginManager {
     /// Loads a registered plugin into the registry and subscribes its events.
     ///
     /// A disabled plugin is refused; [`Self::enable`] is the way to load one.
-    pub fn load(&mut self, id: &str) -> Result<(), String> {
-        let registry = self.registry.clone();
-        let bus = self.bus.clone();
-        let outcome = match self.plugins.get_mut(id) {
-            Some(plugin) if !plugin.enabled => Err(format!("plugin `{id}` is disabled")),
-            Some(plugin) => load_plugin(plugin, &registry, &bus),
-            None => Err(format!("unknown plugin `{id}`")),
+    /// The manager lock is not held while the context is built (a service
+    /// connection and description can block) or while an old context is torn
+    /// down (its workers are joined).
+    pub fn load(&self, id: &str) -> Result<(), String> {
+        // Claim the load and detach any previous context.
+        let (manifest, source, failure, token, generation, teardown) = {
+            let mut state = self.lock()?;
+            let token = state.next_load;
+            state.next_load += 1;
+            let plugin = state
+                .plugins
+                .get_mut(id)
+                .ok_or_else(|| format!("unknown plugin `{id}`"))?;
+            if !plugin.enabled {
+                return Err(format!("plugin `{id}` is disabled"));
+            }
+            if plugin.loading.is_some() {
+                return Err(format!("plugin `{id}` is already loading"));
+            }
+            let mut teardown = None;
+            if plugin.context.is_some() {
+                // Already loaded and healthy: nothing to do. A recorded
+                // failure (for example a panicking action) keeps the context
+                // registered, so it is dropped and rebuilt instead of
+                // returning Ok with a stale failure.
+                if matches!(plugin.state, PluginState::Loaded)
+                    && failure_message(&plugin.failure).is_none()
+                {
+                    return Ok(());
+                }
+                if let Some(namespace) = plugin
+                    .context
+                    .as_ref()
+                    .map(|context| context.namespace().to_owned())
+                {
+                    self.registry.unregister(&namespace);
+                }
+                teardown = Some(plugin.detach());
+            }
+            plugin.state = PluginState::Disabled;
+            plugin.loading = Some(token);
+            let generation = plugin.generation;
+            (
+                plugin.manifest.clone(),
+                plugin.source.clone(),
+                Arc::clone(&plugin.failure),
+                token,
+                generation,
+                teardown,
+            )
         };
-        match &outcome {
-            Ok(()) => self.record(id, "load", true),
-            Err(message) => self.record(id, format!("load: {message}"), false),
-        }
+        // Joining the old workers happens without the manager lock.
+        drop(teardown);
+
+        // Build the context without the manager lock.
+        let built: Result<Arc<dyn Context>, String> = match &source {
+            PluginSource::Compiled(factory) => guarded(&failure, id, "factory()", || factory())
+                .map(|boxed| Arc::from(boxed) as Arc<dyn Context>),
+            PluginSource::Service(socket) => {
+                ServiceContext::new(manifest.clone(), socket.clone(), self.bus.clone()).map(
+                    |context| {
+                        context.attach_failure(Arc::clone(&failure));
+                        Arc::new(context) as Arc<dyn Context>
+                    },
+                )
+            }
+        };
+        let prepared = built.and_then(|inner| {
+            let namespace = guarded(&failure, id, "namespace()", || inner.namespace().to_owned())?;
+            let actions = guarded(&failure, id, "actions()", || inner.actions())?;
+            check_permissions(&manifest, &namespace, &actions)?;
+            Ok(Arc::new(PluginContext {
+                id: id.to_owned(),
+                namespace,
+                inner,
+                failure: Arc::clone(&failure),
+            }) as Arc<dyn Context>)
+        });
+
+        // Install only if nothing unloaded or disabled the plugin meanwhile.
+        let mut rejected = None;
+        let outcome = {
+            let mut state = self.lock()?;
+            let cancelled = state.plugins.get(id).is_none_or(|plugin| {
+                plugin.loading != Some(token) || plugin.generation != generation || !plugin.enabled
+            });
+            if cancelled {
+                rejected = prepared.ok();
+                Err(format!("plugin `{id}` was unloaded while loading"))
+            } else {
+                let (outcome, audit) = {
+                    let plugin = state.plugins.get_mut(id).expect("checked above");
+                    plugin.loading = None;
+                    match prepared {
+                        Ok(context) => match self.registry.register_checked(Arc::clone(&context)) {
+                            Ok(()) => {
+                                let topics = plugin.manifest.permissions.events.clone();
+                                if !topics.is_empty() {
+                                    plugin.subscription = Some(subscribe_events(
+                                        &self.bus,
+                                        topics,
+                                        Arc::clone(&context),
+                                        Arc::clone(&plugin.failure),
+                                        id,
+                                    ));
+                                }
+                                plugin.context = Some(context);
+                                plugin.state = PluginState::Loaded;
+                                (Ok(()), Some(("load".to_owned(), true)))
+                            }
+                            Err(message) => {
+                                plugin.state = PluginState::Failed(message.clone());
+                                let audit = (format!("load: {message}"), false);
+                                // The context's workers are joined outside
+                                // the lock, like any other teardown.
+                                rejected = Some(context);
+                                (Err(message), Some(audit))
+                            }
+                        },
+                        Err(message) => {
+                            plugin.state = PluginState::Failed(message.clone());
+                            let audit = (format!("load: {message}"), false);
+                            (Err(message), Some(audit))
+                        }
+                    }
+                };
+                if let Some((action, allowed)) = audit {
+                    Self::record(&mut state, id, action, allowed);
+                }
+                outcome
+            }
+        };
+        // A context built for a cancelled load is torn down outside the lock.
+        drop(rejected);
         outcome
     }
 
     /// Unloads a plugin: stops event forwarding and removes its namespace.
-    pub fn unload(&mut self, id: &str) -> Result<(), String> {
-        let registry = self.registry.clone();
-        let outcome = match self.plugins.get_mut(id) {
-            Some(plugin) => {
-                let namespace = plugin
-                    .context
-                    .as_ref()
-                    .map(|context| context.namespace().to_owned());
-                plugin.subscription = None;
-                if let Some(namespace) = namespace {
-                    registry.unregister(&namespace);
-                }
-                plugin.context = None;
-                clear_failed(&plugin.failure);
-                plugin.state = PluginState::Disabled;
-                Ok(())
+    ///
+    /// The worker teardown runs after the manager lock is released.
+    pub fn unload(&self, id: &str) -> Result<(), String> {
+        let teardown = {
+            let mut state = self.lock()?;
+            let plugin = state
+                .plugins
+                .get_mut(id)
+                .ok_or_else(|| format!("unknown plugin `{id}`"))?;
+            if let Some(namespace) = plugin
+                .context
+                .as_ref()
+                .map(|context| context.namespace().to_owned())
+            {
+                self.registry.unregister(&namespace);
             }
-            None => Err(format!("unknown plugin `{id}`")),
+            let teardown = plugin.detach();
+            Self::record(&mut state, id, "unload", true);
+            teardown
         };
-        if outcome.is_ok() {
-            self.record(id, "unload", true);
-        }
-        outcome
+        drop(teardown);
+        Ok(())
     }
 
     /// Unloads then loads a plugin, rebuilding its context.
-    pub fn reload(&mut self, id: &str) -> Result<(), String> {
+    pub fn reload(&self, id: &str) -> Result<(), String> {
         self.unload(id)?;
         self.load(id)
     }
@@ -364,60 +536,93 @@ impl PluginManager {
     ///
     /// After this the id can be registered again with a different manifest or
     /// socket, which is how config reload reconfigures a plugin.
-    pub fn unregister(&mut self, id: &str) -> Result<(), String> {
-        if !self.plugins.contains_key(id) {
-            return Err(format!("unknown plugin `{id}`"));
-        }
-        self.unload(id)?;
-        self.plugins.remove(id);
-        self.record(id, "unregister", true);
+    pub fn unregister(&self, id: &str) -> Result<(), String> {
+        let teardown = {
+            let mut state = self.lock()?;
+            let plugin = state
+                .plugins
+                .get_mut(id)
+                .ok_or_else(|| format!("unknown plugin `{id}`"))?;
+            if let Some(namespace) = plugin
+                .context
+                .as_ref()
+                .map(|context| context.namespace().to_owned())
+            {
+                self.registry.unregister(&namespace);
+            }
+            let teardown = plugin.detach();
+            Self::record(&mut state, id, "unload", true);
+            state.plugins.remove(id);
+            Self::record(&mut state, id, "unregister", true);
+            teardown
+        };
+        drop(teardown);
         Ok(())
     }
 
     /// The manifest a registered plugin was created with.
-    pub fn manifest(&self, id: &str) -> Option<&PluginManifest> {
-        self.plugins.get(id).map(|plugin| &plugin.manifest)
+    pub fn manifest(&self, id: &str) -> Option<PluginManifest> {
+        self.state
+            .lock()
+            .ok()?
+            .plugins
+            .get(id)
+            .map(|plugin| plugin.manifest.clone())
     }
 
     /// The service socket of a registered plugin, when it runs out of process.
-    pub fn service_socket(&self, id: &str) -> Option<&Path> {
-        match &self.plugins.get(id)?.source {
-            PluginSource::Service(socket) => Some(socket),
+    pub fn service_socket(&self, id: &str) -> Option<PathBuf> {
+        match &self.state.lock().ok()?.plugins.get(id)?.source {
+            PluginSource::Service(socket) => Some(socket.clone()),
             PluginSource::Compiled(_) => None,
         }
     }
 
     /// Enables a plugin and loads it.
-    pub fn enable(&mut self, id: &str) -> Result<(), String> {
-        match self.plugins.get_mut(id) {
-            Some(plugin) => plugin.enabled = true,
-            None => return Err(format!("unknown plugin `{id}`")),
+    pub fn enable(&self, id: &str) -> Result<(), String> {
+        {
+            let mut state = self.lock()?;
+            let plugin = state
+                .plugins
+                .get_mut(id)
+                .ok_or_else(|| format!("unknown plugin `{id}`"))?;
+            plugin.enabled = true;
         }
         self.load(id)
     }
 
     /// Disables a plugin and unloads it.
-    pub fn disable(&mut self, id: &str) -> Result<(), String> {
-        match self.plugins.get_mut(id) {
-            Some(plugin) => plugin.enabled = false,
-            None => return Err(format!("unknown plugin `{id}`")),
+    pub fn disable(&self, id: &str) -> Result<(), String> {
+        {
+            let mut state = self.lock()?;
+            let plugin = state
+                .plugins
+                .get_mut(id)
+                .ok_or_else(|| format!("unknown plugin `{id}`"))?;
+            plugin.enabled = false;
         }
         self.unload(id)
     }
 
     /// Every registered plugin, sorted by id.
     pub fn list(&self) -> Vec<PluginStatus> {
-        self.plugins.values().map(plugin_status).collect()
+        self.state
+            .lock()
+            .map(|state| state.plugins.values().map(plugin_status).collect())
+            .unwrap_or_default()
     }
 
     /// One plugin's status, if it is registered.
     pub fn status(&self, id: &str) -> Option<PluginStatus> {
-        self.plugins.get(id).map(plugin_status)
+        self.state.lock().ok()?.plugins.get(id).map(plugin_status)
     }
 
     /// Every audit decision recorded so far, oldest first.
     pub fn audit_log(&self) -> Vec<AuditEntry> {
-        self.audit.clone()
+        self.state
+            .lock()
+            .map(|state| state.audit.clone())
+            .unwrap_or_default()
     }
 
     /// Audit decisions for one plugin, oldest first.
@@ -425,15 +630,21 @@ impl PluginManager {
     /// Filtering happens before cloning so a large audit log is not copied
     /// just to report one plugin.
     pub fn audit_for(&self, plugin: &str) -> Vec<AuditEntry> {
-        self.audit
-            .iter()
-            .filter(|entry| entry.plugin == plugin)
-            .cloned()
-            .collect()
+        self.state
+            .lock()
+            .map(|state| {
+                state
+                    .audit
+                    .iter()
+                    .filter(|entry| entry.plugin == plugin)
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
-    fn record(&mut self, plugin: &str, action: impl Into<String>, allowed: bool) {
-        self.audit.push(AuditEntry {
+    fn record(state: &mut ManagerState, plugin: &str, action: impl Into<String>, allowed: bool) {
+        state.audit.push(AuditEntry {
             timestamp_ms: now_millis(),
             plugin: plugin.to_owned(),
             action: action.into(),
@@ -458,105 +669,6 @@ fn effective_state(plugin: &LoadedPlugin) -> PluginState {
         Some(message) => PluginState::Failed(message),
         None => plugin.state.clone(),
     }
-}
-
-fn load_plugin(
-    plugin: &mut LoadedPlugin,
-    registry: &RegistryHandle,
-    bus: &EventBus,
-) -> Result<(), String> {
-    let id = plugin.manifest.id.clone();
-    if plugin.context.is_some() {
-        // Already loaded and healthy: nothing to do. A recorded failure (for
-        // example a panicking action) keeps the context registered, so it is
-        // dropped and rebuilt instead of returning Ok with a stale failure.
-        if matches!(plugin.state, PluginState::Loaded) && failure_message(&plugin.failure).is_none()
-        {
-            return Ok(());
-        }
-        let namespace = plugin
-            .context
-            .as_ref()
-            .map(|context| context.namespace().to_owned());
-        plugin.subscription = None;
-        if let Some(namespace) = namespace {
-            registry.unregister(&namespace);
-        }
-        plugin.context = None;
-    }
-    clear_failed(&plugin.failure);
-    plugin.state = PluginState::Disabled;
-
-    let inner: Arc<dyn Context> = match &plugin.source {
-        PluginSource::Compiled(factory) => {
-            let boxed = match guarded(&plugin.failure, &id, "factory()", factory) {
-                Ok(context) => context,
-                Err(message) => {
-                    plugin.state = PluginState::Failed(message.clone());
-                    return Err(message);
-                }
-            };
-            Arc::from(boxed)
-        }
-        PluginSource::Service(socket) => {
-            let context =
-                match ServiceContext::new(plugin.manifest.clone(), socket.clone(), bus.clone()) {
-                    Ok(context) => context,
-                    Err(message) => {
-                        plugin.state = PluginState::Failed(message.clone());
-                        return Err(message);
-                    }
-                };
-            context.attach_failure(Arc::clone(&plugin.failure));
-            Arc::new(context)
-        }
-    };
-
-    let namespace = match guarded(&plugin.failure, &id, "namespace()", || {
-        inner.namespace().to_owned()
-    }) {
-        Ok(namespace) => namespace,
-        Err(message) => {
-            plugin.state = PluginState::Failed(message.clone());
-            return Err(message);
-        }
-    };
-    let actions = match guarded(&plugin.failure, &id, "actions()", || inner.actions()) {
-        Ok(actions) => actions,
-        Err(message) => {
-            plugin.state = PluginState::Failed(message.clone());
-            return Err(message);
-        }
-    };
-    if let Err(message) = check_permissions(&plugin.manifest, &namespace, &actions) {
-        plugin.state = PluginState::Failed(message.clone());
-        return Err(message);
-    }
-
-    let context: Arc<dyn Context> = Arc::new(PluginContext {
-        id: id.clone(),
-        namespace,
-        inner,
-        failure: Arc::clone(&plugin.failure),
-    });
-    if let Err(message) = registry.register_checked(Arc::clone(&context)) {
-        plugin.state = PluginState::Failed(message.clone());
-        return Err(message);
-    }
-
-    let topics = plugin.manifest.permissions.events.clone();
-    if !topics.is_empty() {
-        plugin.subscription = Some(subscribe_events(
-            bus,
-            topics,
-            Arc::clone(&context),
-            Arc::clone(&plugin.failure),
-            &id,
-        ));
-    }
-    plugin.context = Some(context);
-    plugin.state = PluginState::Loaded;
-    Ok(())
 }
 
 /// Checks that the manifest covers the namespace and every action in it.
@@ -711,11 +823,11 @@ mod tests {
     #[test]
     fn compiled_plugin_loads_and_unloads() {
         let registry = Registry::new();
-        let mut manager = PluginManager::new(registry.shared_handle(), EventBus::new());
+        let manager = PluginManager::new(registry.shared_handle(), EventBus::new());
         manager
             .register_compiled(
                 manifest("echo", &["echo.*"]),
-                Box::new(|| Box::new(EchoContext::default())),
+                Arc::new(|| Box::new(EchoContext::default())),
             )
             .unwrap();
         manager.load("echo").unwrap();
@@ -729,11 +841,11 @@ mod tests {
     #[test]
     fn a_plugin_can_be_unregistered_and_registered_again() {
         let registry = Registry::new();
-        let mut manager = PluginManager::new(registry.shared_handle(), EventBus::new());
+        let manager = PluginManager::new(registry.shared_handle(), EventBus::new());
         manager
             .register_compiled(
                 manifest("echo", &["echo.*"]),
-                Box::new(|| Box::new(EchoContext::default())),
+                Arc::new(|| Box::new(EchoContext::default())),
             )
             .unwrap();
         manager.load("echo").unwrap();
@@ -748,7 +860,7 @@ mod tests {
         manager
             .register_compiled(
                 manifest("echo", &["echo.*"]),
-                Box::new(|| Box::new(EchoContext::default())),
+                Arc::new(|| Box::new(EchoContext::default())),
             )
             .unwrap();
         manager.load("echo").unwrap();
@@ -759,11 +871,11 @@ mod tests {
     #[test]
     fn a_plugin_cannot_claim_another_namespace() {
         let registry = Registry::new();
-        let mut manager = PluginManager::new(registry.shared_handle(), EventBus::new());
+        let manager = PluginManager::new(registry.shared_handle(), EventBus::new());
         manager
             .register_compiled(
                 manifest("echo", &["other.*"]),
-                Box::new(|| Box::new(EchoContext::default())),
+                Arc::new(|| Box::new(EchoContext::default())),
             )
             .unwrap();
         let err = manager.load("echo").unwrap_err();
@@ -774,11 +886,11 @@ mod tests {
     #[test]
     fn a_panicking_plugin_does_not_kill_the_manager() {
         let registry = Registry::new();
-        let mut manager = PluginManager::new(registry.shared_handle(), EventBus::new());
+        let manager = PluginManager::new(registry.shared_handle(), EventBus::new());
         manager
             .register_compiled(
                 manifest("boom", &["boom.*"]),
-                Box::new(|| Box::new(PanickingContext)),
+                Arc::new(|| Box::new(PanickingContext)),
             )
             .unwrap();
         manager.load("boom").unwrap();
@@ -795,7 +907,7 @@ mod tests {
     fn subscribed_events_reach_the_plugin_context() {
         let registry = Registry::new();
         let bus = EventBus::new();
-        let mut manager = PluginManager::new(registry.shared_handle(), bus.clone());
+        let manager = PluginManager::new(registry.shared_handle(), bus.clone());
         let seen = Arc::new(Mutex::new(Vec::new()));
         let factory_seen = Arc::clone(&seen);
         let mut event_manifest = manifest("events", &["events.*"]);
@@ -803,7 +915,7 @@ mod tests {
         manager
             .register_compiled(
                 event_manifest,
-                Box::new(move || {
+                Arc::new(move || {
                     Box::new(EventContext {
                         seen: Arc::clone(&factory_seen),
                     })
@@ -830,7 +942,7 @@ mod tests {
     fn prefix_event_permissions_reach_the_plugin_context() {
         let registry = Registry::new();
         let bus = EventBus::new();
-        let mut manager = PluginManager::new(registry.shared_handle(), bus.clone());
+        let manager = PluginManager::new(registry.shared_handle(), bus.clone());
         let seen = Arc::new(Mutex::new(Vec::new()));
         let factory_seen = Arc::clone(&seen);
         let mut event_manifest = manifest("events", &["events.*"]);
@@ -838,7 +950,7 @@ mod tests {
         manager
             .register_compiled(
                 event_manifest,
-                Box::new(move || {
+                Arc::new(move || {
                     Box::new(EventContext {
                         seen: Arc::clone(&factory_seen),
                     })
@@ -863,11 +975,11 @@ mod tests {
     #[test]
     fn loading_a_failed_plugin_again_rebuilds_it_and_clears_the_failure() {
         let registry = Registry::new();
-        let mut manager = PluginManager::new(registry.shared_handle(), EventBus::new());
+        let manager = PluginManager::new(registry.shared_handle(), EventBus::new());
         manager
             .register_compiled(
                 manifest("boom", &["boom.*"]),
-                Box::new(|| Box::new(PanickingContext)),
+                Arc::new(|| Box::new(PanickingContext)),
             )
             .unwrap();
         manager.load("boom").unwrap();
@@ -892,11 +1004,11 @@ mod tests {
     #[test]
     fn a_disabled_plugin_is_not_loaded_and_status_reports_enabled() {
         let registry = Registry::new();
-        let mut manager = PluginManager::new(registry.shared_handle(), EventBus::new());
+        let manager = PluginManager::new(registry.shared_handle(), EventBus::new());
         manager
             .register_compiled(
                 manifest("echo", &["echo.*"]),
-                Box::new(|| Box::new(EchoContext::default())),
+                Arc::new(|| Box::new(EchoContext::default())),
             )
             .unwrap();
         assert!(manager.status("echo").unwrap().enabled);
@@ -917,11 +1029,11 @@ mod tests {
     fn a_panicking_event_handler_stops_the_forwarder() {
         let registry = Registry::new();
         let bus = EventBus::new();
-        let mut manager = PluginManager::new(registry.shared_handle(), bus.clone());
+        let manager = PluginManager::new(registry.shared_handle(), bus.clone());
         let mut event_manifest = manifest("events", &["events.*"]);
         event_manifest.permissions.events = vec!["ping".to_owned()];
         manager
-            .register_compiled(event_manifest, Box::new(|| Box::new(PanickingEventContext)))
+            .register_compiled(event_manifest, Arc::new(|| Box::new(PanickingEventContext)))
             .unwrap();
         manager.load("events").unwrap();
         assert_eq!(bus.subscriber_count(), 1);
@@ -948,17 +1060,17 @@ mod tests {
     #[test]
     fn a_second_plugin_cannot_claim_a_registered_namespace() {
         let registry = Registry::new();
-        let mut manager = PluginManager::new(registry.shared_handle(), EventBus::new());
+        let manager = PluginManager::new(registry.shared_handle(), EventBus::new());
         manager
             .register_compiled(
                 manifest("first", &["echo.*"]),
-                Box::new(|| Box::new(EchoContext::default())),
+                Arc::new(|| Box::new(EchoContext::default())),
             )
             .unwrap();
         manager
             .register_compiled(
                 manifest("second", &["echo.*"]),
-                Box::new(|| Box::new(EchoContext::default())),
+                Arc::new(|| Box::new(EchoContext::default())),
             )
             .unwrap();
         manager.load("first").unwrap();
@@ -975,11 +1087,11 @@ mod tests {
     fn no_event_permission_means_no_subscription() {
         let registry = Registry::new();
         let bus = EventBus::new();
-        let mut manager = PluginManager::new(registry.shared_handle(), bus.clone());
+        let manager = PluginManager::new(registry.shared_handle(), bus.clone());
         manager
             .register_compiled(
                 manifest("echo", &["echo.*"]),
-                Box::new(|| Box::new(EchoContext::default())),
+                Arc::new(|| Box::new(EchoContext::default())),
             )
             .unwrap();
         manager.load("echo").unwrap();

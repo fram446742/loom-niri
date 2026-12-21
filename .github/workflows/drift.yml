@@ -44,7 +44,10 @@ jobs:
           add_remote urayde https://github.com/urayde/niri.git
           add_remote demoji https://github.com/demoj1/niri.git
           for remote in $REFERENCE_REMOTES; do
-            git fetch --no-tags "$remote" main
+            # One renamed/deleted/private fork must not hide drift for the
+            # others: warn and continue, --report marks it no-main/missing.
+            git fetch --no-tags "$remote" main \
+              || echo "::warning::could not fetch $remote/main"
           done
 
       - name: Compute drift
@@ -92,9 +95,10 @@ jobs:
             echo "Workflow run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           } > drift-issue.md
 
-          export TITLE="$DRIFT_ISSUE_TITLE"
-          issue_number="$(gh issue list --state open --limit 100 --json number,title \
-            --jq '.[] | select(.title == env.TITLE) | .number' | head -n1)"
+          # Match the marker in the body rather than the title, and let jq
+          # pick the first match so no `head` can SIGPIPE under pipefail.
+          issue_number="$(gh issue list --state open --limit 100 --json number,body \
+            --jq 'first(.[] | select((.body // "") | contains("<!-- loom-upstream-drift"))) | .number // empty')"
           if [ -n "$issue_number" ]; then
             gh issue edit "$issue_number" --body-file drift-issue.md
           else

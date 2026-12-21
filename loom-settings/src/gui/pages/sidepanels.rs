@@ -3,7 +3,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use gtk4 as gtk;
 use libadwaita as adw;
@@ -531,7 +531,7 @@ fn panels_editor(app: &Rc<App>, path: &Path) -> Vec<adw::PreferencesGroup> {
     let panels = config.panels;
     let selected = (!panels.is_empty()).then_some(0);
     let editor = Rc::new(PanelsEditor {
-        app: app.clone(),
+        app: Rc::downgrade(app),
         path: path.to_path_buf(),
         panels: RefCell::new(panels),
         selected: Cell::new(selected),
@@ -544,11 +544,15 @@ fn panels_editor(app: &Rc<App>, path: &Path) -> Vec<adw::PreferencesGroup> {
         down: down.clone(),
     });
     {
-        // The Add and Save buttons are not owned by the editor, so their
-        // closures can keep it alive; the list and the reorder buttons are,
-        // so they hold weak handles to avoid a reference cycle.
-        let editor = editor.clone();
-        add.connect_clicked(move |_| editor.add());
+        // The Add button lives in the actions row the editor owns, so a strong
+        // handle here would be a cycle. Save is not owned by the editor and is
+        // the handle that keeps it alive.
+        let editor = Rc::downgrade(&editor);
+        add.connect_clicked(move |_| {
+            if let Some(editor) = editor.upgrade() {
+                editor.add();
+            }
+        });
     }
     for (button, action) in [
         (&remove, PanelAction::Remove),
@@ -568,6 +572,8 @@ fn panels_editor(app: &Rc<App>, path: &Path) -> Vec<adw::PreferencesGroup> {
         });
     }
     {
+        // The Save row is outside every widget the editor owns, so this strong
+        // handle is the editor's owner rather than a cycle.
         let editor = editor.clone();
         save.connect_clicked(move |_| editor.save());
     }
@@ -585,7 +591,9 @@ enum PanelAction {
 
 /// Shared state of the panel list and form.
 struct PanelsEditor {
-    app: Rc<App>,
+    /// Weak: the editor is owned by a widget closure in the app's tree, and a
+    /// strong app handle here would close the cycle back to that tree.
+    app: Weak<App>,
     path: PathBuf,
     panels: RefCell<Vec<SidepanelsPanel>>,
     selected: Cell<Option<usize>>,
@@ -599,6 +607,12 @@ struct PanelsEditor {
 }
 
 impl PanelsEditor {
+    fn app(&self) -> Rc<App> {
+        self.app
+            .upgrade()
+            .expect("a settings widget can only act while its window exists")
+    }
+
     fn render(self: &Rc<Self>) {
         self.render_list();
         self.render_form();
@@ -697,7 +711,7 @@ impl PanelsEditor {
                 self.update_actions();
             }
             Err(err) => self
-                .app
+                .app()
                 .report("Cannot read configuration", &err.to_string()),
         }
     }
@@ -707,9 +721,9 @@ impl PanelsEditor {
             Ok(index) => {
                 self.selected.set(Some(index));
                 self.reload();
-                self.app.toast(format!("Panel {index} added"));
+                self.app().toast(format!("Panel {index} added"));
             }
-            Err(err) => self.app.report("Cannot add panel", &err.to_string()),
+            Err(err) => self.app().report("Cannot add panel", &err.to_string()),
         }
     }
 
@@ -720,9 +734,9 @@ impl PanelsEditor {
         match integrations::remove_panel(&self.path, index) {
             Ok(()) => {
                 self.reload();
-                self.app.toast(format!("Panel {index} removed"));
+                self.app().toast(format!("Panel {index} removed"));
             }
-            Err(err) => self.app.report("Cannot remove panel", &err.to_string()),
+            Err(err) => self.app().report("Cannot remove panel", &err.to_string()),
         }
     }
 
@@ -741,15 +755,15 @@ impl PanelsEditor {
             Ok(()) => {
                 self.selected.set(Some(target));
                 self.reload();
-                self.app.toast(format!("Panel moved to {target}"));
+                self.app().toast(format!("Panel moved to {target}"));
             }
-            Err(err) => self.app.report("Cannot move panel", &err.to_string()),
+            Err(err) => self.app().report("Cannot move panel", &err.to_string()),
         }
     }
 
     fn save(self: &Rc<Self>) {
         let Some(index) = self.selected.get() else {
-            self.app.toast("Select a panel first");
+            self.app().toast("Select a panel first");
             return;
         };
         let Some(panel) = self.panels.borrow().get(index).cloned() else {
@@ -760,12 +774,12 @@ impl PanelsEditor {
         let changes = match self.fields.changes(&panel) {
             Ok(changes) => changes,
             Err(message) => {
-                self.app.report("Cannot save panel", &message);
+                self.app().report("Cannot save panel", &message);
                 return;
             }
         };
         if changes.is_empty() {
-            self.app.toast("Nothing changed");
+            self.app().toast("Nothing changed");
             return;
         }
         // One write for the whole save, so one backup holds the pre-save file.
@@ -776,14 +790,14 @@ impl PanelsEditor {
         match integrations::apply_panel_fields(&self.path, index, &fields) {
             Ok(()) => {
                 self.reload();
-                self.app
+                self.app()
                     .toast(format!("Panel {index}: {} field(s) saved", fields.len()));
             }
             Err(err) => {
                 // Keep the form's edits: only the list is refreshed, so a
                 // retry compares against what was actually written.
                 self.refresh_list();
-                self.app.report("Cannot save panel", &err.to_string());
+                self.app().report("Cannot save panel", &err.to_string());
             }
         }
     }
@@ -1123,7 +1137,7 @@ fn rows_editor(app: &Rc<App>, path: &Path) -> Vec<adw::PreferencesGroup> {
         .first()
         .and_then(|panel| (!panel.rows.is_empty()).then_some(0));
     let editor = Rc::new(RowsEditor {
-        app: app.clone(),
+        app: Rc::downgrade(app),
         path: path.to_path_buf(),
         panels: RefCell::new(panels),
         panel: Cell::new(selected_panel),
@@ -1149,10 +1163,15 @@ fn rows_editor(app: &Rc<App>, path: &Path) -> Vec<adw::PreferencesGroup> {
         });
     }
     {
-        // Add and Save keep the editor alive; the reorder buttons are fields
-        // of the editor, so they use weak handles to avoid a reference cycle.
-        let editor = editor.clone();
-        add.connect_clicked(move |_| editor.add());
+        // The Add button lives in the actions row the editor owns, so a strong
+        // handle here would be a cycle. Save is not owned by the editor and is
+        // the handle that keeps it alive.
+        let editor = Rc::downgrade(&editor);
+        add.connect_clicked(move |_| {
+            if let Some(editor) = editor.upgrade() {
+                editor.add();
+            }
+        });
     }
     for (button, action) in [
         (&remove, RowAction::Remove),
@@ -1172,6 +1191,8 @@ fn rows_editor(app: &Rc<App>, path: &Path) -> Vec<adw::PreferencesGroup> {
         });
     }
     {
+        // The Save row is outside every widget the editor owns, so this strong
+        // handle is the editor's owner rather than a cycle.
         let editor = editor.clone();
         save.connect_clicked(move |_| editor.save());
     }
@@ -1189,7 +1210,9 @@ enum RowAction {
 
 /// Shared state of the row selector, list and form.
 struct RowsEditor {
-    app: Rc<App>,
+    /// Weak: the editor is owned by a widget closure in the app's tree, and a
+    /// strong app handle here would close the cycle back to that tree.
+    app: Weak<App>,
     path: PathBuf,
     panels: RefCell<Vec<SidepanelsPanel>>,
     panel: Cell<Option<usize>>,
@@ -1208,6 +1231,12 @@ struct RowsEditor {
 }
 
 impl RowsEditor {
+    fn app(&self) -> Rc<App> {
+        self.app
+            .upgrade()
+            .expect("a settings widget can only act while its window exists")
+    }
+
     fn render(self: &Rc<Self>) {
         self.render_panel_combo();
         self.render_list();
@@ -1350,7 +1379,7 @@ impl RowsEditor {
                 self.update_actions();
             }
             Err(err) => self
-                .app
+                .app()
                 .report("Cannot read configuration", &err.to_string()),
         }
     }
@@ -1374,7 +1403,7 @@ impl RowsEditor {
 
     fn add(self: &Rc<Self>) {
         let Some(panel) = self.panel.get() else {
-            self.app.toast("Select a panel first");
+            self.app().toast("Select a panel first");
             return;
         };
         // A row with neither a label nor a module is invalid, so the default
@@ -1384,9 +1413,9 @@ impl RowsEditor {
             Ok(index) => {
                 self.row.set(Some(index));
                 self.reload();
-                self.app.toast(format!("Row {index} added"));
+                self.app().toast(format!("Row {index} added"));
             }
-            Err(err) => self.app.report("Cannot add row", &err.to_string()),
+            Err(err) => self.app().report("Cannot add row", &err.to_string()),
         }
     }
 
@@ -1397,9 +1426,9 @@ impl RowsEditor {
         match integrations::remove_row(&self.path, panel, row) {
             Ok(()) => {
                 self.reload();
-                self.app.toast(format!("Row {row} removed"));
+                self.app().toast(format!("Row {row} removed"));
             }
-            Err(err) => self.app.report("Cannot remove row", &err.to_string()),
+            Err(err) => self.app().report("Cannot remove row", &err.to_string()),
         }
     }
 
@@ -1418,15 +1447,15 @@ impl RowsEditor {
             Ok(()) => {
                 self.row.set(Some(target));
                 self.reload();
-                self.app.toast(format!("Row moved to {target}"));
+                self.app().toast(format!("Row moved to {target}"));
             }
-            Err(err) => self.app.report("Cannot move row", &err.to_string()),
+            Err(err) => self.app().report("Cannot move row", &err.to_string()),
         }
     }
 
     fn save(self: &Rc<Self>) {
         let (Some(panel), Some(index)) = (self.panel.get(), self.row.get()) else {
-            self.app.toast("Select a row first");
+            self.app().toast("Select a row first");
             return;
         };
         let Some(row) = self.panel_rows().get(index).cloned() else {
@@ -1437,12 +1466,12 @@ impl RowsEditor {
         let changes = match self.fields.changes(&row) {
             Ok(changes) => changes,
             Err(message) => {
-                self.app.report("Cannot save row", &message);
+                self.app().report("Cannot save row", &message);
                 return;
             }
         };
         if changes.is_empty() {
-            self.app.toast("Nothing changed");
+            self.app().toast("Nothing changed");
             return;
         }
         // One write for the whole save, so one backup holds the pre-save file.
@@ -1455,7 +1484,7 @@ impl RowsEditor {
             })
             .collect();
         match integrations::apply_row_fields_checked(
-            self.app.runner.as_ref(),
+            self.app().runner.as_ref(),
             &self.path,
             panel,
             index,
@@ -1463,14 +1492,14 @@ impl RowsEditor {
         ) {
             Ok(()) => {
                 self.reload();
-                self.app
+                self.app()
                     .toast(format!("Row {index}: {} field(s) saved", fields.len()));
             }
             Err(err) => {
                 // Keep the form's edits: only the selector and list are
                 // refreshed, so a retry compares against what was written.
                 self.refresh_list();
-                self.app.report("Cannot save row", &err.to_string());
+                self.app().report("Cannot save row", &err.to_string());
             }
         }
     }
@@ -1884,15 +1913,18 @@ fn output_form(
     group.add(&actions);
 
     {
-        // The group and its page contain this button, so the closure holds
-        // weak handles to both to avoid a reference cycle.
-        let app = app.clone();
+        // The app owns the page and the page owns this button, so the closure
+        // holds weak handles to the app, the group and the page: any strong
+        // one would close a reference cycle.
+        let app = Rc::downgrade(app);
         let path = path.to_path_buf();
         let output = output.to_owned();
         let group = group.downgrade();
         let page = page.downgrade();
         remove.connect_clicked(move |_| {
-            let app = app.clone();
+            let Some(app) = app.upgrade() else {
+                return;
+            };
             let path = path.clone();
             let output = output.clone();
             let group = group.clone();
@@ -1917,10 +1949,15 @@ fn output_form(
         });
     }
     {
-        let app = app.clone();
+        // Same as Remove: the button is part of the app's widget tree, so the
+        // closure must not hold the app strongly.
+        let app = Rc::downgrade(app);
         let path = path.to_path_buf();
         let output = output.to_owned();
         save.connect_clicked(move |_| {
+            let Some(app) = app.upgrade() else {
+                return;
+            };
             let changes = match fields.changes(&baseline.borrow()) {
                 Ok(changes) => changes,
                 Err(message) => {
@@ -2203,7 +2240,7 @@ fn profiles_editor(app: &Rc<App>, path: &Path) -> Vec<adw::PreferencesGroup> {
 
     let selected = config.profiles.keys().next().cloned();
     let editor = Rc::new(ProfilesEditor {
-        app: app.clone(),
+        app: Rc::downgrade(app),
         path: path.to_path_buf(),
         profiles: RefCell::new(config.profiles),
         active: RefCell::new(config.active_profile),
@@ -2245,7 +2282,9 @@ fn profiles_editor(app: &Rc<App>, path: &Path) -> Vec<adw::PreferencesGroup> {
 
 /// Shared state of the profile list and form.
 struct ProfilesEditor {
-    app: Rc<App>,
+    /// Weak: the editor is owned by a widget closure in the app's tree, and a
+    /// strong app handle here would close the cycle back to that tree.
+    app: Weak<App>,
     path: PathBuf,
     profiles: RefCell<BTreeMap<String, Vec<SidepanelsPanel>>>,
     active: RefCell<Option<String>>,
@@ -2259,6 +2298,12 @@ struct ProfilesEditor {
 }
 
 impl ProfilesEditor {
+    fn app(&self) -> Rc<App> {
+        self.app
+            .upgrade()
+            .expect("a settings widget can only act while its window exists")
+    }
+
     fn render(self: &Rc<Self>) {
         self.render_list();
         self.render_form();
@@ -2332,56 +2377,58 @@ impl ProfilesEditor {
                 self.render();
             }
             Err(err) => self
-                .app
+                .app()
                 .report("Cannot read configuration", &err.to_string()),
         }
     }
 
     fn rename_selected(self: &Rc<Self>) {
         let Some(old) = self.selected.borrow().clone() else {
-            self.app.toast("Select a profile first");
+            self.app().toast("Select a profile first");
             return;
         };
         let new = self.name.text().trim().to_owned();
         if new == old {
-            self.app.toast("Nothing changed");
+            self.app().toast("Nothing changed");
             return;
         }
         match integrations::rename_profile(&self.path, &old, &new) {
             Ok(()) => {
                 *self.selected.borrow_mut() = Some(new.clone());
                 self.reload();
-                self.app.toast(format!("Profile renamed to {new}"));
+                self.app().toast(format!("Profile renamed to {new}"));
             }
-            Err(err) => self.app.report("Cannot rename profile", &err.to_string()),
+            Err(err) => self.app().report("Cannot rename profile", &err.to_string()),
         }
     }
 
     fn activate_selected(self: &Rc<Self>) {
         let Some(name) = self.selected.borrow().clone() else {
-            self.app.toast("Select a profile first");
+            self.app().toast("Select a profile first");
             return;
         };
         match integrations::activate_profile(&self.path, &name) {
             Ok(()) => {
                 self.reload();
-                self.app.toast(format!(
+                self.app().toast(format!(
                     "Profile {name} is now the config default; apply it from the Layouts tab"
                 ));
             }
-            Err(err) => self.app.report("Cannot activate profile", &err.to_string()),
+            Err(err) => self
+                .app()
+                .report("Cannot activate profile", &err.to_string()),
         }
     }
 
     fn delete_selected(self: &Rc<Self>) {
         let Some(name) = self.selected.borrow().clone() else {
-            self.app.toast("Select a profile first");
+            self.app().toast("Select a profile first");
             return;
         };
-        let app = self.app.clone();
+        let app = self.app();
         let editor = Rc::downgrade(self);
         let path = self.path.clone();
-        self.app.clone().confirm(
+        self.app().confirm(
             "Delete the profile?",
             &format!(
                 "Profile {name} is removed from {}; its panels are deleted.",
@@ -2407,9 +2454,9 @@ impl ProfilesEditor {
             Ok(()) => {
                 *self.selected.borrow_mut() = Some(name.clone());
                 self.reload();
-                self.app.toast(format!("Profile {name} created"));
+                self.app().toast(format!("Profile {name} created"));
             }
-            Err(err) => self.app.report("Cannot create profile", &err.to_string()),
+            Err(err) => self.app().report("Cannot create profile", &err.to_string()),
         }
     }
 }
@@ -2511,7 +2558,7 @@ fn rules_editor(app: &Rc<App>, path: &Path) -> Vec<adw::PreferencesGroup> {
     let rules = config.rules;
     let selected = (!rules.is_empty()).then_some(0);
     let editor = Rc::new(RulesEditor {
-        app: app.clone(),
+        app: Rc::downgrade(app),
         path: path.to_path_buf(),
         rules: RefCell::new(rules),
         selected: Cell::new(selected),
@@ -2522,10 +2569,15 @@ fn rules_editor(app: &Rc<App>, path: &Path) -> Vec<adw::PreferencesGroup> {
         remove: remove.clone(),
     });
     {
-        // Add and Save keep the editor alive; the remove button is a field of
-        // the editor, so it holds a weak handle to avoid a reference cycle.
-        let editor = editor.clone();
-        add.connect_clicked(move |_| editor.add());
+        // The Add button lives in the actions row the editor owns, so a strong
+        // handle here would be a cycle. Save is not owned by the editor and is
+        // the handle that keeps it alive.
+        let editor = Rc::downgrade(&editor);
+        add.connect_clicked(move |_| {
+            if let Some(editor) = editor.upgrade() {
+                editor.add();
+            }
+        });
     }
     {
         let editor = Rc::downgrade(&editor);
@@ -2537,6 +2589,8 @@ fn rules_editor(app: &Rc<App>, path: &Path) -> Vec<adw::PreferencesGroup> {
         });
     }
     {
+        // The Save row is outside every widget the editor owns, so this strong
+        // handle is the editor's owner rather than a cycle.
         let editor = editor.clone();
         save.connect_clicked(move |_| editor.save());
     }
@@ -2546,7 +2600,9 @@ fn rules_editor(app: &Rc<App>, path: &Path) -> Vec<adw::PreferencesGroup> {
 
 /// Shared state of the rule list and form.
 struct RulesEditor {
-    app: Rc<App>,
+    /// Weak: the editor is owned by a widget closure in the app's tree, and a
+    /// strong app handle here would close the cycle back to that tree.
+    app: Weak<App>,
     path: PathBuf,
     rules: RefCell<Vec<SidepanelsRule>>,
     selected: Cell<Option<usize>>,
@@ -2558,6 +2614,12 @@ struct RulesEditor {
 }
 
 impl RulesEditor {
+    fn app(&self) -> Rc<App> {
+        self.app
+            .upgrade()
+            .expect("a settings widget can only act while its window exists")
+    }
+
     fn render(self: &Rc<Self>) {
         self.render_list();
         self.render_form();
@@ -2650,7 +2712,7 @@ impl RulesEditor {
                 self.update_actions();
             }
             Err(err) => self
-                .app
+                .app()
                 .report("Cannot read configuration", &err.to_string()),
         }
     }
@@ -2660,9 +2722,9 @@ impl RulesEditor {
             Ok(index) => {
                 self.selected.set(Some(index));
                 self.reload();
-                self.app.toast(format!("Rule {index} added"));
+                self.app().toast(format!("Rule {index} added"));
             }
-            Err(err) => self.app.report("Cannot add rule", &err.to_string()),
+            Err(err) => self.app().report("Cannot add rule", &err.to_string()),
         }
     }
 
@@ -2674,15 +2736,15 @@ impl RulesEditor {
             Ok(()) => {
                 self.selected.set(None);
                 self.reload();
-                self.app.toast(format!("Rule {index} removed"));
+                self.app().toast(format!("Rule {index} removed"));
             }
-            Err(err) => self.app.report("Cannot remove rule", &err.to_string()),
+            Err(err) => self.app().report("Cannot remove rule", &err.to_string()),
         }
     }
 
     fn save(self: &Rc<Self>) {
         let Some(index) = self.selected.get() else {
-            self.app.toast("Select a rule first");
+            self.app().toast("Select a rule first");
             return;
         };
         let Some(rule) = self.rules.borrow().get(index).cloned() else {
@@ -2693,12 +2755,12 @@ impl RulesEditor {
         let changes = match self.fields.changes(&rule) {
             Ok(changes) => changes,
             Err(message) => {
-                self.app.report("Cannot save rule", &message);
+                self.app().report("Cannot save rule", &message);
                 return;
             }
         };
         if changes.is_empty() {
-            self.app.toast("Nothing changed");
+            self.app().toast("Nothing changed");
             return;
         }
         // One write for the whole save, so one backup holds the pre-save file.
@@ -2709,14 +2771,14 @@ impl RulesEditor {
         match integrations::apply_rule_fields(&self.path, index, &fields) {
             Ok(()) => {
                 self.reload();
-                self.app
+                self.app()
                     .toast(format!("Rule {index}: {} field(s) saved", fields.len()));
             }
             Err(err) => {
                 // Keep the form's edits: only the list is refreshed, so a
                 // retry compares against what was actually written.
                 self.refresh_list();
-                self.app.report("Cannot save rule", &err.to_string());
+                self.app().report("Cannot save rule", &err.to_string());
             }
         }
     }

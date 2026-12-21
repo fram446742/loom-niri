@@ -12,8 +12,8 @@ use std::path::{Path, PathBuf};
 
 use crate::catalog::{Kind, normalize};
 use crate::{
-    Edit, PatchError, Segment, current, parse_path, patch, quote_if_needed, remove_key, scan,
-    tokens,
+    Edit, PatchError, Segment, current, parse_path, patch, patch_occurrence, quote_if_needed,
+    remove_key, scan, tokens,
 };
 
 /// One KDL file participating in the effective configuration.
@@ -246,6 +246,8 @@ impl ConfigSet {
     ///
     /// A disabled flag is removed from every file that defines it, so an
     /// earlier duplicate cannot silently become the effective value again.
+    /// Other repeated keys are edited at their effective (last) occurrence;
+    /// the shadowed definitions are left exactly as written.
     pub fn apply(&self, edits: &[Edit]) -> Result<Vec<FilePatch>, PatchError> {
         let before: Vec<String> = self.files.iter().map(|file| file.text.clone()).collect();
         let mut texts = before.clone();
@@ -293,14 +295,10 @@ impl ConfigSet {
                 texts[target] = patch(&texts[target], edit)?;
                 continue;
             }
-            // `patch` updates the first definition; a repeated key is only
-            // effective at its last occurrence, so collapse duplicates in the
-            // target file before writing the new value.
+            // A repeated key is only effective at its last occurrence: edit
+            // that occurrence and keep every shadowed definition as written.
             let count = scan(&texts[target])?.count(&parsed);
-            for _ in 1..count {
-                texts[target] = remove_key(&texts[target], &edit.path)?;
-            }
-            texts[target] = patch(&texts[target], edit)?;
+            texts[target] = patch_occurrence(&texts[target], edit, count.saturating_sub(1))?;
         }
         Ok(self
             .files
@@ -795,7 +793,7 @@ mod tests {
     }
 
     #[test]
-    fn repeated_keys_resolve_last_and_edits_collapse_them() {
+    fn repeated_keys_resolve_last_and_edits_touch_only_the_last() {
         let dir = temp_dir("duplicates");
         let root = write(
             &dir,
@@ -807,15 +805,36 @@ mod tests {
 
         let patches = set.apply(&[Edit::new("layout.gaps", "8")]).unwrap();
         assert_eq!(patches.len(), 1);
+        let after = &patches[0].after;
         assert_eq!(
-            patches[0].after.matches("gaps 8").count(),
+            after.matches("gaps 4").count(),
             1,
-            "{}",
-            patches[0].after
+            "the shadowed definition is kept: {after}"
         );
-        std::fs::write(&root, &patches[0].after).unwrap();
+        assert_eq!(after.matches("gaps 8").count(), 1, "{after}");
+        let gaps: Vec<&str> = after
+            .lines()
+            .map(str::trim)
+            .filter(|line| line.starts_with("gaps "))
+            .collect();
+        assert_eq!(gaps, ["gaps 4", "gaps 8"], "only the second is edited");
+        std::fs::write(&root, after).unwrap();
         let reloaded = ConfigSet::load(&root).unwrap();
         assert_eq!(reloaded.value("layout.gaps").unwrap().as_deref(), Some("8"));
+    }
+
+    #[test]
+    fn identical_repeated_keys_edit_only_the_second() {
+        let dir = temp_dir("duplicates-identical");
+        let root = write(&dir, "config.kdl", "layout {\n    gaps 4\n    gaps 4\n}\n");
+        let set = ConfigSet::load(&root).unwrap();
+
+        let patches = set.apply(&[Edit::new("layout.gaps", "8")]).unwrap();
+        assert_eq!(patches.len(), 1);
+        assert_eq!(
+            patches[0].after, "layout {\n    gaps 4\n    gaps 8\n}\n",
+            "the first occurrence keeps its value"
+        );
     }
 
     #[test]

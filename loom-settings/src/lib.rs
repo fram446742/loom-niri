@@ -912,8 +912,7 @@ pub(crate) fn pass_chain_parent(path: &[Segment]) -> Option<&[Segment]> {
 }
 
 /// Refuses an edit to a preset name that occurs more than once under its
-/// parent block: the write would hit one block while niri resolves the first,
-/// and the save path collapses duplicates before patching.
+/// parent block: the write would hit one block while niri resolves another.
 pub(crate) fn check_preset_target(text: &str, path: &[Segment]) -> Result<(), PatchError> {
     let Some(index) = path
         .iter()
@@ -1458,12 +1457,22 @@ fn set_vrr_on_demand(text: &str, parent: &[Segment], value: &str) -> Result<Stri
 /// does not read back unchanged are rejected before writing, and the result is
 /// probed against the compositor's own parser in a minimal parent config.
 pub fn set_block_header(text: &str, path: &str, raw_header: &str) -> Result<String, PatchError> {
+    set_block_header_at(text, path, raw_header, None)
+}
+
+/// [`set_block_header`] for a node chosen among repeated definitions.
+fn set_block_header_at(
+    text: &str,
+    path: &str,
+    raw_header: &str,
+    occurrence: Option<usize>,
+) -> Result<String, PatchError> {
     let path = parse_path(path)?;
     let raw_header = raw_header.trim();
     let scan = scan(text)?;
     let line = if let Some(block) = scan.block(&path) {
         block.header_line
-    } else if let Some(key) = scan.key(&path) {
+    } else if let Some(key) = selected_key(&scan, &path, occurrence) {
         key.line
     } else {
         return Err(PatchError::Syntax(format!(
@@ -1905,16 +1914,49 @@ impl Edit {
 /// Only the target line (or the insertion point for a missing key/block) is
 /// rewritten; everything else, including comments, is preserved byte for byte.
 pub fn patch(text: &str, edit: &Edit) -> Result<String, PatchError> {
-    patch_inner(text, edit, true)
+    patch_inner(text, edit, true, None)
+}
+
+/// Applies one edit to the `occurrence`-th definition (zero based) of the
+/// edit's path.
+///
+/// A repeated key is only effective at its last occurrence, so callers that
+/// know which definition niri resolves edit exactly that one and leave the
+/// shadowed definitions untouched. When the path has no definition yet, the
+/// edit creates one exactly like [`patch`].
+pub(crate) fn patch_occurrence(
+    text: &str,
+    edit: &Edit,
+    occurrence: usize,
+) -> Result<String, PatchError> {
+    patch_inner(text, edit, true, Some(occurrence))
 }
 
 /// [`patch`] without the repeated-key expansion, for the list helpers that
 /// create the first occurrence themselves.
 pub(crate) fn patch_plain(text: &str, edit: &Edit) -> Result<String, PatchError> {
-    patch_inner(text, edit, false)
+    patch_inner(text, edit, false, None)
 }
 
-fn patch_inner(text: &str, edit: &Edit, allow_repeatable: bool) -> Result<String, PatchError> {
+/// The key line selected by `occurrence`, or the first definition.
+fn selected_key<'a>(
+    scan: &'a Scan,
+    path: &[Segment],
+    occurrence: Option<usize>,
+) -> Option<&'a KeyLine> {
+    let mut keys = scan.keys.iter().filter(|key| path_matches(path, &key.path));
+    match occurrence {
+        Some(index) => keys.nth(index),
+        None => keys.next(),
+    }
+}
+
+fn patch_inner(
+    text: &str,
+    edit: &Edit,
+    allow_repeatable: bool,
+    occurrence: Option<usize>,
+) -> Result<String, PatchError> {
     let path = parse_path(&edit.path)?;
     check_preset_target(text, &path)?;
     // A repeated key is one ordered list: every occurrence is read and
@@ -2073,16 +2115,15 @@ fn patch_inner(text: &str, edit: &Edit, allow_repeatable: bool) -> Result<String
     // of a `key value` line: `geometry x=… y=…`, `light spread=…`, or a
     // property-bearing block such as `hdr mode="on" { … }`.
     if edit.raw && !edit.flag {
-        let key_has_properties = scan
-            .key(&path)
-            .is_some_and(|key| is_property_list(&key.value));
+        let key_has_properties =
+            selected_key(&scan, &path, occurrence).is_some_and(|key| is_property_list(&key.value));
         if scan.block(&path).is_some() || key_has_properties {
-            return set_block_header(text, &edit.path, edit.value.trim());
+            return set_block_header_at(text, &edit.path, edit.value.trim(), occurrence);
         }
     }
 
     if let Some(curve) = &curve
-        && let Some(key) = scan.key(&path)
+        && let Some(key) = selected_key(&scan, &path, occurrence)
     {
         let unchanged =
             key.value == *curve || unquote_single(curve).is_some_and(|plain| plain == key.value);
@@ -2093,7 +2134,7 @@ fn patch_inner(text: &str, edit: &Edit, allow_repeatable: bool) -> Result<String
         lines[key.line] = format!("{}{} {curve}{}", " ".repeat(key.indent), key_name, key.tail);
         return Ok(join_lines_with(lines, trailing_newline, line_ending(text)));
     }
-    if let Some(key) = scan.key(&path) {
+    if let Some(key) = selected_key(&scan, &path, occurrence) {
         if edit.flag {
             // A present flag is already enabled; keep any properties it has
             // (for example `variable-refresh-rate on-demand=true`).
@@ -2619,6 +2660,28 @@ layout {
         assert!(patched.contains("    gaps 10\n"));
         assert!(patched.contains("// layout { gaps 999 }"));
         assert!(patched.contains("/* gaps 1 */"));
+    }
+
+    #[test]
+    fn patch_occurrence_edits_only_the_selected_definition() {
+        let text = "layout {\n    gaps 4\n    gaps 4\n    gaps 4\n}\n";
+        let patched = patch_occurrence(text, &Edit::new("layout.gaps", "8"), 1).unwrap();
+        assert_eq!(patched, "layout {\n    gaps 4\n    gaps 8\n    gaps 4\n}\n");
+    }
+
+    #[test]
+    fn patch_occurrence_edits_the_selected_property_list() {
+        let text = "region-shader {\n    geometry x=0 y=0 width=10 height=10\n    geometry x=0 y=0 width=10 height=10\n}\n";
+        let patched = patch_occurrence(
+            text,
+            &Edit::raw("region-shader.geometry", "x=1 y=2 width=20 height=20"),
+            1,
+        )
+        .unwrap();
+        assert_eq!(
+            patched,
+            "region-shader {\n    geometry x=0 y=0 width=10 height=10\n    geometry x=1 y=2 width=20 height=20\n}\n"
+        );
     }
 
     #[test]

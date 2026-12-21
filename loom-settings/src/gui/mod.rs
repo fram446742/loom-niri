@@ -1633,6 +1633,20 @@ mod tests {
         count
     }
 
+    /// Every row with exactly this title, in widget order.
+    fn rows_titled(widget: &gtk::Widget, title: &str, rows: &mut Vec<adw::PreferencesRow>) {
+        if let Some(row) = widget.downcast_ref::<adw::PreferencesRow>()
+            && row.title() == title
+        {
+            rows.push(row.clone());
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            rows_titled(&current, title, rows);
+            child = current.next_sibling();
+        }
+    }
+
     fn find_group(widget: &gtk::Widget, title: &str) -> Option<adw::PreferencesGroup> {
         if let Some(group) = widget.downcast_ref::<adw::PreferencesGroup>()
             && group.title() == title
@@ -2076,6 +2090,7 @@ mod tests {
         shaders_page_builds();
         shader_preset_remove_targets_the_owning_file();
         duplicate_preset_names_disable_the_row();
+        cross_file_duplicate_preset_names_disable_the_row();
         workspaces_page_builds();
         sidepanels_panels_tab();
         sidepanels_rows_tab();
@@ -2454,6 +2469,68 @@ window-shaders {
             .expect("the duplicated preset block is not listed");
         let remove = find_button(row.upcast_ref(), "Remove").expect("no Remove button");
         assert!(!remove.is_sensitive(), "Remove is enabled for a duplicate");
+    }
+
+    /// The same preset name in two files is one merged-config duplicate: it is
+    /// reported once and every row for it, in both files, is disabled.
+    fn cross_file_duplicate_preset_names_disable_the_row() {
+        if !ensure_gtk() {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!(
+            "loom-settings-shaders-duplicate-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let root = dir.join("config.kdl");
+        std::fs::write(
+            &root,
+            "include \"extra.kdl\"\nwindow-shaders {\n    preset \"video\" {\n        path \"/tmp/root.frag\"\n    }\n}\n",
+        )
+        .unwrap();
+        let extra = dir.join("extra.kdl");
+        std::fs::write(
+            &extra,
+            "window-shaders {\n    preset \"video\" {\n        path \"/tmp/extra.frag\"\n    }\n}\n",
+        )
+        .unwrap();
+
+        let application = adw::Application::builder()
+            .application_id("org.loom.Settings.CrossFileDuplicatePresetTest")
+            .build();
+        let _ = application.register(None::<&gtk::gio::Cancellable>);
+        application.connect_activate(|_| {});
+        application.activate();
+        let app = build_application_with_config(
+            &application,
+            ConfigSet::load(&root).unwrap(),
+            Arc::new(accepting_sidepanels_runner()) as Arc<dyn CommandRunner>,
+        );
+
+        let page = app
+            .stack
+            .child_by_name(Page::Shaders.name())
+            .expect("the Shaders page is not in the stack");
+        assert!(
+            has_row_title(&page, "Duplicate preset \"video\""),
+            "the cross-file duplicate preset is not reported"
+        );
+        assert!(
+            find_row_with_title(&page, "video:").is_none(),
+            "an ambiguous preset still has editable field rows"
+        );
+        let mut rows = Vec::new();
+        rows_titled(&page, "window-shaders preset \"video\"", &mut rows);
+        assert_eq!(rows.len(), 2, "one row per file should be listed");
+        for row in &rows {
+            let remove = find_button(row.upcast_ref(), "Remove").expect("no Remove button");
+            assert!(
+                !remove.is_sensitive(),
+                "Remove is enabled for a cross-file duplicate"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The Workspaces page lists the named-workspace catalog rows, adds and

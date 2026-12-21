@@ -239,10 +239,11 @@ impl<'a, W: LayoutElement> Rows<'a, W> {
         // The scale is capped at 1:1, so few workspaces leave vertical room. Share it
         // between the margins and the gaps so the rows breathe evenly instead of
         // clustering in the middle.
-        let gap = filled_gap(self.content.size.h, rows_height, rows.len(), self.gap);
+        let extra = extra_share(self.content.size.h, rows_height, rows.len(), self.gap);
+        let gap = self.gap + extra;
         let middle = rect_center(self.content);
         let mut out = vec![Rectangle::default(); self.items.len()];
-        let mut y = self.content.loc.y + gap;
+        let mut y = self.content.loc.y + extra;
         for (row, (row_width, row_height)) in rows.iter().zip(sizes) {
             let mut x = middle.x - row_width / 2.;
             for &idx in row {
@@ -269,13 +270,14 @@ impl<'a, W: LayoutElement> Rows<'a, W> {
 
 pub(super) const MAX_FLOATING_ROWS: usize = MAX_ROWS;
 
-/// The gap between rows when the leftover height is shared equally between the
-/// top margin, every inter-row gap and the bottom margin.
-fn filled_gap(content_height: f64, rows_height: f64, rows: usize, base: f64) -> f64 {
+/// The share of the leftover height given to each of the top margin, every
+/// inter-row gap and the bottom margin.
+fn extra_share(content_height: f64, rows_height: f64, rows: usize, base: f64) -> f64 {
     if rows == 0 {
         return 0.;
     }
-    base + (content_height - rows_height).max(0.) / (rows as f64 + 1.)
+    let slack = (content_height - rows_height - rows.saturating_sub(1) as f64 * base).max(0.);
+    slack / (rows as f64 + 1.)
 }
 
 #[cfg(test)]
@@ -284,19 +286,19 @@ mod tests {
 
     #[test]
     fn leftover_height_is_shared_between_the_gaps() {
-        // 100 tall, two 20-high rows, base gap 10: 60 spare over 3 slots.
-        assert_eq!(filled_gap(100., 40., 2, 10.), 30.);
+        // 100 tall, two 20-high rows, base gap 10: 50 slack over 3 slots.
+        assert!((extra_share(100., 40., 2, 10.) - 50. / 3.).abs() < 1e-9);
     }
 
     #[test]
-    fn no_leftover_keeps_the_base_gap() {
-        assert_eq!(filled_gap(50., 50., 2, 10.), 10.);
-        assert_eq!(filled_gap(40., 50., 2, 10.), 10.);
-        assert_eq!(filled_gap(100., 0., 0, 10.), 0.);
+    fn no_leftover_shares_nothing() {
+        assert_eq!(extra_share(50., 40., 2, 10.), 0.);
+        assert_eq!(extra_share(40., 50., 2, 10.), 0.);
+        assert_eq!(extra_share(100., 0., 0, 10.), 0.);
     }
 
     #[test]
-    fn one_row_only_grows_the_margins() {
-        assert_eq!(filled_gap(100., 40., 1, 10.), 40.);
+    fn one_row_splits_the_slack_between_the_margins() {
+        assert_eq!(extra_share(100., 40., 1, 10.), 30.);
     }
 }

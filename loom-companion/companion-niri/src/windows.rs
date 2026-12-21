@@ -1,15 +1,16 @@
 //! Window-oriented actions: run-or-raise, singleton, placement and the
-//! minimized picker.
+//! hidden-window pickers.
 //!
 //! Matches live niri window state (falling back to nothing rather than stale
 //! cached data), raises an existing match, or spawns the configured command.
 //! Placement actions resolve workspace targets by stable id, name or index and
 //! move windows to a named output. The minimized picker lists the tracker's
 //! window cache (or one live query) through the same bounded menu as
-//! `stage.pick`, and `restore-last-minimized` pops the stack the niri event
-//! tracker fills.
+//! `stage.pick`; `pick-hidden` unifies staged and minimized windows in one
+//! menu, and `restore-last-minimized` pops the stack the niri event tracker
+//! fills.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use companion_core::{ActionInfo, Context, ParamInfo};
@@ -20,6 +21,22 @@ use serde_json::{Value, json};
 use crate::layout::{self, WorkspaceTarget};
 use crate::marks::Marks;
 use crate::{Compositor, ops, stage};
+
+/// Where `pick-hidden` found a hidden window.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HiddenSource {
+    Stage,
+    Minimized,
+}
+
+impl HiddenSource {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Stage => "stage",
+            Self::Minimized => "minimized",
+        }
+    }
+}
 
 #[derive(Clone)]
 pub struct Windows {
@@ -461,6 +478,103 @@ impl Windows {
         }))
     }
 
+    /// The stage context when a parking lot is shared.
+    fn stage_context(&self) -> Option<stage::Stage> {
+        self.parking
+            .as_ref()
+            .map(|parking| stage::Stage::new(parking.clone(), self.compositor.clone()))
+    }
+
+    /// One entry per hidden window, sorted by id and deduplicated.
+    ///
+    /// Staged windows win over minimized ones: staging minimizes the window,
+    /// so it usually shows up in both sources, and only the stage lot knows how
+    /// to restore it without leaking its record.
+    fn hidden_entries(&self) -> Result<Vec<(u64, HiddenSource, String)>, String> {
+        let stage = self.stage_context();
+        let mut entries: BTreeMap<u64, (HiddenSource, String)> = BTreeMap::new();
+        if let (Some(parking), Some(stage)) = (&self.parking, &stage) {
+            let lot = parking.lot(stage::STAGE_LOT);
+            for id in stage.staged_ids() {
+                let snapshot = lot.get(&format!("window:{id}"));
+                entries.insert(
+                    id,
+                    (
+                        HiddenSource::Stage,
+                        stage::menu_line_prefixed(id, "stage", snapshot),
+                    ),
+                );
+            }
+        }
+        for (id, snapshot) in self.minimized_windows()? {
+            entries.entry(id).or_insert_with(|| {
+                (
+                    HiddenSource::Minimized,
+                    stage::menu_line_prefixed(id, "min", Some(&snapshot)),
+                )
+            });
+        }
+        Ok(entries
+            .into_iter()
+            .map(|(id, (source, line))| (id, source, line))
+            .collect())
+    }
+
+    /// Unified picker over staged and minimized windows.
+    fn pick_hidden(&self, params: &Value) -> Result<Value, String> {
+        let entries = self.hidden_entries()?;
+        if entries.is_empty() {
+            // Nothing hidden: never start a menu process.
+            return Ok(json!({ "restored": false, "entries": 0 }));
+        }
+        let count = entries.len();
+        let items: Vec<(u64, String)> = entries
+            .iter()
+            .map(|(id, _, line)| (*id, line.clone()))
+            .collect();
+        let Some(id) = stage::menu_pick(params, "Hidden windows", &items)? else {
+            return Ok(json!({
+                "restored": false,
+                "entries": count,
+                "cancelled": true,
+                "window": Value::Null,
+                "picked": Value::Null,
+            }));
+        };
+        let Some((_, source, _)) = entries.iter().find(|entry| entry.0 == id) else {
+            return Err(format!("menu selected window {id}, which is not hidden"));
+        };
+        let restored = match source {
+            HiddenSource::Stage => {
+                let stage = self
+                    .stage_context()
+                    .ok_or_else(|| format!("cannot restore staged window {id}: no stage lot"))?;
+                let value = stage.activate(&json!({ "window": id }))?;
+                value["activated"].as_bool().unwrap_or(false)
+            }
+            HiddenSource::Minimized => {
+                // Unminimize rather than toggle: a stale cache entry must
+                // never minimize an already-visible window.
+                self.apply_action(Action::UnminimizeWindow { id: Some(id) })?;
+                true
+            }
+        };
+        if restored {
+            if let Some(minimized) = &self.minimized {
+                minimized.remove(id);
+            }
+            self.prune_restored_records(id);
+        }
+        Ok(json!({
+            "restored": restored,
+            "entries": count,
+            "cancelled": false,
+            "window": id,
+            "picked": id,
+            "source": source.as_str(),
+        }))
+    }
+
     fn restore_last_minimized(&self) -> Result<Value, String> {
         let Some(minimized) = &self.minimized else {
             return Ok(json!({ "window": Value::Null, "restored": false, "remaining": 0 }));
@@ -745,6 +859,23 @@ impl Context for Windows {
             ])
             .with_permissions(&["niri"]),
             ActionInfo::new(
+                "pick-hidden",
+                "Pick a hidden window (staged or minimized) from a menu and restore it",
+            )
+            .with_params([
+                ParamInfo::string(
+                    "menu",
+                    false,
+                    "menu command; defaults to `vicinae dmenu`, then `fzf`, then a numbered stdin prompt",
+                ),
+                ParamInfo::integer(
+                    "timeout_ms",
+                    false,
+                    "bound for the menu command in milliseconds",
+                ),
+            ])
+            .with_permissions(&["niri"]),
+            ActionInfo::new(
                 "restore-last-minimized",
                 "Restore the most recently minimized window",
             )
@@ -824,6 +955,7 @@ impl Context for Windows {
             "cwd" => self.cwd(params),
             "list-sticky" => self.list_sticky(),
             "pick-minimized" => self.pick_minimized(params),
+            "pick-hidden" => self.pick_hidden(params),
             "restore-last-minimized" => self.restore_last_minimized(),
             "focus-output" => {
                 let output = params
@@ -1610,6 +1742,116 @@ mod tests {
             requests[1],
             Request::Action(Action::UnminimizeWindow { id: Some(11) })
         ));
+    }
+
+    #[test]
+    fn pick_hidden_activates_a_staged_entry_and_lists_it_once() {
+        let dir = temp_dir("pick-hidden-stage");
+        let parking = Parking::load(dir.join("parking.json")).unwrap();
+        parking
+            .replace_lot(
+                crate::STAGE_LOT,
+                [(
+                    "window:11".to_owned(),
+                    json!({ "id": 11, "title": "notes", "app_id": "editor" }),
+                )]
+                .into_iter()
+                .collect(),
+            )
+            .unwrap();
+        // 11 is staged and minimized at once: the picker must list it once, as
+        // a stage entry.
+        seed_cache(&parking, vec![cache_window(11, "editor", true)]);
+        let socket = dir.join("niri.sock");
+        let server = fake_sequence(&socket, vec![json!({ "Ok": "Handled" })]);
+        let windows = Windows::new(Compositor::at(&socket)).with_parking(parking.clone());
+
+        let captured = dir.join("menu-input");
+        let menu = format!("tee {} | sed -n 1p", captured.display());
+        let picked = windows
+            .call("pick-hidden", &json!({ "menu": menu }))
+            .unwrap();
+
+        assert_eq!(picked["window"], 11);
+        assert_eq!(picked["picked"], 11);
+        assert_eq!(picked["source"], "stage");
+        assert_eq!(picked["restored"], true);
+        assert_eq!(picked["entries"], 1);
+        let input = std::fs::read_to_string(&captured).unwrap();
+        assert_eq!(input.matches("11\t").count(), 1, "{input}");
+        assert!(input.contains("stage: notes [editor]"), "{input}");
+        assert!(!input.contains("min:"), "{input}");
+        assert!(parking.lot(crate::STAGE_LOT).is_empty());
+
+        let requests = server.join().unwrap();
+        assert!(matches!(
+            requests[0],
+            Request::Action(Action::UnminimizeWindow { id: Some(11) })
+        ));
+    }
+
+    #[test]
+    fn pick_hidden_unminimizes_a_minimized_entry() {
+        let dir = temp_dir("pick-hidden-minimized");
+        let parking = Parking::load(dir.join("parking.json")).unwrap();
+        seed_cache(
+            &parking,
+            vec![
+                cache_window(10, "firefox", false),
+                cache_window(12, "editor", true),
+            ],
+        );
+        let minimized = Minimized::new();
+        minimized.observe(&minimize(12));
+        let socket = dir.join("niri.sock");
+        let server = fake_sequence(&socket, vec![json!({ "Ok": "Handled" })]);
+        let windows = Windows::new(Compositor::at(&socket))
+            .with_parking(parking.clone())
+            .with_minimized(minimized.clone());
+
+        let captured = dir.join("menu-input");
+        let menu = format!("tee {} | sed -n 1p", captured.display());
+        let picked = windows
+            .call("pick-hidden", &json!({ "menu": menu }))
+            .unwrap();
+
+        assert_eq!(picked["window"], 12);
+        assert_eq!(picked["source"], "minimized");
+        assert_eq!(picked["restored"], true);
+        let input = std::fs::read_to_string(&captured).unwrap();
+        assert!(input.contains("12\tmin: editor window [editor]"), "{input}");
+        assert!(!input.contains("10\t"), "{input}");
+        assert!(minimized.ids().is_empty());
+
+        let requests = server.join().unwrap();
+        assert!(matches!(
+            requests[0],
+            Request::Action(Action::UnminimizeWindow { id: Some(12) })
+        ));
+    }
+
+    #[test]
+    fn pick_hidden_with_no_hidden_windows_does_not_run_the_menu() {
+        let dir = temp_dir("pick-hidden-empty");
+        let parking = Parking::load(dir.join("parking.json")).unwrap();
+        // A populated tracker cache avoids a live niri query; nothing in it is
+        // hidden.
+        seed_cache(&parking, vec![cache_window(10, "firefox", false)]);
+        let marker = dir.join("menu-ran");
+        let windows =
+            Windows::new(Compositor::at(dir.join("unused.sock"))).with_parking(parking);
+        let picked = windows
+            .call(
+                "pick-hidden",
+                &json!({ "menu": format!("touch {}", marker.display()) }),
+            )
+            .unwrap();
+        assert_eq!(picked["restored"], false);
+        assert_eq!(picked["entries"], 0);
+        assert!(
+            !marker.exists(),
+            "the menu must not run with no hidden windows"
+        );
     }
 
     fn minimize(id: u64) -> Event {

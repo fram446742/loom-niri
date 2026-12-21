@@ -15,8 +15,8 @@
 //! any menu process is started. Without a menu command the picker falls back
 //! to a numbered prompt on stdin; the daemon has no terminal, so stdin is empty
 //! and that prompt behaves as a cancel - configure `menu` for headless use.
-//! The bounded menu helpers are shared with `windows.pick-minimized`, which
-//! lists a different set of windows.
+//! The bounded menu helpers are shared with `windows.pick-minimized` and the
+//! unified `windows.pick-hidden`, which list different sets of windows.
 
 use std::io::Write;
 use std::time::Duration;
@@ -60,7 +60,7 @@ impl Stage {
     }
 
     /// Numeric ids currently recorded in the stage lot.
-    fn staged_ids(&self) -> Vec<u64> {
+    pub(crate) fn staged_ids(&self) -> Vec<u64> {
         let mut ids: Vec<u64> = self
             .parking
             .lot(STAGE_LOT)
@@ -94,7 +94,7 @@ impl Stage {
         }))
     }
 
-    fn activate(&self, params: &Value) -> Result<Value, String> {
+    pub(crate) fn activate(&self, params: &Value) -> Result<Value, String> {
         let id = ops::param_window(params)
             .ok_or_else(|| "stage.activate needs a `window` id".to_owned())?;
         let result = self
@@ -212,6 +212,16 @@ impl Stage {
 /// reorders or truncates the visible label.
 pub(crate) fn menu_line(id: u64, snapshot: Option<&Value>) -> String {
     format!("{id}\t{}", label(snapshot))
+}
+
+/// One menu line for `id` tagged with where it was found:
+/// `"<id>\t<prefix>: <label>"`.
+///
+/// The unified hidden-window picker uses it to tell staged (`stage`) and
+/// minimized (`min`) entries apart while keeping the same id-first layout and
+/// label sanitization as [`menu_line`].
+pub(crate) fn menu_line_prefixed(id: u64, prefix: &str, snapshot: Option<&Value>) -> String {
+    format!("{id}\t{prefix}: {}", label(snapshot))
 }
 
 fn label(snapshot: Option<&Value>) -> String {

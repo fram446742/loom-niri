@@ -286,3 +286,147 @@ mod tests {
         );
     }
 }
+
+/// Formal verification harnesses, run with Kani (`cargo kani`), not by `cargo test`.
+///
+/// See `docs/TESTING.md` for how to run them.
+#[cfg(kani)]
+mod verification {
+    use super::*;
+
+    /// Small integer-valued inputs keep every intermediate f64 exactly representable, so the
+    /// proofs are about the layout logic rather than floating-point rounding.
+    fn any_area() -> Rectangle<f64, Logical> {
+        let w: u8 = kani::any();
+        let h: u8 = kani::any();
+        let x: i8 = kani::any();
+        let y: i8 = kani::any();
+        kani::assume(w <= 8);
+        kani::assume(h <= 8);
+        kani::assume(x >= -2 && x <= 2);
+        kani::assume(y >= -2 && y <= 2);
+        Rectangle::new(
+            Point::new(x as f64, y as f64),
+            Size::new(w as f64, h as f64),
+        )
+    }
+
+    /// Percent values that keep the resolved height exact in binary floating point.
+    fn any_height() -> StickyStripHeight {
+        let percent: u8 = kani::any();
+        kani::assume(percent == 0 || percent == 25 || percent == 50 || percent == 100);
+        StickyStripHeight::Percent(percent as f64)
+    }
+
+    fn any_sizes() -> Vec<(u64, f64)> {
+        let a0: u8 = kani::any();
+        let a1: u8 = kani::any();
+        kani::assume(a0 <= 2);
+        kani::assume(a1 <= 2);
+        vec![(0, a0 as f64), (1, a1 as f64)]
+    }
+
+    fn any_layout() -> StripLayout {
+        let area = any_area();
+        let height = any_height();
+        let sizes = any_sizes();
+        let scroll: i8 = kani::any();
+        kani::assume(scroll >= -8 && scroll <= 8);
+        layout_strip(area, height, &sizes, scroll as f64)
+    }
+
+    fn assert_inside(outer: Rectangle<f64, Logical>, inner: Rectangle<f64, Logical>) {
+        kani::assert(inner.loc.x >= outer.loc.x, "left edge inside");
+        kani::assert(inner.loc.y >= outer.loc.y, "top edge inside");
+        kani::assert(
+            inner.loc.x + inner.size.w <= outer.loc.x + outer.size.w,
+            "right edge inside",
+        );
+        kani::assert(
+            inner.loc.y + inner.size.h <= outer.loc.y + outer.size.h,
+            "bottom edge inside",
+        );
+    }
+
+    /// The strip is the top row of the area, and the tiles stay inside it in order.
+    #[kani::proof]
+    #[kani::solver(kissat)]
+    #[kani::unwind(5)]
+    fn layout_strip_keeps_tiles_inside_and_in_order() {
+        let area = any_area();
+        let height = any_height();
+        let sizes = any_sizes();
+        let scroll: i8 = kani::any();
+        kani::assume(scroll >= -8 && scroll <= 8);
+        let layout = layout_strip(area, height, &sizes, scroll as f64);
+        let strip = layout.strip;
+
+        kani::assert(strip.loc == area.loc, "strip starts at the area origin");
+        kani::assert(strip.size.w == area.size.w, "strip spans the area width");
+        kani::assert(
+            strip.size.h >= 0. && strip.size.h <= area.size.h,
+            "strip height fits the area",
+        );
+
+        kani::assert(layout.tiles.len() == sizes.len(), "one tile per window");
+        let usable = (area.size.w - 2. * PADDING).max(0.);
+        for i in 0..layout.tiles.len() {
+            let (id, tile) = layout.tiles[i];
+            kani::assert(id == sizes[i].0, "tile ids keep their order");
+            kani::assert(
+                tile.size.h == strip.size.h,
+                "tiles are as tall as the strip",
+            );
+            kani::assert(tile.size.w >= 0., "tile width is not negative");
+            kani::assert(tile.size.w <= usable, "tile width fits the usable width");
+            kani::assert(tile.loc.y == strip.loc.y, "tiles start at the strip top");
+            if i + 1 < layout.tiles.len() {
+                kani::assert(
+                    tile.loc.x <= layout.tiles[i + 1].1.loc.x,
+                    "tiles keep left-to-right order",
+                );
+            }
+        }
+
+        // Scroll is saturated: never negative, never past max_scroll.
+        kani::assert(layout.max_scroll >= 0., "max scroll is not negative");
+        if !layout.tiles.is_empty() {
+            let first = layout.tiles[0].1.loc.x;
+            kani::assert(first <= strip.loc.x + PADDING, "no negative scroll");
+            kani::assert(
+                first >= strip.loc.x + PADDING - layout.max_scroll,
+                "no scroll past max",
+            );
+        }
+    }
+
+    /// Visible rects are exactly the tiles clipped to the strip.
+    #[kani::proof]
+    #[kani::solver(kissat)]
+    #[kani::unwind(5)]
+    fn layout_strip_visible_is_the_clipped_tiles() {
+        let layout = any_layout();
+        let strip = layout.strip;
+
+        for (id, tile) in &layout.tiles {
+            match strip.intersection(*tile) {
+                Some(clipped) => {
+                    let visible = layout.visible.iter().find(|(vid, _)| vid == id);
+                    kani::assert(visible.is_some(), "every overlapping tile is visible");
+                    if let Some((_, rect)) = visible {
+                        kani::assert(*rect == clipped, "visible rect is the clipped tile");
+                    }
+                }
+                None => {
+                    kani::assert(
+                        layout.visible.iter().all(|(vid, _)| vid != id),
+                        "no visible rect for an offscreen tile",
+                    );
+                }
+            }
+        }
+        for (_, rect) in &layout.visible {
+            assert_inside(strip, *rect);
+        }
+    }
+}

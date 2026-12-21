@@ -5,6 +5,7 @@ members = [
     "niri-visual-tests",
     "loom-state",
     "loom-niri-connection",
+    "verification/kani",
 ]
 exclude = ["loom-companion", "loom-portal", "loom-monitor", "loom-session", "loom-shot", "loom-wallpaper", "loom-settings", "loom-audio", "loom-sidepanels", "loom-tui"]
 

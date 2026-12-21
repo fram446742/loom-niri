@@ -393,3 +393,80 @@ mod tests {
         );
     }
 }
+
+/// Formal verification harnesses, run with Kani (`cargo kani -Z stubbing`), not by `cargo
+/// test`. See `docs/TESTING.md` for how to run them.
+#[cfg(kani)]
+mod verification {
+    use super::*;
+
+    /// Three windows exercise every branch of the small-input sort paths and keep the proof
+    /// bounded.
+    const ENTRIES: usize = 3;
+
+    fn any_facts() -> StickyFacts {
+        StickyFacts {
+            app_id: String::new(),
+            title: String::new(),
+            floating: false,
+            output: String::new(),
+        }
+    }
+
+    /// Entries with distinct concrete keys and symbolic timestamps.
+    ///
+    /// The order modes treat the key as an opaque identity: it is only compared for equality
+    /// when looking an entry up. Fixing the keys to distinct values therefore loses no
+    /// generality and keeps the symbolic search tractable.
+    fn any_entries() -> Vec<(u8, StickyFacts, u64, u64)> {
+        (0..ENTRIES)
+            .map(|i| (i as u8, any_facts(), kani::any(), kani::any()))
+            .collect()
+    }
+
+    fn assert_permutation(entries: &[(u8, StickyFacts, u64, u64)], ordered: &[u8]) {
+        kani::assert(ordered.len() == entries.len(), "length is preserved");
+        for entry in entries {
+            let mut occurrences = 0;
+            for key in ordered {
+                if *key == entry.0 {
+                    occurrences += 1;
+                }
+            }
+            kani::assert(occurrences == 1, "every key appears exactly once");
+        }
+    }
+
+    /// Stand-in for the regex-driven custom order.
+    ///
+    /// The harness below only uses the three non-custom modes, so the custom arm is dead code
+    /// and this stub is never executed. It exists only because Kani cannot compile the `regex`
+    /// crate. For an empty runtime order and no matches, the real `custom_order` also returns
+    /// the entries in their default order.
+    fn stub_custom_order<K: Copy + Eq + Ord>(
+        entries: &[(K, StickyFacts, u64, u64)],
+        _custom: &[K],
+        _matches: &[StickyOrderMatch],
+    ) -> Vec<K> {
+        entries.iter().map(|entry| entry.0).collect()
+    }
+
+    /// The non-custom order modes only reorder: the output is a permutation of the input.
+    #[kani::proof]
+    #[kani::stub(custom_order, stub_custom_order)]
+    #[kani::unwind(5)]
+    fn order_modes_permute_the_input() {
+        let entries = any_entries();
+        let mode: u8 = kani::any();
+        kani::assume(mode <= 2);
+        let order = match mode {
+            0 => StickyStripOrder::Recent,
+            1 => StickyStripOrder::NewestFirst,
+            _ => StickyStripOrder::OldestFirst,
+        };
+
+        let ordered = order_sticky(&entries, order, &[], &[]);
+
+        assert_permutation(&entries, &ordered);
+    }
+}

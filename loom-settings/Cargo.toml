@@ -23,6 +23,8 @@ libadwaita = { version = "0.9.2", optional = true, features = ["v1_5", "gtk_v4_1
 # The compositor's own parser is the single source of truth for validating raw
 # header edits (`set_block_header`); a hand-copied schema would drift.
 niri-config = { path = "../niri-config" }
+# `max-bpc` accepts exactly the values `niri_ipc::MaxBpc` does.
+niri-ipc = { path = "../niri-ipc" }
 
 [[bin]]
 name = "loom-settings"

@@ -19,6 +19,7 @@ use std::fmt;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -261,6 +262,7 @@ impl CommandRunner for SystemRunner {
 #[derive(Default)]
 pub struct ScriptedRunner {
     rules: Mutex<Vec<(String, Vec<String>, CommandResult)>>,
+    prefixes: Mutex<Vec<(String, Vec<String>, CommandResult)>>,
     calls: Mutex<Vec<(String, Vec<String>)>>,
 }
 
@@ -272,6 +274,17 @@ impl ScriptedRunner {
     /// Registers an exact `program` + `args` response.
     pub fn on(self, program: &str, args: &[&str], result: CommandResult) -> Self {
         self.rules.lock().expect("scripted runner lock").push((
+            program.to_owned(),
+            args.iter().map(|arg| (*arg).to_owned()).collect(),
+            result,
+        ));
+        self
+    }
+
+    /// Registers a response for any args starting with this prefix, for
+    /// commands whose later args are dynamic (a temporary file path).
+    pub fn on_prefix(self, program: &str, args: &[&str], result: CommandResult) -> Self {
+        self.prefixes.lock().expect("scripted runner lock").push((
             program.to_owned(),
             args.iter().map(|arg| (*arg).to_owned()).collect(),
             result,
@@ -301,6 +314,13 @@ impl CommandRunner for ScriptedRunner {
             self.rules.lock().expect("scripted runner lock").iter()
         {
             if rule_program == program && *rule_args == args {
+                return result.clone();
+            }
+        }
+        for (rule_program, rule_args, result) in
+            self.prefixes.lock().expect("scripted runner lock").iter()
+        {
+            if rule_program == program && args.starts_with(rule_args) {
                 return result.clone();
             }
         }
@@ -3465,6 +3485,81 @@ pub fn validate_sidepanels(
     })
 }
 
+/// Counts temporary validation files so concurrent checks cannot collide.
+static VALIDATION_FILE: AtomicU64 = AtomicU64::new(0);
+
+/// Validates a candidate sidepanels config document with the owning app.
+///
+/// The app is the authority on its schema (theme overrides, row and panel
+/// fields, ...) and this crate only mirrors part of it. The document is
+/// written to a temporary file and checked with `loom-sidepanels --validate`,
+/// so a rejected document never touches the real config.
+pub fn validate_sidepanels_value(
+    runner: &dyn CommandRunner,
+    value: &Value,
+) -> Result<(), IntegrationError> {
+    let bytes = serde_json::to_vec_pretty(value).map_err(|err| {
+        IntegrationError::new(Tool::Sidepanels, format!("cannot encode config: {err}"))
+    })?;
+    let (path, mut file) = create_validation_file()?;
+    let written = std::io::Write::write_all(&mut file, &bytes);
+    drop(file);
+    if let Err(err) = written {
+        let _ = std::fs::remove_file(&path);
+        return Err(IntegrationError::new(
+            Tool::Sidepanels,
+            format!("cannot write {}: {err}", path.display()),
+        ));
+    }
+    let result = validate_sidepanels(runner, &path);
+    let _ = std::fs::remove_file(&path);
+    result.map(|_| ())
+}
+
+/// Like [`validate_sidepanels_value`], for JSON editor text.
+pub fn validate_sidepanels_text(
+    runner: &dyn CommandRunner,
+    text: &str,
+) -> Result<(), IntegrationError> {
+    let value: Value = if text.trim().is_empty() {
+        Value::Object(serde_json::Map::new())
+    } else {
+        serde_json::from_str(text).map_err(|err| {
+            IntegrationError::new(Tool::Sidepanels, format!("invalid JSON: {err}"))
+        })?
+    };
+    validate_sidepanels_value(runner, &value)
+}
+
+/// A fresh, uniquely named temporary file for a candidate config.
+fn create_validation_file() -> Result<(PathBuf, std::fs::File), IntegrationError> {
+    for _ in 0..16 {
+        let count = VALIDATION_FILE.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!(
+            "loom-settings-sidepanels-{}-{count}.json",
+            std::process::id()
+        ));
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(file) => return Ok((path, file)),
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(err) => {
+                return Err(IntegrationError::new(
+                    Tool::Sidepanels,
+                    format!("cannot create {}: {err}", path.display()),
+                ));
+            }
+        }
+    }
+    Err(IntegrationError::new(
+        Tool::Sidepanels,
+        "cannot create a temporary file for validation",
+    ))
+}
+
 /// Writes the app's built-in default configuration (`--init`).
 pub fn sidepanels_init(
     runner: &dyn CommandRunner,
@@ -4024,6 +4119,32 @@ pub fn apply_row_fields(
     row: usize,
     fields: &[(&str, &str)],
 ) -> Result<(), IntegrationError> {
+    let config = row_with_fields(path, panel, row, fields)?;
+    write_bar_json(path, &config)
+}
+
+/// [`apply_row_fields`], but the owning app validates the patched document
+/// first: raw `module`/`click`/`scroll` JSON that the app would reject is
+/// never written.
+pub fn apply_row_fields_checked(
+    runner: &dyn CommandRunner,
+    path: &Path,
+    panel: usize,
+    row: usize,
+    fields: &[(&str, &str)],
+) -> Result<(), IntegrationError> {
+    let config = row_with_fields(path, panel, row, fields)?;
+    validate_sidepanels_value(runner, &config)?;
+    write_bar_json(path, &config)
+}
+
+/// The config with one row's field edits applied, before any write.
+fn row_with_fields(
+    path: &Path,
+    panel: usize,
+    row: usize,
+    fields: &[(&str, &str)],
+) -> Result<Value, IntegrationError> {
     let encoded = fields
         .iter()
         .map(|(field, value)| encode_row_edit(field, value))
@@ -4032,7 +4153,7 @@ pub fn apply_row_fields(
     ensure_bar_v2(&mut config);
     let row_object = row_mut(&mut config, panel, row)?;
     apply_encoded(row_object, encoded);
-    write_bar_json(path, &config)
+    Ok(config)
 }
 
 /// Encodes one row edit, whether it is a scalar or a structured field.
@@ -4282,6 +4403,29 @@ pub fn apply_output_override_fields(
     output: &str,
     fields: &[(&str, &str)],
 ) -> Result<(), IntegrationError> {
+    let config = output_override_with_fields(path, output, fields)?;
+    write_bar_json(path, &config)
+}
+
+/// [`apply_output_override_fields`], but the owning app validates the patched
+/// document first: an invalid `theme` object is never written.
+pub fn apply_output_override_fields_checked(
+    runner: &dyn CommandRunner,
+    path: &Path,
+    output: &str,
+    fields: &[(&str, &str)],
+) -> Result<(), IntegrationError> {
+    let config = output_override_with_fields(path, output, fields)?;
+    validate_sidepanels_value(runner, &config)?;
+    write_bar_json(path, &config)
+}
+
+/// The config with one output's override edits applied, before any write.
+fn output_override_with_fields(
+    path: &Path,
+    output: &str,
+    fields: &[(&str, &str)],
+) -> Result<Value, IntegrationError> {
     let encoded = fields
         .iter()
         .map(|(field, value)| {
@@ -4293,7 +4437,7 @@ pub fn apply_output_override_fields(
     ensure_bar_v2(&mut config);
     let overrides = output_override_mut(&mut config, &output)?;
     apply_encoded(overrides, encoded);
-    write_bar_json(path, &config)
+    Ok(config)
 }
 
 /// Removes every override for `output`.
@@ -8715,6 +8859,119 @@ mod tests {
         );
         let error = validate_sidepanels(&bad, path).unwrap_err();
         assert!(error.message.contains("too narrow"));
+    }
+
+    #[test]
+    fn checked_sidepanels_writers_validate_before_writing() {
+        let dir = temp_dir("sidepanels-checked-writers");
+        let path = dir.join("config.json");
+        let original = r#"{"version":2,"panels":[{"side":"left","rows":[{"label":"Clock"}]}],"outputs":{"DP-1":{}}}"#;
+        std::fs::write(&path, original).unwrap();
+
+        let rejecting = ScriptedRunner::new().on_prefix(
+            "loom-sidepanels",
+            &["--validate", "--config"],
+            CommandResult::output(
+                "loom-sidepanels",
+                vec!["--validate"],
+                1,
+                "",
+                "theme `fg`: invalid color\n",
+            ),
+        );
+        let error = apply_output_override_fields_checked(
+            &rejecting,
+            &path,
+            "DP-1",
+            &[("theme", r#"{"fg":"not-a-color"}"#)],
+        )
+        .unwrap_err();
+        assert!(error.message.contains("invalid color"), "{}", error.message);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+        let backups = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().contains(".bak-"))
+            .count();
+        assert_eq!(backups, 0, "a rejected save must not create a backup");
+
+        let error =
+            apply_row_fields_checked(&rejecting, &path, 0, 0, &[("module", r#"{"kind":"nope"}"#)])
+                .unwrap_err();
+        assert!(error.message.contains("invalid color"), "{}", error.message);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+
+        // An accepted document is written, and the validator saw the candidate
+        // (including the new value) through a temporary file that is removed.
+        let accepting = ScriptedRunner::new().on_prefix(
+            "loom-sidepanels",
+            &["--validate", "--config"],
+            CommandResult::output("loom-sidepanels", vec!["--validate"], 0, "ok\n", ""),
+        );
+        apply_output_override_fields_checked(
+            &accepting,
+            &path,
+            "DP-1",
+            &[("theme", r##"{"fg":"#ff0000"}"##)],
+        )
+        .unwrap();
+        let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(value["outputs"]["DP-1"]["theme"]["fg"], "#ff0000");
+        let calls = accepting.calls();
+        let temp = calls
+            .last()
+            .and_then(|call| call.rsplit(' ').next())
+            .expect("the validator call carries the temporary path");
+        assert!(
+            !Path::new(temp).exists(),
+            "the temporary validation file was left behind: {temp}"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A runner that records the document each validation call actually reads.
+    #[derive(Default)]
+    struct CapturingValidator {
+        seen: Mutex<Vec<String>>,
+    }
+
+    impl CommandRunner for CapturingValidator {
+        fn run(&self, program: &str, args: &[&str]) -> CommandResult {
+            if let Some(path) = args.last() {
+                let text = std::fs::read_to_string(path).unwrap_or_default();
+                self.seen.lock().expect("validator lock").push(text);
+            }
+            CommandResult::output(program, args.to_vec(), 0, "", "")
+        }
+    }
+
+    #[test]
+    fn checked_sidepanels_writers_validate_the_patched_document() {
+        let dir = temp_dir("sidepanels-checked-content");
+        let path = dir.join("config.json");
+        std::fs::write(
+            &path,
+            r#"{"version":2,"panels":[{"rows":[{"label":"Clock"}]}],"outputs":{"DP-1":{}},"future_top":1}"#,
+        )
+        .unwrap();
+
+        let runner = CapturingValidator::default();
+        apply_row_fields_checked(&runner, &path, 0, 0, &[("label", "Time")]).unwrap();
+        let seen = runner.seen.lock().unwrap();
+        assert_eq!(seen.len(), 1);
+        let candidate: Value = serde_json::from_str(&seen[0]).unwrap();
+        assert_eq!(candidate["panels"][0]["rows"][0]["label"], "Time");
+        assert_eq!(candidate["future_top"], 1, "unknown fields were dropped");
+        drop(seen);
+
+        // Invalid editor text is reported without running the tool at all.
+        let quiet = ScriptedRunner::new();
+        let error = validate_sidepanels_text(&quiet, "{not json").unwrap_err();
+        assert!(error.message.contains("invalid JSON"), "{}", error.message);
+        assert!(quiet.calls().is_empty());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

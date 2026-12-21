@@ -774,6 +774,7 @@ dependencies = [
  "libadwaita",
  "loom-state",
  "niri-config",
+ "niri-ipc",
  "serde",
  "serde_json",
  "toml_edit",

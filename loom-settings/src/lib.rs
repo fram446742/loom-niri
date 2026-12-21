@@ -1365,7 +1365,7 @@ fn vrr_on_demand_at(text: &str, parent: &[Segment]) -> Result<Option<String>, Pa
 }
 
 fn set_vrr_on_demand(text: &str, parent: &[Segment], value: &str) -> Result<String, PatchError> {
-    let value = normalize(Kind::Bool, value).map_err(PatchError::Syntax)?;
+    let value = normalize(Kind::Bool { default: false }, value).map_err(PatchError::Syntax)?;
     if vrr_on_demand_at(text, parent)?.as_deref() == Some(value.as_str()) {
         return Ok(text.to_owned());
     }
@@ -2845,12 +2845,16 @@ layout {
 
     #[test]
     fn normalize_validates_and_canonicalizes() {
-        assert_eq!(normalize(Kind::Bool, "yes").unwrap(), "true".to_owned());
+        assert_eq!(
+            normalize(Kind::Bool { default: false }, "yes").unwrap(),
+            "true".to_owned()
+        );
         assert_eq!(
             normalize(
                 Kind::Float {
                     min: 0.0,
-                    max: 10.0
+                    max: 10.0,
+                    default: None
                 },
                 "1.50"
             )
@@ -2861,8 +2865,28 @@ layout {
             normalize(Kind::Choice(&["never", "always"]), "always").unwrap(),
             "always".to_owned()
         );
-        assert!(normalize(Kind::Float { min: 0.0, max: 1.0 }, "5").is_err());
-        assert!(normalize(Kind::Int { min: 0, max: 10 }, "1.5").is_err());
+        assert!(
+            normalize(
+                Kind::Float {
+                    min: 0.0,
+                    max: 1.0,
+                    default: None
+                },
+                "5"
+            )
+            .is_err()
+        );
+        assert!(
+            normalize(
+                Kind::Int {
+                    min: 0,
+                    max: 10,
+                    default: None
+                },
+                "1.5"
+            )
+            .is_err()
+        );
         assert!(normalize(Kind::Choice(&["a", "b"]), "c").is_err());
     }
 

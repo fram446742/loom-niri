@@ -29,6 +29,9 @@ pub mod widgets;
 
 use pages::Page;
 
+/// Validates JSON editor text before it is written; the error is shown as is.
+type JsonValidator = Rc<dyn Fn(&str) -> Result<(), String>>;
+
 /// Shared state for every page.
 pub(crate) struct App {
     pub window: adw::ApplicationWindow,
@@ -588,6 +591,30 @@ impl App {
         description: &str,
         default: &str,
     ) -> adw::PreferencesGroup {
+        self.json_editor_impl(path, title, description, default, None)
+    }
+
+    /// Like [`App::json_editor`], but Save first runs `validate` on the editor
+    /// text and refuses to write when it fails. The text stays in the editor,
+    /// so nothing typed is lost.
+    pub fn json_editor_validated(
+        self: &Rc<Self>,
+        path: &Path,
+        title: &str,
+        description: &str,
+        validate: impl Fn(&str) -> Result<(), String> + 'static,
+    ) -> adw::PreferencesGroup {
+        self.json_editor_impl(path, title, description, "{}", Some(Rc::new(validate)))
+    }
+
+    fn json_editor_impl(
+        self: &Rc<Self>,
+        path: &Path,
+        title: &str,
+        description: &str,
+        default: &str,
+        validator: Option<JsonValidator>,
+    ) -> adw::PreferencesGroup {
         let group = widgets::group(title, Some(description));
         group.add(&widgets::info_row("File", &path.display().to_string()));
         let (initial, read_error) = match read(path) {
@@ -774,19 +801,31 @@ impl App {
             let app = self.clone();
             let path = path.to_path_buf();
             let read = buffer_text.clone();
-            button.connect_clicked(move |_| match save_json_text(&path, &read()) {
-                Ok(backup) => {
-                    let summary = match backup {
-                        Some(backup) => {
-                            format!("Saved {}; backup at {}", path.display(), backup.display())
-                        }
-                        None => format!("Saved {}", path.display()),
-                    };
-                    app.toast(summary);
-                    let app = app.clone();
-                    app.rebuild_deferred();
+            let validator = validator.clone();
+            button.connect_clicked(move |_| {
+                let text = read();
+                if let Some(validate) = &validator
+                    && let Err(err) = validate(&text)
+                {
+                    app.report("Refusing to save an invalid config", &err);
+                    return;
                 }
-                Err(err) => app.report("Cannot save JSON", &format!("{}: {err}", path.display())),
+                match save_json_text(&path, &text) {
+                    Ok(backup) => {
+                        let summary = match backup {
+                            Some(backup) => {
+                                format!("Saved {}; backup at {}", path.display(), backup.display())
+                            }
+                            None => format!("Saved {}", path.display()),
+                        };
+                        app.toast(summary);
+                        let app = app.clone();
+                        app.rebuild_deferred();
+                    }
+                    Err(err) => {
+                        app.report("Cannot save JSON", &format!("{}: {err}", path.display()));
+                    }
+                }
             });
             button.add_css_class("pill");
             actions.append(&button);
@@ -1449,6 +1488,17 @@ mod tests {
         )
     }
 
+    /// A runner whose sidepanels validator accepts anything, so a save that is
+    /// validated against the owning app before writing still reaches the file
+    /// in a widget test.
+    fn accepting_sidepanels_runner() -> ScriptedRunner {
+        ScriptedRunner::new().on_prefix(
+            "loom-sidepanels",
+            &["--validate", "--config"],
+            CommandResult::output("loom-sidepanels", ["--validate", "--config"], 0, "", ""),
+        )
+    }
+
     fn display_available() -> bool {
         std::env::var_os("DISPLAY").is_some() || std::env::var_os("WAYLAND_DISPLAY").is_some()
     }
@@ -1886,6 +1936,58 @@ mod tests {
         assert_eq!(Page::from_name("nope"), None);
     }
 
+    /// An absent key shows niri's effective default, not the control's zero.
+    #[test]
+    fn absent_rows_show_niri_defaults() {
+        if !ensure_gtk() {
+            return;
+        }
+        let catalog = loom_settings::catalog_for("");
+        let row = |path: &str, value: Option<&str>| {
+            let spec = catalog
+                .iter()
+                .find(|spec| spec.path == path)
+                .unwrap_or_else(|| panic!("missing {path}"))
+                .clone();
+            settings::build_row(spec, value)
+        };
+
+        // A default-true Bool must look on, not off.
+        match row("grid-overview.grid-all-monitors", None).control {
+            settings::Control::Switch(switch) => assert!(switch.is_active()),
+            _ => panic!("grid-all-monitors is not a switch"),
+        }
+        // A default-false Bool still looks off.
+        match row("layout.shadow.draw-behind-window", None).control {
+            settings::Control::Switch(switch) => assert!(!switch.is_active()),
+            _ => panic!("draw-behind-window is not a switch"),
+        }
+        // A number shows its niri default instead of the minimum.
+        for (path, expected) in [
+            ("layout.gaps", 16.0),
+            ("input.keyboard.repeat-delay", 600.0),
+        ] {
+            match row(path, None).control {
+                settings::Control::Spin(spin) => assert_eq!(spin.value(), expected, "{path}"),
+                _ => panic!("{path} is not a spin"),
+            }
+        }
+        // An explicit value wins over the default.
+        match row("layout.gaps", Some("4")).control {
+            settings::Control::Spin(spin) => assert_eq!(spin.value(), 4.0),
+            _ => panic!("gaps is not a spin"),
+        }
+        // The default is the initial value: an untouched row writes nothing.
+        let untouched = row("layout.gaps", None);
+        assert_eq!(untouched.initial, "16");
+        assert!(
+            settings::pending_edits(std::slice::from_ref(&untouched))
+                .edits
+                .is_empty(),
+            "an untouched default row produced an edit"
+        );
+    }
+
     /// GTK objects have thread affinity, so every widget test runs here, in
     /// one test process and on one thread.
     #[test]
@@ -2108,7 +2210,7 @@ output-shaders {
             &application,
             path.clone(),
             text.to_owned(),
-            Arc::new(ScriptedRunner::new()) as Arc<dyn CommandRunner>,
+            Arc::new(accepting_sidepanels_runner()) as Arc<dyn CommandRunner>,
         );
 
         let page = app
@@ -2207,7 +2309,7 @@ output-shaders {
         let app = build_application_with_config(
             &application,
             ConfigSet::load(&root).unwrap(),
-            Arc::new(ScriptedRunner::new()) as Arc<dyn CommandRunner>,
+            Arc::new(accepting_sidepanels_runner()) as Arc<dyn CommandRunner>,
         );
 
         let page = app
@@ -2260,7 +2362,7 @@ window-shaders {
             &application,
             path,
             text.to_owned(),
-            Arc::new(ScriptedRunner::new()) as Arc<dyn CommandRunner>,
+            Arc::new(accepting_sidepanels_runner()) as Arc<dyn CommandRunner>,
         );
         let page = app
             .stack
@@ -2439,7 +2541,7 @@ window-shaders {
                 &application,
                 dir.join("config.kdl"),
                 String::new(),
-                Arc::new(ScriptedRunner::new()) as Arc<dyn CommandRunner>,
+                Arc::new(accepting_sidepanels_runner()) as Arc<dyn CommandRunner>,
             )
         };
         let page = app
@@ -2630,7 +2732,7 @@ window-shaders {
                 &application,
                 dir.join("config.kdl"),
                 String::new(),
-                Arc::new(ScriptedRunner::new()) as Arc<dyn CommandRunner>,
+                Arc::new(accepting_sidepanels_runner()) as Arc<dyn CommandRunner>,
             )
         };
         let page = app
@@ -2674,7 +2776,7 @@ window-shaders {
                 &application,
                 dir.join("config.kdl"),
                 String::new(),
-                Arc::new(ScriptedRunner::new()) as Arc<dyn CommandRunner>,
+                Arc::new(accepting_sidepanels_runner()) as Arc<dyn CommandRunner>,
             )
         };
         let page = app
@@ -2726,7 +2828,7 @@ window-shaders {
                 &application,
                 dir.join("config.kdl"),
                 String::new(),
-                Arc::new(ScriptedRunner::new()) as Arc<dyn CommandRunner>,
+                Arc::new(accepting_sidepanels_runner()) as Arc<dyn CommandRunner>,
             )
         };
         let page = app
@@ -2906,7 +3008,7 @@ window-shaders {
                 &application,
                 dir.join("config.kdl"),
                 String::new(),
-                Arc::new(ScriptedRunner::new()) as Arc<dyn CommandRunner>,
+                Arc::new(accepting_sidepanels_runner()) as Arc<dyn CommandRunner>,
             )
         };
         let page = app
@@ -3031,7 +3133,7 @@ window-shaders {
                 &application,
                 dir.join("config.kdl"),
                 String::new(),
-                Arc::new(ScriptedRunner::new()) as Arc<dyn CommandRunner>,
+                Arc::new(accepting_sidepanels_runner()) as Arc<dyn CommandRunner>,
             )
         };
         let page = app
@@ -3099,7 +3201,7 @@ window-shaders {
                 &application,
                 dir.join("config.kdl"),
                 String::new(),
-                Arc::new(ScriptedRunner::new()) as Arc<dyn CommandRunner>,
+                Arc::new(accepting_sidepanels_runner()) as Arc<dyn CommandRunner>,
             )
         };
         let page = app
@@ -3236,7 +3338,7 @@ window-shaders {
                 &application,
                 dir.join("config.kdl"),
                 String::new(),
-                Arc::new(ScriptedRunner::new()) as Arc<dyn CommandRunner>,
+                Arc::new(accepting_sidepanels_runner()) as Arc<dyn CommandRunner>,
             )
         };
         let page = app
@@ -4209,7 +4311,7 @@ window-shaders {
             &application,
             std::env::temp_dir().join("loom-settings-async-config.kdl"),
             String::new(),
-            Arc::new(ScriptedRunner::new()) as Arc<dyn CommandRunner>,
+            Arc::new(accepting_sidepanels_runner()) as Arc<dyn CommandRunner>,
         );
 
         let fired = Rc::new(Cell::new(false));
@@ -4291,7 +4393,7 @@ window-shaders {
         let app = build_application_with_config(
             &application,
             ConfigSet::load(&root).unwrap(),
-            Arc::new(ScriptedRunner::new()) as Arc<dyn CommandRunner>,
+            Arc::new(accepting_sidepanels_runner()) as Arc<dyn CommandRunner>,
         );
 
         if let Some(compositor) = app.stack.child_by_name(Page::Compositor.name()) {
@@ -4431,7 +4533,7 @@ window-shaders {
         let app = build_application_with_config(
             &application,
             ConfigSet::load(&root).unwrap(),
-            Arc::new(ScriptedRunner::new()) as Arc<dyn CommandRunner>,
+            Arc::new(accepting_sidepanels_runner()) as Arc<dyn CommandRunner>,
         );
 
         // Add bind through the real button.

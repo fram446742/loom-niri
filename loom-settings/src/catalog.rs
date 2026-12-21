@@ -13,12 +13,23 @@ pub enum Kind {
     Float {
         min: f64,
         max: f64,
+        /// niri's effective default when the key is absent. `None` keeps the
+        /// control's minimum, for values whose default depends on the device
+        /// or display.
+        default: Option<f64>,
     },
     Int {
         min: i64,
         max: i64,
+        /// niri's effective default when the key is absent. `None` keeps the
+        /// control's minimum.
+        default: Option<i64>,
     },
-    Bool,
+    Bool {
+        /// niri's effective default when the key is absent: a switch for a
+        /// default-true setting must show on, not off.
+        default: bool,
+    },
     /// A bare flag: present means enabled.
     Flag,
     Text,
@@ -29,6 +40,21 @@ pub enum Kind {
     /// A multi-line raw KDL fragment edited as one block, such as a shader
     /// pass chain. The GUI shows a text view; the CLI needs `--raw`.
     Multiline,
+    /// Bits per channel: only the values `niri_ipc::MaxBpc` accepts
+    /// (6, 8, 10, 12, 14 and 16).
+    MaxBpc,
+}
+
+impl Kind {
+    /// The value niri uses when the key is absent, as KDL text.
+    pub fn default_value(self) -> Option<String> {
+        match self {
+            Kind::Bool { default } => Some(default.to_string()),
+            Kind::Int { default, .. } => default.map(|value| value.to_string()),
+            Kind::Float { default, .. } => default.map(|value| format!("{value}")),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -60,6 +86,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: -65535.0,
             max: 65535.0,
+            default: Some(16.0),
         },
         section: "Layout",
     },
@@ -147,6 +174,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: -65535.0,
             max: 65535.0,
+            default: Some(0.0),
         },
         section: "Layout / Struts",
     },
@@ -157,6 +185,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: -65535.0,
             max: 65535.0,
+            default: Some(0.0),
         },
         section: "Layout / Struts",
     },
@@ -167,6 +196,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: -65535.0,
             max: 65535.0,
+            default: Some(0.0),
         },
         section: "Layout / Struts",
     },
@@ -177,6 +207,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: -65535.0,
             max: 65535.0,
+            default: Some(0.0),
         },
         section: "Layout / Struts",
     },
@@ -198,7 +229,11 @@ pub const CATALOG: &[SettingSpec] = &[
         path: "layout.focus-ring.width",
         label: "Focus ring width",
         help: "Thickness of the focus ring in logical pixels.",
-        kind: Kind::Int { min: 0, max: 64 },
+        kind: Kind::Int {
+            min: 0,
+            max: 64,
+            default: Some(4),
+        },
         section: "Layout / Focus ring",
     },
     SettingSpec {
@@ -268,7 +303,11 @@ pub const CATALOG: &[SettingSpec] = &[
         path: "layout.border.width",
         label: "Border width",
         help: "Thickness of window borders in logical pixels.",
-        kind: Kind::Int { min: 0, max: 64 },
+        kind: Kind::Int {
+            min: 0,
+            max: 64,
+            default: Some(4),
+        },
         section: "Layout / Border",
     },
     SettingSpec {
@@ -341,6 +380,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: 0.0,
             max: 1024.0,
+            default: Some(30.0),
         },
         section: "Layout / Shadow",
     },
@@ -351,6 +391,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: -1024.0,
             max: 1024.0,
+            default: Some(5.0),
         },
         section: "Layout / Shadow",
     },
@@ -379,7 +420,7 @@ pub const CATALOG: &[SettingSpec] = &[
         path: "layout.shadow.draw-behind-window",
         label: "Shadow behind window",
         help: "Draw the shadow behind translucent windows.",
-        kind: Kind::Bool,
+        kind: Kind::Bool { default: false },
         section: "Layout / Shadow",
     },
     SettingSpec {
@@ -452,6 +493,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: 1.0,
             max: 512.0,
+            default: Some(12.0),
         },
         section: "Layout / Tab indicator",
     },
@@ -462,6 +504,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: -65535.0,
             max: 65535.0,
+            default: Some(5.0),
         },
         section: "Layout / Tab indicator",
     },
@@ -472,6 +515,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: 0.0,
             max: 65535.0,
+            default: Some(4.0),
         },
         section: "Layout / Tab indicator",
     },
@@ -496,6 +540,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: 0.0,
             max: 65535.0,
+            default: Some(0.0),
         },
         section: "Layout / Tab indicator",
     },
@@ -506,6 +551,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: 0.0,
             max: 65535.0,
+            default: Some(0.0),
         },
         section: "Layout / Tab indicator",
     },
@@ -556,14 +602,22 @@ pub const CATALOG: &[SettingSpec] = &[
         path: "input.keyboard.repeat-delay",
         label: "Keyboard repeat delay",
         help: "Milliseconds before key repeat starts.",
-        kind: Kind::Int { min: 0, max: 2000 },
+        kind: Kind::Int {
+            min: 0,
+            max: 2000,
+            default: Some(600),
+        },
         section: "Input / Keyboard",
     },
     SettingSpec {
         path: "input.keyboard.repeat-rate",
         label: "Keyboard repeat rate",
         help: "Repeats per second.",
-        kind: Kind::Int { min: 1, max: 500 },
+        kind: Kind::Int {
+            min: 1,
+            max: 500,
+            default: Some(25),
+        },
         section: "Input / Keyboard",
     },
     SettingSpec {
@@ -654,7 +708,7 @@ pub const CATALOG: &[SettingSpec] = &[
         path: "input.touchpad.drag",
         label: "Touchpad drag",
         help: "Enable drag with the touchpad.",
-        kind: Kind::Bool,
+        kind: Kind::Bool { default: false },
         section: "Input / Touchpad",
     },
     SettingSpec {
@@ -678,6 +732,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: -1.0,
             max: 1.0,
+            default: Some(0.0),
         },
         section: "Input / Touchpad",
     },
@@ -702,6 +757,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Int {
             min: 0,
             max: 0xffff,
+            default: None,
         },
         section: "Input / Touchpad",
     },
@@ -754,6 +810,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: 0.0,
             max: 100.0,
+            default: Some(1.0),
         },
         section: "Input / Touchpad",
     },
@@ -785,6 +842,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: -1.0,
             max: 1.0,
+            default: Some(0.0),
         },
         section: "Input / Mouse",
     },
@@ -809,6 +867,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Int {
             min: 0,
             max: 0xffff,
+            default: None,
         },
         section: "Input / Mouse",
     },
@@ -861,6 +920,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: -1.0,
             max: 1.0,
+            default: Some(0.0),
         },
         section: "Input / Trackpoint",
     },
@@ -885,6 +945,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Int {
             min: 0,
             max: 0xffff,
+            default: None,
         },
         section: "Input / Trackpoint",
     },
@@ -930,6 +991,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: -1.0,
             max: 1.0,
+            default: Some(0.0),
         },
         section: "Input / Trackball",
     },
@@ -954,6 +1016,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Int {
             min: 0,
             max: 0xffff,
+            default: None,
         },
         section: "Input / Trackball",
     },
@@ -1105,6 +1168,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: 0.1,
             max: 10.0,
+            default: Some(1.0),
         },
         section: "Animations",
     },
@@ -1115,6 +1179,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Int {
             min: 0,
             max: 10_000,
+            default: Some(150),
         },
         section: "Animations",
     },
@@ -1138,6 +1203,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Int {
             min: 0,
             max: 10_000,
+            default: Some(150),
         },
         section: "Animations",
     },
@@ -1161,6 +1227,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Int {
             min: 0,
             max: 10_000,
+            default: Some(300),
         },
         section: "Animations",
     },
@@ -1175,7 +1242,7 @@ pub const CATALOG: &[SettingSpec] = &[
         path: "animations.window-movement.drag-physics.enable",
         label: "Drag physics enabled",
         help: "Opt into the elastic drag sheet; without it, window movement is rigid.",
-        kind: Kind::Bool,
+        kind: Kind::Bool { default: true },
         section: "Animations / Drag physics",
     },
     SettingSpec {
@@ -1185,6 +1252,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: 1.0,
             max: 1000.0,
+            default: Some(36.0),
         },
         section: "Animations / Drag physics",
     },
@@ -1195,6 +1263,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: 0.0,
             max: 500.0,
+            default: Some(100.0),
         },
         section: "Animations / Drag physics",
     },
@@ -1205,6 +1274,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: 0.0,
             max: 60.0,
+            default: Some(6.5),
         },
         section: "Animations / Drag physics",
     },
@@ -1215,6 +1285,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: 0.0,
             max: 10.0,
+            default: Some(2.0),
         },
         section: "Animations / Drag physics",
     },
@@ -1225,6 +1296,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: -1.0,
             max: 1.0,
+            default: Some(0.0),
         },
         section: "Animations / Drag physics",
     },
@@ -1235,6 +1307,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: -1.0,
             max: 4.0,
+            default: Some(0.0),
         },
         section: "Animations / Drag physics",
     },
@@ -1245,6 +1318,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: 0.0,
             max: 50.0,
+            default: Some(0.0),
         },
         section: "Animations / Drag physics",
     },
@@ -1255,6 +1329,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: 0.0,
             max: 32.0,
+            default: Some(8.0),
         },
         section: "Animations / Drag physics",
     },
@@ -1265,6 +1340,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: 0.0,
             max: 30.0,
+            default: Some(2.8),
         },
         section: "Animations / Drag physics",
     },
@@ -1317,6 +1393,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Int {
             min: 0,
             max: 10_000,
+            default: Some(0),
         },
         section: "Animations",
     },
@@ -1347,6 +1424,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Int {
             min: 0,
             max: 10_000,
+            default: Some(0),
         },
         section: "Animations",
     },
@@ -1426,6 +1504,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Int {
             min: 0,
             max: 10_000,
+            default: None,
         },
         section: "Animations",
     },
@@ -1491,6 +1570,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Int {
             min: 0,
             max: 10_000,
+            default: Some(200),
         },
         section: "Animations",
     },
@@ -1521,6 +1601,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Int {
             min: 0,
             max: 10_000,
+            default: Some(200),
         },
         section: "Animations",
     },
@@ -1648,6 +1729,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Int {
             min: 0,
             max: 10_000,
+            default: None,
         },
         section: "Animations",
     },
@@ -1713,6 +1795,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Int {
             min: 0,
             max: 10_000,
+            default: None,
         },
         section: "Animations",
     },
@@ -1736,6 +1819,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Int {
             min: 0,
             max: 10_000,
+            default: None,
         },
         section: "Animations",
     },
@@ -1773,6 +1857,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Int {
             min: 0,
             max: 10_000,
+            default: None,
         },
         section: "Animations",
     },
@@ -1796,6 +1881,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Int {
             min: 0,
             max: 10_000,
+            default: None,
         },
         section: "Animations",
     },
@@ -1833,6 +1919,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Int {
             min: 0,
             max: 10_000,
+            default: None,
         },
         section: "Animations",
     },
@@ -1856,6 +1943,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Int {
             min: 0,
             max: 10_000,
+            default: None,
         },
         section: "Animations",
     },
@@ -1879,6 +1967,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Int {
             min: 0,
             max: 10_000,
+            default: None,
         },
         section: "Animations",
     },
@@ -1909,6 +1998,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Int {
             min: 0,
             max: 10_000,
+            default: None,
         },
         section: "Animations",
     },
@@ -1932,6 +2022,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Int {
             min: 0,
             max: 10_000,
+            default: None,
         },
         section: "Animations",
     },
@@ -1955,6 +2046,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Int {
             min: 0,
             max: 10_000,
+            default: None,
         },
         section: "Animations",
     },
@@ -1978,6 +2070,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Int {
             min: 0,
             max: 10_000,
+            default: None,
         },
         section: "Animations",
     },
@@ -2002,6 +2095,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: 0.0,
             max: 65535.0,
+            default: Some(30.0),
         },
         section: "Gestures",
     },
@@ -2012,6 +2106,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Int {
             min: 0,
             max: u16::MAX as i64,
+            default: Some(100),
         },
         section: "Gestures",
     },
@@ -2022,6 +2117,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: 0.0,
             max: 1_000_000.0,
+            default: Some(1500.0),
         },
         section: "Gestures",
     },
@@ -2032,6 +2128,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: 0.0,
             max: 65535.0,
+            default: Some(50.0),
         },
         section: "Gestures",
     },
@@ -2042,6 +2139,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Int {
             min: 0,
             max: u16::MAX as i64,
+            default: Some(100),
         },
         section: "Gestures",
     },
@@ -2052,6 +2150,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: 0.0,
             max: 1_000_000.0,
+            default: Some(1500.0),
         },
         section: "Gestures",
     },
@@ -2095,7 +2194,11 @@ pub const CATALOG: &[SettingSpec] = &[
         path: "overview.zoom",
         label: "Overview zoom",
         help: "Zoom level of the overview.",
-        kind: Kind::Float { min: 0.0, max: 1.0 },
+        kind: Kind::Float {
+            min: 0.0,
+            max: 1.0,
+            default: Some(0.5),
+        },
         section: "Overview",
     },
     SettingSpec {
@@ -2119,6 +2222,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: 0.0,
             max: 1024.0,
+            default: Some(40.0),
         },
         section: "Overview",
     },
@@ -2129,6 +2233,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: -1024.0,
             max: 1024.0,
+            default: Some(10.0),
         },
         section: "Overview",
     },
@@ -2174,6 +2279,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: 0.0,
             max: 65535.0,
+            default: Some(4.0),
         },
         section: "Overview",
     },
@@ -2254,6 +2360,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: 0.0,
             max: 1024.0,
+            default: Some(30.0),
         },
         section: "Overview",
     },
@@ -2264,6 +2371,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: -1024.0,
             max: 1024.0,
+            default: Some(5.0),
         },
         section: "Overview",
     },
@@ -2271,7 +2379,7 @@ pub const CATALOG: &[SettingSpec] = &[
         path: "overview.shadow.draw-behind-window",
         label: "Overview shadow behind window",
         help: "Draw the shadow behind translucent windows in the overview.",
-        kind: Kind::Bool,
+        kind: Kind::Bool { default: false },
         section: "Overview",
     },
     SettingSpec {
@@ -2299,14 +2407,22 @@ pub const CATALOG: &[SettingSpec] = &[
         path: "overview.consolidated-carousel.reveal-zoom",
         label: "Carousel reveal zoom",
         help: "Zoom past which sibling outputs are revealed as a carousel.",
-        kind: Kind::Float { min: 0.0, max: 1.0 },
+        kind: Kind::Float {
+            min: 0.0,
+            max: 1.0,
+            default: Some(0.48),
+        },
         section: "Overview",
     },
     SettingSpec {
         path: "overview.consolidated-carousel.assembled-zoom",
         label: "Carousel assembled zoom",
         help: "Zoom at which the carousel outputs are fully assembled.",
-        kind: Kind::Float { min: 0.0, max: 1.0 },
+        kind: Kind::Float {
+            min: 0.0,
+            max: 1.0,
+            default: Some(0.22),
+        },
         section: "Overview",
     },
     SettingSpec {
@@ -2366,6 +2482,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: 0.0,
             max: 65535.0,
+            default: Some(16.0),
         },
         section: "Grid overview",
     },
@@ -2380,7 +2497,11 @@ pub const CATALOG: &[SettingSpec] = &[
         path: "grid-overview.min-scale",
         label: "Grid overview minimum scale",
         help: "Smallest scale the grid shows windows at; below it they overlap.",
-        kind: Kind::Float { min: 0.0, max: 1.0 },
+        kind: Kind::Float {
+            min: 0.0,
+            max: 1.0,
+            default: Some(0.08),
+        },
         section: "Grid overview",
     },
     SettingSpec {
@@ -2390,6 +2511,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: 0.0,
             max: 65535.0,
+            default: Some(4.0),
         },
         section: "Grid overview",
     },
@@ -2411,14 +2533,14 @@ pub const CATALOG: &[SettingSpec] = &[
         path: "grid-overview.grid-all-monitors",
         label: "Grid all monitors",
         help: "Show every monitor's windows in one grid (default true).",
-        kind: Kind::Bool,
+        kind: Kind::Bool { default: true },
         section: "Grid overview",
     },
     SettingSpec {
         path: "grid-overview.default-mod-action",
         label: "Grid default Mod action",
         help: "Make Mod+key open the grid overview where it would open the regular overview.",
-        kind: Kind::Bool,
+        kind: Kind::Bool { default: true },
         section: "Grid overview",
     },
     SettingSpec {
@@ -2456,6 +2578,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: 0.0,
             max: 65535.0,
+            default: Some(6.0),
         },
         section: "Grid overview",
     },
@@ -2466,6 +2589,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: 0.0,
             max: 65535.0,
+            default: Some(0.0),
         },
         section: "Grid overview",
     },
@@ -2473,7 +2597,11 @@ pub const CATALOG: &[SettingSpec] = &[
         path: "grid-overview.minimized-highlight.dim",
         label: "Grid minimized dim",
         help: "Opacity of the dark layer over minimized thumbnails, from 0 to 1.",
-        kind: Kind::Float { min: 0.0, max: 1.0 },
+        kind: Kind::Float {
+            min: 0.0,
+            max: 1.0,
+            default: Some(0.4),
+        },
         section: "Grid overview",
     },
     SettingSpec {
@@ -2530,7 +2658,11 @@ pub const CATALOG: &[SettingSpec] = &[
         path: "cursor.xcursor-size",
         label: "Cursor size",
         help: "XCURSOR_SIZE in pixels.",
-        kind: Kind::Int { min: 1, max: 512 },
+        kind: Kind::Int {
+            min: 1,
+            max: 512,
+            default: Some(24),
+        },
         section: "Cursor",
     },
     SettingSpec {
@@ -2547,6 +2679,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Int {
             min: 0,
             max: 60_000,
+            default: Some(0),
         },
         section: "Cursor",
     },
@@ -2571,6 +2704,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: 0.0,
             max: 100.0,
+            default: Some(5.0),
         },
         section: "Cursor",
     },
@@ -2581,6 +2715,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Int {
             min: 0,
             max: 60_000,
+            default: Some(1500),
         },
         section: "Cursor",
     },
@@ -2591,6 +2726,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: 0.0,
             max: 100_000.0,
+            default: Some(2000.0),
         },
         section: "Cursor",
     },
@@ -2608,6 +2744,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: 0.0,
             max: 100.0,
+            default: Some(0.01),
         },
         section: "Cursor",
     },
@@ -2633,6 +2770,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: 0.0,
             max: 100.0,
+            default: Some(2.0),
         },
         section: "Magnifier",
     },
@@ -2654,7 +2792,11 @@ pub const CATALOG: &[SettingSpec] = &[
         path: "magnifier.move-step",
         label: "Magnifier move step",
         help: "Fraction of the visible area one move-magnifier step moves the view by.",
-        kind: Kind::Float { min: 0.0, max: 1.0 },
+        kind: Kind::Float {
+            min: 0.0,
+            max: 1.0,
+            default: Some(0.05),
+        },
         section: "Magnifier",
     },
     // ---------------------------------------------------------- recent windows
@@ -2676,14 +2818,22 @@ pub const CATALOG: &[SettingSpec] = &[
         path: "recent-windows.debounce-ms",
         label: "Recent windows debounce",
         help: "Milliseconds before the switcher opens.",
-        kind: Kind::Int { min: 0, max: 65535 },
+        kind: Kind::Int {
+            min: 0,
+            max: 65535,
+            default: Some(750),
+        },
         section: "Recent windows",
     },
     SettingSpec {
         path: "recent-windows.open-delay-ms",
         label: "Recent windows open delay",
         help: "Extra milliseconds before previews appear.",
-        kind: Kind::Int { min: 0, max: 65535 },
+        kind: Kind::Int {
+            min: 0,
+            max: 65535,
+            default: Some(150),
+        },
         section: "Recent windows",
     },
     SettingSpec {
@@ -2707,6 +2857,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: 0.0,
             max: 65535.0,
+            default: Some(30.0),
         },
         section: "Recent windows",
     },
@@ -2717,6 +2868,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: 0.0,
             max: 65535.0,
+            default: Some(0.0),
         },
         section: "Recent windows",
     },
@@ -2727,6 +2879,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: 1.0,
             max: 65535.0,
+            default: Some(480.0),
         },
         section: "Recent windows",
     },
@@ -2734,7 +2887,11 @@ pub const CATALOG: &[SettingSpec] = &[
         path: "recent-windows.previews.max-scale",
         label: "Recent windows preview scale",
         help: "Maximum preview scale.",
-        kind: Kind::Float { min: 0.0, max: 1.0 },
+        kind: Kind::Float {
+            min: 0.0,
+            max: 1.0,
+            default: Some(0.5),
+        },
         section: "Recent windows",
     },
     // ------------------------------------------------------ screen cast picker
@@ -2773,6 +2930,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: 0.0,
             max: 65535.0,
+            default: Some(16.0),
         },
         section: "Screen cast picker",
     },
@@ -3053,6 +3211,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Int {
             min: 0,
             max: u32::MAX as i64,
+            default: Some(0),
         },
         section: "Global shader",
     },
@@ -3130,14 +3289,14 @@ pub const CATALOG: &[SettingSpec] = &[
         path: "layout.focus-ring.shader.enable",
         label: "Focus ring shader enabled",
         help: "Draw the focus ring with the shader (default on).",
-        kind: Kind::Bool,
+        kind: Kind::Bool { default: true },
         section: "Decoration shader",
     },
     SettingSpec {
         path: "layout.focus-ring.shader.animated",
         label: "Focus ring shader animated",
         help: "Pass animation time to the focus-ring shader (default on).",
-        kind: Kind::Bool,
+        kind: Kind::Bool { default: true },
         section: "Decoration shader",
     },
     SettingSpec {
@@ -3147,6 +3306,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: 0.0,
             max: 10.0,
+            default: Some(1.0),
         },
         section: "Decoration shader",
     },
@@ -3157,6 +3317,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: 0.0,
             max: 1024.0,
+            default: Some(0.0),
         },
         section: "Decoration shader",
     },
@@ -3164,7 +3325,7 @@ pub const CATALOG: &[SettingSpec] = &[
         path: "layout.focus-ring.shader.draw-inside",
         label: "Focus ring shader draws inside",
         help: "Draw the shader inside the ring instead of outside.",
-        kind: Kind::Bool,
+        kind: Kind::Bool { default: false },
         section: "Decoration shader",
     },
     SettingSpec {
@@ -3192,14 +3353,14 @@ pub const CATALOG: &[SettingSpec] = &[
         path: "layout.border.shader.enable",
         label: "Border shader enabled",
         help: "Draw the border with the shader (default on).",
-        kind: Kind::Bool,
+        kind: Kind::Bool { default: true },
         section: "Decoration shader",
     },
     SettingSpec {
         path: "layout.border.shader.animated",
         label: "Border shader animated",
         help: "Pass animation time to the border shader (default on).",
-        kind: Kind::Bool,
+        kind: Kind::Bool { default: true },
         section: "Decoration shader",
     },
     SettingSpec {
@@ -3209,6 +3370,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: 0.0,
             max: 10.0,
+            default: Some(1.0),
         },
         section: "Decoration shader",
     },
@@ -3219,6 +3381,7 @@ pub const CATALOG: &[SettingSpec] = &[
         kind: Kind::Float {
             min: 0.0,
             max: 1024.0,
+            default: Some(0.0),
         },
         section: "Decoration shader",
     },
@@ -3226,7 +3389,7 @@ pub const CATALOG: &[SettingSpec] = &[
         path: "layout.border.shader.draw-inside",
         label: "Border shader draws inside",
         help: "Draw the shader inside the border instead of outside.",
-        kind: Kind::Bool,
+        kind: Kind::Bool { default: false },
         section: "Decoration shader",
     },
     SettingSpec {
@@ -3328,6 +3491,7 @@ pub const OUTPUT_TEMPLATES: &[OutputTemplate] = &[
         kind: Kind::Float {
             min: 0.0,
             max: 10.0,
+            default: Some(1.0),
         },
         section: "Outputs",
     },
@@ -3365,7 +3529,7 @@ pub const OUTPUT_TEMPLATES: &[OutputTemplate] = &[
         suffix: "variable-refresh-rate.on-demand",
         label: "Variable refresh rate on demand",
         help: "Only enable VRR while a window matching the variable-refresh-rate rule is visible.",
-        kind: Kind::Bool,
+        kind: Kind::Bool { default: false },
         section: "Outputs",
     },
     OutputTemplate {
@@ -3413,8 +3577,8 @@ pub const OUTPUT_TEMPLATES: &[OutputTemplate] = &[
     OutputTemplate {
         suffix: "max-bpc",
         label: "Maximum bits per channel",
-        help: "Maximum bits per color channel.",
-        kind: Kind::Int { min: 6, max: 16 },
+        help: "Maximum bits per color channel: 6, 8, 10, 12, 14 or 16. Unset lets the compositor choose.",
+        kind: Kind::MaxBpc,
         section: "Outputs",
     },
     OutputTemplate {
@@ -3431,6 +3595,7 @@ pub const OUTPUT_TEMPLATES: &[OutputTemplate] = &[
         kind: Kind::Float {
             min: 1.0,
             max: 10000.0,
+            default: Some(203.0),
         },
         section: "Outputs",
     },
@@ -3441,6 +3606,7 @@ pub const OUTPUT_TEMPLATES: &[OutputTemplate] = &[
         kind: Kind::Float {
             min: 1.0,
             max: 10000.0,
+            default: None,
         },
         section: "Outputs",
     },
@@ -3554,7 +3720,7 @@ pub const WORKSPACE_TEMPLATES: &[WorkspaceTemplate] = &[
         suffix: "hidden",
         label: "Hidden",
         help: "Hide this workspace from the workspace list.",
-        kind: Kind::Bool,
+        kind: Kind::Bool { default: false },
         section: "Workspaces",
     },
 ];
@@ -3934,14 +4100,14 @@ pub fn kind_of(path: &str) -> Option<Kind> {
 pub fn normalize(kind: Kind, raw: &str) -> Result<String, String> {
     let raw = raw.trim();
     match kind {
-        Kind::Float { min, max } => {
+        Kind::Float { min, max, .. } => {
             let value: f64 = raw.parse().map_err(|_| format!("{raw} is not a number"))?;
             if !(min..=max).contains(&value) {
                 return Err(format!("{value} is outside {min}..={max}"));
             }
             Ok(format!("{value}"))
         }
-        Kind::Int { min, max } => {
+        Kind::Int { min, max, .. } => {
             let value: i64 = raw
                 .parse()
                 .map_err(|_| format!("{raw} is not an integer"))?;
@@ -3950,7 +4116,12 @@ pub fn normalize(kind: Kind, raw: &str) -> Result<String, String> {
             }
             Ok(value.to_string())
         }
-        Kind::Flag | Kind::Bool => match raw {
+        Kind::MaxBpc => {
+            let value: u8 = raw.parse().map_err(|_| format!("{raw} is not a number"))?;
+            niri_ipc::MaxBpc::try_from(value).map_err(str::to_owned)?;
+            Ok(value.to_string())
+        }
+        Kind::Flag | Kind::Bool { .. } => match raw {
             "true" | "yes" | "on" | "1" => Ok("true".to_owned()),
             "false" | "no" | "off" | "0" => Ok("false".to_owned()),
             other => Err(format!("{other} is not a boolean")),
@@ -4460,7 +4631,9 @@ layout {
         // `unwrap(argument)` booleans (draw-inside, enable, animated) need a
         // value; a bare flag is a decode error. Flag-typed children are fine
         // bare, so write each kind the way the catalog does and let niri decide.
-        for spec in shader_specs().filter(|spec| matches!(spec.kind, Kind::Bool | Kind::Flag)) {
+        for spec in
+            shader_specs().filter(|spec| matches!(spec.kind, Kind::Bool { .. } | Kind::Flag))
+        {
             let edit = if spec.kind == Kind::Flag {
                 crate::Edit::flag(spec.path, true)
             } else {
@@ -4501,6 +4674,63 @@ layout {
             "tabbed"
         );
         assert!(normalize(Kind::Choice(&["normal", "tabbed"]), "other").is_err());
+    }
+
+    #[test]
+    fn max_bpc_accepts_only_the_values_niri_accepts() {
+        let mut accepted = Vec::new();
+        for value in 0..=u8::MAX {
+            let text = value.to_string();
+            let accepted_here = normalize(Kind::MaxBpc, &text).is_ok();
+            assert_eq!(
+                accepted_here,
+                niri_ipc::MaxBpc::try_from(value).is_ok(),
+                "max-bpc {value}"
+            );
+            if accepted_here {
+                accepted.push(value);
+            }
+        }
+        assert_eq!(accepted, vec![6, 8, 10, 12, 14, 16]);
+        assert!(normalize(Kind::MaxBpc, "7").is_err());
+        assert!(normalize(Kind::MaxBpc, "300").is_err());
+        // The output row uses the restricted kind, not a plain integer.
+        let spec = OUTPUT_TEMPLATES
+            .iter()
+            .find(|template| template.suffix == "max-bpc")
+            .expect("max-bpc row");
+        assert_eq!(spec.kind, Kind::MaxBpc);
+    }
+
+    #[test]
+    fn bool_and_number_rows_carry_niri_defaults() {
+        let default = |path: &str| {
+            CATALOG
+                .iter()
+                .find(|spec| spec.path == path)
+                .unwrap_or_else(|| panic!("missing {path}"))
+                .kind
+                .default_value()
+        };
+        // A Bool that niri enables by default must not read as off.
+        assert_eq!(
+            default("grid-overview.grid-all-monitors").as_deref(),
+            Some("true")
+        );
+        assert_eq!(
+            default("layout.shadow.draw-behind-window").as_deref(),
+            Some("false")
+        );
+        // Numbers show the parser's default, not the control minimum.
+        assert_eq!(default("layout.gaps").as_deref(), Some("16"));
+        assert_eq!(
+            default("input.keyboard.repeat-delay").as_deref(),
+            Some("600")
+        );
+        assert_eq!(default("overview.zoom").as_deref(), Some("0.5"));
+        // Kinds without a default keep the old fallback.
+        assert_eq!(default("layout.main-axis"), None);
+        assert_eq!(Kind::Flag.default_value(), None);
     }
 
     #[test]

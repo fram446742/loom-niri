@@ -166,12 +166,13 @@ fn kind_name(kind: Kind) -> &'static str {
     match kind {
         Kind::Float { .. } => "float",
         Kind::Int { .. } => "int",
-        Kind::Bool => "bool",
+        Kind::Bool { .. } => "bool",
         Kind::Flag => "flag",
         Kind::Text => "text",
         Kind::Choice(_) => "choice",
         Kind::Raw => "raw",
         Kind::Multiline => "multiline",
+        Kind::MaxBpc => "max-bpc",
     }
 }
 

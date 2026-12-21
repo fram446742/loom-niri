@@ -243,10 +243,16 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         }
     }
     panels_page.add(&toggles_group);
-    let config_json = app.json_editor(
+    let runner = app.runner.clone();
+    let config_json = app.json_editor_validated(
         &path,
         "Panel configuration",
-        "Read by loom-sidepanels. Use Validate above for the schema.",
+        "Read by loom-sidepanels; a document its validator rejects is not saved.",
+        move |text| {
+            integrations::validate_sidepanels_text(runner.as_ref(), text)
+                .map(|_| ())
+                .map_err(|err| err.to_string())
+        },
     );
 
     let config = integrations::read_sidepanels(&path).ok();
@@ -1448,7 +1454,13 @@ impl RowsEditor {
                 }
             })
             .collect();
-        match integrations::apply_row_fields(&self.path, panel, index, &fields) {
+        match integrations::apply_row_fields_checked(
+            self.app.runner.as_ref(),
+            &self.path,
+            panel,
+            index,
+            &fields,
+        ) {
             Ok(()) => {
                 self.reload();
                 self.app
@@ -1926,7 +1938,12 @@ fn output_form(
                 .iter()
                 .map(|(field, value)| (*field, value.as_str()))
                 .collect();
-            if let Err(err) = integrations::apply_output_override_fields(&path, &output, &fields) {
+            if let Err(err) = integrations::apply_output_override_fields_checked(
+                app.runner.as_ref(),
+                &path,
+                &output,
+                &fields,
+            ) {
                 app.report("Cannot save output", &err.to_string());
                 return;
             }

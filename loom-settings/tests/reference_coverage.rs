@@ -738,7 +738,7 @@ fn sample(kind: Kind, path: &str) -> String {
     match kind {
         Kind::Float { min, .. } => format!("{}", min.max(0.5)),
         Kind::Int { min, .. } => format!("{}", min.max(10)),
-        Kind::Bool | Kind::Flag => "true".to_owned(),
+        Kind::Bool { .. } | Kind::Flag => "true".to_owned(),
         // Colors are strings to the catalog but typed by niri's parser.
         Kind::Text if path.ends_with("color") => "#123456".to_owned(),
         Kind::Text if path.ends_with("custom-shader.path") => "/dev/null".to_owned(),
@@ -787,6 +787,7 @@ fn sample(kind: Kind, path: &str) -> String {
         }
         Kind::Raw => "x=0 y=5".to_owned(),
         Kind::Multiline => "pass {\n    path \"/tmp/pass.frag\"\n}".to_owned(),
+        Kind::MaxBpc => "10".to_owned(),
     }
 }
 

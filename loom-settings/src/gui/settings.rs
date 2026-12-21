@@ -190,8 +190,16 @@ pub struct PendingEdits {
 /// `value` is the effective value from the whole config tree, not just the
 /// file currently open in the viewer.
 pub fn build_row(spec: OwnedSetting, value: Option<&str>) -> CatalogRow {
+    // An absent key shows niri's effective default, not the control's zero: a
+    // default-true switch must look on and a number must not read as its
+    // minimum. `initial` is still what the widget shows, so an untouched row
+    // writes nothing.
+    let effective = value
+        .map(str::to_owned)
+        .or_else(|| spec.kind.default_value());
+    let value = effective.as_deref();
     let (control, widget): (Control, gtk::Widget) = match spec.kind {
-        Kind::Bool | Kind::Flag => {
+        Kind::Bool { .. } | Kind::Flag => {
             let row = adw::SwitchRow::new();
             row.set_title(&spec.label);
             row.set_subtitle(spec.help);
@@ -212,7 +220,7 @@ pub fn build_row(spec: OwnedSetting, value: Option<&str>) -> CatalogRow {
             row.set_selected(index as u32);
             (Control::Combo(row.clone(), choices), row.upcast())
         }
-        Kind::Int { min, max } => {
+        Kind::Int { min, max, .. } => {
             let row = adw::SpinRow::with_range(min as f64, max as f64, 1.0);
             row.set_title(&spec.label);
             row.set_subtitle(spec.help);
@@ -225,7 +233,23 @@ pub fn build_row(spec: OwnedSetting, value: Option<&str>) -> CatalogRow {
             );
             (Control::Spin(row.clone()), row.upcast())
         }
-        Kind::Float { min, max } => {
+        Kind::MaxBpc => {
+            // Only the even values 6..=16 are valid, so the step cannot land
+            // on a value niri rejects. An existing odd value is snapped to the
+            // nearest valid one for display; it is only rewritten if edited.
+            let stored = value
+                .and_then(|value| value.trim().parse::<f64>().ok())
+                .unwrap_or(6.0);
+            let snapped = (6.0 + ((stored - 6.0) / 2.0).round() * 2.0).clamp(6.0, 16.0);
+            let row = adw::SpinRow::with_range(6.0, 16.0, 2.0);
+            row.set_title(&spec.label);
+            row.set_subtitle(spec.help);
+            row.set_digits(0);
+            row.set_numeric(true);
+            row.set_value(snapped);
+            (Control::Spin(row.clone()), row.upcast())
+        }
+        Kind::Float { min, max, .. } => {
             let row = adw::SpinRow::with_range(min, max, 0.1);
             row.set_title(&spec.label);
             row.set_subtitle(spec.help);

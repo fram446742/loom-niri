@@ -367,13 +367,19 @@ fn plugins_group(app: &Rc<App>) -> libadwaita::PreferencesGroup {
         }
     }
     {
-        let app = app.clone();
+        // The group is part of the app's widget tree, so the closure holds a
+        // weak app handle to avoid a reference cycle.
+        let app = Rc::downgrade(app);
         group.add(&widgets::button_row(
             "Refresh plugins",
             "Re-read the plugin list from the companion.",
             "Refresh",
             false,
-            move || app.rebuild_deferred(),
+            move || {
+                if let Some(app) = app.upgrade() {
+                    app.rebuild_deferred();
+                }
+            },
         ));
     }
     group
@@ -394,10 +400,14 @@ fn plugin_row(app: &Rc<App>, plugin: &integrations::CompanionPlugin) -> adw::Act
     ] {
         let button = gtk::Button::with_label(label);
         button.set_valign(gtk::Align::Center);
-        let app = app.clone();
+        // The button is part of the app's widget tree, so the closure holds a
+        // weak app handle to avoid a reference cycle.
+        let app = Rc::downgrade(app);
         let id = plugin.id.clone();
         button.connect_clicked(move |_| {
-            let app = app.clone();
+            let Some(app) = app.upgrade() else {
+                return;
+            };
             let id = id.clone();
             let action_label = format!("{label} plugin");
             app.clone().confirm(

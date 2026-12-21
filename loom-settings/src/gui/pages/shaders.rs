@@ -254,6 +254,13 @@ fn file_label(app: &Rc<App>, path: &std::path::Path) -> String {
         .to_string()
 }
 
+/// Whether `(parent, name)` is already listed as a duplicate.
+fn contains_pair(pairs: &[(&'static str, String)], parent: &str, name: &str) -> bool {
+    pairs
+        .iter()
+        .any(|(other_parent, other_name)| *other_parent == parent && other_name == name)
+}
+
 /// Lists existing preset blocks with Remove buttons and offers to create one.
 fn add_preset_group(app: &Rc<App>, page: &adw::PreferencesPage, index: &Rc<settings::SearchIndex>) {
     let group = widgets::group(
@@ -271,25 +278,42 @@ fn add_preset_group(app: &Rc<App>, page: &adw::PreferencesPage, index: &Rc<setti
     let files = config_snapshot(app);
     let multi = files.len() > 1;
     let mut entries = Vec::new();
-    let mut duplicates = Vec::new();
+    let mut duplicates: Vec<(&'static str, String)> = Vec::new();
     for (path, text) in &files {
         for parent in PRESET_PARENTS {
             let repeated = duplicate_preset_names(text, parent).unwrap_or_default();
             for name in preset_names(text, parent).unwrap_or_default() {
-                let duplicate = repeated.contains(&name);
-                if duplicate {
-                    duplicates.push((path.clone(), *parent, name.clone()));
+                if repeated.contains(&name) && !contains_pair(&duplicates, parent, &name) {
+                    duplicates.push((*parent, name.clone()));
                 }
-                entries.push((path.clone(), *parent, name, duplicate));
+                entries.push((path.clone(), *parent, name));
             }
         }
     }
-    for (_, parent, name) in duplicates {
+    // `preset_names` already dedupes within one file, so a pair that appears
+    // in more than one entry is declared by more than one file. The merged
+    // config then holds two blocks with the same name and niri resolves the
+    // first, exactly like a within-file duplicate.
+    for (index, (_, parent, name)) in entries.iter().enumerate() {
+        let cross_file = entries[..index]
+            .iter()
+            .any(|(_, other_parent, other_name)| other_parent == parent && other_name == name);
+        if cross_file && !contains_pair(&duplicates, parent, name) {
+            duplicates.push((*parent, name.clone()));
+        }
+    }
+    for (parent, name) in &duplicates {
+        let owners: Vec<String> = entries
+            .iter()
+            .filter(|(_, entry_parent, entry_name)| entry_parent == parent && entry_name == name)
+            .map(|(path, _, _)| file_label(app, path))
+            .collect();
         let row = settings::summary_row(
             &format!("Duplicate preset \"{name}\""),
             &format!(
-                "{parent} defines preset \"{name}\" more than once; niri uses the first \
-                 block. Edit the blocks by hand."
+                "{parent} defines preset \"{name}\" more than once (in {}); niri uses the first \
+                 block. Edit the blocks by hand.",
+                owners.join(", ")
             ),
         );
         index.row(
@@ -299,7 +323,8 @@ fn add_preset_group(app: &Rc<App>, page: &adw::PreferencesPage, index: &Rc<setti
         );
         group.add(&row);
     }
-    for (path, parent, name, duplicate) in entries {
+    for (path, parent, name) in entries {
+        let duplicate = contains_pair(&duplicates, parent, &name);
         let subtitle = if duplicate {
             format!(
                 "Duplicate name: niri uses the first block, so this row cannot be edited{}",

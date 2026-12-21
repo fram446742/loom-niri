@@ -1274,9 +1274,9 @@ impl<W: LayoutElement> Monitor<W> {
         // reserved strip shrinks that area, so the workspace layouts must shrink with it,
         // otherwise their content (maximized/fullscreen windows especially) overflows the
         // tile and paints over the gaps between workspaces.
-        let area_size = self.effective_view_rect().size;
+        let area = self.effective_view_rect();
         for ws in &mut self.workspaces {
-            ws.set_overview_view_size(area_size);
+            ws.set_overview_view_rect(area);
         }
     }
 
@@ -2801,15 +2801,28 @@ impl<W: LayoutElement> Monitor<W> {
         if self.overview_progress.is_none() {
             self.sticky_strip_scroll = 0.;
         }
+
+        // Leaving the overview: start the layout transition while the overview area (and its
+        // tile origin) is still stored. `update_sticky_strip_layout()` would otherwise first
+        // snap the workspaces to the desktop area, and the exit animation would start from
+        // there instead of from the last overview frame.
+        let leaving = was_overview && self.overview_progress.is_none();
+        if leaving {
+            let animate = self.options.animations.overview_window_resize_anim();
+            for ws in &mut self.workspaces {
+                ws.set_overview_view(false, Some(animate));
+            }
+        }
+
         self.update_sticky_strip_layout();
 
         // Rebase the workspace layouts on the same frame the overview starts or finishes, so the
         // tile uses the working area while it is shown and the desktop layout comes back with
         // the same animated resize the working-area changes use.
-        if was_overview != self.overview_progress.is_some() {
+        if !was_overview && self.overview_progress.is_some() {
             let animate = self.options.animations.overview_window_resize_anim();
             for ws in &mut self.workspaces {
-                ws.set_overview_view(self.overview_progress.is_some(), Some(animate));
+                ws.set_overview_view(true, Some(animate));
             }
         }
 
@@ -2878,10 +2891,16 @@ impl<W: LayoutElement> Monitor<W> {
     fn sync_workspace_overview_view(&mut self, workspace_idx: usize) {
         let active = self.overview_progress.is_some();
         let animate = active.then(|| self.options.animations.overview_window_resize_anim());
-        let size = self.effective_view_rect().size;
+        let area = self.effective_view_rect();
         if let Some(ws) = self.workspaces.get_mut(workspace_idx) {
-            ws.set_overview_view_size(size);
-            ws.set_overview_view(active, animate);
+            if active {
+                ws.set_overview_view_rect(area);
+                ws.set_overview_view(true, animate);
+            } else {
+                // Keep the stored overview origin for the exit compensation.
+                ws.set_overview_view(false, animate);
+                ws.set_overview_view_rect(area);
+            }
         }
     }
 

@@ -129,8 +129,9 @@ pub struct Workspace<W: LayoutElement> {
     ///
     /// This is the monitor's effective view rect: the working area minus the space reserved by
     /// the sticky strip. It must match the overview tile's size on screen divided by the overview
-    /// zoom, or the workspace content overflows its tile.
-    overview_view_size: Size<f64, Logical>,
+    /// zoom, or the workspace content overflows its tile. The location is the overview tile's
+    /// origin on screen, which the layout drops when it rebases to the origin.
+    overview_view_rect: Rectangle<f64, Logical>,
 
     /// This workspace's shadow in the overview.
     shadow: Shadow,
@@ -411,7 +412,7 @@ impl<W: LayoutElement> Workspace<W> {
             raw_view_size: view_size,
             raw_working_area: working_area,
             overview_view: false,
-            overview_view_size: view_size,
+            overview_view_rect: Rectangle::from_size(view_size),
             shadow: Shadow::new(shadow_config),
             background_buffer: SolidColorBuffer::new(view_size, options.layout.background_color),
             output: Some(output),
@@ -491,7 +492,7 @@ impl<W: LayoutElement> Workspace<W> {
             raw_view_size: view_size,
             raw_working_area: working_area,
             overview_view: false,
-            overview_view_size: view_size,
+            overview_view_rect: Rectangle::from_size(view_size),
             shadow: Shadow::new(shadow_config),
             background_buffer: SolidColorBuffer::new(view_size, options.layout.background_color),
             clock,
@@ -2227,7 +2228,7 @@ impl<W: LayoutElement> Workspace<W> {
     }
 
     pub fn update_config(&mut self, base_options: Rc<Options>) {
-        self.update_config_inner(base_options, true, false);
+        self.update_config_inner(base_options, true, false, Point::from((0., 0.)));
     }
 
     fn update_config_inner(
@@ -2235,6 +2236,7 @@ impl<W: LayoutElement> Workspace<W> {
         base_options: Rc<Options>,
         animate_working_area: bool,
         rebase: bool,
+        rebase_offset: Point<f64, Logical>,
     ) {
         let scale = self.scale.fractional_scale();
         let options = Rc::new(
@@ -2259,6 +2261,7 @@ impl<W: LayoutElement> Workspace<W> {
             struts,
             resize_anim,
             rebase,
+            rebase_offset,
         );
 
         self.floating.update_config(
@@ -2485,12 +2488,12 @@ impl<W: LayoutElement> Workspace<W> {
         // A working-area change (a bar shown or hidden, a strut change) animates instead of
         // snapping the windows to their new size.
         let anim = Some(self.options.animations.overview_window_resize_anim());
-        self.apply_view_geometry(scale, transform, anim, false);
+        self.apply_view_geometry(scale, transform, anim, false, Point::from((0., 0.)));
     }
 
     /// Lays the workspace out for the overview, or back for the desktop.
     ///
-    /// In the overview view the layout uses the overview area ([`Self::set_overview_view_size`])
+    /// In the overview view the layout uses the overview area ([`Self::set_overview_view_rect`])
     /// rebased to the origin with zero struts, so windows fill the overview tile with no strip
     /// next to a bar.
     pub fn set_overview_view(&mut self, active: bool, animate: Option<niri_config::Animation>) {
@@ -2499,7 +2502,17 @@ impl<W: LayoutElement> Workspace<W> {
         }
         self.overview_view = active;
         let (scale, transform) = (self.scale, self.transform);
-        self.apply_view_geometry(scale, transform, animate, true);
+        // The overview tile origin is not part of the workspace layout: the layout is rebased
+        // to the origin while the overview is open, and rebased back to the working area on
+        // exit. Compensate the layout start by that origin so windows keep their on-screen
+        // position across the transition instead of stepping by the tile's offset.
+        let origin = self.overview_view_rect.loc;
+        let rebase_offset = if active {
+            Point::from((-origin.x, -origin.y))
+        } else {
+            origin
+        };
+        self.apply_view_geometry(scale, transform, animate, true, rebase_offset);
     }
 
     /// Sets the area the workspace is laid out in while the overview is open.
@@ -2507,11 +2520,11 @@ impl<W: LayoutElement> Workspace<W> {
     /// The monitor passes its effective view rect here: the working area minus the space the
     /// sticky strip reserves. Keeping the layout in the same area the overview tile is drawn in
     /// is what keeps maximized/fullscreen windows inside their workspace.
-    pub fn set_overview_view_size(&mut self, size: Size<f64, Logical>) {
-        if self.overview_view_size == size {
+    pub fn set_overview_view_rect(&mut self, rect: Rectangle<f64, Logical>) {
+        if self.overview_view_rect == rect {
             return;
         }
-        self.overview_view_size = size;
+        self.overview_view_rect = rect;
         if !self.overview_view {
             return;
         }
@@ -2519,7 +2532,7 @@ impl<W: LayoutElement> Workspace<W> {
         // change must not turn into an animated configure. The overview open/close animation
         // already covers the transition.
         let (scale, transform) = (self.scale, self.transform);
-        self.apply_view_geometry(scale, transform, None, false);
+        self.apply_view_geometry(scale, transform, None, false, Point::from((0., 0.)));
     }
 
     /// Simulates a layer-shell working-area change in layout tests.
@@ -2527,7 +2540,13 @@ impl<W: LayoutElement> Workspace<W> {
     pub(super) fn set_working_area_for_test(&mut self, working_area: Rectangle<f64, Logical>) {
         self.raw_working_area = working_area;
         let animate = Some(self.options.animations.overview_window_resize_anim());
-        self.apply_view_geometry(self.scale, self.transform, animate, false);
+        self.apply_view_geometry(
+            self.scale,
+            self.transform,
+            animate,
+            false,
+            Point::from((0., 0.)),
+        );
     }
 
     /// Recomputes `view_size` and `working_area` from the raw output geometry and the current
@@ -2538,14 +2557,19 @@ impl<W: LayoutElement> Workspace<W> {
         transform: Transform,
         animate: Option<niri_config::Animation>,
         force: bool,
+        rebase_offset: Point<f64, Logical>,
     ) {
         let scale_transform_changed = self.transform != transform
             || self.scale.integer_scale() != scale.integer_scale()
             || self.scale.fractional_scale() != scale.fractional_scale();
 
         let (view_size, working_area, struts) = if self.overview_view {
-            let size = self.overview_view_size;
-            (size, Rectangle::from_size(size), Struts::default())
+            let rect = self.overview_view_rect;
+            (
+                rect.size,
+                Rectangle::from_size(rect.size),
+                Struts::default(),
+            )
         } else {
             (
                 self.raw_view_size,
@@ -2572,7 +2596,7 @@ impl<W: LayoutElement> Workspace<W> {
         if fractional_scale_changed {
             // Options need to be recomputed for the new scale. Scale and transform changes snap,
             // like the integer scale path.
-            self.update_config_inner(self.base_options.clone(), false, force);
+            self.update_config_inner(self.base_options.clone(), false, force, rebase_offset);
         } else {
             let animate = if scale_transform_changed {
                 None
@@ -2588,6 +2612,7 @@ impl<W: LayoutElement> Workspace<W> {
                 struts,
                 animate,
                 force,
+                rebase_offset,
             );
             self.floating.update_config(
                 view_size,

@@ -457,6 +457,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
         struts: Struts,
         resize_anim: Option<niri_config::Animation>,
         rebase: bool,
+        rebase_offset: Point<f64, Logical>,
     ) {
         let axis = AxisMap::new(options.layout.main_axis);
         // Transpose the incoming physical geometry into scrolling space, where X is the main axis.
@@ -466,6 +467,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
         let working_area = axis.rect_in(compute_working_area(parent_area, scale, struts));
         let view_size = axis.size_in(view_size);
         let parent_area = axis.rect_in(parent_area);
+        let rebase_offset = axis.point_in(rebase_offset);
 
         // The view offset is absolute in workspace coordinates. On the overview rebase, the
         // working area rebases to the origin (it drops the layout struts too); compensate both
@@ -477,7 +479,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
             0.
         };
         let cross_offset_delta = if rebase {
-            old_working_area.loc.y - working_area.loc.y
+            old_working_area.loc.y + rebase_offset.y - working_area.loc.y
         } else {
             0.
         };

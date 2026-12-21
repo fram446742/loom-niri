@@ -16007,6 +16007,139 @@ fn grid_and_overview_strips_keep_separate_scroll() {
     assert_eq!(mon.grid_sticky_strip_scroll(), 344.);
 }
 
+#[cfg(feature = "navigation")]
+#[test]
+fn sticky_strip_runtime_order_is_per_strip() {
+    let mut options = sticky_strip_options(niri_config::StickyStrip {
+        enable: true,
+        order: niri_config::StickyStripOrder::OldestFirst,
+        ..Default::default()
+    });
+    options.grid_overview.sticky_strip = niri_config::StickyStrip {
+        enable: true,
+        order: niri_config::StickyStripOrder::OldestFirst,
+        ..Default::default()
+    };
+
+    let mut layout = check_ops_with_options(
+        options,
+        [
+            Op::AddOutput(1),
+            Op::AddWindow {
+                params: TestWindowParams::new(1),
+            },
+            Op::AddWindow {
+                params: TestWindowParams::new(2),
+            },
+            Op::AddWindow {
+                params: TestWindowParams::new(3),
+            },
+            Op::ToggleGridOverview,
+            Op::CompleteAnimations,
+        ],
+    );
+    layout.toggle_window_sticky(Some(&1));
+    layout.toggle_window_sticky(Some(&2));
+    layout.toggle_window_sticky(Some(&3));
+    layout.verify_invariants();
+
+    let output = layout.monitors().next().unwrap().output().clone();
+    fn displayed(layout: &mut Layout<TestWindow>) -> Vec<usize> {
+        layout
+            .monitors_mut()
+            .next()
+            .unwrap()
+            .sticky_strip_tiles()
+            .unwrap()
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect()
+    }
+    assert_eq!(displayed(&mut layout), vec![1, 2, 3]);
+
+    // A drag in the grid only orders the grid.
+    layout
+        .monitors_mut()
+        .next()
+        .unwrap()
+        .set_sticky_strip_runtime_order(vec![3, 2, 1]);
+    assert_eq!(displayed(&mut layout), vec![3, 2, 1]);
+    assert_eq!(
+        layout
+            .active_monitor_ref()
+            .unwrap()
+            .sticky_strip_effective_order(),
+        niri_config::StickyStripOrder::Custom
+    );
+
+    // The overview keeps its configured order and its own (empty) runtime order.
+    check_ops_on_layout(
+        &mut layout,
+        [
+            Op::ToggleGridOverview,
+            Op::CompleteAnimations,
+            Op::ToggleOverview,
+            Op::CompleteAnimations,
+        ],
+    );
+    assert_eq!(
+        layout
+            .active_monitor_ref()
+            .unwrap()
+            .sticky_strip_effective_order(),
+        niri_config::StickyStripOrder::OldestFirst,
+        "the grid's custom order must not leak into the overview"
+    );
+    assert!(
+        layout
+            .sticky_strip_runtime_order_mut(&output)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(displayed(&mut layout), vec![1, 2, 3]);
+
+    // Cycling the overview order does not touch the grid's custom order.
+    layout.cycle_sticky_strip_order();
+    assert_eq!(
+        layout
+            .active_monitor_ref()
+            .unwrap()
+            .sticky_strip_effective_order(),
+        niri_config::StickyStripOrder::Custom
+    );
+    layout.cycle_sticky_strip_order();
+    assert_eq!(
+        layout
+            .active_monitor_ref()
+            .unwrap()
+            .sticky_strip_effective_order(),
+        niri_config::StickyStripOrder::Recent
+    );
+
+    check_ops_on_layout(
+        &mut layout,
+        [
+            Op::ToggleOverview,
+            Op::CompleteAnimations,
+            Op::ToggleGridOverview,
+            Op::CompleteAnimations,
+        ],
+    );
+    assert_eq!(
+        layout
+            .active_monitor_ref()
+            .unwrap()
+            .sticky_strip_effective_order(),
+        niri_config::StickyStripOrder::Custom,
+        "the grid keeps its own runtime order"
+    );
+    assert_eq!(
+        layout.sticky_strip_runtime_order_mut(&output).unwrap(),
+        &vec![3, 2, 1]
+    );
+    assert_eq!(displayed(&mut layout), vec![3, 2, 1]);
+}
+
 #[test]
 fn sticky_strip_click_below_the_strip_does_not_hit_a_tile() {
     let options = sticky_strip_options(niri_config::StickyStrip {
@@ -16312,8 +16445,8 @@ fn sticky_strip_drag_reorders_and_switches_to_custom() {
         niri_config::StickyStripOrder::OldestFirst
     );
 
-    // The public helper reorders the given monitor's displayed order.
-    layout.reorder_sticky_strip(&output, 0, 2);
+    // The public helper reorders the given monitor's displayed order by window id.
+    layout.reorder_sticky_strip(&output, 1, None);
     let mon = layout.monitors_mut().next().unwrap();
     let ids: Vec<usize> = mon
         .sticky_strip_tiles()
@@ -16322,6 +16455,63 @@ fn sticky_strip_drag_reorders_and_switches_to_custom() {
         .map(|(id, _)| *id)
         .collect();
     assert_eq!(ids, vec![2, 3, 1]);
+}
+
+#[test]
+fn sticky_strip_reorder_resolves_the_target_by_id() {
+    let options = sticky_strip_options(niri_config::StickyStrip {
+        enable: true,
+        order: niri_config::StickyStripOrder::OldestFirst,
+        ..Default::default()
+    });
+    let mut layout = check_ops_with_options(
+        options,
+        [
+            Op::AddOutput(1),
+            Op::AddWindow {
+                params: TestWindowParams::new(1),
+            },
+            Op::AddWindow {
+                params: TestWindowParams::new(2),
+            },
+            Op::AddWindow {
+                params: TestWindowParams::new(3),
+            },
+            Op::ToggleOverview,
+            Op::CompleteAnimations,
+        ],
+    );
+    layout.toggle_window_sticky(Some(&1));
+    layout.toggle_window_sticky(Some(&2));
+    layout.toggle_window_sticky(Some(&3));
+    layout.verify_invariants();
+
+    let output = layout.monitors().next().unwrap().output().clone();
+    let displayed = |layout: &mut super::Layout<TestWindow>| -> Vec<usize> {
+        layout
+            .monitors_mut()
+            .next()
+            .unwrap()
+            .sticky_strip_tiles()
+            .unwrap()
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect()
+    };
+    assert_eq!(displayed(&mut layout), vec![1, 2, 3]);
+
+    // Moving window 1 in front of window 3: an index-based reorder of (0, 2) would give
+    // [2, 3, 1], the id-based one gives [2, 1, 3].
+    layout.reorder_sticky_strip(&output, 1, Some(3));
+    assert_eq!(displayed(&mut layout), vec![2, 1, 3]);
+
+    // Dropping a tile onto itself changes nothing.
+    layout.reorder_sticky_strip(&output, 2, Some(2));
+    assert_eq!(displayed(&mut layout), vec![2, 1, 3]);
+
+    // A target that disappeared mid-drag appends instead of moving the wrong window.
+    layout.reorder_sticky_strip(&output, 1, Some(99));
+    assert_eq!(displayed(&mut layout), vec![2, 3, 1]);
 }
 
 #[test]

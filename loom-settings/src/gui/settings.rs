@@ -4,6 +4,9 @@
 //! same one the CLI uses: every value is read with `current` and every change
 //! becomes an [`Edit`] that goes through the text-preserving patcher.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use gtk4 as gtk;
 use libadwaita as adw;
 use libadwaita::prelude::*;
@@ -16,6 +19,9 @@ pub enum Control {
     Spin(adw::SpinRow),
     Entry(adw::EntryRow),
     Multiline(gtk::TextView),
+    /// An ordered list: one entry row per occurrence plus add/remove/move
+    /// controls, edited as a whole list so no entry edits only the first one.
+    Repeatable(Rc<RefCell<Vec<adw::EntryRow>>>),
 }
 
 /// One catalog setting plus its live widget state.
@@ -178,6 +184,98 @@ pub fn effective_value(config: &ConfigSet, path: &str) -> Option<String> {
     config.switch_value(path).ok().flatten()
 }
 
+/// Renumbers entry rows after an add or a remove.
+fn retitle_repeatable(entries: &Rc<RefCell<Vec<adw::EntryRow>>>) {
+    for (index, entry) in entries.borrow().iter().enumerate() {
+        entry.set_title(&format!("Entry {}", index + 1));
+    }
+}
+
+/// One row of a repeatable list, with buttons that move it up or down (by
+/// swapping the two texts, since an expander appends only) or remove it.
+///
+/// The handlers hold weak references: a button captured by its own entry row
+/// must not keep that row alive, or the row and its handlers form a cycle.
+fn repeatable_entry(
+    expander: &adw::ExpanderRow,
+    entries: &Rc<RefCell<Vec<adw::EntryRow>>>,
+    value: &str,
+) -> adw::EntryRow {
+    let entry = adw::EntryRow::new();
+    entry.set_text(value);
+    entry.set_show_apply_button(false);
+
+    let up = gtk::Button::from_icon_name("go-up-symbolic");
+    up.set_valign(gtk::Align::Center);
+    up.set_tooltip_text(Some("Move this entry up"));
+    {
+        let entries = Rc::downgrade(entries);
+        let entry = entry.downgrade();
+        up.connect_clicked(move |_| {
+            let (Some(entries), Some(entry)) = (entries.upgrade(), entry.upgrade()) else {
+                return;
+            };
+            let entries = entries.borrow();
+            let Some(index) = entries.iter().position(|row| *row == entry) else {
+                return;
+            };
+            if index > 0 {
+                let text = entry.text();
+                entry.set_text(entries[index - 1].text().as_str());
+                entries[index - 1].set_text(&text);
+            }
+        });
+    }
+    entry.add_suffix(&up);
+
+    let down = gtk::Button::from_icon_name("go-down-symbolic");
+    down.set_valign(gtk::Align::Center);
+    down.set_tooltip_text(Some("Move this entry down"));
+    {
+        let entries = Rc::downgrade(entries);
+        let entry = entry.downgrade();
+        down.connect_clicked(move |_| {
+            let (Some(entries), Some(entry)) = (entries.upgrade(), entry.upgrade()) else {
+                return;
+            };
+            let entries = entries.borrow();
+            let Some(index) = entries.iter().position(|row| *row == entry) else {
+                return;
+            };
+            if index + 1 < entries.len() {
+                let text = entry.text();
+                entry.set_text(entries[index + 1].text().as_str());
+                entries[index + 1].set_text(&text);
+            }
+        });
+    }
+    entry.add_suffix(&down);
+
+    let remove = gtk::Button::with_label("Remove");
+    remove.set_valign(gtk::Align::Center);
+    {
+        let entries = Rc::downgrade(entries);
+        let entry = entry.downgrade();
+        let expander = expander.downgrade();
+        remove.connect_clicked(move |_| {
+            let (Some(entries), Some(entry), Some(expander)) =
+                (entries.upgrade(), entry.upgrade(), expander.upgrade())
+            else {
+                return;
+            };
+            let index = entries.borrow().iter().position(|row| *row == entry);
+            if let Some(index) = index {
+                entries.borrow_mut().remove(index);
+                expander.remove(&entry);
+                retitle_repeatable(&entries);
+            }
+        });
+    }
+    entry.add_suffix(&remove);
+
+    entry
+}
+
 /// The result of collecting dirty rows, mirroring the header Save button.
 pub struct PendingEdits {
     pub edits: Vec<Edit>,
@@ -294,6 +392,47 @@ pub fn build_row(spec: OwnedSetting, value: Option<&str>) -> CatalogRow {
             row.add_row(&scrolled);
             (Control::Multiline(view), row.upcast())
         }
+        Kind::Repeatable => {
+            let row = adw::ExpanderRow::new();
+            row.set_title(&spec.label);
+            row.set_subtitle(spec.help);
+            row.set_expanded(true);
+            let entries: Rc<RefCell<Vec<adw::EntryRow>>> = Rc::new(RefCell::new(Vec::new()));
+            for entry in value
+                .unwrap_or_default()
+                .lines()
+                .filter(|line| !line.is_empty())
+            {
+                let widget = repeatable_entry(&row, &entries, entry);
+                row.add_row(&widget);
+                entries.borrow_mut().push(widget);
+            }
+            retitle_repeatable(&entries);
+
+            let add_row = adw::ActionRow::new();
+            add_row.set_title("Add");
+            add_row.set_subtitle("Append another entry to the list");
+            let add = gtk::Button::with_label("Add entry");
+            add.set_valign(gtk::Align::Center);
+            add.add_css_class("suggested-action");
+            {
+                let expander = row.downgrade();
+                let entries = Rc::downgrade(&entries);
+                add.connect_clicked(move |_| {
+                    let (Some(expander), Some(entries)) = (expander.upgrade(), entries.upgrade())
+                    else {
+                        return;
+                    };
+                    let widget = repeatable_entry(&expander, &entries, "");
+                    expander.add_row(&widget);
+                    entries.borrow_mut().push(widget);
+                    retitle_repeatable(&entries);
+                });
+            }
+            add_row.add_suffix(&add);
+            row.add_row(&add_row);
+            (Control::Repeatable(entries), row.upcast())
+        }
     };
 
     let mut row = CatalogRow {
@@ -330,6 +469,12 @@ pub fn value_of(row: &CatalogRow) -> String {
                 .text(&buffer.start_iter(), &buffer.end_iter(), false)
                 .to_string()
         }
+        Control::Repeatable(entries) => entries
+            .borrow()
+            .iter()
+            .map(|entry| entry.text().to_string())
+            .collect::<Vec<_>>()
+            .join("\n"),
     }
 }
 
@@ -360,6 +505,10 @@ pub fn pending_edits(rows: &[CatalogRow]) -> PendingEdits {
             },
             Kind::Raw => Some(Edit::raw(row.spec.path.clone(), raw.trim())),
             Kind::Multiline => Some(Edit::raw(row.spec.path.clone(), raw)),
+            Kind::Repeatable => Some(Edit::list(
+                row.spec.path.clone(),
+                raw.lines().map(str::trim).filter(|line| !line.is_empty()),
+            )),
             Kind::Text | Kind::Choice(_) => {
                 if row.spec.kind == Kind::Text
                     && is_color_path(&row.spec.path)

@@ -173,6 +173,7 @@ fn kind_name(kind: Kind) -> &'static str {
         Kind::Raw => "raw",
         Kind::Multiline => "multiline",
         Kind::MaxBpc => "max-bpc",
+        Kind::Repeatable => "repeatable",
     }
 }
 
@@ -411,6 +412,13 @@ fn set_command(
             }
             Edit::raw(path.to_owned(), raw_value)
         }
+        Some(spec) if spec.kind == Kind::Repeatable => Edit::list(
+            path.to_owned(),
+            raw_value
+                .lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty()),
+        ),
         Some(spec) if matches!(spec.kind, Kind::Text | Kind::Choice(_)) => {
             Edit::string(path.to_owned(), normalize(spec.kind, raw_value)?)
         }
@@ -479,7 +487,9 @@ fn command(globals: &Globals, text: &str, args: &[String]) -> Result<(String, u8
                 if matches!(spec.kind, Kind::Flag | Kind::Raw | Kind::Multiline) {
                     continue;
                 }
-                let edit = if matches!(spec.kind, Kind::Text | Kind::Choice(_)) {
+                let edit = if spec.kind == Kind::Repeatable {
+                    Edit::list(spec.path.clone(), value.lines())
+                } else if matches!(spec.kind, Kind::Text | Kind::Choice(_)) {
                     Edit::string(spec.path.clone(), value)
                 } else {
                     Edit::new(spec.path.clone(), value)
@@ -885,6 +895,29 @@ mod tests {
         );
         let got = run_on(&path, &["get", "layout.gaps"]);
         assert_eq!(got.stdout, "24\n");
+    }
+
+    #[test]
+    fn repeated_settings_set_the_whole_list_and_get_joins_it() {
+        let path = temp_config(
+            "repeatable",
+            "debug {\n    ignore-drm-device \"/dev/a\"\n    ignore-drm-device \"/dev/b\"\n}\n",
+        );
+        let got = run_on(&path, &["get", "debug.ignore-drm-device"]);
+        assert_eq!(got.code, 0, "{}", got.stderr);
+        assert_eq!(got.stdout, "/dev/a\n/dev/b\n");
+
+        // A multi-line value replaces the whole ordered list.
+        let written = run_on(&path, &["set", "debug.ignore-drm-device", "/dev/x\n/dev/y"]);
+        assert_eq!(written.code, 0, "{}", written.stderr);
+        let got = run_on(&path, &["get", "debug.ignore-drm-device"]);
+        assert_eq!(got.stdout, "/dev/x\n/dev/y\n");
+
+        // Unsetting drops every entry, not just the first one.
+        let unset = run_on(&path, &["unset", "debug.ignore-drm-device"]);
+        assert_eq!(unset.code, 0, "{}", unset.stderr);
+        let got = run_on(&path, &["get", "debug.ignore-drm-device"]);
+        assert_eq!(got.code, 1, "{}", got.stdout);
     }
 
     #[test]

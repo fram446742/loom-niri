@@ -64,6 +64,19 @@ pub fn export_model(text: &str) -> Model {
     let mut model = Model::default();
 
     for spec in catalog_for(text) {
+        // A repeated key is an ordered list: keep every occurrence, in order,
+        // as its own entry with the same path.
+        if spec.kind == Kind::Repeatable {
+            for value in crate::nodes::repeated_values(text, &spec.path).unwrap_or_default() {
+                model.settings.push(SettingValue {
+                    path: spec.path.clone(),
+                    value,
+                    flag: false,
+                    raw: false,
+                });
+            }
+            continue;
+        }
         let Ok(Some(value)) = current(text, &spec.path) else {
             continue;
         };
@@ -118,10 +131,23 @@ pub fn import_model(text: &str, model: &Model) -> Result<String, PatchError> {
         out = remove_startup(&out, 0)?;
     }
 
-    for setting in &model.settings {
+    let mut index = 0;
+    while index < model.settings.len() {
+        let setting = &model.settings[index];
         let kind = find(&out, &setting.path)
             .map(|spec| spec.kind)
             .or_else(|| kind_of(&setting.path));
+        // Consecutive entries with the same repeatable path are one list.
+        if kind == Some(Kind::Repeatable) {
+            let path = setting.path.clone();
+            let mut values = Vec::new();
+            while index < model.settings.len() && model.settings[index].path == path {
+                values.push(model.settings[index].value.clone());
+                index += 1;
+            }
+            out = patch(&out, &Edit::list(path, values))?;
+            continue;
+        }
         let edit = if setting.flag && !setting.raw {
             Edit::flag(setting.path.clone(), setting.value != "false")
         } else if setting.raw {
@@ -132,6 +158,7 @@ pub fn import_model(text: &str, model: &Model) -> Result<String, PatchError> {
             Edit::new(setting.path.clone(), setting.value.clone())
         };
         out = patch(&out, &edit)?;
+        index += 1;
     }
 
     for bind in &model.binds {
@@ -271,6 +298,25 @@ environment {
         assert!(setting.raw);
         let rebuilt = import_model("", &model).unwrap();
         assert!(rebuilt.contains("/a.frag"), "{rebuilt}");
+        assert_eq!(export_model(&rebuilt).settings, model.settings);
+    }
+
+    #[test]
+    fn repeated_settings_export_as_ordered_entries() {
+        let text = "debug {\n    ignore-drm-device \"/dev/dri/card1\"\n    ignore-drm-device \"/dev/dri/card2\"\n}\n\nworkspace \"chat\" {\n    open-on-output \"eDP-1\"\n    open-on-output \"DP-1\"\n}\n";
+        let model = export_model(text);
+        let entries: Vec<&str> = model
+            .settings
+            .iter()
+            .filter(|setting| setting.path == "debug.ignore-drm-device")
+            .map(|setting| setting.value.as_str())
+            .collect();
+        assert_eq!(entries, ["/dev/dri/card1", "/dev/dri/card2"]);
+
+        // The JSON model round-trips the whole ordered list.
+        let json = serde_json::to_string(&model).unwrap();
+        let parsed: Model = serde_json::from_str(&json).unwrap();
+        let rebuilt = import_model("", &parsed).unwrap();
         assert_eq!(export_model(&rebuilt).settings, model.settings);
     }
 

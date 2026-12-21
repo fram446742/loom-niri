@@ -79,10 +79,10 @@
         { "name": "help", "value": null, "choices": null, "about": "Show help" },
         { "name": "version", "value": null, "choices": null, "about": "Print the version" },
         { "name": "action", "value": "ACTION", "choices": null, "about": "Action to run (repeatable)" },
-        { "name": "repeat", "value": null, "choices": null, "about": "--repeat[=BOOL] (default true)" },
+        { "name": "repeat", "value": "BOOL", "choices": ["true", "false"], "optional": true, "about": "--repeat[=BOOL] (default true)" },
         { "name": "cooldown-ms", "value": "N", "choices": null, "about": "Minimum time between repeats" },
-        { "name": "allow-when-locked", "value": null, "choices": null, "about": "--allow-when-locked[=BOOL]" },
-        { "name": "allow-inhibiting", "value": null, "choices": null, "about": "--allow-inhibiting[=BOOL]" },
+        { "name": "allow-when-locked", "value": "BOOL", "choices": ["true", "false"], "optional": true, "about": "--allow-when-locked[=BOOL]" },
+        { "name": "allow-inhibiting", "value": "BOOL", "choices": ["true", "false"], "optional": true, "about": "--allow-inhibiting[=BOOL]" },
         { "name": "hotkey-overlay-title", "value": "TITLE", "choices": null, "about": "Title shown in the hotkey overlay" }
       ],
       "commands": []
@@ -242,7 +242,6 @@
       "name": "integrations",
       "about": "Which companion CLIs are installed and their versions",
       "options": [
-        { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
         { "name": "help", "value": null, "choices": null, "about": "Show help" },
         { "name": "version", "value": null, "choices": null, "about": "Print the version" }
       ],
@@ -252,7 +251,6 @@
       "name": "overview",
       "about": "Aggregate compositor, tool, portal and saved-state JSON",
       "options": [
-        { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
         { "name": "help", "value": null, "choices": null, "about": "Show help" },
         { "name": "version", "value": null, "choices": null, "about": "Print the version" }
       ],
@@ -695,7 +693,6 @@
       "name": "portal",
       "about": "loom-portal unit and portals.conf",
       "options": [
-        { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
         { "name": "help", "value": null, "choices": null, "about": "Show help" },
         { "name": "version", "value": null, "choices": null, "about": "Print the version" }
       ],
@@ -704,7 +701,6 @@
           "name": "status",
           "about": "Show the unit state and a portals.conf hint",
           "options": [
-            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
             { "name": "help", "value": null, "choices": null, "about": "Show help" },
             { "name": "version", "value": null, "choices": null, "about": "Print the version" }
           ],
@@ -716,7 +712,6 @@
       "name": "noctalia",
       "about": "Noctalia plugin source",
       "options": [
-        { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
         { "name": "help", "value": null, "choices": null, "about": "Show help" },
         { "name": "version", "value": null, "choices": null, "about": "Print the version" }
       ],
@@ -725,7 +720,6 @@
           "name": "status",
           "about": "Show the plugin source status",
           "options": [
-            { "name": "apply", "value": null, "choices": null, "about": "Perform the mutation instead of previewing it" },
             { "name": "help", "value": null, "choices": null, "about": "Show help" },
             { "name": "version", "value": null, "choices": null, "about": "Print the version" }
           ],

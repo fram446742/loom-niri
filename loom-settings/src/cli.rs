@@ -93,6 +93,10 @@ fn usage() -> &'static str {
                                     loom-wallpaper scenes and applies\n\
        audio status|sinks|rules|devices\n\
                                     loom-audio state, devices and routing rules\n\
+       audio volume <kind> <dev> <0..1> [--apply]\n\
+                                    Set a device volume\n\
+       audio mute <kind> <dev> on|off [--apply]\n\
+                                    Mute or unmute a device\n\
        audio default <sink> --apply Set the configured default sink\n\
        audio apply|restore [--apply]\n\
                                     Preview, then route or restore streams\n\
@@ -437,6 +441,11 @@ fn command(globals: &Globals, text: &str, args: &[String]) -> Result<(String, u8
     let Some(command) = args.first().map(String::as_str) else {
         return Err(usage().to_owned());
     };
+    // --help after a command means help, not a path/value: `get --help` must
+    // not look up a setting named --help.
+    if args[1..].iter().any(|arg| arg == "--help" || arg == "-h") {
+        return Ok((format!("{}\n", usage()), 0));
+    }
     match command {
         "--help" | "-h" => Ok((format!("{}\n", usage()), 0)),
         "list" => {
@@ -809,6 +818,21 @@ mod tests {
             "companion",
         ] {
             assert!(output.stdout.contains(command), "missing {command}");
+        }
+    }
+
+    #[test]
+    fn subcommand_help_is_honored() {
+        let path = temp_config("subcommand-help", "");
+        for args in [
+            vec!["get", "--help"],
+            vec!["add-bind", "--help"],
+            vec!["list", "--help"],
+            vec!["validate", "-h"],
+        ] {
+            let output = run_on(&path, &args);
+            assert_eq!(output.code, 0, "{args:?}: {}", output.stderr);
+            assert!(output.stdout.contains("loom-settingsctl"), "{args:?}");
         }
     }
 

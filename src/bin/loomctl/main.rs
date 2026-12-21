@@ -506,6 +506,10 @@ fn main() {
     if command == "--help" || command == "-h" || command == "help" {
         if let Some(tool) = args.next() {
             let name = tool.to_string_lossy();
+            if name == "--help" || name == "-h" {
+                print!("{}", usage());
+                return;
+            }
             let Some(tool) = find_tool(&name) else {
                 eprintln!("loomctl: unknown tool `{name}`");
                 exit(2);
@@ -527,6 +531,10 @@ fn main() {
             let arg = arg.to_string_lossy();
             match arg.as_ref() {
                 "--all" | "-a" => all = true,
+                "--help" | "-h" => {
+                    print!("{}", usage());
+                    return;
+                }
                 other => {
                     eprintln!("loomctl: unknown argument `{other}` for --list");
                     exit(2);
@@ -551,22 +559,40 @@ fn main() {
             eprintln!("loomctl: search needs a term");
             exit(2);
         };
-        if args.next().is_some() {
+        let term = term.to_string_lossy();
+        if term == "--help" || term == "-h" {
+            print!("{}", usage());
+            return;
+        }
+        if let Some(extra) = args.next() {
+            if extra == "--help" || extra == "-h" {
+                print!("{}", usage());
+                return;
+            }
             eprintln!("loomctl: search takes one term");
             exit(2);
         }
-        exit(search(&term.to_string_lossy()));
+        exit(search(&term));
     }
     if command == "completions" {
         let Some(shell) = args.next() else {
             eprintln!("loomctl: completions needs a shell (bash, zsh or fish)");
             exit(2);
         };
-        if args.next().is_some() {
+        let shell = shell.to_string_lossy();
+        if shell == "--help" || shell == "-h" {
+            print!("{}", usage());
+            return;
+        }
+        if let Some(extra) = args.next() {
+            if extra == "--help" || extra == "-h" {
+                print!("{}", usage());
+                return;
+            }
             eprintln!("loomctl: completions takes one shell");
             exit(2);
         }
-        exit(completions(&shell.to_string_lossy()));
+        exit(completions(&shell));
     }
 
     let Some(tool) = find_tool(&command) else {

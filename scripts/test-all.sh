@@ -120,6 +120,7 @@ fi
 
 run packaging-verify bash "$ROOT/packaging/scripts/verify.sh"
 run completions-check python3 "$ROOT/packaging/scripts/generate-completions.py" --check
+run completions-tests python3 "$ROOT/packaging/scripts/test_generate_completions.py"
 run noctalia-plugins bash "$ROOT/loom-noctalia-plugins/verify.sh"
 
 NSTICKY=${NSTICKY_SOURCE:-$HOME/Projects/better-nsticky/source}

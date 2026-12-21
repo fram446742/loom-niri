@@ -19,11 +19,11 @@ use super::floating::{FloatingSpace, FloatingSpaceRenderElement, OverviewTileLay
 use super::grid_overview::GridDirection;
 use super::insert_hint_element::{InsertHintElement, InsertHintRenderElement};
 use super::scrolling::{Column, ColumnWidth};
-use super::sticky_order::{StickyFacts, order_sticky};
+use super::sticky_order::{CompiledOrder, StickyFacts};
 use super::sticky_strip::{StripLayout, layout_strip, scroll_step};
 use super::tile::{Tile, TileRenderElement};
 use super::workspace::{
-    GridRenderPass, OutputId, Workspace, WorkspaceAddWindowTarget, WorkspaceId,
+    GridRenderPass, GridStickyItem, OutputId, Workspace, WorkspaceAddWindowTarget, WorkspaceId,
     WorkspaceRenderElement, compute_working_area,
 };
 use super::{ActivateWindow, HitType, LayoutElement, Options, RemovedTile, compute_overview_zoom};
@@ -119,12 +119,10 @@ pub struct Monitor<W: LayoutElement> {
     pub(super) sticky_strip_scroll: f64,
     /// Horizontal scroll of the sticky strip in the grid overview.
     pub(super) grid_sticky_strip_scroll: f64,
-    /// Whether a drag switched the strip to the runtime `custom` order.
-    sticky_strip_custom: bool,
-    /// Runtime custom order of the strip, seeded from the displayed order by a drag.
-    ///
-    /// Never written to config; a config reload resets it.
-    sticky_strip_runtime_order: Vec<W::Id>,
+    /// Runtime order state of the normal overview strip.
+    sticky_strip_runtime: StickyStripRuntime<W::Id>,
+    /// Runtime order state of the grid overview strip.
+    grid_sticky_strip_runtime: StickyStripRuntime<W::Id>,
     /// Runtime override of the normal overview strip's enable flag.
     ///
     /// Never written to config; a config reload resets it.
@@ -133,10 +131,6 @@ pub struct Monitor<W: LayoutElement> {
     ///
     /// Never written to config; a config reload resets it.
     grid_sticky_strip_enable_override: Option<bool>,
-    /// Runtime override of the strip order, applying to whichever strip is active.
-    ///
-    /// Never written to config; a config reload resets it.
-    sticky_strip_order_override: Option<StickyStripOrder>,
     /// Layout config overrides for this monitor.
     layout_config: Option<niri_config::LayoutPart>,
 }
@@ -145,6 +139,33 @@ pub struct Monitor<W: LayoutElement> {
 enum ActiveSpace {
     Workspace,
     Sticky,
+}
+
+/// Runtime order state of one sticky strip.
+///
+/// The overview and the grid each own one, so overriding or dragging the order in one view does
+/// not change the other. Nothing here is ever written to config; a config reload resets it.
+#[derive(Debug)]
+struct StickyStripRuntime<Id> {
+    /// Whether a drag switched the strip to the runtime `custom` order.
+    custom: bool,
+    /// Runtime custom order, seeded from the displayed order by a drag.
+    runtime_order: Vec<Id>,
+    /// Runtime override of the strip order.
+    order_override: Option<StickyStripOrder>,
+    /// Compiled custom-order regexes, reused across frames.
+    compiled_order: CompiledOrder,
+}
+
+impl<Id> Default for StickyStripRuntime<Id> {
+    fn default() -> Self {
+        Self {
+            custom: false,
+            runtime_order: Vec::new(),
+            order_override: None,
+            compiled_order: CompiledOrder::default(),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -450,11 +471,10 @@ impl<W: LayoutElement> Monitor<W> {
             active_space: ActiveSpace::Workspace,
             sticky_strip_scroll: 0.,
             grid_sticky_strip_scroll: 0.,
-            sticky_strip_custom: false,
-            sticky_strip_runtime_order: Vec::new(),
+            sticky_strip_runtime: StickyStripRuntime::default(),
+            grid_sticky_strip_runtime: StickyStripRuntime::default(),
             sticky_strip_enable_override: None,
             grid_sticky_strip_enable_override: None,
-            sticky_strip_order_override: None,
             layout_config,
         }
     }
@@ -844,6 +864,23 @@ impl<W: LayoutElement> Monitor<W> {
         }
     }
 
+    /// The runtime order state of the strip that is showing: the grid's while it is open.
+    fn active_sticky_strip_runtime(&self) -> &StickyStripRuntime<W::Id> {
+        if self.grid_overview_open {
+            &self.grid_sticky_strip_runtime
+        } else {
+            &self.sticky_strip_runtime
+        }
+    }
+
+    fn active_sticky_strip_runtime_mut(&mut self) -> &mut StickyStripRuntime<W::Id> {
+        if self.grid_overview_open {
+            &mut self.grid_sticky_strip_runtime
+        } else {
+            &mut self.sticky_strip_runtime
+        }
+    }
+
     /// The sticky windows in strip order, with their aspect ratios.
     ///
     /// This is the order the strip shows, independent of whether the strip is currently visible,
@@ -878,10 +915,11 @@ impl<W: LayoutElement> Monitor<W> {
 
         // A drag switches to the runtime `custom` order, seeded with the displayed order. New
         // windows append in the default order and closed ids are dropped.
+        let runtime = self.active_sticky_strip_runtime();
         let order_mode = self.sticky_strip_effective_order();
-        let runtime_order: Vec<u64> = if self.sticky_strip_custom {
+        let runtime_order: Vec<u64> = if runtime.custom {
             let mut order: Vec<u64> = Vec::new();
-            for id in &self.sticky_strip_runtime_order {
+            for id in &runtime.runtime_order {
                 if let Some(idx) = ids.iter().position(|other| other == id) {
                     let key = idx as u64;
                     if !order.contains(&key) {
@@ -898,7 +936,12 @@ impl<W: LayoutElement> Monitor<W> {
         } else {
             Vec::new()
         };
-        let order = order_sticky(&entries, order_mode, &runtime_order, &config.custom_order);
+        let order = runtime.compiled_order.order_sticky(
+            &entries,
+            order_mode,
+            &runtime_order,
+            &config.custom_order,
+        );
 
         order
             .iter()
@@ -966,10 +1009,12 @@ impl<W: LayoutElement> Monitor<W> {
 
     /// The order the strip is actually using: a drag or an IPC action overrides the config.
     pub(super) fn sticky_strip_effective_order(&self) -> StickyStripOrder {
-        if self.sticky_strip_custom {
+        let runtime = self.active_sticky_strip_runtime();
+        if runtime.custom {
             StickyStripOrder::Custom
         } else {
-            self.sticky_strip_order_override
+            runtime
+                .order_override
                 .unwrap_or(self.active_sticky_strip_config().order)
         }
     }
@@ -994,35 +1039,50 @@ impl<W: LayoutElement> Monitor<W> {
             StickyStripOrder::OldestFirst => StickyStripOrder::Custom,
             StickyStripOrder::Custom => StickyStripOrder::Recent,
         };
+        let runtime = self.active_sticky_strip_runtime_mut();
         // Cycling replaces a drag's runtime order with the configured modes.
-        self.sticky_strip_custom = false;
-        self.sticky_strip_runtime_order.clear();
-        self.sticky_strip_order_override = Some(next);
+        runtime.custom = false;
+        runtime.runtime_order.clear();
+        runtime.order_override = Some(next);
         self.update_sticky_strip_layout();
     }
 
-    /// The runtime custom order of the strip.
+    /// The runtime custom order of the strip that is showing.
     pub(super) fn sticky_strip_runtime_order_mut(&mut self) -> &mut Vec<W::Id> {
-        &mut self.sticky_strip_runtime_order
+        &mut self.active_sticky_strip_runtime_mut().runtime_order
     }
 
     /// Switches the strip to the runtime `custom` order with `order` as the displayed order.
     pub(super) fn set_sticky_strip_runtime_order(&mut self, order: Vec<W::Id>) {
-        self.sticky_strip_custom = true;
-        self.sticky_strip_runtime_order = order;
+        let runtime = self.active_sticky_strip_runtime_mut();
+        runtime.custom = true;
+        runtime.runtime_order = order;
         // The drag is the latest word on the order.
-        self.sticky_strip_order_override = None;
+        runtime.order_override = None;
         self.update_sticky_strip_layout();
     }
 
-    /// Makes `order` the runtime `custom` order with the item at `from` moved to `to`.
-    pub(super) fn reorder_sticky_strip(&mut self, mut order: Vec<W::Id>, from: usize, to: usize) {
-        if from >= order.len() {
+    /// Moves the displayed strip item `from` to just before `to`, or to the end when `to` is
+    /// `None`, switching the strip to the runtime `custom` order.
+    ///
+    /// Both ids are resolved in the displayed order at drop time, so a tile that was added or
+    /// removed between the drag capture and the drop can't make the wrong window move.
+    pub(super) fn reorder_sticky_strip(&mut self, from: W::Id, to: Option<W::Id>) {
+        if to.as_ref() == Some(&from) {
             return;
         }
-        let id = order.remove(from);
-        let to = to.min(order.len());
-        order.insert(to, id);
+        let Some((_, mut order)) = self.sticky_strip_state() else {
+            return;
+        };
+        let Some(from_idx) = order.iter().position(|id| id == &from) else {
+            return;
+        };
+        let moved = order.remove(from_idx);
+        let to_idx = match &to {
+            Some(to) => order.iter().position(|id| id == to).unwrap_or(order.len()),
+            None => order.len(),
+        };
+        order.insert(to_idx, moved);
         self.set_sticky_strip_runtime_order(order);
     }
 
@@ -1030,11 +1090,16 @@ impl<W: LayoutElement> Monitor<W> {
     ///
     /// A config reload calls it; none of these values are ever written to config.
     pub(super) fn reset_runtime_order(&mut self) {
-        self.sticky_strip_custom = false;
-        self.sticky_strip_runtime_order.clear();
+        for runtime in [
+            &mut self.sticky_strip_runtime,
+            &mut self.grid_sticky_strip_runtime,
+        ] {
+            runtime.custom = false;
+            runtime.runtime_order.clear();
+            runtime.order_override = None;
+        }
         self.sticky_strip_enable_override = None;
         self.grid_sticky_strip_enable_override = None;
-        self.sticky_strip_order_override = None;
     }
 
     /// Scrolls the sticky strip if `pos` is over it. Returns whether the event was consumed.
@@ -1062,18 +1127,33 @@ impl<W: LayoutElement> Monitor<W> {
         win.rules().ignore_grid_overview == Some(true) && !win.is_minimized()
     }
 
+    /// Whether the grid overview is on screen or still animating out.
+    fn grid_overview_showing(&self) -> bool {
+        self.grid_overview_open || self.active_workspace_ref().is_grid_overview_animation()
+    }
+
     /// The sticky windows shown as extra grid cells, when the grid's sticky strip is off.
-    fn grid_sticky_items(&self) -> Vec<(W::Id, Size<f64, Logical>)> {
-        if !self.grid_overview_open || self.grid_sticky_strip_enabled() {
+    fn grid_sticky_items(&self) -> Vec<GridStickyItem<W>> {
+        if !self.grid_overview_showing() || self.grid_sticky_strip_enabled() {
             return Vec::new();
         }
         // The cells follow the strip order, so a window doesn't jump between the two views.
         self.ordered_sticky_tiles()
             .into_iter()
             .filter_map(|(id, _)| {
-                let tile = self.sticky.tiles().find(|tile| tile.window().id() == &id)?;
-                (!Self::sticky_ignores_grid_cell(tile))
-                    .then(|| (id, tile.tile_expected_or_current_size()))
+                let (tile, pos) = self
+                    .sticky
+                    .tiles_with_offsets()
+                    .find(|(tile, _)| tile.window().id() == &id)?;
+                (!Self::sticky_ignores_grid_cell(tile)).then(|| GridStickyItem {
+                    window: id,
+                    size: tile.tile_expected_or_current_size(),
+                    floating_pos: pos,
+                    focus_ring: tile.focus_ring().config().clone(),
+                    corner_radius: tile.outline_corner_radius(),
+                    is_urgent: tile.window().is_urgent(),
+                    is_minimized: tile.window().is_minimized(),
+                })
             })
             .collect()
     }
@@ -1116,7 +1196,7 @@ impl<W: LayoutElement> Monitor<W> {
     /// Grid cells for the windows that belong in the grid, plus the floating positions of the
     /// ones `ignore-grid-overview` keeps out of the cells but still shows over it.
     fn grid_sticky_cell_layout(&self) -> Option<OverviewTileLayout<W::Id>> {
-        if !self.grid_overview_open || self.grid_sticky_strip_enabled() {
+        if !self.grid_overview_showing() || self.grid_sticky_strip_enabled() {
             return None;
         }
 
@@ -3446,8 +3526,7 @@ impl<W: LayoutElement> Monitor<W> {
             let strip = self.sticky_strip_rect();
             // In the grid overview with the strip disabled, the sticky windows are drawn at
             // their grid cells, which are already in output coordinates like the strip's tiles.
-            let grid_cells =
-                self.grid_overview_open && !self.options.grid_overview.sticky_strip.enable;
+            let grid_cells = self.grid_overview_showing() && !self.grid_sticky_strip_enabled();
             let laid_out = strip.is_some() || grid_cells;
             let sticky_crop_bounds = if let Some(strip) = strip {
                 strip.to_physical_precise_round(scale)

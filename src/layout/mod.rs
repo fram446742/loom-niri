@@ -2860,14 +2860,14 @@ impl<W: LayoutElement> Layout<W> {
     }
 
     /// Reorders the sticky strip on `output`, switching it to the runtime `custom` order.
-    pub fn reorder_sticky_strip(&mut self, output: &Output, from: usize, to: usize) {
+    ///
+    /// `from` is moved just before `to`, or to the end when `to` is `None`. Both are window ids
+    /// resolved in the displayed order, not captured indices.
+    pub fn reorder_sticky_strip(&mut self, output: &Output, from: W::Id, to: Option<W::Id>) {
         let Some(mon) = self.monitor_for_output_mut(output) else {
             return;
         };
-        let Some((_, order)) = mon.sticky_strip_state() else {
-            return;
-        };
-        mon.reorder_sticky_strip(order, from, to);
+        mon.reorder_sticky_strip(from, to);
     }
 
     /// Toggles the normal overview sticky strip on the focused monitor at runtime.
@@ -7581,27 +7581,26 @@ impl<W: LayoutElement> Layout<W> {
 
                     if move_.strip_rect.is_some() {
                         // Reorder the strip to where the pointer is, then put the tile back with
-                        // its ordering stamps. The index is measured against the order captured
+                        // its ordering stamps. The target is a window id from the order captured
                         // at grab start: the dragged tile is out of the sticky space now, so the
-                        // remaining tiles have already reflowed into its slot.
-                        let reorder = move_.sticky_tiles_before.and_then(|tiles_before| {
-                            let from = tiles_before.iter().position(|(id, _)| id == &win_id)?;
+                        // remaining tiles have already reflowed into its slot. Resolving both
+                        // ids again at drop time keeps a tile added or removed mid-drag from
+                        // shifting the wrong window.
+                        let reorder = move_.sticky_tiles_before.map(|tiles_before| {
                             let pointer_x = move_.pointer_pos_within_output.x;
                             let to = tiles_before
                                 .iter()
                                 .filter(|(id, _)| id != &win_id)
-                                .take_while(|(_, rect)| pointer_x >= rect.loc.x + rect.size.w / 2.)
-                                .count();
-                            let order: Vec<W::Id> =
-                                tiles_before.into_iter().map(|(id, _)| id).collect();
-                            Some((order, from, to))
+                                .find(|(_, rect)| pointer_x < rect.loc.x + rect.size.w / 2.)
+                                .map(|(id, _)| id.clone());
+                            (win_id.clone(), to)
                         });
                         mon.add_sticky_tile(tile, true);
                         if let Some((since, focused)) = move_.sticky_stamps {
                             mon.sticky.set_sticky_order_stamps(&win_id, since, focused);
                         }
-                        if let Some((order, from, to)) = reorder {
-                            mon.reorder_sticky_strip(order, from, to);
+                        if let Some((from, to)) = reorder {
+                            mon.reorder_sticky_strip(from, to);
                         }
                         return;
                     }

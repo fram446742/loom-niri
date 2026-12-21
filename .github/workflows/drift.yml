@@ -1,0 +1,106 @@
+name: Upstream drift
+
+on:
+  schedule:
+    - cron: '0 6 * * *' # Daily
+  workflow_dispatch:
+
+# Only the default token: read the repository, write the drift issue.
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: upstream-drift
+  cancel-in-progress: true
+
+env:
+  # Reference remotes in report order: upstream first.
+  REFERENCE_REMOTES: upstream elite biri urayde demoji
+  DRIFT_ISSUE_TITLE: Upstream drift
+
+jobs:
+  drift:
+    name: drift
+    runs-on: ubuntu-26.04
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          # Full history: the counts are `git rev-list --count main..<ref>`.
+          fetch-depth: 0
+          show-progress: false
+
+      - name: Fetch reference remotes
+        run: |
+          set -euo pipefail
+          add_remote() {
+            git remote get-url "$1" >/dev/null 2>&1 || git remote add "$1" "$2"
+          }
+          add_remote upstream https://github.com/niri-wm/niri.git
+          add_remote elite https://github.com/MEKCCK/niri-elite.git
+          add_remote biri https://github.com/barrulus/biri.git
+          add_remote urayde https://github.com/urayde/niri.git
+          add_remote demoji https://github.com/demoj1/niri.git
+          for remote in $REFERENCE_REMOTES; do
+            # One renamed/deleted/private fork must not hide drift for the
+            # others: warn and continue, --report marks it no-main/missing.
+            git fetch --no-tags "$remote" main \
+              || echo "::warning::could not fetch $remote/main"
+          done
+
+      - name: Compute drift
+        run: |
+          set -euo pipefail
+          contrib/check-upstream-drift.sh --report $REFERENCE_REMOTES | tee drift-counts.txt
+
+          # Full config/IPC/Smithay check against upstream. Exit 1 means real
+          # drift, which is reported; exit 2 means the check itself broke and
+          # must fail the job.
+          status=0
+          contrib/check-upstream-drift.sh upstream/main > upstream-drift.txt 2>&1 || status=$?
+          cat upstream-drift.txt
+          if [ "$status" -gt 1 ]; then
+            echo "::error::upstream drift check failed with exit code $status"
+            exit "$status"
+          fi
+
+      - name: Open or update the drift issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          {
+            echo '<!-- loom-upstream-drift: maintained by .github/workflows/drift.yml -->'
+            echo
+            echo "Commits on each reference remote that are not on \`main\` ($(date -u +'%Y-%m-%d %H:%M UTC'))."
+            echo
+            echo '| Remote | Commits behind |'
+            echo '| --- | --- |'
+            awk -F '\t' '
+              $2 == "missing" { printf "| %s | remote unavailable |\n", $1; next }
+              $2 == "no-main" { printf "| %s | no main branch fetched |\n", $1; next }
+              { printf "| %s | %s |\n", $1, $2 }
+            ' drift-counts.txt
+            echo
+            echo '<details><summary>upstream drift details</summary>'
+            echo
+            echo '```'
+            cat upstream-drift.txt
+            echo '```'
+            echo
+            echo '</details>'
+            echo
+            echo "Workflow run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          } > drift-issue.md
+
+          # Match the marker in the body rather than the title, and let jq
+          # pick the first match so no `head` can SIGPIPE under pipefail.
+          issue_number="$(gh issue list --state open --limit 100 --json number,body \
+            --jq 'first(.[] | select((.body // "") | contains("<!-- loom-upstream-drift"))) | .number // empty')"
+          if [ -n "$issue_number" ]; then
+            gh issue edit "$issue_number" --body-file drift-issue.md
+          else
+            gh issue create --title "$DRIFT_ISSUE_TITLE" --body-file drift-issue.md
+          fi

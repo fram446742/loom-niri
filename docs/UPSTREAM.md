@@ -20,8 +20,18 @@ loom-smithay keeps the same relationship with Smithay:
 # upstream  https://github.com/Smithay/smithay.git
 ```
 
-Reference-only remotes (`mekcck`, `losnoco`, etc.) may exist locally for audits
-but must not be build dependencies.
+Reference forks may be configured as remotes for reading and porting:
+
+| Remote | Repository |
+| --- | --- |
+| `elite` | https://github.com/MEKCCK/niri-elite.git |
+| `biri` | https://github.com/barrulus/biri.git |
+| `urayde` | https://github.com/urayde/niri.git |
+| `demoji` | https://github.com/demoj1/niri.git |
+
+They are never merge parents and must not be build dependencies. `kde` may point
+at a local path that no longer exists; the drift report treats a missing remote
+as unavailable instead of failing.
 
 ## 2. Checklist before merging upstream
 
@@ -48,6 +58,13 @@ git merge upstream/main          # merge, never rebase main
 
 Rules:
 
+- **Only `upstream` is a merge parent.** Merge `upstream/main`; port every other
+  reference fork as our own commits (`port(biri): ...`), never `git merge
+  biri/main`. A merge parent from another fork entangles our DAG with theirs and
+  breaks when they rewrite a branch.
+- **Keep `git rerere` on.** Resolve a conflict once; git replays the recorded
+  resolution on the next merge of the same files. Review `git rerere diff`
+  before committing a replayed resolution. See `CONTRIBUTING.md`.
 - **Never rebase `main`.** Published history and feature provenance must survive.
 - **Never force-push `main`.**
 - **Upstream wins on structure.** If upstream reworked input handling or a layout
@@ -157,3 +174,21 @@ the first two feature series. Expected outcome from the conflict map:
 - Revert a feature series by reverting its commits in reverse order.
 - If a Smithay pin breaks the build, restore the previous pair of `rev` lines and
   `Cargo.lock`, then investigate on a branch.
+
+## 9. Drift bot
+
+`.github/workflows/drift.yml` runs daily (and on `workflow_dispatch`). It fetches
+the reference remotes, counts the commits each has that `main` does not, runs the
+config/IPC/Smithay check against `upstream/main`, and opens or updates one issue
+titled "Upstream drift" with the per-remote counts (upstream first). The job
+fails only when the computation itself breaks, not merely because drift exists.
+
+Run the same computation locally:
+
+```sh
+contrib/check-upstream-drift.sh --report              # all configured reference remotes
+contrib/check-upstream-drift.sh --report upstream biri
+```
+
+The output is TSV: `<remote>\t<count>`, or `missing`/`no-main` when a remote is
+not configured or not fetched. A missing remote is not an error.

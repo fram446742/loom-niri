@@ -52,7 +52,17 @@ fn append_override(text: &str, edit: &Edit) -> Result<String, PatchError> {
         lines.push(format!("{} {{", segment));
     }
     let last = segments.last().unwrap();
-    if !edit.flag || value == "true" {
+    if edit.list {
+        // One line per list entry, so the override keeps the whole order.
+        for entry in edit
+            .value
+            .lines()
+            .map(str::trim)
+            .filter(|entry| !entry.is_empty())
+        {
+            lines.push(format!("{} {}", last.name, quote_if_needed(entry)));
+        }
+    } else if !edit.flag || value == "true" {
         lines.push(if edit.flag {
             last.name.clone()
         } else {
@@ -269,10 +279,23 @@ impl ConfigSet {
                 Some(owner) if !owners.is_empty() => owner,
                 _ => self.target_with(&before, &parsed)?,
             };
+            if crate::catalog::is_repeatable(&parsed) {
+                // The ordered list has one owner on disk: drop every
+                // occurrence from the whole include tree, then write the
+                // complete list into the owner file. Otherwise an earlier
+                // include keeps entries the edit meant to replace (duplicating
+                // them) or removes nothing when the edited entry lived there.
+                for text in texts.iter_mut() {
+                    if scan(text)?.count(&parsed) > 0 {
+                        *text = remove_key(text, &edit.path)?;
+                    }
+                }
+                texts[target] = patch(&texts[target], edit)?;
+                continue;
+            }
             // `patch` updates the first definition; a repeated key is only
             // effective at its last occurrence, so collapse duplicates in the
             // target file before writing the new value.
-            let parsed = parse_path(&edit.path)?;
             let count = scan(&texts[target])?.count(&parsed);
             for _ in 1..count {
                 texts[target] = remove_key(&texts[target], &edit.path)?;
@@ -683,6 +706,92 @@ mod tests {
                 .position(|file| file.path == palette)
                 .unwrap()
         );
+    }
+
+    #[test]
+    fn repeatable_edits_rewrite_the_whole_ordered_list() {
+        let dir = temp_dir("repeatable");
+        let root = write(
+            &dir,
+            "config.kdl",
+            "debug {\n    ignore-drm-device \"/dev/a\"\n    render-drm-device \"/dev/render\"\n    ignore-drm-device \"/dev/b\"\n}\n",
+        );
+        let set = ConfigSet::load(&root).unwrap();
+        assert_eq!(
+            set.value("debug.ignore-drm-device").unwrap().as_deref(),
+            Some("/dev/a\n/dev/b")
+        );
+
+        let patches = set
+            .apply(&[Edit::list("debug.ignore-drm-device", ["/dev/x", "/dev/y"])])
+            .unwrap();
+        assert_eq!(patches.len(), 1);
+        let after = &patches[0].after;
+        assert!(
+            !after.contains("/dev/a") && !after.contains("/dev/b"),
+            "{after}"
+        );
+        assert_eq!(
+            crate::nodes::repeated_values(after, "debug.ignore-drm-device").unwrap(),
+            ["/dev/x", "/dev/y"]
+        );
+        assert!(after.contains("/dev/render"));
+        niri_config::Config::parse_mem(after).expect("the result parses");
+    }
+
+    #[test]
+    fn repeatable_edits_across_includes_have_one_owner() {
+        let dir = temp_dir("repeatable-includes");
+        let included = write(
+            &dir,
+            "debug.kdl",
+            "debug {\n    ignore-drm-device \"/dev/a\"\n    ignore-drm-device \"/dev/b\"\n}\n",
+        );
+        let root = write(
+            &dir,
+            "config.kdl",
+            "include \"./debug.kdl\"\ndebug {\n    ignore-drm-device \"/dev/c\"\n}\n",
+        );
+        let path = "debug.ignore-drm-device";
+        let set = ConfigSet::load(&root).unwrap();
+        assert_eq!(
+            set.value(path).unwrap().as_deref(),
+            Some("/dev/a\n/dev/b\n/dev/c")
+        );
+
+        // Editing an entry that lives in the non-owner file does not duplicate
+        // the entries of either file. (niri rejects two `debug` blocks, so the
+        // tree is not a valid config; apply must still be exact and idempotent
+        // while a user consolidates it.)
+        let patches = set
+            .apply(&[Edit::list(path, ["/dev/a", "/dev/b9", "/dev/c"])])
+            .unwrap();
+        assert_eq!(patches.len(), 2, "both files are rewritten");
+        let included_patch = patches.iter().find(|patch| patch.path == included).unwrap();
+        assert!(!included_patch.after.contains("ignore-drm-device"));
+        for patch in &patches {
+            std::fs::write(&patch.path, &patch.after).unwrap();
+        }
+        let reloaded = ConfigSet::load(&root).unwrap();
+        assert_eq!(
+            reloaded.value(path).unwrap().as_deref(),
+            Some("/dev/a\n/dev/b9\n/dev/c")
+        );
+        assert!(crate::validate(&reloaded.merged_text()).ok());
+
+        // Removing an entry that lived in the non-owner file really removes it.
+        let patches = reloaded
+            .apply(&[Edit::list(path, ["/dev/b9", "/dev/c"])])
+            .unwrap();
+        for patch in &patches {
+            std::fs::write(&patch.path, &patch.after).unwrap();
+        }
+        let reloaded = ConfigSet::load(&root).unwrap();
+        assert_eq!(
+            reloaded.value(path).unwrap().as_deref(),
+            Some("/dev/b9\n/dev/c")
+        );
+        assert!(!reloaded.merged_text().contains("/dev/a"));
     }
 
     #[test]

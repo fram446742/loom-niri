@@ -100,6 +100,52 @@ Additional gates (run locally; not all are wired into GitHub Actions):
 Debug and release must both build; debug for tests, release for the performance
 smoke.
 
+## 2b. Formal verification (Kani)
+
+A few pure layout helpers are formally verified with
+[Kani](https://model-checking.github.io/kani/) in addition to the unit tests.
+Kani and CBMC are dev tools, not crate dependencies: install them with
+`cargo install --locked kani-verifier` and then `kani setup`.
+
+The main `niri` crate cannot be compiled by Kani's bundled toolchain (it hits an
+internal compiler error on an intrinsic in the dependency graph), so the
+harnesses live next to the code behind `#[cfg(kani)]` and are driven by the
+dev-only workspace member `verification/kani`, which includes the real source
+files instead of a copy.
+
+| Harness | File | Property | Time |
+| --- | --- | --- | --- |
+| `order_modes_permute_the_input` | `src/layout/sticky_order.rs` | For `recent`, `newest-first` and `oldest-first`, the output is a permutation of the input (the custom mode is regex-driven and stubbed out; it is dead code for these modes) | ~4 s |
+| `layout_strip_keeps_tiles_inside_and_in_order` | `src/layout/sticky_strip.rs` | Tiles stay inside the strip in input order, widths fit the usable width, and the scroll is saturated to `0..=max_scroll` | ~20 s |
+| `layout_strip_visible_is_the_clipped_tiles` | `src/layout/sticky_strip.rs` | `visible` is exactly the tiles intersected with the strip, and every visible rect lies inside it | ~2 min |
+
+The strip harnesses are bounded: the working area is at most 8x8 with an origin
+in -2..=2, percent heights are limited to 0/25/50/100, aspects to 0..=2, there
+are two tiles, and the scroll is in -8..=8. Every input is an integer, so all
+f64 intermediates are exact and the proofs are about the geometry, not about
+rounding.
+
+Run from `verification/kani`:
+
+```sh
+cargo kani -Z stubbing --harness order_modes_permute_the_input
+cargo kani --no-assertion-reach-checks --harness layout_strip_keeps_tiles_inside_and_in_order
+cargo kani --no-assertion-reach-checks --harness layout_strip_visible_is_the_clipped_tiles
+```
+
+`-Z stubbing` is needed because Kani cannot compile the `regex` crate; the stub
+replaces the custom order, which these harnesses never use.
+`--no-assertion-reach-checks` keeps the strip proofs under two minutes. The
+strip harnesses request the `kissat` solver with `#[kani::solver(kissat)]`.
+
+`cargo test -p niri --lib sticky` remains the normal test gate; Kani is not run
+in CI.
+
+Surveyed and rejected: the `loom-settings` patcher. A proof of "a no-op edit is
+byte-identical" would need a symbolic `&str` fed through the UTF-8 scanning state
+machine, string parsing, and a long allocation-heavy pipeline, which is far
+outside what Kani can do in bounded time.
+
 ## 3. Feature test plan
 
 ### Rendering and colour

@@ -43,6 +43,9 @@ pub enum Kind {
     /// Bits per channel: only the values `niri_ipc::MaxBpc` accepts
     /// (6, 8, 10, 12, 14 and 16).
     MaxBpc,
+    /// A key niri accepts more than once: one ordered list of values instead
+    /// of a single row that would edit only the first occurrence.
+    Repeatable,
 }
 
 impl Kind {
@@ -3022,8 +3025,8 @@ pub const CATALOG: &[SettingSpec] = &[
     SettingSpec {
         path: "debug.ignore-drm-device",
         label: "Ignore DRM device",
-        help: "DRM device niri must not use; repeat the node for several devices.",
-        kind: Kind::Text,
+        help: "DRM devices niri must not use, as one ordered list.",
+        kind: Kind::Repeatable,
         section: "Debug",
     },
     SettingSpec {
@@ -3712,8 +3715,8 @@ pub const WORKSPACE_TEMPLATES: &[WorkspaceTemplate] = &[
     WorkspaceTemplate {
         suffix: "open-on-output",
         label: "Open on output",
-        help: "Output connector this workspace opens on, for example eDP-1.",
-        kind: Kind::Text,
+        help: "Output connectors this workspace opens on, in order, for example eDP-1.",
+        kind: Kind::Repeatable,
         section: "Workspaces",
     },
     WorkspaceTemplate {
@@ -4010,9 +4013,10 @@ const BLOCK_VALUED_SETTINGS: &[&str] = &[
 /// `preset-window-heights` are its value, so they collapse into the block's own
 /// path. Shader `pass` children likewise collapse into the parent's
 /// `pass-chain` row, because the whole pass chain is edited as one multi-line
-/// value. Paths are dotted `Segment` strings, exactly as the catalog writes
-/// them; nothing is expanded. Consecutive identical paths (a repeated key) are
-/// collapsed to one entry.
+/// value. Consecutive identical paths (a repeated key) are collapsed to one
+/// entry: a repeated key is edited as one ordered list, so it is one path.
+/// Paths are dotted `Segment` strings, exactly as the catalog writes them;
+/// nothing is expanded.
 pub fn config_paths(text: &str) -> Result<Vec<String>, PatchError> {
     let scan = scan(text)?;
     let mut paths: Vec<String> = Vec::new();
@@ -4094,6 +4098,49 @@ pub fn kind_of(path: &str) -> Option<Kind> {
                 .max_by_key(|template| template.suffix.len())
                 .map(|template| template.kind)
         })
+        .or_else(|| {
+            WORKSPACE_TEMPLATES
+                .iter()
+                .filter(|template| path.ends_with(&format!(".{}", template.suffix)))
+                .max_by_key(|template| template.suffix.len())
+                .map(|template| template.kind)
+        })
+        .or_else(|| {
+            PRESET_TEMPLATES
+                .iter()
+                .flat_map(|(_, templates)| templates.iter())
+                .filter(|template| path.ends_with(&format!(".{}", template.suffix)))
+                .max_by_key(|template| template.suffix.len())
+                .map(|template| template.kind)
+        })
+}
+
+/// Whether a key path names a setting niri accepts more than once.
+///
+/// Repeated keys are edited as one ordered list: reading joins every
+/// occurrence in file order, and writing replaces the list. Matching is by
+/// the key's own name, exactly like [`kind_of`], so a path still counts before
+/// its block exists in the text.
+pub fn is_repeatable(path: &[Segment]) -> bool {
+    let Some(last) = path.last() else {
+        return false;
+    };
+    let name = last.name.as_str();
+    let is = |kind: Kind, suffix: &str| kind == Kind::Repeatable && suffix == name;
+    CATALOG
+        .iter()
+        .any(|spec| is(spec.kind, spec.path.rsplit('.').next().unwrap_or_default()))
+        || OUTPUT_TEMPLATES
+            .iter()
+            .any(|template| is(template.kind, template.suffix))
+        || WORKSPACE_TEMPLATES
+            .iter()
+            .any(|template| is(template.kind, template.suffix))
+        || PRESET_TEMPLATES.iter().any(|(_, templates)| {
+            templates
+                .iter()
+                .any(|template| is(template.kind, template.suffix))
+        })
 }
 
 /// Validates a raw value against a setting kind, normalizing it for KDL.
@@ -4136,6 +4183,13 @@ pub fn normalize(kind: Kind, raw: &str) -> Result<String, String> {
         }
         Kind::Raw => Ok(raw.to_owned()),
         Kind::Multiline => Ok(raw.to_owned()),
+        Kind::Repeatable => {
+            if raw.contains('\n') {
+                Err("a list entry cannot contain a newline".to_owned())
+            } else {
+                Ok(raw.to_owned())
+            }
+        }
     }
 }
 

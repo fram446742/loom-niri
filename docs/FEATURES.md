@@ -164,6 +164,6 @@ state.
 | Cargo features | Heavy/platform modules only, all default on: `vulkan`, `agent`, `kde`, `cursor`, `effects`, `navigation`, `dbus`, `systemd`, `xdp-gnome-screencast`; opt-in `dinit` and `profile-with-tracy*`; the portal backend is gated by `dbus`, SVG by `cursor`, shaders by `effects`. |
 | Configuration | KDL, per-domain modules, defaults documented, runtime toggles where meaningful. |
 | IPC | Typed actions/events in `niri-ipc`, no scripts for native behaviour. |
-| Upstream sync | Merge-based, upstream first, drift script, no rebase of `main`. |
+| Upstream sync | Upstream-only merge lineage: `upstream/main` is the only merge parent, reference forks are ported as Loom commits. Daily drift bot, `git rerere`, no rebase or force-push of `main` (see `UPSTREAM.md`). |
 | Smithay | Single fork `fram446742/loom-smithay`, pinned by commit; never two Smithays. |
 | Documentation | This directory; update with every integration. |

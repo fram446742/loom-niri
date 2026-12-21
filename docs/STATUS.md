@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-11-29 (Smithay pin refreshed 2026-12-18; current pins are in [`COMPATIBILITY.md`](COMPATIBILITY.md)).
+Last updated: 2026-12-21 (Polish round 2; current pins are in [`COMPATIBILITY.md`](COMPATIBILITY.md)).
 
 Validation campaign: the reproducible infrastructure, baselines, headless E2E,
 live AMD evidence and blocked register live in [`validation/`](../validation/).
@@ -145,6 +145,28 @@ output removal and suspended toggles is covered by `remove_output` and
 the machine. Physical HDR colorimetry (panel ΔE) needs a colorimeter and stays
 unverified; only pipeline/capture evidence exists. See
 `docs/validation/hardware.md` and `docs/TESTING.md`.
+
+## Polish round 2 (2026-12-21)
+
+The second polish round closed the larger deferred findings of the settings,
+sticky-strip, completion, companion and upstream-sync plans. Per-item
+accounting is in the round's SDD reports and in
+[`resume-2026-12-12/FEATURE-CHECKLIST.md`](../resume-2026-12-12/FEATURE-CHECKLIST.md),
+which maps every Review Focus item of the delivered plans to a test.
+
+| Area | What changed |
+| --- | --- |
+| Settings | Bool/number rows show niri's effective default when the key is absent; `max-bpc` accepts only 6/8/10/12/14/16; sidepanels theme/panel JSON is validated by the owning app before the write; repeated keys are ordered lists edited per occurrence instead of collapsing duplicates; a preset name declared by two files is warned once and its rows disabled; the sidepanels/plugins pages no longer form `Rc` cycles. |
+| Sticky strip | Compiled order regexes are cached per config instead of per frame; the overview and grid strips keep separate runtime order; drag reorder resolves the target by window id; sticky grid cells get the focus ring, tab indicator and minimized highlight and animate out with the grid close. |
+| Completions and help | A stdlib `unittest` suite covers the generator; specs model optional values (`--opt[=value]`) and inline `--opt=value` completion; `--help` works after core `loom-settingsctl`, `loomctl` and `loom-sidepanels` subcommands, and `--apply` is no longer offered where it is rejected. |
+| Companion | Plugins unload on SIGINT/SIGTERM shutdown, not only `--once`; the plugin-manager lock is not held across service connect/describe/join; cross-lot parking records are pruned when a window is restored. |
+| Upstream sync | `main` keeps `upstream/main` as its only external ancestor and reference forks are ported, never merged; `git rerere` is documented; the daily drift workflow opens or updates one issue with the per-remote counts. |
+
+Final verification on 2026-12-21: `scripts/test-all.sh` **54/54 PASS**
+(compositor, feature matrix, visual-test build, ten tool workspaces, sidepanel
+stack, packaging, completions, Noctalia plugins, better-nsticky) and
+`mkdocs build --strict` passes. The compositor workspace run was 1163 passed,
+the minimal build 598, settings 257 and companion 345.
 
 ## What is published
 

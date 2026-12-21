@@ -65,6 +65,13 @@ pipeline and its remaining hardware checks are in `docs/HDR.md`. Current
 integration status is in `docs/STATUS.md` and packaging in
 `docs/PACKAGING.md`.
 
+Loom keeps niri upstream as its only external ancestor: `main` merges only
+`upstream/main`, and every other reference fork is read and ported as Loom's
+own commits. The procedure, conflict map and `git rerere` setup are in
+[`docs/UPSTREAM.md`](docs/UPSTREAM.md) and
+[`CONTRIBUTING.md`](CONTRIBUTING.md); a daily drift workflow reports what moved
+in each reference remote.
+
 ## Features
 
 - Built from the ground up for scrollable tiling

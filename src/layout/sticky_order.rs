@@ -67,8 +67,7 @@ impl CompiledOrder {
                 keys.sort_by_key(|a| entry(entries, a).2);
             }
             StickyStripOrder::Custom => {
-                self.prepare(matches);
-                keys = self.custom_order(entries, custom);
+                keys = self.custom_order(entries, custom, matches);
             }
         }
 
@@ -93,7 +92,9 @@ impl CompiledOrder {
         &self,
         entries: &[(K, StickyFacts, u64, u64)],
         custom: &[K],
+        matches: &[StickyOrderMatch],
     ) -> Vec<K> {
+        self.prepare(matches);
         let cache = self.cache.borrow();
 
         // Group order: each match group in config order, then the unmatched windows in default
@@ -562,23 +563,26 @@ mod verification {
         }
     }
 
-    /// Stand-in for the regex-driven custom order.
-    ///
-    /// The harness below only uses the three non-custom modes, so the custom arm is dead code
-    /// and this stub is never executed. It exists only because Kani cannot compile the `regex`
-    /// crate. For an empty runtime order and no matches, the real `custom_order` also returns
-    /// the entries in their default order.
-    fn stub_custom_order<K: Copy + Eq + Ord>(
-        entries: &[(K, StickyFacts, u64, u64)],
-        _custom: &[K],
-        _matches: &[StickyOrderMatch],
-    ) -> Vec<K> {
-        entries.iter().map(|entry| entry.0).collect()
+    impl CompiledOrder {
+        /// Stand-in for the regex-driven custom order.
+        ///
+        /// The harness below only uses the three non-custom modes, so the custom arm is dead
+        /// code and this stub is never executed. It exists only because Kani cannot compile the
+        /// `regex` crate. For an empty runtime order and no matches, the real `custom_order`
+        /// also returns the entries in their default order.
+        fn stub_custom_order<K: Copy + Eq + Ord>(
+            &self,
+            entries: &[(K, StickyFacts, u64, u64)],
+            _custom: &[K],
+            _matches: &[StickyOrderMatch],
+        ) -> Vec<K> {
+            entries.iter().map(|entry| entry.0).collect()
+        }
     }
 
     /// The non-custom order modes only reorder: the output is a permutation of the input.
     #[kani::proof]
-    #[kani::stub(custom_order, stub_custom_order)]
+    #[kani::stub(CompiledOrder::custom_order, CompiledOrder::stub_custom_order)]
     #[kani::unwind(5)]
     fn order_modes_permute_the_input() {
         let entries = any_entries();
@@ -590,7 +594,7 @@ mod verification {
             _ => StickyStripOrder::OldestFirst,
         };
 
-        let ordered = order_sticky(&entries, order, &[], &[]);
+        let ordered = CompiledOrder::default().order_sticky(&entries, order, &[], &[]);
 
         assert_permutation(&entries, &ordered);
     }

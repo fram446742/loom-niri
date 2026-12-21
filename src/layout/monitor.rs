@@ -791,6 +791,9 @@ impl<W: LayoutElement> Monitor<W> {
             self.active_space = ActiveSpace::Sticky;
         }
         self.sync_grid_sticky_items(true);
+        // The strip may have just appeared; its geometry and the area it reserves must be
+        // current before anything reads the overview layout again.
+        self.update_sticky_strip_layout();
     }
 
     pub fn remove_sticky_tile(&mut self, window: &W::Id) -> Option<RemovedTile<W>> {
@@ -804,6 +807,7 @@ impl<W: LayoutElement> Monitor<W> {
             self.active_space = ActiveSpace::Workspace;
         }
         self.sync_grid_sticky_items(true);
+        self.update_sticky_strip_layout();
 
         Some(removed)
     }
@@ -1185,6 +1189,15 @@ impl<W: LayoutElement> Monitor<W> {
             None => self.grid_sticky_cell_layout(),
         };
         self.sticky.set_overview_layout(tiles);
+
+        // The workspaces are laid out in the same area they are tiled in on screen. The
+        // reserved strip shrinks that area, so the workspace layouts must shrink with it,
+        // otherwise their content (maximized/fullscreen windows especially) overflows the
+        // tile and paints over the gaps between workspaces.
+        let area_size = self.effective_view_rect().size;
+        for ws in &mut self.workspaces {
+            ws.set_overview_view_size(area_size);
+        }
     }
 
     #[cfg(test)]
@@ -2338,6 +2351,8 @@ impl<W: LayoutElement> Monitor<W> {
         for ws in &mut self.workspaces {
             ws.set_working_area_for_test(working_area);
         }
+        // The overview area follows the working area; keep the workspace layouts in sync.
+        self.update_sticky_strip_layout();
     }
 
     pub fn move_workspace_down(&mut self) {
@@ -2499,6 +2514,14 @@ impl<W: LayoutElement> Monitor<W> {
         } else {
             Rectangle::from_size(self.view_size)
         }
+    }
+
+    /// The rect the overview lays workspaces out in (see [`Self::effective_view_rect`]).
+    ///
+    /// Output-space content (layer-shell surfaces) drawn into a workspace miniature must be
+    /// mapped relative to this rect's origin, the same rebase the workspace layout gets.
+    pub fn overview_view_rect(&self) -> Rectangle<f64, Logical> {
+        self.effective_view_rect()
     }
 
     /// Render rectangle of the focused workspace on this monitor.
@@ -2775,7 +2798,9 @@ impl<W: LayoutElement> Monitor<W> {
     fn sync_workspace_overview_view(&mut self, workspace_idx: usize) {
         let active = self.overview_progress.is_some();
         let animate = active.then(|| self.options.animations.overview_window_resize_anim());
+        let size = self.effective_view_rect().size;
         if let Some(ws) = self.workspaces.get_mut(workspace_idx) {
+            ws.set_overview_view_size(size);
             ws.set_overview_view(active, animate);
         }
     }
@@ -4165,7 +4190,9 @@ impl<W: LayoutElement> Monitor<W> {
         }
 
         let (effective_view_size, effective_working_area) = if self.overview_progress.is_some() {
-            let rect = Rectangle::from_size(self.working_area.size);
+            // The overview lays workspaces out in the effective view rect: the working area
+            // minus the sticky strip it reserves.
+            let rect = Rectangle::from_size(self.effective_view_rect().size);
             (rect.size, rect)
         } else {
             (self.view_size, self.working_area)

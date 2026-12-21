@@ -9385,10 +9385,20 @@ impl Niri {
             mon.render_insert_hint_between_workspaces(ctx.renderer, &mut |elem| push(elem.into()));
 
             // Macro instead of closure to avoid borrowing push().
+            // `process!(geo)` is for workspace-local elements (the workspace background), which
+            // are already rebased to the overview area's origin. `process!(geo, origin)` is for
+            // output-space elements (layer-shell surfaces), which must be mapped relative to
+            // that origin.
+            let overview_origin = mon.overview_view_rect().loc;
             macro_rules! process {
                 ($geo:expr) => {
+                    process!($geo, Point::from((0., 0.)))
+                };
+                ($geo:expr, $origin:expr) => {
                     &mut |elem| {
-                        if let Some(elem) = scale_relocate_crop(elem, output_scale, zoom, $geo) {
+                        if let Some(elem) =
+                            scale_relocate_crop(elem, output_scale, zoom, $geo, $origin)
+                        {
                             push(elem.into());
                         }
                     }
@@ -9407,8 +9417,18 @@ impl Niri {
                 for (ws, geo) in mon.workspaces_with_render_geo() {
                     let ns = Some(ws.id().get() as usize);
                     let xray_pos = XrayPos::new(geo.loc, zoom);
-                    push_popups_from_layer!(Layer::Bottom, ns, xray_pos, process!(geo));
-                    push_popups_from_layer!(Layer::Background, ns, xray_pos, process!(geo));
+                    push_popups_from_layer!(
+                        Layer::Bottom,
+                        ns,
+                        xray_pos,
+                        process!(geo, overview_origin)
+                    );
+                    push_popups_from_layer!(
+                        Layer::Background,
+                        ns,
+                        xray_pos,
+                        process!(geo, overview_origin)
+                    );
                 }
 
                 mon.render_workspaces(ctx.r(), focus_ring, &mut |elem| push(elem.into()));
@@ -9424,8 +9444,18 @@ impl Niri {
                     // used as the cache key in the damage tracker.
                     let ns = Some(ws.id().get() as usize);
                     let xray_pos = XrayPos::new(geo.loc, zoom);
-                    push_normal_from_layer!(Layer::Bottom, ns, xray_pos, process!(geo));
-                    push_normal_from_layer!(Layer::Background, ns, xray_pos, process!(geo));
+                    push_normal_from_layer!(
+                        Layer::Bottom,
+                        ns,
+                        xray_pos,
+                        process!(geo, overview_origin)
+                    );
+                    push_normal_from_layer!(
+                        Layer::Background,
+                        ns,
+                        xray_pos,
+                        process!(geo, overview_origin)
+                    );
 
                     // Fading bottom/background layers are drawn in output space, without the
                     // overview zoom; they only fade for a fraction of a second. Push once.
@@ -9752,6 +9782,7 @@ impl Niri {
             // windows above so they land behind them (niri renders earlier-pushed elements on
             // top). No host-centering relocate: geo is the target's own, unshifted.
             let target_layer_map = layer_map_for_output(&target);
+            let target_origin = m.overview_view_rect().loc;
             for (ws, geo) in m.workspaces_with_render_geo_at_zoom(bake_zoom) {
                 self.render_layer_normal(
                     ctx.r(),
@@ -9761,9 +9792,13 @@ impl Niri {
                     XrayPos::default(),
                     false,
                     &mut |elem| {
-                        if let Some(w) =
-                            scale_relocate_crop(elem, target_output_scale, bake_zoom, geo)
-                        {
+                        if let Some(w) = scale_relocate_crop(
+                            elem,
+                            target_output_scale,
+                            bake_zoom,
+                            geo,
+                            target_origin,
+                        ) {
                             elements.push(OutputRenderElements::RelocatedLayerSurface(w));
                         }
                     },
@@ -9776,16 +9811,24 @@ impl Niri {
                     XrayPos::default(),
                     false,
                     &mut |elem| {
-                        if let Some(w) =
-                            scale_relocate_crop(elem, target_output_scale, bake_zoom, geo)
-                        {
+                        if let Some(w) = scale_relocate_crop(
+                            elem,
+                            target_output_scale,
+                            bake_zoom,
+                            geo,
+                            target_origin,
+                        ) {
                             elements.push(OutputRenderElements::RelocatedLayerSurface(w));
                         }
                     },
                 );
-                if let Some(w) =
-                    scale_relocate_crop(ws.render_background(), target_output_scale, bake_zoom, geo)
-                {
+                if let Some(w) = scale_relocate_crop(
+                    ws.render_background(),
+                    target_output_scale,
+                    bake_zoom,
+                    geo,
+                    Point::from((0., 0.)),
+                ) {
                     elements.push(OutputRenderElements::RelocatedColor(w));
                 }
             }
@@ -14062,10 +14105,22 @@ fn scale_relocate_crop<E: Element>(
     output_scale: Scale<f64>,
     zoom: f64,
     ws_geo: Rectangle<f64, Logical>,
+    origin: Point<f64, Logical>,
 ) -> Option<CropRenderElement<RelocateRenderElement<RescaleRenderElement<E>>>> {
     let ws_geo = ws_geo.to_physical_precise_round(output_scale);
     let elem = RescaleRenderElement::from_element(elem, Point::from((0, 0)), zoom);
-    let elem = RelocateRenderElement::from_element(elem, ws_geo.loc, Relocate::Relative);
+    // `origin` is where the workspace miniature's top-left maps in output coordinates: the
+    // overview's effective view rect (working area minus the reserved sticky strip). Elements in
+    // output space (layer-shell surfaces) are laid out from the working area origin, while the
+    // workspace layout is rebased to the effective rect's origin, so subtract it here to keep
+    // both in the same miniature. Without it, bottom-anchored layers land past the tile's bottom
+    // edge and get cropped away.
+    let origin: Point<i32, Physical> = origin.to_physical_precise_round(output_scale);
+    let origin = Point::<i32, Physical>::from((
+        (f64::from(origin.x) * zoom).round() as i32,
+        (f64::from(origin.y) * zoom).round() as i32,
+    ));
+    let elem = RelocateRenderElement::from_element(elem, ws_geo.loc - origin, Relocate::Relative);
     CropRenderElement::from_element(elem, output_scale, ws_geo)
 }
 
@@ -14514,6 +14569,71 @@ mod dbus_lock_tests {
     fn window_captures_and_picks_are_refused_while_locked() {
         assert!(State::dbus_window_capture_allowed(false));
         assert!(!State::dbus_window_capture_allowed(true));
+    }
+}
+
+#[cfg(test)]
+mod overview_layer_mapping_tests {
+    use smithay::backend::renderer::element::{Element, Kind};
+    use smithay::utils::{Point, Rectangle, Scale, Size};
+
+    use super::scale_relocate_crop;
+    use crate::render_helpers::solid_color::{SolidColorBuffer, SolidColorRenderElement};
+
+    /// A layer-shell widget keeps its position relative to the workspace when the sticky strip
+    /// reserves the top of the overview area, instead of being pushed past the tile's bottom.
+    #[test]
+    fn reserved_strip_keeps_a_bottom_widget_inside_the_tile() {
+        let output_scale = Scale::from(1.5);
+        let zoom = 0.5;
+        // 2560x1440 working area, 15% (216 px) strip reserved at the top, workspace tile
+        // 1280x612 centered horizontally.
+        let ws_geo = Rectangle::new(Point::from((640., 522.)), Size::from((1280., 612.)));
+        let origin = Point::from((0., 216.));
+
+        let buffer = SolidColorBuffer::new((200., 100.), [0., 0., 0., 1.]);
+        let widget = SolidColorRenderElement::from_buffer(
+            &buffer,
+            Point::from((0., 1340.)),
+            1.,
+            Kind::Unspecified,
+        );
+        let elem = scale_relocate_crop(widget, output_scale, zoom, ws_geo, origin).unwrap();
+        let geo = Element::geometry(&elem, output_scale);
+
+        // (1340 - 216) * 0.5 + 522 = 1084 logical for the top, 1134 for the bottom: exactly
+        // the tile's bottom edge (522 + 612).
+        assert_eq!(geo.loc.y, 1626);
+        assert_eq!(geo.loc.y + geo.size.h, 1701);
+        // Without the origin correction the top would be at 1340 * 0.5 + 522 = 1192 logical
+        // (1788 physical), past the tile's bottom edge.
+        assert!(geo.loc.y < 1788);
+    }
+
+    /// A centered widget stays near the middle of the tile.
+    #[test]
+    fn centered_widget_stays_near_the_tile_center() {
+        let output_scale = Scale::from(1.5);
+        let zoom = 0.5;
+        let ws_geo = Rectangle::new(Point::from((640., 522.)), Size::from((1280., 612.)));
+        let origin = Point::from((0., 216.));
+
+        let buffer = SolidColorBuffer::new((200., 100.), [0., 0., 0., 1.]);
+        let widget = SolidColorRenderElement::from_buffer(
+            &buffer,
+            Point::from((0., 660.)),
+            1.,
+            Kind::Unspecified,
+        );
+        let elem = scale_relocate_crop(widget, output_scale, zoom, ws_geo, origin).unwrap();
+        let geo = Element::geometry(&elem, output_scale);
+
+        let tile_center = (522. + 612. / 2.) * 1.5;
+        let widget_center = geo.loc.y as f64 + geo.size.h as f64 / 2.;
+        assert!(
+            (widget_center - tile_center).abs() < 100.,
+            "widget center {widget_center}, tile center {tile_center}, geo {geo:?}"
+        );
     }
 }
 

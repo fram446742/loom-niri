@@ -121,9 +121,16 @@ pub struct Workspace<W: LayoutElement> {
 
     /// Whether the workspace is laid out for the overview.
     ///
-    /// Then the layout uses the working area rebased to the origin with zero struts, so windows
+    /// Then the layout uses the overview area rebased to the origin with zero struts, so windows
     /// fill the overview tile. `view_size` and `working_area` hold that effective geometry.
     overview_view: bool,
+
+    /// The area this workspace is laid out in while the overview is open.
+    ///
+    /// This is the monitor's effective view rect: the working area minus the space reserved by
+    /// the sticky strip. It must match the overview tile's size on screen divided by the overview
+    /// zoom, or the workspace content overflows its tile.
+    overview_view_size: Size<f64, Logical>,
 
     /// This workspace's shadow in the overview.
     shadow: Shadow,
@@ -346,6 +353,7 @@ impl<W: LayoutElement> Workspace<W> {
             raw_view_size: view_size,
             raw_working_area: working_area,
             overview_view: false,
+            overview_view_size: view_size,
             shadow: Shadow::new(shadow_config),
             background_buffer: SolidColorBuffer::new(view_size, options.layout.background_color),
             output: Some(output),
@@ -425,6 +433,7 @@ impl<W: LayoutElement> Workspace<W> {
             raw_view_size: view_size,
             raw_working_area: working_area,
             overview_view: false,
+            overview_view_size: view_size,
             shadow: Shadow::new(shadow_config),
             background_buffer: SolidColorBuffer::new(view_size, options.layout.background_color),
             clock,
@@ -2382,8 +2391,9 @@ impl<W: LayoutElement> Workspace<W> {
 
     /// Lays the workspace out for the overview, or back for the desktop.
     ///
-    /// In the overview view the layout uses the working area rebased to the origin with zero
-    /// struts, so windows fill the overview tile with no strip next to a bar.
+    /// In the overview view the layout uses the overview area ([`Self::set_overview_view_size`])
+    /// rebased to the origin with zero struts, so windows fill the overview tile with no strip
+    /// next to a bar.
     pub fn set_overview_view(&mut self, active: bool, animate: Option<niri_config::Animation>) {
         if self.overview_view == active {
             return;
@@ -2391,6 +2401,26 @@ impl<W: LayoutElement> Workspace<W> {
         self.overview_view = active;
         let (scale, transform) = (self.scale, self.transform);
         self.apply_view_geometry(scale, transform, animate, true);
+    }
+
+    /// Sets the area the workspace is laid out in while the overview is open.
+    ///
+    /// The monitor passes its effective view rect here: the working area minus the space the
+    /// sticky strip reserves. Keeping the layout in the same area the overview tile is drawn in
+    /// is what keeps maximized/fullscreen windows inside their workspace.
+    pub fn set_overview_view_size(&mut self, size: Size<f64, Logical>) {
+        if self.overview_view_size == size {
+            return;
+        }
+        self.overview_view_size = size;
+        if !self.overview_view {
+            return;
+        }
+        // Snap: this follows the tile geometry, which is not animated itself, and a scale
+        // change must not turn into an animated configure. The overview open/close animation
+        // already covers the transition.
+        let (scale, transform) = (self.scale, self.transform);
+        self.apply_view_geometry(scale, transform, None, false);
     }
 
     /// Simulates a layer-shell working-area change in layout tests.
@@ -2415,7 +2445,7 @@ impl<W: LayoutElement> Workspace<W> {
             || self.scale.fractional_scale() != scale.fractional_scale();
 
         let (view_size, working_area, struts) = if self.overview_view {
-            let size = self.raw_working_area.size;
+            let size = self.overview_view_size;
             (size, Rectangle::from_size(size), Struts::default())
         } else {
             (

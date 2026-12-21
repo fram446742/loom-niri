@@ -15692,6 +15692,55 @@ fn sticky_strip_lays_out_sticky_tiles_in_order_and_reserves_space() {
 }
 
 #[test]
+fn overview_workspace_layout_matches_the_reserved_sticky_strip_tile() {
+    for percent in [15., 50.] {
+        let options = sticky_strip_options(niri_config::StickyStrip {
+            enable: true,
+            height: niri_config::StickyStripHeight::Percent(percent),
+            placement: niri_config::StickyStripPlacement::Reserve,
+            ..Default::default()
+        });
+        let mut layout = check_ops_with_options(
+            options,
+            [
+                Op::AddOutput(1),
+                Op::AddWindow {
+                    params: TestWindowParams::new(1),
+                },
+                Op::AddWindow {
+                    params: TestWindowParams::new(2),
+                },
+                Op::ToggleOverview,
+                Op::CompleteAnimations,
+            ],
+        );
+        // The strip is only shown with a sticky window in it. The next frame's
+        // update_sticky_strip_layout() is what resizes the workspace layouts.
+        layout.toggle_window_sticky(Some(&2));
+        layout
+            .monitors_mut()
+            .next()
+            .unwrap()
+            .update_sticky_strip_layout();
+        layout.verify_invariants();
+
+        let mon = layout.active_monitor_ref().unwrap();
+        let zoom = mon.overview_zoom();
+        let geo = mon
+            .workspaces_render_geo()
+            .nth(mon.active_workspace_idx)
+            .unwrap();
+        let view = mon.active_workspace_ref().view_size();
+
+        // The workspace is drawn at `zoom` inside its render box. Its layout must be the box
+        // divided by the zoom, or maximized/fullscreen content spills over the gaps between
+        // workspaces (at a 50% strip the content would be exactly twice the tile).
+        approx::assert_abs_diff_eq!(geo.size.w, view.w * zoom, epsilon = 1.);
+        approx::assert_abs_diff_eq!(geo.size.h, view.h * zoom, epsilon = 1.);
+    }
+}
+
+#[test]
 fn sticky_strip_overlay_keeps_the_workspace_area() {
     let options = sticky_strip_options(niri_config::StickyStrip {
         enable: true,

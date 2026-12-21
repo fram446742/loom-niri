@@ -23,6 +23,10 @@ tracing-subscriber.workspace = true
 workspace = true
 
 [[bin]]
+name = "overview-scale-headless"
+path = "src/bin/overview_scale_headless.rs"
+
+[[bin]]
 name = "grid-move-headless"
 path = "src/bin/grid_move_headless.rs"
 

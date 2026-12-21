@@ -577,6 +577,46 @@ fn the_reference_config_round_trips_through_the_catalog() {
     assert!(report.ok(), "{report}");
 }
 
+/// A repeated key is an ordered list, not one row over the first entry: the
+/// reference carries two of each, and editing one entry keeps the other.
+#[test]
+fn repeated_keys_in_the_reference_are_ordered_lists() {
+    use loom_settings::nodes::{
+        add_repeated_value, move_repeated_value, remove_repeated_value, repeated_values,
+        set_repeated_value,
+    };
+    let text = include_str!("fixtures/niri-maximal.kdl");
+
+    let drm = "debug.ignore-drm-device";
+    assert_eq!(
+        repeated_values(text, drm).unwrap(),
+        ["/dev/dri/card1", "/dev/dri/card2"]
+    );
+    let workspace = r#"workspace "chat".open-on-output"#;
+    assert_eq!(repeated_values(text, workspace).unwrap(), ["eDP-1", "DP-1"]);
+
+    // Editing the second entry keeps the first; removing the first keeps the
+    // second.
+    let edited = set_repeated_value(text, drm, 1, "/dev/dri/card9").unwrap();
+    assert_eq!(
+        repeated_values(&edited, drm).unwrap(),
+        ["/dev/dri/card1", "/dev/dri/card9"]
+    );
+    let removed = remove_repeated_value(&edited, drm, 0).unwrap();
+    assert_eq!(repeated_values(&removed, drm).unwrap(), ["/dev/dri/card9"]);
+
+    // Adding appends and moving reorders.
+    let added = add_repeated_value(&removed, drm, "/dev/dri/card3").unwrap();
+    let moved = move_repeated_value(&added, drm, 1, 0).unwrap();
+    assert_eq!(
+        repeated_values(&moved, drm).unwrap(),
+        ["/dev/dri/card3", "/dev/dri/card9"]
+    );
+
+    // The edited reference is still valid niri KDL.
+    niri_config::Config::parse_mem(&moved).expect("the edited reference parses");
+}
+
 /// One group of catalog rows the reference config does not exercise.
 struct ReferenceException {
     reason: &'static str,
@@ -788,6 +828,7 @@ fn sample(kind: Kind, path: &str) -> String {
         Kind::Raw => "x=0 y=5".to_owned(),
         Kind::Multiline => "pass {\n    path \"/tmp/pass.frag\"\n}".to_owned(),
         Kind::MaxBpc => "10".to_owned(),
+        Kind::Repeatable => "sample value".to_owned(),
     }
 }
 
@@ -796,6 +837,7 @@ fn edit_for(kind: Kind, path: &str, value: &str) -> Edit {
         Kind::Flag => Edit::flag(path, value != "false"),
         Kind::Raw => Edit::raw(path, value),
         Kind::Multiline => Edit::raw(path, value),
+        Kind::Repeatable => Edit::new(path, value),
         Kind::Text | Kind::Choice(_) => Edit::string(path, value),
         _ => Edit::new(path, value),
     }

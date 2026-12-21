@@ -1655,6 +1655,193 @@ pub(crate) fn set_preset_window_heights_at(
     set_block(text, parent, "preset-window-heights", sizes, true)
 }
 
+// ------------------------------------------------------------ repeated keys
+
+/// The key lines of `path` in file order.
+///
+/// Matching is argument-tolerant like every other lookup, so
+/// `workspace "chat".open-on-output` finds the lines of that workspace only
+/// while a bare `workspace.open-on-output` would find every workspace's.
+fn repeated_key_lines(text: &str, path: &[Segment]) -> Result<Vec<crate::KeyLine>, PatchError> {
+    let scan = scan(text)?;
+    Ok(scan
+        .keys
+        .into_iter()
+        .filter(|key| crate::path_matches(path, &key.path))
+        .collect())
+}
+
+fn repeated_index_error(path: &[Segment], index: usize) -> PatchError {
+    PatchError::Syntax(format!(
+        "`{}` has no entry {index}",
+        path.iter()
+            .map(Segment::to_string)
+            .collect::<Vec<_>>()
+            .join(".")
+    ))
+}
+
+/// The values of a repeated key, in file order.
+pub fn repeated_values(text: &str, path: &str) -> Result<Vec<String>, PatchError> {
+    let path = crate::parse_path(path)?;
+    Ok(repeated_key_lines(text, &path)?
+        .into_iter()
+        .map(|key| key.value)
+        .collect())
+}
+
+/// Replaces the value of the `index`-th occurrence, keeping its indentation,
+/// trailing comment and every other line byte for byte.
+pub fn set_repeated_value(
+    text: &str,
+    path: &str,
+    index: usize,
+    value: &str,
+) -> Result<String, PatchError> {
+    let path = crate::parse_path(path)?;
+    let keys = repeated_key_lines(text, &path)?;
+    let key = keys
+        .get(index)
+        .ok_or_else(|| repeated_index_error(&path, index))?;
+    if key.value == value {
+        return Ok(text.to_owned());
+    }
+    let name = &key.path.last().expect("a key path has a name").name;
+    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    lines[key.line] = format!(
+        "{}{} {}{}",
+        " ".repeat(key.indent),
+        name,
+        quote_always(value),
+        key.tail
+    );
+    Ok(join_lines_with(
+        lines,
+        text.ends_with('\n'),
+        crate::line_ending(text),
+    ))
+}
+
+/// Appends one occurrence after the last one, creating the enclosing block
+/// (and the key) when the config does not have it yet.
+pub fn add_repeated_value(text: &str, path: &str, value: &str) -> Result<String, PatchError> {
+    let parsed = crate::parse_path(path)?;
+    let keys = repeated_key_lines(text, &parsed)?;
+    let Some(last) = keys.last() else {
+        // No occurrence yet: the normal creator builds the blocks in order.
+        return crate::patch_plain(text, &Edit::string(path.to_owned(), value));
+    };
+    let name = &last.path.last().expect("a key path has a name").name;
+    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    lines.insert(
+        last.line + 1,
+        format!(
+            "{}{} {}",
+            " ".repeat(last.indent),
+            name,
+            quote_always(value)
+        ),
+    );
+    Ok(join_lines_with(
+        lines,
+        text.ends_with('\n'),
+        crate::line_ending(text),
+    ))
+}
+
+/// Removes the `index`-th occurrence and nothing else.
+pub fn remove_repeated_value(text: &str, path: &str, index: usize) -> Result<String, PatchError> {
+    let path = crate::parse_path(path)?;
+    let keys = repeated_key_lines(text, &path)?;
+    let key = keys
+        .get(index)
+        .ok_or_else(|| repeated_index_error(&path, index))?;
+    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    lines.remove(key.line);
+    Ok(join_lines_with(
+        lines,
+        text.ends_with('\n'),
+        crate::line_ending(text),
+    ))
+}
+
+/// Moves the `from`-th occurrence to position `to`, keeping every line's own
+/// text (indentation, quoting and trailing comments travel with the entry).
+pub fn move_repeated_value(
+    text: &str,
+    path: &str,
+    from: usize,
+    to: usize,
+) -> Result<String, PatchError> {
+    let path = crate::parse_path(path)?;
+    let keys = repeated_key_lines(text, &path)?;
+    if from >= keys.len() {
+        return Err(repeated_index_error(&path, from));
+    }
+    if to >= keys.len() {
+        return Err(repeated_index_error(&path, to));
+    }
+    if from == to {
+        return Ok(text.to_owned());
+    }
+    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    let moved = lines.remove(keys[from].line);
+    // Inserting at the target's original line index puts the moved entry at
+    // position `to`: above the target when moving up, below it when moving
+    // down (removal shifted the target up by one).
+    lines.insert(keys[to].line, moved);
+    Ok(join_lines_with(
+        lines,
+        text.ends_with('\n'),
+        crate::line_ending(text),
+    ))
+}
+
+/// Replaces every occurrence with `values`, in order.
+///
+/// Existing entries that already carry the requested value keep their exact
+/// bytes; only changed entries are rewritten, extra entries are removed from
+/// the end and missing ones are appended.
+pub fn set_repeated_values(
+    text: &str,
+    path: &str,
+    values: &[String],
+) -> Result<String, PatchError> {
+    let parsed = crate::parse_path(path)?;
+    let mut out = text.to_owned();
+    if values.is_empty() {
+        loop {
+            let count = repeated_key_lines(&out, &parsed)?.len();
+            if count == 0 {
+                break;
+            }
+            out = remove_repeated_value(&out, path, count - 1)?;
+        }
+        return Ok(out);
+    }
+    if repeated_key_lines(&out, &parsed)?.is_empty() {
+        out = crate::patch_plain(&out, &Edit::string(path.to_owned(), &values[0]))?;
+    }
+    loop {
+        let count = repeated_key_lines(&out, &parsed)?.len();
+        if count <= values.len() {
+            break;
+        }
+        out = remove_repeated_value(&out, path, count - 1)?;
+    }
+    for (index, value) in values
+        .iter()
+        .take(repeated_key_lines(&out, &parsed)?.len())
+        .enumerate()
+    {
+        out = set_repeated_value(&out, path, index, value)?;
+    }
+    for value in values.iter().skip(repeated_key_lines(&out, &parsed)?.len()) {
+        out = add_repeated_value(&out, path, value)?;
+    }
+    Ok(out)
+}
+
 // ---------------------------------------------------------------- validate
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2114,5 +2301,134 @@ environment {
         assert!(!validate("layout {\n    gaps 16\n").ok());
         assert!(!validate("layout {\n    gaps \"oops\n}\n").ok());
         assert!(!validate("}\n").ok());
+    }
+
+    const REPEATED: &str = r#"debug {
+    ignore-drm-device "/dev/dri/card1" // first
+    render-drm-device "/dev/dri/renderD128"
+    ignore-drm-device "/dev/dri/card2"
+}
+
+workspace "chat" {
+    open-on-output "eDP-1"
+    hidden true
+    open-on-output "DP-1"
+}
+"#;
+
+    #[test]
+    fn repeated_keys_are_ordered_lists() {
+        let path = "debug.ignore-drm-device";
+        assert_eq!(
+            repeated_values(REPEATED, path).unwrap(),
+            vec!["/dev/dri/card1", "/dev/dri/card2"]
+        );
+
+        // Editing the second entry leaves the first (and its comment) alone.
+        let edited = set_repeated_value(REPEATED, path, 1, "/dev/dri/card9").unwrap();
+        assert_eq!(
+            repeated_values(&edited, path).unwrap(),
+            vec!["/dev/dri/card1", "/dev/dri/card9"]
+        );
+        assert!(edited.contains(r#"ignore-drm-device "/dev/dri/card1" // first"#));
+        assert!(edited.contains(r#"/dev/dri/renderD128"#));
+        assert!(!edited.contains("card2"));
+
+        // Adding appends after the last entry, inside the same block.
+        let added = add_repeated_value(&edited, path, "/dev/dri/card3").unwrap();
+        assert_eq!(
+            repeated_values(&added, path).unwrap(),
+            vec!["/dev/dri/card1", "/dev/dri/card9", "/dev/dri/card3"]
+        );
+
+        // Moving keeps each line's own text.
+        let moved = move_repeated_value(&added, path, 2, 0).unwrap();
+        assert_eq!(
+            repeated_values(&moved, path).unwrap(),
+            vec!["/dev/dri/card3", "/dev/dri/card1", "/dev/dri/card9"]
+        );
+
+        // Removing one entry deletes exactly that line.
+        let removed = remove_repeated_value(&moved, path, 1).unwrap();
+        assert_eq!(
+            repeated_values(&removed, path).unwrap(),
+            vec!["/dev/dri/card3", "/dev/dri/card9"]
+        );
+        assert!(removed.contains(r#"ignore-drm-device "/dev/dri/card3""#));
+        assert!(!removed.contains("card1"));
+    }
+
+    #[test]
+    fn repeated_workspace_keys_are_per_workspace() {
+        let path = r#"workspace "chat".open-on-output"#;
+        assert_eq!(
+            repeated_values(REPEATED, path).unwrap(),
+            vec!["eDP-1", "DP-1"]
+        );
+        // Editing the first keeps the second.
+        let edited = set_repeated_value(REPEATED, path, 0, "HDMI-A-1").unwrap();
+        assert_eq!(
+            repeated_values(&edited, path).unwrap(),
+            vec!["HDMI-A-1", "DP-1"]
+        );
+        assert!(edited.contains(r#"open-on-output "DP-1""#));
+        // Another workspace does not see these entries.
+        let other = format!("{REPEATED}\nworkspace \"media\" {{\n    hidden true\n}}\n");
+        assert!(
+            repeated_values(&other, r#"workspace "media".open-on-output"#)
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn repeated_lists_replace_in_order_and_create_blocks() {
+        let path = "debug.ignore-drm-device";
+        let values = vec![
+            "/dev/a".to_owned(),
+            "/dev/b".to_owned(),
+            "/dev/c".to_owned(),
+        ];
+        let replaced = set_repeated_values(REPEATED, path, &values).unwrap();
+        assert_eq!(repeated_values(&replaced, path).unwrap(), values);
+        // The sibling setting survives.
+        assert!(replaced.contains("/dev/dri/renderD128"));
+
+        // A shorter list removes entries from the end.
+        let shorter = set_repeated_values(&replaced, path, &values[..1]).unwrap();
+        assert_eq!(
+            repeated_values(&shorter, path).unwrap(),
+            vec!["/dev/a".to_owned()]
+        );
+
+        // An empty list removes every occurrence but keeps the block.
+        let empty = set_repeated_values(&shorter, path, &[]).unwrap();
+        assert!(repeated_values(&empty, path).unwrap().is_empty());
+        assert!(empty.contains("debug {"));
+        assert!(empty.contains("/dev/dri/renderD128"));
+
+        // With no occurrence at all, the block and the list are created.
+        let created = set_repeated_values("", path, &values).unwrap();
+        assert_eq!(repeated_values(&created, path).unwrap(), values);
+        niri_config::Config::parse_mem(&created).expect("created debug block parses");
+
+        // Workspace entries are created inside the named workspace block.
+        let workspace = "workspace \"chat\" {\n    hidden true\n}\n";
+        let created = set_repeated_values(
+            workspace,
+            r#"workspace "chat".open-on-output"#,
+            &["eDP-1".to_owned(), "DP-1".to_owned()],
+        )
+        .unwrap();
+        assert_eq!(
+            repeated_values(&created, r#"workspace "chat".open-on-output"#).unwrap(),
+            vec!["eDP-1", "DP-1"]
+        );
+        niri_config::Config::parse_mem(&created).expect("workspace list parses");
+
+        // Out-of-range indices are errors, not silent edits of another entry.
+        assert!(set_repeated_value(REPEATED, path, 5, "/dev/x").is_err());
+        assert!(remove_repeated_value(REPEATED, path, 5).is_err());
+        assert!(move_repeated_value(REPEATED, path, 0, 5).is_err());
     }
 }

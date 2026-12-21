@@ -620,6 +620,17 @@ fn split_flag(analysis: &str, original: &str) -> Option<(String, String)> {
     Some((key.to_owned(), tail))
 }
 
+/// Every occurrence of a repeated key as one newline-joined value.
+fn repeatable_current(text: &str, path: &[Segment]) -> Result<Option<String>, PatchError> {
+    let path = path
+        .iter()
+        .map(Segment::to_string)
+        .collect::<Vec<_>>()
+        .join(".");
+    let values = nodes::repeated_values(text, &path)?;
+    Ok((!values.is_empty()).then(|| values.join("\n")))
+}
+
 /// The current value at `path`, if the config sets it.
 pub fn current(text: &str, path: &str) -> Result<Option<String>, PatchError> {
     let path = parse_path(path)?;
@@ -651,6 +662,9 @@ pub fn current(text: &str, path: &str) -> Result<Option<String>, PatchError> {
     }
     if let Some(parent) = vrr_on_demand_parent(&path) {
         return vrr_on_demand_at(text, parent);
+    }
+    if catalog::is_repeatable(&path) {
+        return repeatable_current(text, &path);
     }
     Ok(scan(text)?.value(&path).map(str::to_owned))
 }
@@ -689,6 +703,9 @@ pub fn current_last(text: &str, path: &str) -> Result<Option<String>, PatchError
     }
     if let Some(parent) = vrr_on_demand_parent(&path) {
         return vrr_on_demand_at(text, parent);
+    }
+    if catalog::is_repeatable(&path) {
+        return repeatable_current(text, &path);
     }
     Ok(scan(text)?.last_key(&path).map(|key| key.value.clone()))
 }
@@ -1811,6 +1828,9 @@ pub struct Edit {
     /// so creating the node must pass the compositor's header validation.
     /// [`Edit::string`] writes a raw quoted string but is not a header.
     pub header: bool,
+    /// When set, `value` holds one entry per line and replaces every
+    /// occurrence of a repeated key as one ordered list.
+    pub list: bool,
 }
 
 impl Edit {
@@ -1821,6 +1841,7 @@ impl Edit {
             flag: false,
             raw: false,
             header: false,
+            list: false,
         }
     }
 
@@ -1831,6 +1852,7 @@ impl Edit {
             flag: true,
             raw: false,
             header: false,
+            list: false,
         }
     }
 
@@ -1841,6 +1863,7 @@ impl Edit {
             flag: false,
             raw: true,
             header: true,
+            list: false,
         }
     }
 
@@ -1855,6 +1878,24 @@ impl Edit {
             flag: false,
             raw: true,
             header: false,
+            list: false,
+        }
+    }
+
+    /// Replaces a repeated key with `values`, in order. An empty list removes
+    /// every occurrence.
+    pub fn list(
+        path: impl Into<String>,
+        values: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        let values: Vec<String> = values.into_iter().map(Into::into).collect();
+        Self {
+            path: path.into(),
+            value: values.join("\n"),
+            flag: false,
+            raw: false,
+            header: false,
+            list: true,
         }
     }
 }
@@ -1864,8 +1905,36 @@ impl Edit {
 /// Only the target line (or the insertion point for a missing key/block) is
 /// rewritten; everything else, including comments, is preserved byte for byte.
 pub fn patch(text: &str, edit: &Edit) -> Result<String, PatchError> {
+    patch_inner(text, edit, true)
+}
+
+/// [`patch`] without the repeated-key expansion, for the list helpers that
+/// create the first occurrence themselves.
+pub(crate) fn patch_plain(text: &str, edit: &Edit) -> Result<String, PatchError> {
+    patch_inner(text, edit, false)
+}
+
+fn patch_inner(text: &str, edit: &Edit, allow_repeatable: bool) -> Result<String, PatchError> {
     let path = parse_path(&edit.path)?;
     check_preset_target(text, &path)?;
+    // A repeated key is one ordered list: every occurrence is read and
+    // rewritten together, so no caller can edit only the first one.
+    if allow_repeatable && catalog::is_repeatable(&path) {
+        if edit.flag {
+            return Err(PatchError::Syntax(format!(
+                "`{}` is a list, not a flag",
+                edit.path
+            )));
+        }
+        let values: Vec<String> = edit
+            .value
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .map(|line| unquote_single(line).unwrap_or_else(|| line.to_owned()))
+            .collect();
+        return nodes::set_repeated_values(text, &edit.path, &values);
+    }
     // Writing one animation form replaces the other: niri rejects a spring
     // together with easing parameters in the same block.
     let cleaned = if let Some((block, form)) = animation_form(&path) {
@@ -2168,6 +2237,7 @@ pub(crate) fn join_lines_with(
 ///
 /// Removing a key that is not present is a no-op.
 pub fn remove_key(text: &str, path: &str) -> Result<String, PatchError> {
+    let requested = path.to_owned();
     let path = parse_path(path)?;
     if let Some((parent, kind)) = special_block(&path) {
         return match kind {
@@ -2176,6 +2246,23 @@ pub fn remove_key(text: &str, path: &str) -> Result<String, PatchError> {
             "preset-window-heights" => nodes::remove_block_at(text, parent, kind),
             _ => Ok(text.to_owned()),
         };
+    }
+    // A repeated key is a list: unsetting it drops every entry, not just the
+    // first one.
+    if catalog::is_repeatable(&path) {
+        let mut out = text.to_owned();
+        loop {
+            let count = scan(&out)?
+                .keys
+                .iter()
+                .filter(|key| path_matches(&path, &key.path))
+                .count();
+            if count == 0 {
+                break;
+            }
+            out = nodes::remove_repeated_value(&out, &requested, count - 1)?;
+        }
+        return Ok(out);
     }
     let scan = scan(text)?;
     let Some(key) = scan.key(&path) else {
@@ -2394,6 +2481,47 @@ prefer-no-csd
             .filter(|l| !l.contains("repeat-delay"))
             .collect();
         assert_eq!(before, after);
+    }
+
+    #[test]
+    fn repeated_settings_are_patched_as_one_ordered_list() {
+        let config = "debug {\n    ignore-drm-device \"/dev/dri/card1\"\n    render-drm-device \"/dev/dri/renderD128\"\n    ignore-drm-device \"/dev/dri/card2\"\n}\n\nworkspace \"chat\" {\n    open-on-output \"eDP-1\"\n    hidden true\n    open-on-output \"DP-1\"\n}\n";
+        let path = "debug.ignore-drm-device";
+
+        // Reading joins every occurrence in file order.
+        let shown = value_of(config, path).expect("the fixture sets it");
+        assert_eq!(shown, "/dev/dri/card1\n/dev/dri/card2");
+        // Re-applying what is shown is a byte-identical no-op.
+        assert_eq!(patch(config, &Edit::new(path, shown)).unwrap(), config);
+
+        // A plain edit replaces the whole list instead of only the first entry.
+        let patched = patch(config, &Edit::new(path, "/dev/dri/card9")).unwrap();
+        assert_eq!(
+            nodes::repeated_values(&patched, path).unwrap(),
+            vec!["/dev/dri/card9"]
+        );
+        assert!(patched.contains("/dev/dri/renderD128"));
+
+        // A list edit keeps the requested order.
+        let patched = patch(config, &Edit::list(path, ["/dev/a", "/dev/b"])).unwrap();
+        assert_eq!(
+            nodes::repeated_values(&patched, path).unwrap(),
+            vec!["/dev/a", "/dev/b"]
+        );
+
+        // Workspace lists are edited inside their own block only.
+        let workspace = r#"workspace "chat".open-on-output"#;
+        let patched = patch(config, &Edit::list(workspace, ["HDMI-A-1", "DP-2"])).unwrap();
+        assert_eq!(
+            nodes::repeated_values(&patched, workspace).unwrap(),
+            vec!["HDMI-A-1", "DP-2"]
+        );
+        assert!(patched.contains("hidden true"));
+
+        // Unsetting a repeated key removes every occurrence.
+        let cleared = remove_key(config, path).unwrap();
+        assert!(nodes::repeated_values(&cleared, path).unwrap().is_empty());
+        assert!(cleared.contains("render-drm-device"));
     }
 
     #[test]

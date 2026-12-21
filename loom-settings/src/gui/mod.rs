@@ -1717,6 +1717,22 @@ mod tests {
         None
     }
 
+    fn find_icon_button(widget: &gtk::Widget, icon: &str) -> Option<gtk::Button> {
+        if let Some(button) = widget.downcast_ref::<gtk::Button>()
+            && button.icon_name().as_deref() == Some(icon)
+        {
+            return Some(button.clone());
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            if let Some(button) = find_icon_button(&current, icon) {
+                return Some(button);
+            }
+            child = current.next_sibling();
+        }
+        None
+    }
+
     fn find_combo_row(widget: &gtk::Widget, title: &str) -> Option<adw::ComboRow> {
         if let Some(row) = widget.downcast_ref::<adw::ComboRow>()
             && row.title() == title
@@ -1988,6 +2004,63 @@ mod tests {
         );
     }
 
+    /// A repeated key is an ordered list: editing one entry keeps the others,
+    /// removing deletes the right one, and moving reorders them.
+    fn repeatable_rows_model_ordered_lists() {
+        if !ensure_gtk() {
+            return;
+        }
+        let text = "debug {\n    ignore-drm-device \"/dev/dri/card1\"\n    ignore-drm-device \"/dev/dri/card2\"\n}\n";
+        let path = "debug.ignore-drm-device";
+        let spec = loom_settings::catalog_for(text)
+            .into_iter()
+            .find(|spec| spec.path == path)
+            .expect("ignore-drm-device is catalogued");
+        let value = loom_settings::current(text, path).unwrap();
+        let row = settings::build_row(spec, value.as_deref());
+        let entries = match &row.control {
+            settings::Control::Repeatable(entries) => entries.clone(),
+            _ => panic!("ignore-drm-device is not a repeatable row"),
+        };
+        assert_eq!(entries.borrow().len(), 2);
+
+        // Editing the second entry keeps the first.
+        entries.borrow()[1].set_text("/dev/dri/card9");
+        let pending = settings::pending_edits(std::slice::from_ref(&row));
+        assert_eq!(pending.errors, Vec::<String>::new());
+        assert_eq!(pending.edits.len(), 1);
+        let patched = loom_settings::patch(text, &pending.edits[0]).unwrap();
+        assert_eq!(
+            loom_settings::nodes::repeated_values(&patched, path).unwrap(),
+            vec!["/dev/dri/card1", "/dev/dri/card9"]
+        );
+
+        // Removing the first entry deletes exactly the first one.
+        let remove = find_button(entries.borrow()[0].upcast_ref(), "Remove").unwrap();
+        click(&remove);
+        assert_eq!(entries.borrow().len(), 1);
+        let pending = settings::pending_edits(std::slice::from_ref(&row));
+        let patched = loom_settings::patch(&patched, &pending.edits[0]).unwrap();
+        assert_eq!(
+            loom_settings::nodes::repeated_values(&patched, path).unwrap(),
+            vec!["/dev/dri/card9"]
+        );
+
+        // Adding appends an entry, and moving it up reorders the list.
+        let add = find_button(&row.widget, "Add entry").unwrap();
+        click(&add);
+        assert_eq!(entries.borrow().len(), 2);
+        entries.borrow()[1].set_text("/dev/dri/card3");
+        let up = find_icon_button(entries.borrow()[1].upcast_ref(), "go-up-symbolic").unwrap();
+        click(&up);
+        let pending = settings::pending_edits(std::slice::from_ref(&row));
+        let patched = loom_settings::patch(&patched, &pending.edits[0]).unwrap();
+        assert_eq!(
+            loom_settings::nodes::repeated_values(&patched, path).unwrap(),
+            vec!["/dev/dri/card3", "/dev/dri/card9"]
+        );
+    }
+
     /// GTK objects have thread affinity, so every widget test runs here, in
     /// one test process and on one thread.
     #[test]
@@ -1998,6 +2071,7 @@ mod tests {
         headless_control_center_builds_every_page();
         async_work_shows_the_busy_state_and_returns_on_the_main_loop();
         saving_edits_writes_the_owning_include_and_not_the_root();
+        repeatable_rows_model_ordered_lists();
         buttons_and_file_propagation();
         shaders_page_builds();
         shader_preset_remove_targets_the_owning_file();

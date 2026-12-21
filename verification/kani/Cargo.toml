@@ -1,0 +1,19 @@
+[package]
+name = "loom-kani"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Kani harnesses for Loom's pure layout helpers (dev tooling, not shipped)"
+
+[lib]
+# The harness sources are included from the main crate; don't re-run their unit tests here.
+test = false
+doctest = false
+
+[dependencies]
+niri-config = { path = "../../niri-config" }
+smithay.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

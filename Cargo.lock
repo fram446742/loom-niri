@@ -2120,6 +2120,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "loom-kani"
+version = "0.0.0"
+dependencies = [
+ "niri-config",
+ "smithay",
+ "tracing",
+]
+
+[[package]]
 name = "loom-niri-connection"
 version = "26.4.0+loom.1"
 dependencies = [

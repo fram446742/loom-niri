@@ -215,7 +215,15 @@ fn run_with_input(
     }
 
     if let Some(writer) = stdin_writer {
-        let _ = writer.join();
+        if timed_out {
+            // The command may have left a descendant outside the killed group
+            // that still holds the stdin pipe open (a menu that forked a
+            // helper). Joining would block past the deadline, so detach: the
+            // writer stops when the last reader closes the pipe.
+            drop(writer);
+        } else {
+            let _ = writer.join();
+        }
     }
     let stdout = stdout_reader.join().unwrap_or_default();
     let stderr = stderr_reader.join().unwrap_or_default();
@@ -342,6 +350,26 @@ mod tests {
         assert!(result.still_running);
         assert!(result.timed_out);
         assert!(!result.success);
+    }
+
+    #[test]
+    fn stdin_writer_does_not_outlive_the_deadline() {
+        // The `setsid` descendant leaves the command's process group but keeps
+        // the stdin pipe open, so killing the group never unblocks the writer.
+        let started = Instant::now();
+        let input = vec![b'x'; 1024 * 1024];
+        let result = run_shell_with_input(
+            "setsid sleep 5 >/dev/null 2>&1; sleep 10",
+            &input,
+            Duration::from_millis(100),
+            &[],
+        );
+        assert!(result.timed_out, "{result:?}");
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "stdin writer outlived the deadline: {:?}",
+            started.elapsed()
+        );
     }
 
     #[test]

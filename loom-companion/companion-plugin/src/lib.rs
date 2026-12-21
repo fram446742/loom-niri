@@ -114,6 +114,42 @@ fn guarded<T>(
     }
 }
 
+/// A plugin-owned context whose destructor is guarded.
+///
+/// A plugin's `Drop` is plugin code: a panic while it is torn down must not
+/// unwind through the manager (poisoning its lock) or through the daemon, so
+/// the last reference is dropped inside `catch_unwind`.
+struct OwnedContext(Option<Arc<dyn Context>>);
+
+impl OwnedContext {
+    fn new(context: Arc<dyn Context>) -> Self {
+        Self(Some(context))
+    }
+
+    fn get(&self) -> &Arc<dyn Context> {
+        self.0
+            .as_ref()
+            .expect("the context is only taken when it is dropped")
+    }
+}
+
+impl Drop for OwnedContext {
+    fn drop(&mut self) {
+        let Some(context) = self.0.take() else {
+            return;
+        };
+        if thread::panicking() {
+            // A panic in a destructor that runs while another panic unwinds
+            // aborts the process, and `catch_unwind` cannot prevent that.
+            // Leaking the context is the lesser evil: a failed plugin must
+            // never take the daemon down.
+            std::mem::forget(context);
+        } else {
+            let _ = catch_unwind(AssertUnwindSafe(move || drop(context)));
+        }
+    }
+}
+
 /// Context wrapper registered in the registry for one loaded plugin.
 ///
 /// It caches the namespace (so registry dispatch never calls into plugin code
@@ -121,7 +157,7 @@ fn guarded<T>(
 struct PluginContext {
     id: String,
     namespace: String,
-    inner: Arc<dyn Context>,
+    inner: OwnedContext,
     failure: Failure,
 }
 
@@ -137,29 +173,31 @@ impl Context for PluginContext {
     }
 
     fn actions(&self) -> Vec<ActionInfo> {
-        self.guard("actions()", || self.inner.actions())
+        self.guard("actions()", || self.inner.get().actions())
             .unwrap_or_default()
     }
 
     fn call(&self, action: &str, params: &Value) -> Result<Value, String> {
-        match self.guard(&format!("`{action}`"), || self.inner.call(action, params)) {
+        match self.guard(&format!("`{action}`"), || {
+            self.inner.get().call(action, params)
+        }) {
             Ok(result) => result,
             Err(message) => Err(message),
         }
     }
 
     fn on_event(&self, event: &Event) {
-        let _ = self.guard("on_event()", || self.inner.on_event(event));
+        let _ = self.guard("on_event()", || self.inner.get().on_event(event));
     }
 
     fn sequence(&self, name: &str) -> Option<Vec<Step>> {
-        self.guard("sequence()", || self.inner.sequence(name))
+        self.guard("sequence()", || self.inner.get().sequence(name))
             .ok()
             .flatten()
     }
 
     fn matched_steps(&self, window: Option<u64>) -> Option<Result<Vec<Step>, String>> {
-        self.guard("matched_steps()", || self.inner.matched_steps(window))
+        self.guard("matched_steps()", || self.inner.get().matched_steps(window))
             .ok()
             .flatten()
     }
@@ -169,9 +207,11 @@ impl Context for PluginContext {
         event: &str,
         workspace: Option<&Value>,
     ) -> Option<Result<Vec<Step>, String>> {
-        self.guard("event_steps()", || self.inner.event_steps(event, workspace))
-            .ok()
-            .flatten()
+        self.guard("event_steps()", || {
+            self.inner.get().event_steps(event, workspace)
+        })
+        .ok()
+        .flatten()
     }
 }
 
@@ -418,22 +458,25 @@ impl PluginManager {
         // Joining the old workers happens without the manager lock.
         drop(teardown);
 
-        // Build the context without the manager lock.
-        let built: Result<Arc<dyn Context>, String> = match &source {
+        // Build the context without the manager lock. It is owned from the
+        // start so every drop below, including the error paths, is guarded.
+        let built: Result<OwnedContext, String> = match &source {
             PluginSource::Compiled(factory) => guarded(&failure, id, "factory()", || factory())
-                .map(|boxed| Arc::from(boxed) as Arc<dyn Context>),
+                .map(|boxed| OwnedContext::new(Arc::from(boxed) as Arc<dyn Context>)),
             PluginSource::Service(socket) => {
                 ServiceContext::new(manifest.clone(), socket.clone(), self.bus.clone()).map(
                     |context| {
                         context.attach_failure(Arc::clone(&failure));
-                        Arc::new(context) as Arc<dyn Context>
+                        OwnedContext::new(Arc::new(context) as Arc<dyn Context>)
                     },
                 )
             }
         };
         let prepared = built.and_then(|inner| {
-            let namespace = guarded(&failure, id, "namespace()", || inner.namespace().to_owned())?;
-            let actions = guarded(&failure, id, "actions()", || inner.actions())?;
+            let namespace = guarded(&failure, id, "namespace()", || {
+                inner.get().namespace().to_owned()
+            })?;
+            let actions = guarded(&failure, id, "actions()", || inner.get().actions())?;
             check_permissions(&manifest, &namespace, &actions)?;
             Ok(Arc::new(PluginContext {
                 id: id.to_owned(),
@@ -800,6 +843,28 @@ mod tests {
         }
     }
 
+    struct PanickingDropContext;
+
+    impl Context for PanickingDropContext {
+        fn namespace(&self) -> &str {
+            "dropboom"
+        }
+
+        fn actions(&self) -> Vec<ActionInfo> {
+            Vec::new()
+        }
+
+        fn call(&self, _action: &str, _params: &Value) -> Result<Value, String> {
+            Ok(Value::Null)
+        }
+    }
+
+    impl Drop for PanickingDropContext {
+        fn drop(&mut self) {
+            panic!("context destructor exploded");
+        }
+    }
+
     struct PanickingEventContext;
 
     impl Context for PanickingEventContext {
@@ -901,6 +966,53 @@ mod tests {
             PluginState::Failed(_)
         ));
         manager.unload("boom").unwrap();
+    }
+
+    #[test]
+    fn a_panicking_context_drop_does_not_kill_the_manager() {
+        let registry = Registry::new();
+        let manager = PluginManager::new(registry.shared_handle(), EventBus::new());
+        manager
+            .register_compiled(
+                manifest("dropboom", &["dropboom.*"]),
+                Arc::new(|| Box::new(PanickingDropContext)),
+            )
+            .unwrap();
+        manager.load("dropboom").unwrap();
+        // The teardown joins the subscription and drops the context; a panic in
+        // the plugin's `Drop` must not unwind through the manager.
+        manager.unload("dropboom").unwrap();
+        assert_eq!(
+            manager.status("dropboom").unwrap().state,
+            PluginState::Disabled
+        );
+
+        // The manager is still usable afterwards.
+        manager
+            .register_compiled(
+                manifest("echo", &["echo.*"]),
+                Arc::new(|| Box::new(EchoContext::default())),
+            )
+            .unwrap();
+        manager.load("echo").unwrap();
+        manager.unload("echo").unwrap();
+    }
+
+    #[test]
+    fn a_panicking_context_drop_during_a_rejected_load_is_contained() {
+        let registry = Registry::new();
+        let manager = PluginManager::new(registry.shared_handle(), EventBus::new());
+        // The manifest does not cover the context's namespace, so the built
+        // context is dropped without ever being registered.
+        manager
+            .register_compiled(
+                manifest("dropboom", &["other.*"]),
+                Arc::new(|| Box::new(PanickingDropContext)),
+            )
+            .unwrap();
+        let error = manager.load("dropboom").unwrap_err();
+        assert!(error.contains("namespace"), "{error}");
+        assert!(manager.status("dropboom").is_some());
     }
 
     #[test]

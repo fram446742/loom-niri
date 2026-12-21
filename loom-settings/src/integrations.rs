@@ -292,6 +292,18 @@ impl ScriptedRunner {
         self
     }
 
+    /// Registers a response for the rest of the test, replacing any earlier
+    /// exact response for the same command. Lets a widget test change what a
+    /// re-read returns after a write without rebuilding the app.
+    pub fn script(&self, program: &str, args: &[&str], result: CommandResult) {
+        let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
+        let mut rules = self.rules.lock().expect("scripted runner lock");
+        rules.retain(|(rule_program, rule_args, _)| {
+            !(rule_program == program && *rule_args == args)
+        });
+        rules.push((program.to_owned(), args, result));
+    }
+
     /// Records and returns the commands that were run, in order.
     pub fn calls(&self) -> Vec<String> {
         self.calls

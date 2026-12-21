@@ -1189,6 +1189,7 @@ fn apply_draft(
     let shuffle_changed = draft.shuffle() != saved.shuffle();
     let clearing = images_changed && draft.images().is_empty() && !saved.images().is_empty();
     let interval = draft.interval().to_string();
+    let shuffle = if draft.shuffle() { "on" } else { "off" };
 
     if clearing {
         // Emptying a playlist that only exists as the scene-wide fallback is
@@ -1206,167 +1207,157 @@ fn apply_draft(
         if let Some(result) = result {
             record("playlist clear", result);
         }
-    } else if images_changed || interval_changed || shuffle_changed {
-        if shared && !images_changed {
-            // The shown playlist is the fallback: edit it in place instead of
-            // creating an empty target playlist that would shadow it.
-            if interval_changed {
-                record(
-                    "playlist interval",
-                    integrations::wallpaper_playlist_legacy(
-                        runner,
-                        scene,
-                        "interval",
-                        Some(&interval),
-                    ),
-                );
+    }
+
+    // Interval/shuffle edits are applied after a clear, not skipped by it:
+    // the draft still holds them when the images were emptied. They edit the
+    // legacy fallback while it is the playlist shown, and the target only
+    // once images are materialised under it.
+    let mut edit_legacy = shared;
+    if images_changed && !clearing {
+        // Reconcile against what the target actually stores. A shared
+        // playlist has no target playlist by definition, so the base is
+        // empty and the draft is materialised as-is.
+        let target_base = if shared {
+            Vec::new()
+        } else {
+            match integrations::wallpaper_playlist(runner, scene, &draft.target, "list", None) {
+                Ok(value) => listed_images(&value),
+                Err(err) => {
+                    record("playlist list", Err(err));
+                    Vec::new()
+                }
             }
-            if shuffle_changed {
-                record(
-                    "playlist shuffle",
-                    integrations::wallpaper_playlist_legacy(
-                        runner,
-                        scene,
-                        "shuffle",
-                        Some(if draft.shuffle() { "on" } else { "off" }),
-                    ),
-                );
+        };
+        // A reorder of the shared fallback must move the legacy
+        // playlist, not copy it under the target.
+        let move_base = if shared {
+            match integrations::wallpaper_playlist_legacy(runner, scene, "list", None) {
+                Ok(value) => listed_images(&value),
+                Err(err) => {
+                    record("playlist list", Err(err));
+                    Vec::new()
+                }
             }
         } else {
-            if images_changed {
-                // Reconcile against what the target actually stores. A shared
-                // playlist has no target playlist by definition, so the base
-                // is empty and the draft is materialised as-is.
-                let target_base = if shared {
-                    Vec::new()
-                } else {
-                    match integrations::wallpaper_playlist(
-                        runner,
-                        scene,
-                        &draft.target,
-                        "list",
-                        None,
-                    ) {
-                        Ok(value) => listed_images(&value),
+            target_base.clone()
+        };
+        if move_base.len() == draft.images().len() && same_images(&move_base, &draft.images()) {
+            // Same images, different order: persist it as moves so
+            // Up/Down does not replace the whole playlist.
+            let mut working = move_base;
+            for (to, image) in draft.images().iter().enumerate() {
+                if working.get(to) == Some(image) {
+                    continue;
+                }
+                if let Some(from) = working.iter().position(|existing| existing == image) {
+                    let result = if shared {
+                        integrations::wallpaper_playlist_legacy_move(
+                            runner,
+                            scene,
+                            from + 1,
+                            to + 1,
+                        )
+                    } else {
+                        integrations::wallpaper_playlist_move(
+                            runner,
+                            scene,
+                            &draft.target,
+                            from + 1,
+                            to + 1,
+                        )
+                    };
+                    // The local list follows the store only when the
+                    // command succeeded; a failed move stops the
+                    // reorder instead of issuing moves from a stale
+                    // order.
+                    match result {
+                        Ok(_) => {
+                            let moved = working.remove(from);
+                            working.insert(to, moved);
+                        }
                         Err(err) => {
-                            record("playlist list", Err(err));
-                            Vec::new()
+                            record("playlist move", Err(err));
+                            break;
                         }
-                    }
-                };
-                // A reorder of the shared fallback must move the legacy
-                // playlist, not copy it under the target.
-                let move_base = if shared {
-                    match integrations::wallpaper_playlist_legacy(runner, scene, "list", None) {
-                        Ok(value) => listed_images(&value),
-                        Err(err) => {
-                            record("playlist list", Err(err));
-                            Vec::new()
-                        }
-                    }
-                } else {
-                    target_base.clone()
-                };
-                if move_base.len() == draft.images().len()
-                    && same_images(&move_base, &draft.images())
-                {
-                    // Same images, different order: persist it as moves so
-                    // Up/Down does not replace the whole playlist.
-                    let mut working = move_base;
-                    for (to, image) in draft.images().iter().enumerate() {
-                        if working.get(to) == Some(image) {
-                            continue;
-                        }
-                        if let Some(from) = working.iter().position(|existing| existing == image) {
-                            let result = if shared {
-                                integrations::wallpaper_playlist_legacy_move(
-                                    runner,
-                                    scene,
-                                    from + 1,
-                                    to + 1,
-                                )
-                            } else {
-                                integrations::wallpaper_playlist_move(
-                                    runner,
-                                    scene,
-                                    &draft.target,
-                                    from + 1,
-                                    to + 1,
-                                )
-                            };
-                            // The local list follows the store only when the
-                            // command succeeded; a failed move stops the
-                            // reorder instead of issuing moves from a stale
-                            // order.
-                            match result {
-                                Ok(_) => {
-                                    let moved = working.remove(from);
-                                    working.insert(to, moved);
-                                }
-                                Err(err) => {
-                                    record("playlist move", Err(err));
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    // Replace instead of patching so a move is persisted in
-                    // its new order.
-                    for image in &target_base {
-                        record(
-                            "playlist remove",
-                            integrations::wallpaper_playlist(
-                                runner,
-                                scene,
-                                &draft.target,
-                                "remove",
-                                Some(image),
-                            ),
-                        );
-                    }
-                    for image in &draft.images() {
-                        record(
-                            "playlist add",
-                            integrations::wallpaper_playlist(
-                                runner,
-                                scene,
-                                &draft.target,
-                                "add",
-                                Some(image),
-                            ),
-                        );
                     }
                 }
             }
-            if interval_changed {
+        } else {
+            edit_legacy = false;
+            // Replace instead of patching so a move is persisted in
+            // its new order.
+            for image in &target_base {
                 record(
-                    "playlist interval",
+                    "playlist remove",
                     integrations::wallpaper_playlist(
                         runner,
                         scene,
                         &draft.target,
-                        "interval",
-                        Some(&interval),
+                        "remove",
+                        Some(image),
                     ),
                 );
             }
-            if shuffle_changed {
+            for image in &draft.images() {
                 record(
-                    "playlist shuffle",
+                    "playlist add",
                     integrations::wallpaper_playlist(
                         runner,
                         scene,
                         &draft.target,
-                        "shuffle",
-                        Some(if draft.shuffle() { "on" } else { "off" }),
+                        "add",
+                        Some(image),
                     ),
                 );
             }
         }
     }
+    if interval_changed {
+        record(
+            "playlist interval",
+            apply_playlist_scalar(
+                runner,
+                scene,
+                &draft.target,
+                edit_legacy,
+                "interval",
+                &interval,
+            ),
+        );
+    }
+    if shuffle_changed {
+        record(
+            "playlist shuffle",
+            apply_playlist_scalar(
+                runner,
+                scene,
+                &draft.target,
+                edit_legacy,
+                "shuffle",
+                shuffle,
+            ),
+        );
+    }
 
     errors
+}
+
+/// Applies one playlist setting to the legacy fallback or to the target,
+/// matching the playlist the other edits of the same save went to.
+fn apply_playlist_scalar(
+    runner: &dyn integrations::CommandRunner,
+    scene: &str,
+    target: &str,
+    legacy: bool,
+    verb: &str,
+    value: &str,
+) -> Result<serde_json::Value, integrations::IntegrationError> {
+    if legacy {
+        integrations::wallpaper_playlist_legacy(runner, scene, verb, Some(value))
+    } else {
+        integrations::wallpaper_playlist(runner, scene, target, verb, Some(value))
+    }
 }
 
 /// The workspaces and outputs the compositor currently reports, used to
@@ -1984,32 +1975,48 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> Vec<adw::Preferenc
         })
     };
 
-    // Runs an action, asking first when the draft has unsaved edits. Shared by
-    // target and scene switches so the draft contract is the same for both.
-    let confirm_dirty: Rc<dyn Fn(TargetAction)> = {
-        let app = app.clone();
+    // Whether the widgets hold edits the store does not have.
+    let draft_dirty: Rc<dyn Fn() -> bool> = {
         let draft = draft.clone();
         let saved = saved.clone();
         let rules = rules.clone();
         let saved_rules = saved_rules.clone();
-        Rc::new(move |action| {
-            let dirty = draft_is_dirty(
+        Rc::new(move || {
+            draft_is_dirty(
                 &draft.borrow(),
                 saved.borrow().as_ref(),
                 &rules.borrow(),
                 &saved_rules.borrow(),
-            );
-            if dirty {
+            )
+        })
+    };
+
+    // Runs an action, asking first when the draft has unsaved edits. Shared by
+    // every reload (target and scene switches, sharing switches, Revert) so the
+    // draft contract is the same everywhere. The body and button name say what
+    // the action does.
+    let confirm_discard: Rc<dyn Fn(&'static str, &'static str, TargetAction)> = {
+        let app = app.clone();
+        let draft_dirty = draft_dirty.clone();
+        Rc::new(move |body, label, action| {
+            if draft_dirty() {
                 let action = action.clone();
-                app.confirm(
-                    "Discard unsaved edits?",
-                    "The draft has unsaved changes. Switching reloads it from the store.",
-                    "Discard and switch",
-                    move || action(),
-                );
+                app.confirm("Discard unsaved edits?", body, label, move || action());
             } else {
                 action();
             }
+        })
+    };
+
+    // Selects a target and reloads the editor, without asking: callers run it
+    // only once a discard has been confirmed (or when the draft is clean).
+    let apply_target: WithTarget = {
+        let selected_target = selected_target.clone();
+        let refresh = refresh.clone();
+        Rc::new(move |target, action| {
+            *selected_target.borrow_mut() = target.clone();
+            refresh();
+            action();
         })
     };
 
@@ -2017,24 +2024,23 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> Vec<adw::Preferenc
     // never reloads (so Pick/Clear on that row keep the draft edits).
     let with_target: WithTarget = {
         let selected_target = selected_target.clone();
-        let refresh = refresh.clone();
-        let confirm_dirty = confirm_dirty.clone();
+        let apply_target = apply_target.clone();
+        let confirm_discard = confirm_discard.clone();
         Rc::new(move |target, action| {
             if *selected_target.borrow() == target {
                 action();
                 return;
             }
             let run: TargetAction = {
-                let selected_target = selected_target.clone();
-                let refresh = refresh.clone();
+                let apply_target = apply_target.clone();
                 let action = action.clone();
-                Rc::new(move || {
-                    *selected_target.borrow_mut() = target.clone();
-                    refresh();
-                    action();
-                })
+                Rc::new(move || apply_target(target.clone(), action.clone()))
             };
-            confirm_dirty(run);
+            confirm_discard(
+                "The draft has unsaved changes. Switching reloads it from the store.",
+                "Discard and switch",
+                run,
+            );
         })
     };
 
@@ -2174,16 +2180,52 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> Vec<adw::Preferenc
 
     // The sharing level decides which target rows exist; changing it selects
     // the first remaining target so the editor never edits a hidden one.
+    // Like a target switch, it asks before discarding a dirty draft, and the
+    // switch is put back until the discard is confirmed.
     for switch in [&same_workspaces, &same_monitors] {
         let render_targets = render_targets.clone();
         let current_keys = current_keys.clone();
-        let with_target = with_target.clone();
-        switch.connect_active_notify(move |_| {
-            render_targets();
-            let first = current_keys.borrow().first().cloned();
-            if let Some(first) = first {
-                with_target(first, Rc::new(|| {}));
+        let apply_target = apply_target.clone();
+        let confirm_discard = confirm_discard.clone();
+        let draft_dirty = draft_dirty.clone();
+        let updating = Rc::new(Cell::new(false));
+        let committed = Rc::new(Cell::new(switch.is_active()));
+        switch.connect_active_notify(move |switch| {
+            if updating.get() {
+                return;
             }
+            let desired = switch.is_active();
+            if desired == committed.get() {
+                return;
+            }
+            let run: TargetAction = {
+                let switch = switch.clone();
+                let updating = updating.clone();
+                let committed = committed.clone();
+                let render_targets = render_targets.clone();
+                let current_keys = current_keys.clone();
+                let apply_target = apply_target.clone();
+                Rc::new(move || {
+                    updating.set(true);
+                    switch.set_active(desired);
+                    updating.set(false);
+                    committed.set(desired);
+                    render_targets();
+                    if let Some(first) = current_keys.borrow().first().cloned() {
+                        apply_target(first, Rc::new(|| {}));
+                    }
+                })
+            };
+            if draft_dirty() {
+                updating.set(true);
+                switch.set_active(committed.get());
+                updating.set(false);
+            }
+            confirm_discard(
+                "The sharing level changes the edited target. Switching reloads the draft.",
+                "Discard and switch",
+                run,
+            );
         });
     }
 
@@ -2387,11 +2429,11 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> Vec<adw::Preferenc
                     *saved_state.borrow_mut() = Some(snapshot.draft);
                     *saved_rules_state.borrow_mut() = snapshot.rules;
                 }
-                Err(_) if errors.is_empty() => {
-                    *saved_state.borrow_mut() = Some(draft);
-                    *saved_rules_state.borrow_mut() = rules;
+                Err(err) => {
+                    // A failed re-read keeps the old baseline: the save must
+                    // not pretend to have advanced it.
+                    errors.push(format!("reload: {err}"));
                 }
-                Err(_) => {}
             }
             if errors.is_empty() {
                 app.toast("Draft saved");
@@ -2439,12 +2481,22 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> Vec<adw::Preferenc
     }
     {
         let refresh = refresh.clone();
+        let confirm_discard = confirm_discard.clone();
         group.add(&widgets::button_row(
             "Revert draft",
             "Reloads the selected scene and discards unsaved edits.",
             "Revert draft",
             false,
-            move || refresh(),
+            move || {
+                confirm_discard(
+                    "Reloading the scene discards the draft.",
+                    "Discard and reload",
+                    Rc::new({
+                        let refresh = refresh.clone();
+                        move || refresh()
+                    }),
+                )
+            },
         ));
     }
 
@@ -2453,7 +2505,7 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> Vec<adw::Preferenc
         let render_targets = render_targets.clone();
         let selected_target = selected_target.clone();
         let current_keys = current_keys.clone();
-        let confirm_dirty = confirm_dirty.clone();
+        let confirm_discard = confirm_discard.clone();
         // The combo is put back on the old scene until the dirty draft is
         // confirmed, so the selector never lies about what the editor edits.
         let committed = Rc::new(Cell::new(selection.combo.selected()));
@@ -2490,7 +2542,11 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> Vec<adw::Preferenc
                     refresh();
                 })
             };
-            confirm_dirty(action);
+            confirm_discard(
+                "Switching scenes reloads the draft from the store.",
+                "Discard and switch",
+                action,
+            );
         });
     }
     render_targets();
@@ -2849,6 +2905,90 @@ mod tests {
                 "loom-wallpaper scene playlist day --for workspace:1 list",
                 "loom-wallpaper scene playlist day --for workspace:1 move 2 1"
             ]
+        );
+    }
+
+    #[test]
+    fn a_clear_still_applies_interval_and_shuffle_edits() {
+        let clear = ["scene", "playlist", "day", "--for", "workspace:1", "clear"];
+        let interval = [
+            "scene",
+            "playlist",
+            "day",
+            "--for",
+            "workspace:1",
+            "interval",
+            "60",
+        ];
+        let shuffle = [
+            "scene",
+            "playlist",
+            "day",
+            "--for",
+            "workspace:1",
+            "shuffle",
+            "on",
+        ];
+        let runner = ScriptedRunner::new()
+            .on("loom-wallpaper", &clear, ok("loom-wallpaper", &clear))
+            .on("loom-wallpaper", &interval, ok("loom-wallpaper", &interval))
+            .on("loom-wallpaper", &shuffle, ok("loom-wallpaper", &shuffle));
+        let saved = draft_with_playlist(&["/a.png"], 1);
+        let mut draft = saved.clone();
+        draft.target = "workspace:1".to_owned();
+        draft.playlist = Some(WallpaperPlaylist {
+            images: Vec::new(),
+            interval_secs: 60,
+            shuffle: true,
+        });
+
+        let errors = apply_draft(&runner, "day", &saved, &draft, false, false);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(
+            runner.calls(),
+            [
+                "loom-wallpaper scene playlist day --for workspace:1 clear",
+                "loom-wallpaper scene playlist day --for workspace:1 interval 60",
+                "loom-wallpaper scene playlist day --for workspace:1 shuffle on",
+            ],
+            "the interval/shuffle edits were skipped because the save also cleared"
+        );
+    }
+
+    #[test]
+    fn a_shared_reorder_keeps_the_interval_edit_on_the_legacy_playlist() {
+        let list = ["scene", "playlist", "day", "list"];
+        let move_down = ["scene", "playlist", "day", "move", "2", "1"];
+        let interval = ["scene", "playlist", "day", "interval", "60"];
+        let runner = ScriptedRunner::new()
+            .on(
+                "loom-wallpaper",
+                &list,
+                CommandResult::output(
+                    "loom-wallpaper",
+                    list,
+                    0,
+                    r#"{"scene":"day","target":null,"playlist":{"images":["/a.png","/b.png"],"interval_secs":1,"shuffle":false}}"#,
+                    "",
+                ),
+            )
+            .on("loom-wallpaper", &move_down, ok("loom-wallpaper", &move_down))
+            .on("loom-wallpaper", &interval, ok("loom-wallpaper", &interval));
+        let saved = draft_with_playlist(&["/a.png", "/b.png"], 1);
+        let mut draft = saved.clone();
+        draft.move_image(0, 1);
+        draft.with_interval(60);
+
+        let errors = apply_draft(&runner, "day", &saved, &draft, true, false);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(
+            runner.calls(),
+            [
+                "loom-wallpaper scene playlist day list",
+                "loom-wallpaper scene playlist day move 2 1",
+                "loom-wallpaper scene playlist day interval 60",
+            ],
+            "the interval edit must stay on the legacy playlist the reorder edited"
         );
     }
 

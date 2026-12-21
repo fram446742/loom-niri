@@ -238,11 +238,10 @@ impl App {
         dialog.set_default_response(Some("cancel"));
         dialog.set_close_response("cancel");
         let action = Rc::new(action);
-        dialog.connect_response(None, move |dialog: &adw::AlertDialog, response: &str| {
+        dialog.connect_response(None, move |_dialog: &adw::AlertDialog, response: &str| {
             if response == "go" {
                 action();
             }
-            dialog.close();
         });
         dialog.present(Some(&self.window));
     }
@@ -1779,6 +1778,22 @@ mod tests {
         None
     }
 
+    /// The first plain [`gtk::Switch`] inside `widget` (titled rows carry one
+    /// as a suffix instead of being a `SwitchRow`).
+    fn find_switch(widget: &gtk::Widget) -> Option<gtk::Switch> {
+        if let Some(switch) = widget.downcast_ref::<gtk::Switch>() {
+            return Some(switch.clone());
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            if let Some(switch) = find_switch(&current) {
+                return Some(switch);
+            }
+            child = current.next_sibling();
+        }
+        None
+    }
+
     fn find_dropdown(widget: &gtk::Widget) -> Option<gtk::DropDown> {
         if let Some(dropdown) = widget.downcast_ref::<gtk::DropDown>() {
             return Some(dropdown.clone());
@@ -1797,16 +1812,33 @@ mod tests {
         button.emit_by_name::<()>("clicked", &[]);
     }
 
-    /// Clicks a button by label in any toplevel, including a presented alert
-    /// dialog. Returns whether the button was found.
+    /// Clicks a button by label in the most recently presented alert dialog.
+    /// An already answered dialog can stay in the widget tree, so the newest
+    /// one is used instead of the first match.
     fn click_toplevel_button(label: &str) -> bool {
+        let mut alert = None;
         for toplevel in gtk::Window::list_toplevels() {
-            if let Some(button) = find_button(&toplevel, label) {
-                click(&button);
-                return true;
-            }
+            find_last_alert(&toplevel, &mut alert);
         }
-        false
+        let Some(alert) = alert else {
+            return false;
+        };
+        let Some(button) = find_button(alert.upcast_ref(), label) else {
+            return false;
+        };
+        click(&button);
+        true
+    }
+
+    fn find_last_alert(widget: &gtk::Widget, found: &mut Option<adw::AlertDialog>) {
+        if let Some(dialog) = widget.downcast_ref::<adw::AlertDialog>() {
+            *found = Some(dialog.clone());
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            find_last_alert(&current, found);
+            child = current.next_sibling();
+        }
     }
 
     fn pump(milliseconds: u64) {
@@ -2851,8 +2883,36 @@ window-shaders {
             "the form was reloaded and lost the side edit"
         );
 
+        // Add is a discarding action: it asks first while the form has
+        // unsaved edits, and cancelling keeps them.
+        click(&find_button(&page, "Add panel").expect("Add panel is missing"));
+        pump(60);
+        assert!(
+            !has_row_title(&page, "Panel 2"),
+            "Add panel ran before the discard was confirmed"
+        );
+        assert!(
+            click_toplevel_button("Cancel"),
+            "the panel discard confirmation was not shown"
+        );
+        pump(60);
+        assert_eq!(
+            width.text(),
+            "not a number",
+            "cancelling the discard lost the form's edits"
+        );
+        assert!(
+            !has_row_title(&page, "Panel 2"),
+            "cancelling the discard still added a panel"
+        );
+
         // Add appends a panel and updates the list.
         click(&find_button(&page, "Add panel").expect("Add panel is missing"));
+        pump(60);
+        assert!(
+            click_toplevel_button("Discard changes"),
+            "the panel discard confirmation was not shown"
+        );
         pump(60);
         assert!(
             has_row_title(&page, "Panel 2"),
@@ -3170,6 +3230,55 @@ window-shaders {
             "Remove row removed the wrong row"
         );
 
+        // Row actions ask before discarding unsaved form edits, and a
+        // cancelled confirmation keeps them.
+        let label = find_entry_row(&page, "Label").expect("the Label entry is missing");
+        label.set_text("Unsaved");
+        click(&find_button(&page, "Add row").expect("Add row is missing"));
+        pump(60);
+        assert!(
+            !has_row_title(&page, "Row 1 · New row"),
+            "Add row ran before the discard was confirmed"
+        );
+        assert!(
+            click_toplevel_button("Cancel"),
+            "the row discard confirmation was not shown"
+        );
+        pump(60);
+        assert_eq!(
+            label.text(),
+            "Unsaved",
+            "cancelling the discard lost the row's edits"
+        );
+
+        // Changing the panel selector is the same kind of discard: cancel
+        // puts the selector back and keeps the form.
+        let panel = find_combo_row(&page, "Panel").expect("the panel selector is missing");
+        panel.set_selected(0);
+        pump(60);
+        assert_eq!(
+            panel.selected(),
+            1,
+            "a cancelled panel change must put the selector back"
+        );
+        assert!(click_toplevel_button("Cancel"));
+        pump(60);
+        assert_eq!(panel.selected(), 1, "cancelling changed the panel anyway");
+        assert_eq!(label.text(), "Unsaved", "cancelling lost the row's edits");
+
+        // Confirming the discard runs the action.
+        click(&find_button(&page, "Add row").expect("Add row is missing"));
+        pump(60);
+        assert!(
+            click_toplevel_button("Discard changes"),
+            "the row discard confirmation was not shown"
+        );
+        pump(60);
+        assert!(
+            has_row_title(&page, "Row 1 · New row"),
+            "Add row did not update the list"
+        );
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -3469,6 +3578,30 @@ window-shaders {
         );
         assert_eq!(name.text(), "wide", "the created profile is not selected");
 
+        // Selecting another profile asks before discarding an unsaved rename.
+        name.set_text("pending");
+        let row =
+            find_row_with_title(&page, "Profile dense").expect("the renamed profile is listed");
+        activate_row(&row);
+        pump(60);
+        assert_eq!(
+            name.text(),
+            "pending",
+            "a profile switch discarded the rename without asking"
+        );
+        assert!(
+            click_toplevel_button("Cancel"),
+            "the profile discard confirmation was not shown"
+        );
+        pump(60);
+        assert_eq!(
+            name.text(),
+            "pending",
+            "cancelling the profile switch lost the rename"
+        );
+        // Back to the selected profile's name, so the next actions are clean.
+        name.set_text("wide");
+
         // Activate writes the config default; the running layout is applied
         // from the Layouts tab.
         click(&find_button(&page, "Activate").expect("Activate is missing"));
@@ -3630,6 +3763,37 @@ window-shaders {
             saved["rules"][0]["app"],
             serde_json::json!("kitty"),
             "Remove rule removed the wrong rule"
+        );
+
+        // Rule actions ask before discarding unsaved form edits.
+        let app_entry = find_entry_row(&page, "App").expect("the App entry is missing");
+        app_entry.set_text("dirty");
+        click(&find_button(&page, "Add rule").expect("Add rule is missing"));
+        pump(60);
+        assert!(
+            !has_row_title(&page, "Rule 1 · (any app)"),
+            "Add rule ran before the discard was confirmed"
+        );
+        assert!(
+            click_toplevel_button("Cancel"),
+            "the rule discard confirmation was not shown"
+        );
+        pump(60);
+        assert_eq!(
+            app_entry.text(),
+            "dirty",
+            "cancelling the discard lost the rule's edits"
+        );
+        click(&find_button(&page, "Add rule").expect("Add rule is missing"));
+        pump(60);
+        assert!(
+            click_toplevel_button("Discard changes"),
+            "the rule discard confirmation was not shown"
+        );
+        pump(60);
+        assert!(
+            has_row_title(&page, "Rule 1 · (any app)"),
+            "Add rule did not update the list after the discard"
         );
 
         let _ = std::fs::remove_dir_all(&dir);
@@ -4145,7 +4309,31 @@ window-shaders {
                 "editing the interval called the runner before Save: {:?}",
                 scripted.calls()
             );
+            // Revert is a reload: a dirty draft is only discarded after a
+            // confirmation, and cancelling keeps it.
             click(&find_button(&wallpaper, "Revert draft").expect("Revert draft is missing"));
+            pump(60);
+            assert_eq!(
+                interval.text(),
+                "99",
+                "Revert discarded the draft without confirmation"
+            );
+            assert!(
+                click_toplevel_button("Cancel"),
+                "the Revert discard confirmation was not shown"
+            );
+            pump(60);
+            assert_eq!(
+                interval.text(),
+                "99",
+                "cancelling Revert still discarded the draft"
+            );
+            click(&find_button(&wallpaper, "Revert draft").expect("Revert draft is missing"));
+            pump(60);
+            assert!(
+                click_toplevel_button("Discard and reload"),
+                "the Revert discard confirmation was not shown"
+            );
             pump(60);
             assert_eq!(
                 interval.text(),
@@ -4167,6 +4355,11 @@ window-shaders {
             // resync the baseline before switching targets.
             click(&find_button(&wallpaper, "Revert draft").expect("Revert draft is missing"));
             pump(60);
+            assert!(
+                click_toplevel_button("Discard and reload"),
+                "the Revert discard confirmation was not shown"
+            );
+            pump(60);
 
             // The sharing switches decide which target rows exist: with both
             // on there is one shared target, with both off one row per runtime
@@ -4187,6 +4380,36 @@ window-shaders {
                 .expect("the workspace sharing switch is missing");
             let same_monitors = find_switch_row(&assignment, "Same for every monitor")
                 .expect("the monitor sharing switch is missing");
+            // A sharing switch changes the edited target, so it follows the
+            // same discard contract: confirm while dirty, and put the switch
+            // back when the confirmation is cancelled.
+            interval.set_text("88");
+            pump(60);
+            same_workspaces.set_active(false);
+            pump(60);
+            assert!(
+                same_workspaces.is_active(),
+                "the sharing switch changed while its discard was unconfirmed"
+            );
+            assert!(
+                click_toplevel_button("Cancel"),
+                "the sharing switch discard confirmation was not shown"
+            );
+            pump(60);
+            assert!(
+                same_workspaces.is_active(),
+                "cancelling must put the sharing switch back"
+            );
+            assert_eq!(
+                interval.text(),
+                "88",
+                "cancelling the sharing switch discarded the draft"
+            );
+            click(&find_button(&wallpaper, "Revert draft").expect("Revert draft is missing"));
+            pump(60);
+            assert!(click_toplevel_button("Discard and reload"));
+            pump(60);
+            assert_eq!(interval.text(), "1");
             same_workspaces.set_active(false);
             pump(60);
             assert_eq!(
@@ -4284,6 +4507,181 @@ window-shaders {
                 "1",
                 "confirming the switch must reload the new target"
             );
+
+            // A failed save keeps the draft and does not advance the
+            // baseline: the next Save offers the same edit again.
+            let fit_combo = find_combo_row(&wallpaper, "Fit").expect("the Fit selector is missing");
+            scripted.script(
+                "loom-wallpaper",
+                &["scene", "fit", "day", "contain"],
+                CommandResult::output(
+                    "loom-wallpaper",
+                    ["scene", "fit", "day", "contain"],
+                    1,
+                    "",
+                    "fit refused",
+                ),
+            );
+            fit_combo.set_selected(1);
+            pump(60);
+            let fit_calls = || {
+                scripted
+                    .calls()
+                    .iter()
+                    .filter(|call| *call == "loom-wallpaper scene fit day contain")
+                    .count()
+            };
+            click(&find_button(&wallpaper, "Save draft").expect("Save draft is missing"));
+            pump(120);
+            assert_eq!(fit_combo.selected(), 1, "a failed save discarded the draft");
+            assert_eq!(fit_calls(), 1, "the failed save did not run the fit write");
+            click(&find_button(&wallpaper, "Save draft").expect("Save draft is missing"));
+            pump(120);
+            assert_eq!(fit_calls(), 2, "a failed save advanced the baseline");
+
+            // A save whose result cannot be re-read keeps the old baseline
+            // too, instead of pretending the write advanced it.
+            let interval_42 = [
+                "scene",
+                "playlist",
+                "day",
+                "--for",
+                "workspace:2",
+                "interval",
+                "42",
+            ];
+            scripted.script(
+                "loom-wallpaper",
+                &interval_42,
+                CommandResult::output("loom-wallpaper", interval_42, 0, "{}", ""),
+            );
+            scripted.script(
+                "loom-wallpaper",
+                &["scene", "show", "day"],
+                CommandResult::output(
+                    "loom-wallpaper",
+                    ["scene", "show", "day"],
+                    1,
+                    "",
+                    "show refused",
+                ),
+            );
+            interval.set_text("42");
+            pump(60);
+            let interval_calls = || {
+                scripted
+                    .calls()
+                    .iter()
+                    .filter(|call| {
+                        *call == "loom-wallpaper scene playlist day --for workspace:2 interval 42"
+                    })
+                    .count()
+            };
+            click(&find_button(&wallpaper, "Save draft").expect("Save draft is missing"));
+            pump(120);
+            assert_eq!(
+                interval.text(),
+                "42",
+                "a failed post-save reload discarded the draft"
+            );
+            assert_eq!(interval_calls(), 1);
+            click(&find_button(&wallpaper, "Save draft").expect("Save draft is missing"));
+            pump(120);
+            assert_eq!(
+                interval_calls(),
+                2,
+                "a failed post-save reload advanced the baseline"
+            );
+            scripted.script(
+                "loom-wallpaper",
+                &["scene", "show", "day"],
+                response(
+                    "loom-wallpaper",
+                    &["scene", "show", "day"],
+                    "wallpaper-scene-show.json",
+                ),
+            );
+            click(&find_button(&wallpaper, "Revert draft").expect("Revert draft is missing"));
+            pump(60);
+            assert!(click_toplevel_button("Discard and reload"));
+            pump(60);
+
+            // A partial save records what succeeded: the re-read baseline
+            // keeps the random edit, so the next Save retries only the fit.
+            let random_row =
+                find_row_with_title(&wallpaper, "Random image").expect("the random row is missing");
+            let random =
+                find_switch(random_row.upcast_ref()).expect("the random switch is missing");
+            scripted.script(
+                "loom-wallpaper",
+                &["scene", "random", "day", "on"],
+                CommandResult::output(
+                    "loom-wallpaper",
+                    ["scene", "random", "day", "on"],
+                    0,
+                    "{}",
+                    "",
+                ),
+            );
+            let mut show_after: serde_json::Value = fixture("wallpaper-scene-show.json");
+            show_after["random"] = serde_json::json!(true);
+            scripted.script(
+                "loom-wallpaper",
+                &["scene", "show", "day"],
+                CommandResult::output(
+                    "loom-wallpaper",
+                    ["scene", "show", "day"],
+                    0,
+                    show_after.to_string(),
+                    "",
+                ),
+            );
+            let random_calls = || {
+                scripted
+                    .calls()
+                    .iter()
+                    .filter(|call| *call == "loom-wallpaper scene random day on")
+                    .count()
+            };
+            random.set_active(true);
+            fit_combo.set_selected(1);
+            pump(60);
+            let fit_before = fit_calls();
+            click(&find_button(&wallpaper, "Save draft").expect("Save draft is missing"));
+            pump(120);
+            assert_eq!(
+                fit_combo.selected(),
+                1,
+                "a partial save discarded the draft"
+            );
+            assert!(random.is_active(), "a partial save discarded the draft");
+            assert_eq!(fit_calls(), fit_before + 1);
+            assert_eq!(random_calls(), 1);
+            click(&find_button(&wallpaper, "Save draft").expect("Save draft is missing"));
+            pump(120);
+            assert_eq!(
+                fit_calls(),
+                fit_before + 2,
+                "the failed fit was not retried"
+            );
+            assert_eq!(
+                random_calls(),
+                1,
+                "the successful random edit was not recorded in the baseline"
+            );
+            scripted.script(
+                "loom-wallpaper",
+                &["scene", "show", "day"],
+                response(
+                    "loom-wallpaper",
+                    &["scene", "show", "day"],
+                    "wallpaper-scene-show.json",
+                ),
+            );
+            click(&find_button(&wallpaper, "Revert draft").expect("Revert draft is missing"));
+            pump(60);
+            assert!(click_toplevel_button("Discard and reload"));
+            pump(60);
 
             same_monitors.set_active(false);
             pump(120);

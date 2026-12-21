@@ -473,6 +473,21 @@ where
 /// The sides a panel can be docked to, in choice-row order.
 const SIDES: [&str; 4] = ["left", "right", "top", "bottom"];
 
+/// Runs `action` after confirming when an editor form has unsaved edits.
+/// Discarding edits is never silent: cancelling keeps the form as typed.
+fn confirm_discard(app: &Rc<App>, dirty: bool, action: Rc<dyn Fn()>) {
+    if !dirty {
+        action();
+        return;
+    }
+    app.confirm(
+        "Discard unsaved edits?",
+        "The form has changes that were not saved.",
+        "Discard changes",
+        move || action(),
+    );
+}
+
 /// The Panels tab: a selectable panel list and one form for the selected panel.
 ///
 /// Every edit goes through the integration writers, which patch the JSON file
@@ -678,8 +693,27 @@ impl PanelsEditor {
     }
 
     fn select(self: &Rc<Self>, index: usize) {
+        let this = self.clone();
+        confirm_discard(
+            &self.app(),
+            self.dirty(),
+            Rc::new(move || this.select_now(index)),
+        );
+    }
+
+    fn select_now(self: &Rc<Self>, index: usize) {
         self.selected.set(Some(index));
         self.render();
+    }
+
+    /// Whether the form holds edits the selected panel does not have.
+    fn dirty(&self) -> bool {
+        self.selected
+            .get()
+            .and_then(|index| self.panels.borrow().get(index).cloned())
+            .is_some_and(
+                |panel| !matches!(self.fields.changes(&panel), Ok(changes) if changes.is_empty()),
+            )
     }
 
     /// Re-reads the file and renders it, clamping the selection.
@@ -717,6 +751,11 @@ impl PanelsEditor {
     }
 
     fn add(self: &Rc<Self>) {
+        let this = self.clone();
+        confirm_discard(&self.app(), self.dirty(), Rc::new(move || this.add_now()));
+    }
+
+    fn add_now(self: &Rc<Self>) {
         match integrations::add_panel(&self.path) {
             Ok(index) => {
                 self.selected.set(Some(index));
@@ -728,6 +767,15 @@ impl PanelsEditor {
     }
 
     fn remove(self: &Rc<Self>) {
+        let this = self.clone();
+        confirm_discard(
+            &self.app(),
+            self.dirty(),
+            Rc::new(move || this.remove_now()),
+        );
+    }
+
+    fn remove_now(self: &Rc<Self>) {
         let Some(index) = self.selected.get() else {
             return;
         };
@@ -741,6 +789,15 @@ impl PanelsEditor {
     }
 
     fn move_by(self: &Rc<Self>, delta: isize) {
+        let this = self.clone();
+        confirm_discard(
+            &self.app(),
+            self.dirty(),
+            Rc::new(move || this.move_by_now(delta)),
+        );
+    }
+
+    fn move_by_now(self: &Rc<Self>, delta: isize) {
         let Some(index) = self.selected.get() else {
             return;
         };
@@ -1339,6 +1396,26 @@ impl RowsEditor {
         if index >= self.panels.borrow().len() {
             return;
         }
+        let dirty = self.dirty();
+        if dirty {
+            // Put the selector back until the discard is confirmed, so it
+            // never lies about what the form edits. Only the selection is
+            // touched (not the model) to stay safe inside its own notify.
+            self.updating.set(true);
+            if let Some(index) = self.panel.get() {
+                self.panel_combo.set_selected(index as u32);
+            }
+            self.updating.set(false);
+        }
+        let this = self.clone();
+        confirm_discard(
+            &self.app(),
+            dirty,
+            Rc::new(move || this.choose_panel_now(index)),
+        );
+    }
+
+    fn choose_panel_now(self: &Rc<Self>, index: usize) {
         self.panel.set(Some(index));
         self.row.set((!self.panel_rows().is_empty()).then_some(0));
         self.render_list();
@@ -1347,10 +1424,29 @@ impl RowsEditor {
     }
 
     fn select_row(self: &Rc<Self>, index: usize) {
+        let this = self.clone();
+        confirm_discard(
+            &self.app(),
+            self.dirty(),
+            Rc::new(move || this.select_row_now(index)),
+        );
+    }
+
+    fn select_row_now(self: &Rc<Self>, index: usize) {
         self.row.set(Some(index));
         self.render_list();
         self.render_form();
         self.update_actions();
+    }
+
+    /// Whether the form holds edits the selected row does not have.
+    fn dirty(&self) -> bool {
+        self.row
+            .get()
+            .and_then(|index| self.panel_rows().get(index).cloned())
+            .is_some_and(
+                |row| !matches!(self.fields.changes(&row), Ok(changes) if changes.is_empty()),
+            )
     }
 
     /// Re-reads the file and renders it, clamping both selections.
@@ -1402,6 +1498,11 @@ impl RowsEditor {
     }
 
     fn add(self: &Rc<Self>) {
+        let this = self.clone();
+        confirm_discard(&self.app(), self.dirty(), Rc::new(move || this.add_now()));
+    }
+
+    fn add_now(self: &Rc<Self>) {
         let Some(panel) = self.panel.get() else {
             self.app().toast("Select a panel first");
             return;
@@ -1420,6 +1521,15 @@ impl RowsEditor {
     }
 
     fn remove(self: &Rc<Self>) {
+        let this = self.clone();
+        confirm_discard(
+            &self.app(),
+            self.dirty(),
+            Rc::new(move || this.remove_now()),
+        );
+    }
+
+    fn remove_now(self: &Rc<Self>) {
         let (Some(panel), Some(row)) = (self.panel.get(), self.row.get()) else {
             return;
         };
@@ -1433,6 +1543,15 @@ impl RowsEditor {
     }
 
     fn move_by(self: &Rc<Self>, delta: isize) {
+        let this = self.clone();
+        confirm_discard(
+            &self.app(),
+            self.dirty(),
+            Rc::new(move || this.move_by_now(delta)),
+        );
+    }
+
+    fn move_by_now(self: &Rc<Self>, delta: isize) {
         let (Some(panel), Some(row)) = (self.panel.get(), self.row.get()) else {
             return;
         };
@@ -2353,8 +2472,29 @@ impl ProfilesEditor {
     }
 
     fn select(self: &Rc<Self>, name: &str) {
+        if self.selected.borrow().as_deref() == Some(name) {
+            return;
+        }
+        let this = self.clone();
+        let name = name.to_owned();
+        confirm_discard(
+            &self.app(),
+            self.dirty(),
+            Rc::new(move || this.select_now(&name)),
+        );
+    }
+
+    fn select_now(self: &Rc<Self>, name: &str) {
         *self.selected.borrow_mut() = Some(name.to_owned());
         self.render();
+    }
+
+    /// Whether the name entry is an unsaved rename of the selected profile.
+    fn dirty(&self) -> bool {
+        self.selected
+            .borrow()
+            .as_deref()
+            .is_some_and(|name| self.name.text().trim() != name)
     }
 
     /// Re-reads the file and renders it, clamping the selection.
@@ -2679,8 +2819,27 @@ impl RulesEditor {
     }
 
     fn select(self: &Rc<Self>, index: usize) {
+        let this = self.clone();
+        confirm_discard(
+            &self.app(),
+            self.dirty(),
+            Rc::new(move || this.select_now(index)),
+        );
+    }
+
+    fn select_now(self: &Rc<Self>, index: usize) {
         self.selected.set(Some(index));
         self.render();
+    }
+
+    /// Whether the form holds edits the selected rule does not have.
+    fn dirty(&self) -> bool {
+        self.selected
+            .get()
+            .and_then(|index| self.rules.borrow().get(index).cloned())
+            .is_some_and(
+                |rule| !matches!(self.fields.changes(&rule), Ok(changes) if changes.is_empty()),
+            )
     }
 
     /// Re-reads the file and renders it, clamping the selection.
@@ -2718,6 +2877,11 @@ impl RulesEditor {
     }
 
     fn add(self: &Rc<Self>) {
+        let this = self.clone();
+        confirm_discard(&self.app(), self.dirty(), Rc::new(move || this.add_now()));
+    }
+
+    fn add_now(self: &Rc<Self>) {
         match integrations::add_rule(&self.path) {
             Ok(index) => {
                 self.selected.set(Some(index));
@@ -2729,6 +2893,15 @@ impl RulesEditor {
     }
 
     fn remove(self: &Rc<Self>) {
+        let this = self.clone();
+        confirm_discard(
+            &self.app(),
+            self.dirty(),
+            Rc::new(move || this.remove_now()),
+        );
+    }
+
+    fn remove_now(self: &Rc<Self>) {
         let Some(index) = self.selected.get() else {
             return;
         };

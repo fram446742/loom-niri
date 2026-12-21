@@ -1350,6 +1350,21 @@ impl<W: LayoutElement> GridOverview<W> {
         self.restored_window_ids.contains(id)
     }
 
+    /// Windows with a minimized highlight, for tests.
+    #[cfg(test)]
+    pub(super) fn minimized_highlight_windows(&self) -> impl Iterator<Item = &W::Id> {
+        self.minimized_highlights.iter().map(|h| &h.window)
+    }
+
+    /// Focus rings and the rectangles they were last laid out at, for tests.
+    #[cfg(test)]
+    pub(super) fn focus_ring_rects(&self) -> Vec<(W::Id, Rectangle<f64, Logical>)> {
+        self.focus_rings
+            .iter()
+            .filter_map(|ring| ring.rect.map(|(rect, _)| (ring.window.clone(), rect)))
+            .collect()
+    }
+
     pub fn focused_info(&self) -> Option<&GridEntryInfo> {
         self.layout.entries.get(self.focus).map(|(_, info)| info)
     }

@@ -23,7 +23,7 @@ use super::sticky_order::{CompiledOrder, StickyFacts};
 use super::sticky_strip::{StripLayout, layout_strip, scroll_step};
 use super::tile::{Tile, TileRenderElement};
 use super::workspace::{
-    GridRenderPass, OutputId, Workspace, WorkspaceAddWindowTarget, WorkspaceId,
+    GridRenderPass, GridStickyItem, OutputId, Workspace, WorkspaceAddWindowTarget, WorkspaceId,
     WorkspaceRenderElement, compute_working_area,
 };
 use super::{ActivateWindow, HitType, LayoutElement, Options, RemovedTile, compute_overview_zoom};
@@ -1127,18 +1127,33 @@ impl<W: LayoutElement> Monitor<W> {
         win.rules().ignore_grid_overview == Some(true) && !win.is_minimized()
     }
 
+    /// Whether the grid overview is on screen or still animating out.
+    fn grid_overview_showing(&self) -> bool {
+        self.grid_overview_open || self.active_workspace_ref().is_grid_overview_animation()
+    }
+
     /// The sticky windows shown as extra grid cells, when the grid's sticky strip is off.
-    fn grid_sticky_items(&self) -> Vec<(W::Id, Size<f64, Logical>)> {
-        if !self.grid_overview_open || self.grid_sticky_strip_enabled() {
+    fn grid_sticky_items(&self) -> Vec<GridStickyItem<W>> {
+        if !self.grid_overview_showing() || self.grid_sticky_strip_enabled() {
             return Vec::new();
         }
         // The cells follow the strip order, so a window doesn't jump between the two views.
         self.ordered_sticky_tiles()
             .into_iter()
             .filter_map(|(id, _)| {
-                let tile = self.sticky.tiles().find(|tile| tile.window().id() == &id)?;
-                (!Self::sticky_ignores_grid_cell(tile))
-                    .then(|| (id, tile.tile_expected_or_current_size()))
+                let (tile, pos) = self
+                    .sticky
+                    .tiles_with_offsets()
+                    .find(|(tile, _)| tile.window().id() == &id)?;
+                (!Self::sticky_ignores_grid_cell(tile)).then(|| GridStickyItem {
+                    window: id,
+                    size: tile.tile_expected_or_current_size(),
+                    floating_pos: pos,
+                    focus_ring: tile.focus_ring().config().clone(),
+                    corner_radius: tile.outline_corner_radius(),
+                    is_urgent: tile.window().is_urgent(),
+                    is_minimized: tile.window().is_minimized(),
+                })
             })
             .collect()
     }
@@ -1181,7 +1196,7 @@ impl<W: LayoutElement> Monitor<W> {
     /// Grid cells for the windows that belong in the grid, plus the floating positions of the
     /// ones `ignore-grid-overview` keeps out of the cells but still shows over it.
     fn grid_sticky_cell_layout(&self) -> Option<OverviewTileLayout<W::Id>> {
-        if !self.grid_overview_open || self.grid_sticky_strip_enabled() {
+        if !self.grid_overview_showing() || self.grid_sticky_strip_enabled() {
             return None;
         }
 
@@ -3511,8 +3526,7 @@ impl<W: LayoutElement> Monitor<W> {
             let strip = self.sticky_strip_rect();
             // In the grid overview with the strip disabled, the sticky windows are drawn at
             // their grid cells, which are already in output coordinates like the strip's tiles.
-            let grid_cells =
-                self.grid_overview_open && !self.options.grid_overview.sticky_strip.enable;
+            let grid_cells = self.grid_overview_showing() && !self.grid_sticky_strip_enabled();
             let laid_out = strip.is_some() || grid_cells;
             let sticky_crop_bounds = if let Some(strip) = strip {
                 strip.to_physical_precise_round(scale)

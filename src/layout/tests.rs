@@ -7402,6 +7402,26 @@ fn grid_tab_indicator_folds_away_when_tab_leaves() {
     assert!(!go.tab_indicator_windows().any(|id| *id == 2));
 }
 
+#[cfg(feature = "navigation")]
+#[test]
+fn sticky_tab_folds_its_indicator_away_at_the_sticky_cell() {
+    let mut layout = tabbed_column_and_column_grid();
+    check_ops_on_layout(&mut layout, [Op::CompleteAnimations]);
+    layout.update_render_elements(None);
+
+    // Window 2 is a tab; making it sticky moves it out of the tabbed column into a grid cell.
+    layout.toggle_window_sticky(Some(&2));
+    layout.verify_invariants();
+    layout.update_render_elements(None);
+
+    let go = layout.active_workspace().unwrap().grid_overview().unwrap();
+    assert!(
+        go.tab_indicator_windows().any(|id| *id == 2),
+        "the tab indicator must fold away at the sticky cell, not disappear"
+    );
+    assert!(layout.are_animations_ongoing(None));
+}
+
 fn scrolling_column_ids(layout: &Layout<TestWindow>) -> Vec<Vec<usize>> {
     layout
         .active_workspace()
@@ -16694,6 +16714,192 @@ fn sticky_window_is_a_grid_cell_when_the_grid_strip_is_disabled() {
     // The cell takes clicks: its center resolves to the sticky window.
     let center = info.target_pos + Point::from((info.target_size.w / 2., info.target_size.h / 2.));
     assert_eq!(ws.grid_window_at(center), Some(1));
+}
+
+#[cfg(feature = "navigation")]
+#[test]
+fn sticky_grid_cell_gets_the_grid_focus_ring() {
+    let options = grid_sticky_strip_options(niri_config::StickyStrip {
+        enable: false,
+        ..Default::default()
+    });
+    let mut layout = check_ops_with_options(
+        options,
+        [
+            Op::AddOutput(1),
+            Op::AddWindow {
+                params: TestWindowParams::new(1),
+            },
+            Op::ToggleGridOverview,
+            Op::CompleteAnimations,
+        ],
+    );
+    layout.toggle_window_sticky(Some(&1));
+    layout.verify_invariants();
+
+    // Focus the sticky window's cell, like clicking it in the grid.
+    let ws = layout.active_workspace_mut().unwrap();
+    assert!(ws.set_grid_focus_for_window(&1));
+
+    layout.update_render_elements(None);
+    let ws = layout.active_workspace().unwrap();
+    let go = ws.grid_overview().unwrap();
+    assert!(
+        go.focus_ring_windows().any(|id| id == &1),
+        "the sticky cell must get the same focus ring as other cells"
+    );
+    let cell = ws
+        .grid_sticky_cell_rects()
+        .into_iter()
+        .find(|(id, _)| *id == 1)
+        .expect("the sticky window must have a cell")
+        .1;
+    let ring = go
+        .focus_ring_rects()
+        .into_iter()
+        .find(|(id, _)| *id == 1)
+        .expect("the sticky window must have a ring")
+        .1;
+    approx::assert_abs_diff_eq!(ring.loc.x, cell.loc.x, epsilon = 0.01);
+    approx::assert_abs_diff_eq!(ring.loc.y, cell.loc.y, epsilon = 0.01);
+    approx::assert_abs_diff_eq!(ring.size.w, cell.size.w, epsilon = 0.01);
+    approx::assert_abs_diff_eq!(ring.size.h, cell.size.h, epsilon = 0.01);
+}
+
+#[cfg(feature = "navigation")]
+#[test]
+fn sticky_grid_cell_gets_the_minimized_highlight() {
+    let options = grid_sticky_strip_options(niri_config::StickyStrip {
+        enable: false,
+        ..Default::default()
+    });
+    let mut layout = check_ops_with_options(
+        options,
+        [
+            Op::AddOutput(1),
+            Op::AddWindow {
+                params: TestWindowParams::new(1),
+            },
+            // A minimized window can still be made sticky; the grid is where it is shown.
+            Op::MinimizeWindow(1),
+            Op::ToggleGridOverview,
+            Op::CompleteAnimations,
+        ],
+    );
+    layout.toggle_window_sticky(Some(&1));
+    layout.verify_invariants();
+    assert!(
+        layout.active_monitor_ref().unwrap().sticky_has_window(&1),
+        "the window must have become sticky"
+    );
+    // Moving a minimized window restores it, so put the sticky tile back into the minimized
+    // state the grid cell has to handle.
+    let mon = layout.monitors_mut().next().unwrap();
+    let tile = mon
+        .sticky
+        .tiles_mut()
+        .find(|tile| tile.window().id() == &1)
+        .unwrap();
+    tile.window_mut().set_minimized(true);
+
+    layout.update_render_elements(None);
+    let ws = layout.active_workspace().unwrap();
+    let go = ws.grid_overview().unwrap();
+    assert!(
+        go.layout
+            .entries
+            .iter()
+            .any(|(item, _)| item.window_id() == &1),
+        "the sticky window must have a grid cell"
+    );
+    assert!(
+        !ws.grid_sticky_cell_rects().is_empty(),
+        "the sticky cell must have a rect"
+    );
+    assert!(
+        go.minimized_highlight_windows().any(|id| id == &1),
+        "the sticky cell must get the same minimized highlight as other cells"
+    );
+}
+
+#[cfg(feature = "navigation")]
+#[test]
+fn sticky_grid_cell_animates_out_with_the_grid_close() {
+    let options = grid_sticky_strip_options(niri_config::StickyStrip {
+        enable: false,
+        ..Default::default()
+    });
+    let mut layout = check_ops_with_options(
+        options,
+        [
+            Op::AddOutput(1),
+            Op::AddWindow {
+                params: TestWindowParams::new(1),
+            },
+            Op::ToggleGridOverview,
+            Op::CompleteAnimations,
+        ],
+    );
+    layout.toggle_window_sticky(Some(&1));
+    layout.verify_invariants();
+
+    let cell_rect = layout
+        .active_workspace()
+        .unwrap()
+        .grid_sticky_cell_rects()
+        .into_iter()
+        .find(|(id, _)| *id == 1)
+        .expect("the sticky window must have a grid cell")
+        .1;
+    let mon = layout.monitors_mut().next().unwrap();
+    mon.update_sticky_strip_layout();
+    let (_, floating_pos) = mon
+        .sticky
+        .tiles_with_offsets()
+        .find(|(tile, _)| tile.window().id() == &1)
+        .unwrap();
+    let dist = |a: Point<f64, Logical>, b: Point<f64, Logical>| {
+        ((a.x - b.x).powi(2) + (a.y - b.y).powi(2)).sqrt()
+    };
+    assert!(dist(cell_rect.loc, floating_pos) > 1.);
+
+    layout.close_grid_overview();
+    layout.clock.set_unadjusted(Duration::from_millis(80));
+    layout.advance_animations();
+
+    let mon = layout.monitors_mut().next().unwrap();
+    mon.update_sticky_strip_layout();
+    let mid_rect = mon
+        .sticky
+        .overview_layout()
+        .expect("the sticky cell must keep animating with the closing grid")
+        .iter()
+        .find(|(id, _)| *id == 1)
+        .expect("the sticky window must stay laid out while the grid closes")
+        .1;
+    let geo = mon.focused_workspace_render_rect();
+    let zoom = mon.overview_zoom();
+    // The sticky layout is in output coordinates; compare in workspace coordinates.
+    let mid_pos = Point::from((
+        (mid_rect.loc.x - geo.loc.x) / zoom,
+        (mid_rect.loc.y - geo.loc.y) / zoom,
+    ));
+    assert!(
+        dist(mid_pos, floating_pos) < dist(cell_rect.loc, floating_pos),
+        "the sticky cell must move toward its floating position: {mid_pos:?} vs {cell_rect:?} -> {floating_pos:?}"
+    );
+    assert!(
+        dist(mid_pos, cell_rect.loc) > 0.5,
+        "the sticky cell must leave its grid position"
+    );
+
+    check_ops_on_layout(&mut layout, [Op::CompleteAnimations]);
+    let mon = layout.monitors_mut().next().unwrap();
+    mon.update_sticky_strip_layout();
+    assert!(
+        mon.sticky.overview_layout().is_none(),
+        "the sticky cell must be gone once the grid has closed"
+    );
 }
 
 #[cfg(feature = "navigation")]

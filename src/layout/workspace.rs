@@ -164,7 +164,7 @@ pub struct Workspace<W: LayoutElement> {
     /// Only the focused workspace of a monitor gets them, and only while the grid's sticky strip
     /// is disabled: with the strip on, the sticky windows are shown there instead.
     #[cfg(feature = "navigation")]
-    grid_sticky_items: Vec<(GridItem<W>, GridSource)>,
+    grid_sticky_items: Vec<GridStickyItem<W>>,
 
     /// Unique ID of this workspace.
     id: WorkspaceId,
@@ -273,6 +273,49 @@ pub enum WorkspaceAddWindowTarget<'a, W: LayoutElement> {
     NextTo(&'a W::Id),
 }
 
+/// A sticky window shown as a cell of a workspace grid.
+///
+/// The monitor owns the sticky windows, so it hands the workspace everything the cell needs to
+/// draw its decorations along with the window's size.
+pub struct GridStickyItem<W: LayoutElement> {
+    pub window: W::Id,
+    /// The window's size at its own scale.
+    pub size: Size<f64, Logical>,
+    /// Where the window sits when the grid is closed.
+    pub floating_pos: Point<f64, Logical>,
+    pub focus_ring: niri_config::FocusRing,
+    pub corner_radius: CornerRadius,
+    pub is_urgent: bool,
+    pub is_minimized: bool,
+}
+
+impl<W: LayoutElement> Clone for GridStickyItem<W> {
+    fn clone(&self) -> Self {
+        Self {
+            window: self.window.clone(),
+            size: self.size,
+            floating_pos: self.floating_pos,
+            focus_ring: self.focus_ring.clone(),
+            corner_radius: self.corner_radius,
+            is_urgent: self.is_urgent,
+            is_minimized: self.is_minimized,
+        }
+    }
+}
+
+impl<W: LayoutElement + std::fmt::Debug> std::fmt::Debug for GridStickyItem<W> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GridStickyItem")
+            .field("window", &self.window)
+            .field("size", &self.size)
+            .field("floating_pos", &self.floating_pos)
+            .field("corner_radius", &self.corner_radius)
+            .field("is_urgent", &self.is_urgent)
+            .field("is_minimized", &self.is_minimized)
+            .finish_non_exhaustive()
+    }
+}
+
 impl OutputId {
     pub fn new(output: &Output) -> Self {
         let output_name = output.user_data().get::<OutputName>().unwrap();
@@ -284,6 +327,21 @@ impl FloatingActive {
     fn get(self) -> bool {
         self == Self::Yes
     }
+}
+
+/// Where a window's grid cell is drawn right now, and what its decorations need.
+#[cfg(feature = "navigation")]
+struct GridCellVisual {
+    rect: Rectangle<f64, Logical>,
+    scale: f64,
+    radius: CornerRadius,
+    focus_ring: niri_config::FocusRing,
+    is_urgent: bool,
+    is_minimized: bool,
+    /// How far the window is expanded (maximized/fullscreen), for fading its ring with the grid.
+    expanded: f64,
+    /// The window's opening animation scale and alpha, if it is opening.
+    open_scale_alpha: Option<(f64, f64)>,
 }
 
 impl<W: LayoutElement> Workspace<W> {
@@ -1436,7 +1494,17 @@ impl<W: LayoutElement> Workspace<W> {
                 }),
         );
         // Sticky windows go after the workspace's own windows.
-        items.extend(self.grid_sticky_items.iter().cloned());
+        items.extend(self.grid_sticky_items.iter().map(|sticky| {
+            (
+                GridItem::Sticky {
+                    window_id: sticky.window.clone(),
+                },
+                GridSource {
+                    size: sticky.size,
+                    pos: None,
+                },
+            )
+        }));
         items
     }
 
@@ -1447,26 +1515,19 @@ impl<W: LayoutElement> Workspace<W> {
     /// `force`, the grid is recomputed even when the list is unchanged, for when the workspace's
     /// own windows changed around it.
     #[cfg(feature = "navigation")]
-    pub fn set_grid_sticky_items(&mut self, items: Vec<(W::Id, Size<f64, Logical>)>, force: bool) {
-        let unchanged = self.grid_sticky_items.len() == items.len()
+    pub fn set_grid_sticky_items(&mut self, items: Vec<GridStickyItem<W>>, force: bool) {
+        let layout_unchanged = self.grid_sticky_items.len() == items.len()
             && self
                 .grid_sticky_items
                 .iter()
                 .zip(&items)
-                .all(|((item, source), (id, size))| item.window_id() == id && source.size == *size);
-        if unchanged && !force {
+                .all(|(old, new)| old.window == new.window && old.size == new.size);
+        // The decorations (focus ring, minimized state) are read from the latest items even when
+        // the layout doesn't change.
+        self.grid_sticky_items = items;
+        if layout_unchanged && !force {
             return;
         }
-
-        self.grid_sticky_items = items
-            .into_iter()
-            .map(|(id, size)| {
-                (
-                    GridItem::Sticky { window_id: id },
-                    GridSource { size, pos: None },
-                )
-            })
-            .collect();
 
         if self.is_grid_overview_open() {
             self.recompute_grid_overview_layout(false);
@@ -1479,39 +1540,30 @@ impl<W: LayoutElement> Workspace<W> {
         let Some(go) = &self.grid_overview else {
             return Vec::new();
         };
-        if !go.open {
+        // The closing grid keeps drawing its sticky cells while it animates out.
+        if !go.open && go.progress.is_none() {
             return Vec::new();
         }
 
-        go.layout
-            .entries
+        self.grid_sticky_items
             .iter()
-            .filter_map(|(item, info)| {
-                let GridItem::Sticky { window_id } = item else {
-                    return None;
-                };
-                let source = self
-                    .grid_sticky_items
-                    .iter()
-                    .find(|(sticky, _)| sticky.window_id() == window_id)?
-                    .1;
-                let (pos, scale) = self.grid_item_render_visual_transform(go, item, info);
-                Some((
-                    window_id.clone(),
-                    Rectangle::new(pos, source.size.upscale(scale)),
-                ))
+            .filter_map(|sticky| {
+                let visual = self.grid_cell_visual(go, &sticky.window)?;
+                Some((sticky.window.clone(), visual.rect))
             })
             .collect()
     }
 
     #[cfg(feature = "navigation")]
     fn grid_item_for_window(&self, id: &W::Id) -> Option<GridItem<W>> {
-        if let Some((item, _)) = self
+        if self
             .grid_sticky_items
             .iter()
-            .find(|(item, _)| item.window_id() == id)
+            .any(|sticky| &sticky.window == id)
         {
-            return Some(item.clone());
+            return Some(GridItem::Sticky {
+                window_id: id.clone(),
+            });
         }
 
         if let Some(tile) = self.floating.tiles().find(|tile| tile.window().id() == id) {
@@ -1576,7 +1628,11 @@ impl<W: LayoutElement> Workspace<W> {
                 .floating
                 .tiles_with_render_positions()
                 .find_map(|(tile, pos)| tile.has_window(window_id).then_some(pos)),
-            GridItem::Sticky { .. } => None,
+            GridItem::Sticky { window_id } => self
+                .grid_sticky_items
+                .iter()
+                .find(|sticky| &sticky.window == window_id)
+                .map(|sticky| sticky.floating_pos),
         }
     }
 
@@ -1859,31 +1915,26 @@ impl<W: LayoutElement> Workspace<W> {
                 if targets.iter().any(|t: &GridRingTarget<W>| &t.window == id) {
                     continue;
                 }
-                let Some(tile) = self.tiles().find(|tile| tile.window().id() == id) else {
+                let Some(visual) = self.grid_cell_visual(go, id) else {
                     continue;
                 };
-                let config = tile.focus_ring().config().clone();
-                if config.off {
+                if visual.focus_ring.off {
                     continue;
                 }
                 // Minimized windows fade out in place as the grid closes; no ring for them.
-                if tile.window().is_minimized() && !go.open {
+                if visual.is_minimized && !go.open {
                     continue;
                 }
-                let Some((rect, tile_scale)) = self.grid_tile_visual_rect(go, id) else {
-                    continue;
-                };
 
                 // Outside the grid, a maximized or fullscreen window has no focus ring, so
                 // fade it in and out with the grid.
-                let expanded = tile.expanded_progress();
-                let mut alpha = 1. - expanded * (1. - progress);
+                let mut alpha = 1. - visual.expanded * (1. - progress);
 
                 // A window opening in the grid scales up and fades in, and so does its ring.
                 // The window's own ring does that by being part of the window.
-                let mut rect = rect;
-                let mut tile_scale = tile_scale;
-                if let Some((open_scale, open_alpha)) = tile.open_animation_scale_and_alpha() {
+                let mut rect = visual.rect;
+                let mut tile_scale = visual.scale;
+                if let Some((open_scale, open_alpha)) = visual.open_scale_alpha {
                     let center = rect.loc + rect.size.downscale(2.).to_point();
                     let size = rect.size.upscale(open_scale);
                     rect = Rectangle::new(center - size.downscale(2.).to_point(), size);
@@ -1894,9 +1945,9 @@ impl<W: LayoutElement> Workspace<W> {
                 targets.push(GridRingTarget {
                     window: id.clone(),
                     rect,
-                    radius: tile.outline_corner_radius().scaled_by(tile_scale as f32),
-                    config,
-                    is_urgent: tile.window().is_urgent(),
+                    radius: visual.radius.scaled_by(tile_scale as f32),
+                    config: visual.focus_ring,
+                    is_urgent: visual.is_urgent,
                     alpha,
                 });
             }
@@ -1964,9 +2015,10 @@ impl<W: LayoutElement> Workspace<W> {
                     let Some(col) = self.scrolling.columns().nth(col_idx) else {
                         continue;
                     };
-                    let Some((area, _)) = self.grid_tile_visual_rect(go, window_id) else {
+                    let Some(visual) = self.grid_cell_visual(go, window_id) else {
                         continue;
                     };
+                    let area = visual.rect;
 
                     let tabs: Vec<TabInfo> = if group {
                         // Only a grouped tile draws tabs here; a plain tile has none.
@@ -2026,8 +2078,8 @@ impl<W: LayoutElement> Workspace<W> {
                 if targets.iter().any(|t: &GridTabTarget<W>| &t.window == id) {
                     continue;
                 }
-                if let Some((rect, _)) = self.grid_tile_visual_rect(go, id) {
-                    leaving.push((id.clone(), rect));
+                if let Some(visual) = self.grid_cell_visual(go, id) {
+                    leaving.push((id.clone(), visual.rect));
                 }
             }
         }
@@ -2037,15 +2089,11 @@ impl<W: LayoutElement> Workspace<W> {
         }
     }
 
-    /// Where a window's tile is drawn in the grid right now, and at what scale.
+    /// Where a window's cell is drawn in the grid right now, with what its decorations need.
     ///
     /// This matches the positions in render_grid_overview().
     #[cfg(feature = "navigation")]
-    fn grid_tile_visual_rect(
-        &self,
-        go: &GridOverview<W>,
-        id: &W::Id,
-    ) -> Option<(Rectangle<f64, Logical>, f64)> {
+    fn grid_cell_visual(&self, go: &GridOverview<W>, id: &W::Id) -> Option<GridCellVisual> {
         let item = self.grid_item_for_window(id)?;
         let (item, info) = go.layout.entries.iter().find(|(it, _)| *it == item)?;
         if !go.open && !self.grid_item_visible_when_closing(item) {
@@ -2053,30 +2101,74 @@ impl<W: LayoutElement> Workspace<W> {
         }
         let (visual_pos, visual_scale) = self.grid_item_render_visual_transform(go, item, info);
 
-        let (tile, pos, scale) = match item {
-            GridItem::Column { .. } | GridItem::Tab { .. } => {
-                let preview = self.scrolling.grid_preview_with_stable_origin(item)?;
-                let preview_tile = preview
-                    .tiles
-                    .into_iter()
-                    .find(|t| t.tile.window().id() == id)?;
-                let target_tile_pos = visual_pos + preview_tile.pos.upscale(visual_scale);
-                let (pos, scale) = go.window_visual_transform(id, target_tile_pos, visual_scale);
-                (preview_tile.tile, pos, scale)
-            }
-            GridItem::Floating { .. } => {
-                let tile = self
-                    .floating
-                    .tiles()
-                    .find(|tile| tile.window().id() == id)?;
-                let (pos, scale) = go.window_visual_transform(id, visual_pos, visual_scale);
-                (tile, pos, scale)
-            }
-            GridItem::Sticky { .. } => return None,
-        };
+        let (rect, scale, radius, focus_ring, is_urgent, is_minimized, expanded, open_scale_alpha) =
+            match item {
+                GridItem::Column { .. } | GridItem::Tab { .. } => {
+                    let preview = self.scrolling.grid_preview_with_stable_origin(item)?;
+                    let preview_tile = preview
+                        .tiles
+                        .into_iter()
+                        .find(|t| t.tile.window().id() == id)?;
+                    let target_tile_pos = visual_pos + preview_tile.pos.upscale(visual_scale);
+                    let (pos, scale) =
+                        go.window_visual_transform(id, target_tile_pos, visual_scale);
+                    let tile = preview_tile.tile;
+                    (
+                        Rectangle::new(pos, tile.animated_tile_size().upscale(scale)),
+                        scale,
+                        tile.outline_corner_radius(),
+                        tile.focus_ring().config().clone(),
+                        tile.window().is_urgent(),
+                        tile.window().is_minimized(),
+                        tile.expanded_progress(),
+                        tile.open_animation_scale_and_alpha(),
+                    )
+                }
+                GridItem::Floating { .. } => {
+                    let tile = self
+                        .floating
+                        .tiles()
+                        .find(|tile| tile.window().id() == id)?;
+                    let (pos, scale) = go.window_visual_transform(id, visual_pos, visual_scale);
+                    (
+                        Rectangle::new(pos, tile.animated_tile_size().upscale(scale)),
+                        scale,
+                        tile.outline_corner_radius(),
+                        tile.focus_ring().config().clone(),
+                        tile.window().is_urgent(),
+                        tile.window().is_minimized(),
+                        tile.expanded_progress(),
+                        tile.open_animation_scale_and_alpha(),
+                    )
+                }
+                GridItem::Sticky { .. } => {
+                    let sticky = self
+                        .grid_sticky_items
+                        .iter()
+                        .find(|sticky| &sticky.window == id)?;
+                    (
+                        Rectangle::new(visual_pos, sticky.size.upscale(visual_scale)),
+                        visual_scale,
+                        sticky.corner_radius,
+                        sticky.focus_ring.clone(),
+                        sticky.is_urgent,
+                        sticky.is_minimized,
+                        0.,
+                        None,
+                    )
+                }
+            };
 
-        let size = tile.animated_tile_size().upscale(scale);
-        Some((Rectangle::new(pos, size), scale))
+        Some(GridCellVisual {
+            rect,
+            scale,
+            radius,
+            focus_ring,
+            is_urgent,
+            is_minimized,
+            expanded,
+            open_scale_alpha,
+        })
     }
 
     /// Sizes the highlights drawn behind the cells of minimized windows.
@@ -2098,15 +2190,22 @@ impl<W: LayoutElement> Workspace<W> {
         {
             for (item, info) in &go.layout.entries {
                 let id = item.window_id();
-                let Some(win) = self.windows().find(|win| win.id() == id) else {
-                    continue;
+                let (is_urgent, is_minimized) = match self
+                    .grid_sticky_items
+                    .iter()
+                    .find(|sticky| &sticky.window == id)
+                {
+                    Some(sticky) => (sticky.is_urgent, sticky.is_minimized),
+                    None => {
+                        let Some(win) = self.windows().find(|win| win.id() == id) else {
+                            continue;
+                        };
+                        (win.is_urgent(), win.is_minimized())
+                    }
                 };
-                let is_urgent = win.is_urgent();
-                let is_minimized = win.is_minimized();
-                let tile_rect = self.grid_tile_visual_rect(go, id).and_then(|(rect, s)| {
-                    let tile = self.tiles().find(|tile| tile.window().id() == id)?;
-                    Some((rect, tile.outline_corner_radius().scaled_by(s as f32)))
-                });
+                let tile_rect = self
+                    .grid_cell_visual(go, id)
+                    .map(|visual| (visual.rect, visual.radius.scaled_by(visual.scale as f32)));
 
                 let (_, visual_scale) = self.grid_item_visual_transform(go, item, info);
                 let source_size = info.target_size.downscale(info.target_scale.max(0.0001));
@@ -4717,7 +4816,7 @@ impl<W: LayoutElement> Workspace<W> {
         if self
             .grid_sticky_items
             .iter()
-            .any(|(item, _)| item.window_id() == window)
+            .any(|sticky| &sticky.window == window)
         {
             return;
         }
@@ -5914,12 +6013,7 @@ impl<W: LayoutElement> Workspace<W> {
     pub fn window_is_in_grid_overview(&self, _id: &W::Id) -> bool {
         false
     }
-    pub fn set_grid_sticky_items(
-        &mut self,
-        _items: Vec<(W::Id, Size<f64, Logical>)>,
-        _force: bool,
-    ) {
-    }
+    pub fn set_grid_sticky_items(&mut self, _items: Vec<GridStickyItem<W>>, _force: bool) {}
     pub(super) fn grid_sticky_cell_rects(&self) -> Vec<(W::Id, Rectangle<f64, Logical>)> {
         Vec::new()
     }

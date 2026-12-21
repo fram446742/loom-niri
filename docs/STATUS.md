@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-12-21 (Polish round 2; current pins are in [`COMPATIBILITY.md`](COMPATIBILITY.md)).
+Last updated: 2026-12-21 (Polish round 2; Smithay pin refreshed 2026-12-18; current pins are in [`COMPATIBILITY.md`](COMPATIBILITY.md)).
 
 Validation campaign: the reproducible infrastructure, baselines, headless E2E,
 live AMD evidence and blocked register live in [`validation/`](../validation/).
@@ -162,11 +162,12 @@ which maps every Review Focus item of the delivered plans to a test.
 | Companion | Plugins unload on SIGINT/SIGTERM shutdown, not only `--once`; the plugin-manager lock is not held across service connect/describe/join; cross-lot parking records are pruned when a window is restored. |
 | Upstream sync | `main` keeps `upstream/main` as its only external ancestor and reference forks are ported, never merged; `git rerere` is documented; the daily drift workflow opens or updates one issue with the per-remote counts. |
 
-Final verification on 2026-12-21: `scripts/test-all.sh` **54/54 PASS**
-(compositor, feature matrix, visual-test build, ten tool workspaces, sidepanel
-stack, packaging, completions, Noctalia plugins, better-nsticky) and
-`mkdocs build --strict` passes. The compositor workspace run was 1163 passed,
-the minimal build 598, settings 257 and companion 345.
+Final verification on 2026-12-21 on the integrated tree: `scripts/test-all.sh`
+**55/55 PASS** (compositor, feature matrix, visual-test build, ten tool
+workspaces, sidepanel stack, packaging, completions and its generator tests,
+Noctalia plugins, better-nsticky) and `mkdocs build --strict` passes. The
+compositor workspace run was 1171 passed, the minimal build 601, settings 261,
+companion 355 and the completion generator 36 tests.
 
 ## What is published
 

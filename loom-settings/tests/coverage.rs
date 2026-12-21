@@ -66,7 +66,7 @@ fn sample(kind: Kind, path: &str) -> String {
         }
         Kind::Raw => "x=0 y=5".to_owned(),
         Kind::Multiline => "pass {\n    path \"/tmp/pass.frag\"\n}".to_owned(),
-        Kind::MaxBpc => "10".to_owned(),
+        Kind::OneOfInt(allowed) => allowed.first().copied().unwrap_or_default().to_string(),
         Kind::Repeatable => "sample value".to_owned(),
     }
 }

@@ -416,9 +416,12 @@ pub fn scan(text: &str) -> Result<Scan, PatchError> {
             continue;
         }
 
-        if let Some(open) = trimmed.find('{') {
-            let header = trimmed[..open].trim();
-            let rest = trimmed[open + 1..].trim();
+        // `header_parts` skips quoted strings, so a `{` inside an inline
+        // shader source is content, not a block delimiter.
+        let (header, rest) = header_parts(trimmed);
+        if !rest.is_empty() {
+            let header = header.trim();
+            let rest = rest.strip_prefix('{').unwrap_or(rest).trim();
             let parsed = tokens(header);
             let Some((name, args)) = parsed.split_first() else {
                 continue;
@@ -2500,6 +2503,23 @@ prefer-no-csd
             value_of(CONFIG, "input.touchpad.tap").as_deref(),
             Some("true")
         );
+    }
+
+    #[test]
+    fn braces_inside_quoted_values_are_content_not_blocks() {
+        let text = "layout {\n    border {\n        shader {\n            source \"vec4 sample(vec2 uv) { return tex2D_screen(uv); }\"\n            enable true\n        }\n    }\n}\n";
+        let source = "vec4 sample(vec2 uv) { return tex2D_screen(uv); }";
+        assert_eq!(
+            value_of(text, "layout.border.shader.source").as_deref(),
+            Some(source)
+        );
+        assert_eq!(
+            value_of(text, "layout.border.shader.enable").as_deref(),
+            Some("true")
+        );
+        // Re-applying the shown value is a byte-identical no-op.
+        let edit = Edit::string("layout.border.shader.source", source);
+        assert_eq!(patch(text, &edit).unwrap(), text);
     }
 
     #[test]

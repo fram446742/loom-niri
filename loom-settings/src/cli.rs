@@ -176,7 +176,7 @@ fn kind_name(kind: Kind) -> &'static str {
         Kind::Choice(_) => "choice",
         Kind::Raw => "raw",
         Kind::Multiline => "multiline",
-        Kind::MaxBpc => "max-bpc",
+        Kind::OneOfInt(_) => "one-of-int",
         Kind::Repeatable => "repeatable",
     }
 }

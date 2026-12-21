@@ -188,16 +188,21 @@ A spec is `{"bin", "about", "options", "commands"}`: `bin` is the binary name
 and must match the file stem, `about` is the one-line summary, and `options`
 and `commands` describe the root. Each command has its own `about`, `options`
 and nested `commands`, plus an optional `files` flag when its positional
-argument is a path. An option is `{"name", "value", "choices", "about"}`:
-`name` is the long option without dashes, `value` names its argument
-(`--path PATH`), and `choices` lists the accepted words (implying a value when
-omitted). Options and commands are deduped by name and nothing is inherited,
-so repeat a global option on each command that accepts it.
+argument is a path. An option is
+`{"name", "value", "choices", "optional", "about"}`: `name` is the long option
+without dashes, `value` names its argument (`--path PATH`), `choices` lists the
+accepted words (implying a value when omitted), and `optional` marks a value
+that may be omitted (`--opt[=VALUE]`; it never consumes the next word, but
+`--opt=<TAB>` still completes the value). Options and commands are deduped by
+name and nothing is inherited, so repeat a global option on each command that
+accepts it.
 
 To add or change a command or option, edit that binary's spec only (one JSON
 edit), run `--bin <bin>` to regenerate its three files, and commit them with the
 spec. `generate-completions.py --check` verifies the committed files are in
-sync and reports stale or orphan files (it runs in `scripts/test-all.sh`);
+sync and reports stale or orphan files, and
+`packaging/scripts/test_generate_completions.py` unit-tests the loader and the
+three emitters (both run in `scripts/test-all.sh`);
 `verify.sh` checks that every split package installs the completions for its
 own binaries. `niri` keeps its upstream-generated completions.
 

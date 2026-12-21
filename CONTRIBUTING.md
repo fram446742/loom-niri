@@ -146,3 +146,30 @@ re-audit the same idea without context.
 When porting behaviour from a reference project, port its applicable tests too
 and record the mapping in `docs/REFERENCE_TESTS.md`. If the reference has no test
 for that behaviour, say so there rather than implying coverage.
+
+## Upstream sync policy
+
+`main` has exactly one external ancestor: `upstream` (niri-wm/niri).
+
+- Merge **only** `upstream/main` into `main`, never another fork.
+- Reference forks (`elite`, `biri`, `urayde`, `demoji`, ...) are read-only
+  sources. Port what you want as our own commits and name the source in the
+  message, for example `port(biri): grid layout from biri@c7084c3`.
+- Never rebase or force-push `main`; keep merge commits as provenance.
+- When a reference feature is skipped, record why in
+  `docs/ECOSYSTEM_RESEARCH.md`.
+- `docs/UPSTREAM.md` has the full procedure, the conflict map and the drift bot.
+
+### `git rerere`
+
+Upstream merges hit the same conflicts repeatedly. Turn on git's reuse of
+recorded resolutions once per clone:
+
+```sh
+git config rerere.enabled true
+git config rerere.autoupdate true # stage a replayed resolution automatically
+```
+
+Resolve a conflict as usual and git records the resolution; the next merge with
+the same conflict replays it. Review `git rerere diff` before committing a
+replayed resolution - it is a reminder, not an authority.

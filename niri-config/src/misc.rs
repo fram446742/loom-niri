@@ -1323,6 +1323,42 @@ mod tests {
     }
 
     #[test]
+    fn custom_order_blocks_extend_in_merge_order() {
+        // `custom-order` extends instead of replacing, so a second block (from
+        // the same file or an include) is appended after the first.
+        let entry = |app_id: &str| StickyOrderMatch {
+            app_id: vec![app_id.to_owned()],
+            ..StickyOrderMatch::default()
+        };
+        let mut strip = StickyStrip::default();
+        strip.merge_with(&StickyStripPart {
+            custom_order: Some(StickyOrderPart {
+                matches: vec![entry("first")],
+            }),
+            ..StickyStripPart::default()
+        });
+        strip.merge_with(&StickyStripPart {
+            custom_order: Some(StickyOrderPart {
+                matches: vec![entry("second"), entry("third")],
+            }),
+            ..StickyStripPart::default()
+        });
+        let app_ids: Vec<_> = strip
+            .custom_order
+            .iter()
+            .map(|entry| entry.app_id.clone())
+            .collect();
+        assert_eq!(
+            app_ids,
+            vec![
+                vec!["first".to_string()],
+                vec!["second".to_string()],
+                vec!["third".to_string()],
+            ]
+        );
+    }
+
+    #[test]
     fn sticky_follow_parses_and_defaults_to_own_output() {
         let config = Config::default();
         assert_eq!(config.overview.sticky_follow, StickyFollow::OwnOutput);

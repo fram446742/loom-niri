@@ -1127,6 +1127,49 @@ mod tests {
     }
 
     #[test]
+    fn a_malformed_response_is_an_error_and_the_service_reconnects() {
+        let socket = temp_socket("malformed.sock");
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&calls);
+        spawn_service(&socket, move |request| match request["kind"].as_str() {
+            Some("describe") => {
+                Reply::Send(description(json!([{"name":"ping","description":"Ping"}])))
+            }
+            Some("call") => {
+                if counter.fetch_add(1, Ordering::SeqCst) == 0 {
+                    // No `kind`: the client cannot classify the response.
+                    Reply::Send(json!({}))
+                } else {
+                    Reply::Send(json!({"kind":"value","id":request["id"],"value":"ok"}))
+                }
+            }
+            _ => {
+                Reply::Send(json!({"kind":"error","id":0,"code":"bad_request","message":"unknown"}))
+            }
+        });
+        let context =
+            ServiceContext::new(manifest("echo", &["echo.*"]), socket, EventBus::new()).unwrap();
+
+        let error = context.call("ping", &json!({})).unwrap_err();
+        assert!(error.contains("malformed"), "{error}");
+
+        // The daemon keeps serving: the supervisor reconnects, re-describes
+        // and the following call succeeds.
+        let mut last = String::new();
+        for _ in 0..500 {
+            match context.call("ping", &json!({})) {
+                Ok(value) => {
+                    assert_eq!(value, json!("ok"));
+                    return;
+                }
+                Err(error) => last = error,
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        panic!("the service never recovered: {last}");
+    }
+
+    #[test]
     fn service_context_rejects_an_unknown_protocol_version() {
         let socket = temp_socket("version.sock");
         spawn_fake_service(

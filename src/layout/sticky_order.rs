@@ -239,6 +239,24 @@ mod tests {
     }
 
     #[test]
+    fn a_window_created_after_the_runtime_order_was_seeded_is_not_dropped() {
+        let mut entries = vec![(1, facts("a", "A"), 10, 0), (2, facts("b", "B"), 20, 0)];
+        assert_eq!(
+            order_sticky(&entries, StickyStripOrder::Custom, &[2, 1], &[]),
+            vec![2, 1],
+            "a full snapshot reproduces the runtime order"
+        );
+
+        // A window that appears after the snapshot keeps its default place
+        // instead of being lost or jumping past the named windows.
+        entries.push((3, facts("c", "C"), 30, 0));
+        assert_eq!(
+            order_sticky(&entries, StickyStripOrder::Custom, &[2, 1], &[]),
+            vec![2, 1, 3]
+        );
+    }
+
+    #[test]
     fn match_fields_are_all_constraints() {
         let entries = vec![
             (

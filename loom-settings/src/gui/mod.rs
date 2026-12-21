@@ -2867,6 +2867,52 @@ window-shaders {
             "a missing config must not show an empty editor"
         );
 
+        // A malformed config is an error row, not an editor, and nothing is
+        // written or backed up while the page is built.
+        let malformed = dir.join("malformed.json");
+        std::fs::write(&malformed, "{not json").unwrap();
+        let before = std::fs::read(&malformed).unwrap();
+        let backups_before = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().contains(".bak-"))
+            .count();
+        let app = {
+            let _env = EnvGuard::set("LOOM_SIDEPANELS_CONFIG", &malformed);
+            build_application(
+                &application,
+                dir.join("config.kdl"),
+                String::new(),
+                Arc::new(accepting_sidepanels_runner()) as Arc<dyn CommandRunner>,
+            )
+        };
+        let page = app
+            .stack
+            .child_by_name(Page::Sidepanels.name())
+            .expect("the Sidepanels page is not in the stack");
+        assert!(
+            has_row_title(&page, "Cannot read configuration"),
+            "a malformed config is not reported"
+        );
+        assert!(
+            !has_row_title(&page, "Panel 0"),
+            "a malformed config must not show an editor"
+        );
+        assert_eq!(
+            std::fs::read(&malformed).unwrap(),
+            before,
+            "building the page rewrote the malformed config"
+        );
+        let backups_after = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().contains(".bak-"))
+            .count();
+        assert_eq!(
+            backups_after, backups_before,
+            "a malformed config produced a backup"
+        );
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 

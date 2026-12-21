@@ -10175,6 +10175,46 @@ mod tests {
     }
 
     #[test]
+    fn plugin_helpers_only_talk_to_the_companion_cli() {
+        // The GUI must never write loom-companion/config.json itself: the only
+        // side channel of the plugin helpers is the companion CLI.
+        let list = ["call", "plugins", "list"];
+        let enable = ["call", "plugins", "enable", r#"{"id":"echo"}"#];
+        let runner = ScriptedRunner::new()
+            .on(
+                "loom-companion",
+                &list,
+                CommandResult::output(
+                    "loom-companion",
+                    list.to_vec(),
+                    0,
+                    r#"{"kind":"value","value":{"count":1,"plugins":[{"id":"echo","state":"Loaded","runtime":"service"}]}}"#,
+                    "",
+                ),
+            )
+            .on(
+                "loom-companion",
+                &enable,
+                CommandResult::output(
+                    "loom-companion",
+                    enable.to_vec(),
+                    0,
+                    r#"{"kind":"value","value":{"id":"echo","enabled":true}}"#,
+                    "",
+                ),
+            );
+        companion_plugins(&runner).unwrap();
+        companion_plugin_action(&runner, "echo", "enable").unwrap();
+        assert_eq!(
+            runner.calls(),
+            vec![
+                "loom-companion call plugins list".to_owned(),
+                r#"loom-companion call plugins enable {"id":"echo"}"#.to_owned(),
+            ]
+        );
+    }
+
+    #[test]
     fn companion_errors_forward_the_daemon_message() {
         // The CLI exits non-zero for an error response; the daemon's message
         // must still be surfaced instead of the raw pretty JSON.

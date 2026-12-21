@@ -1011,6 +1011,34 @@ mod tests {
     }
 
     #[test]
+    fn an_image_target_beats_a_playlist_at_the_same_target() {
+        let mut scene = Scene::default();
+        scene.playlists.insert(
+            "workspace:chat".into(),
+            Playlist {
+                images: vec!["/play.png".into()],
+                interval_secs: 10,
+                shuffle: false,
+            },
+        );
+        scene
+            .wallpapers
+            .insert("workspace:chat".into(), "/image.png".into());
+        assert_eq!(
+            resolve_at(&scene, Some("chat"), Some("DP-1"), 0, 0).unwrap(),
+            "/image.png",
+            "a target image must win over a playlist of the same target"
+        );
+
+        scene.wallpapers.remove("workspace:chat");
+        assert_eq!(
+            resolve_at(&scene, Some("chat"), Some("DP-1"), 0, 0).unwrap(),
+            "/play.png",
+            "without the image the same target's playlist applies"
+        );
+    }
+
+    #[test]
     fn legacy_scene_playlist_is_the_last_fallback() {
         let mut scene = Scene {
             playlist: Some(Playlist {

@@ -2,11 +2,11 @@
 //!
 //! One [`Plugins`] context wraps the daemon's shared [`PluginManager`]. It
 //! exposes read-only views (`list`, `status`, `explain`) and lifecycle control
-//! (`enable`, `disable`, `reload`). Every mutating action takes the manager
-//! lock, performs the change and releases the lock before building its
-//! response, so no plugin code or later work runs while the manager is locked.
+//! (`enable`, `disable`, `reload`). The manager serialises its own bookkeeping,
+//! so an action never blocks other queries behind a service connection or a
+//! worker join.
 
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::Arc;
 
 use companion_core::{ActionInfo, Context, ParamInfo, PluginState, PluginStatus};
 use serde_json::{Value, json};
@@ -15,7 +15,7 @@ use crate::PluginManager;
 
 /// The `plugins.*` context around the daemon's shared plugin manager.
 pub struct Plugins {
-    manager: Arc<Mutex<PluginManager>>,
+    manager: Arc<PluginManager>,
 }
 
 impl Plugins {
@@ -23,67 +23,46 @@ impl Plugins {
     ///
     /// The manager is shared with the daemon, so a plugin loaded here is
     /// immediately callable through the registry.
-    pub fn new(manager: Arc<Mutex<PluginManager>>) -> Self {
+    pub fn new(manager: Arc<PluginManager>) -> Self {
         Self { manager }
     }
 
-    fn lock(&self) -> Result<MutexGuard<'_, PluginManager>, String> {
-        self.manager
-            .lock()
-            .map_err(|_| "the plugin manager lock is poisoned".to_owned())
-    }
-
     fn list(&self) -> Result<Value, String> {
-        let plugins = {
-            let manager = self.lock()?;
-            manager.list()
-        };
+        let plugins = self.manager.list();
         Ok(json!({ "count": plugins.len(), "plugins": plugins }))
     }
 
     fn status(&self, params: &Value) -> Result<Value, String> {
         let id = id_param(params)?;
-        let plugin = {
-            let manager = self.lock()?;
-            status_of(&manager, id)?
-        };
+        let plugin = status_of(&self.manager, id)?;
         Ok(json!({ "plugin": plugin }))
     }
 
     fn enable(&self, params: &Value) -> Result<Value, String> {
         let id = id_param(params)?;
-        let plugin = {
-            let mut manager = self.lock()?;
-            manager
-                .enable(id)
-                .map_err(|error| format!("cannot enable plugin `{id}`: {error}"))?;
-            status_of(&manager, id)?
-        };
+        self.manager
+            .enable(id)
+            .map_err(|error| format!("cannot enable plugin `{id}`: {error}"))?;
+        let plugin = status_of(&self.manager, id)?;
         Ok(json!({ "id": id, "enabled": true, "plugin": plugin }))
     }
 
     fn disable(&self, params: &Value) -> Result<Value, String> {
         let id = id_param(params)?;
-        let plugin = {
-            let mut manager = self.lock()?;
-            manager
-                .disable(id)
-                .map_err(|error| format!("cannot disable plugin `{id}`: {error}"))?;
-            status_of(&manager, id)?
-        };
+        self.manager
+            .disable(id)
+            .map_err(|error| format!("cannot disable plugin `{id}`: {error}"))?;
+        let plugin = status_of(&self.manager, id)?;
         Ok(json!({ "id": id, "disabled": true, "plugin": plugin }))
     }
 
     fn reload(&self, params: &Value) -> Result<Value, String> {
         match optional_id_param(params)? {
             Some(id) => {
-                let plugin = {
-                    let mut manager = self.lock()?;
-                    manager
-                        .reload(id)
-                        .map_err(|error| format!("cannot reload plugin `{id}`: {error}"))?;
-                    status_of(&manager, id)?
-                };
+                self.manager
+                    .reload(id)
+                    .map_err(|error| format!("cannot reload plugin `{id}`: {error}"))?;
+                let plugin = status_of(&self.manager, id)?;
                 Ok(json!({ "id": id, "reloaded": true, "plugin": plugin }))
             }
             None => self.reload_all(),
@@ -97,30 +76,21 @@ impl Plugins {
     /// loaded. One plugin's failure is reported in the result instead of
     /// hiding the others.
     fn reload_all(&self) -> Result<Value, String> {
-        let (ids, skipped): (Vec<String>, Vec<String>) = {
-            let manager = self.lock()?;
-            manager.list().into_iter().fold(
-                (Vec::new(), Vec::new()),
-                |(mut ids, mut skipped), status| {
-                    if matches!(status.state, PluginState::Disabled) {
-                        skipped.push(status.id);
-                    } else {
-                        ids.push(status.id);
-                    }
-                    (ids, skipped)
-                },
-            )
-        };
+        let (ids, skipped): (Vec<String>, Vec<String>) = self.manager.list().into_iter().fold(
+            (Vec::new(), Vec::new()),
+            |(mut ids, mut skipped), status| {
+                if matches!(status.state, PluginState::Disabled) {
+                    skipped.push(status.id);
+                } else {
+                    ids.push(status.id);
+                }
+                (ids, skipped)
+            },
+        );
         let mut reloaded = Vec::new();
         let mut failed = Vec::new();
         for id in ids {
-            // One lock per plugin: a slow reload never blocks the others'
-            // status queries for longer than its own load.
-            let outcome = {
-                let mut manager = self.lock()?;
-                manager.reload(&id)
-            };
-            match outcome {
+            match self.manager.reload(&id) {
                 Ok(()) => reloaded.push(id),
                 Err(error) => failed.push(json!({ "id": id, "error": error })),
             }
@@ -130,12 +100,8 @@ impl Plugins {
 
     fn explain(&self, params: &Value) -> Result<Value, String> {
         let id = id_param(params)?;
-        let (plugin, audit) = {
-            let manager = self.lock()?;
-            let plugin = status_of(&manager, id)?;
-            let audit = manager.audit_for(id);
-            (plugin, audit)
-        };
+        let plugin = status_of(&self.manager, id)?;
+        let audit = self.manager.audit_for(id);
         let entries = audit.len();
         let denied = audit.iter().filter(|entry| !entry.allowed).count();
         let last = audit.last().cloned();
@@ -227,7 +193,7 @@ fn status_of(manager: &PluginManager, id: &str) -> Result<PluginStatus, String> 
 // The task brief's tests construct the unit context with `default()`.
 #[allow(clippy::default_constructed_unit_structs)]
 mod tests {
-    use std::sync::{Arc, Mutex};
+    use std::sync::Arc;
 
     use companion_core::{
         ActionInfo, Context, EventBus, PluginManifest, PluginPermissions, PluginRuntime,
@@ -274,18 +240,16 @@ mod tests {
     fn context() -> (Registry, Plugins) {
         let registry = Registry::new();
         let manager = PluginManager::new(registry.shared_handle(), EventBus::new());
-        let context = Plugins::new(Arc::new(Mutex::new(manager)));
+        let context = Plugins::new(Arc::new(manager));
         (registry, context)
     }
 
     fn register(context: &Plugins, id: &str) {
         context
             .manager
-            .lock()
-            .unwrap()
             .register_compiled(
                 manifest(id, &[&format!("{id}.*")]),
-                Box::new(|| Box::new(EchoContext::default())),
+                Arc::new(|| Box::new(EchoContext::default())),
             )
             .unwrap();
     }
@@ -293,14 +257,14 @@ mod tests {
     #[test]
     fn plugins_context_lists_and_toggles() {
         let registry = Registry::new();
-        let mut manager = PluginManager::new(registry.shared_handle(), EventBus::new());
+        let manager = PluginManager::new(registry.shared_handle(), EventBus::new());
         manager
             .register_compiled(
                 manifest("echo", &["echo.*"]),
-                Box::new(|| Box::new(EchoContext::default())),
+                Arc::new(|| Box::new(EchoContext::default())),
             )
             .unwrap();
-        let context = Plugins::new(Arc::new(Mutex::new(manager)));
+        let context = Plugins::new(Arc::new(manager));
         let listed = context.call("list", &json!({})).unwrap();
         assert_eq!(listed["plugins"][0]["id"], "echo");
         context.call("enable", &json!({"id":"echo"})).unwrap();
@@ -389,11 +353,9 @@ mod tests {
         // every load; reload-all must keep going and report it.
         context
             .manager
-            .lock()
-            .unwrap()
             .register_compiled(
                 manifest("denied", &["other.*"]),
-                Box::new(|| Box::new(EchoContext::default())),
+                Arc::new(|| Box::new(EchoContext::default())),
             )
             .unwrap();
         context.call("enable", &json!({"id": "echo"})).unwrap();

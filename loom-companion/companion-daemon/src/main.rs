@@ -188,9 +188,12 @@ fn run(
         Duration::from_secs(1),
     );
 
-    for stream in listener.incoming() {
-        match stream {
-            Ok(stream) => {
+    // SIGINT/SIGTERM end the accept loop so the plugins are unloaded on a
+    // normal shutdown, not only under `--once`.
+    let shutdown = companion_daemon::Shutdown::install()?;
+    loop {
+        match shutdown.accept(&listener) {
+            Ok(Some(stream)) => {
                 let registry = registry.clone();
                 let bus = bus.clone();
                 std::thread::spawn(move || {
@@ -199,9 +202,11 @@ fn run(
                     }
                 });
             }
+            Ok(None) => break,
             Err(err) => eprintln!("loom-companion-daemon: accept error: {err}"),
         }
     }
+    eprintln!("loom-companion-daemon: shutting down");
     companion_daemon::shutdown_plugins(&plugins);
     Ok(())
 }

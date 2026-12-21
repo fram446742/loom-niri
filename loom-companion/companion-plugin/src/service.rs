@@ -1205,6 +1205,80 @@ mod tests {
     }
 
     #[test]
+    fn a_slow_service_load_does_not_hold_up_plugin_queries() {
+        let socket = temp_socket("slow-load.sock");
+        // describe takes its time; the point is that it blocks the loader,
+        // not the manager.
+        spawn_service(&socket, |request| match request["kind"].as_str() {
+            Some("describe") => {
+                thread::sleep(Duration::from_millis(300));
+                Reply::Send(description(json!([{"name":"ping","description":"Ping"}])))
+            }
+            _ => Reply::Close,
+        });
+        let registry = Registry::new();
+        let manager = Arc::new(PluginManager::new(
+            registry.shared_handle(),
+            EventBus::new(),
+        ));
+        manager
+            .register_service(manifest("echo", &["echo.*"]), socket)
+            .unwrap();
+
+        let loader = {
+            let manager = Arc::clone(&manager);
+            thread::spawn(move || manager.load("echo"))
+        };
+        // Give the loader time to be inside the service description.
+        thread::sleep(Duration::from_millis(50));
+        let started = Instant::now();
+        assert!(manager.status("echo").is_some());
+        assert_eq!(manager.list().len(), 1);
+        assert!(
+            started.elapsed() < Duration::from_millis(100),
+            "a query waited for the slow service: {:?}",
+            started.elapsed()
+        );
+        loader.join().unwrap().unwrap();
+    }
+
+    #[test]
+    fn unloading_while_loading_cancels_without_waiting_for_the_service() {
+        let socket = temp_socket("slow-unload.sock");
+        spawn_service(&socket, |request| match request["kind"].as_str() {
+            Some("describe") => {
+                thread::sleep(Duration::from_millis(300));
+                Reply::Send(description(json!([{"name":"ping","description":"Ping"}])))
+            }
+            _ => Reply::Close,
+        });
+        let registry = Registry::new();
+        let manager = Arc::new(PluginManager::new(
+            registry.shared_handle(),
+            EventBus::new(),
+        ));
+        manager
+            .register_service(manifest("echo", &["echo.*"]), socket)
+            .unwrap();
+
+        let loader = {
+            let manager = Arc::clone(&manager);
+            thread::spawn(move || manager.load("echo"))
+        };
+        thread::sleep(Duration::from_millis(50));
+        let started = Instant::now();
+        manager.unload("echo").unwrap();
+        assert!(
+            started.elapsed() < Duration::from_millis(100),
+            "unload waited for the in-flight load: {:?}",
+            started.elapsed()
+        );
+        // The load notices the cancellation once the service answers.
+        assert!(loader.join().unwrap().is_err());
+        assert_eq!(manager.status("echo").unwrap().state, PluginState::Disabled);
+    }
+
+    #[test]
     fn service_context_redescribes_after_reconnect() {
         let socket = temp_socket("redescribe.sock");
         let describes = Arc::new(AtomicUsize::new(0));
@@ -1433,7 +1507,7 @@ mod tests {
             _ => json!({"kind":"error","id":0,"code":"bad_request","message":"unknown"}),
         });
         let registry = Registry::new();
-        let mut manager = PluginManager::new(registry.shared_handle(), EventBus::new());
+        let manager = PluginManager::new(registry.shared_handle(), EventBus::new());
         manager
             .register_service(manifest("echo", &["echo.*"]), socket)
             .unwrap();
@@ -1505,7 +1579,7 @@ mod tests {
             _ => json!({"kind":"error","id":0,"code":"bad_request","message":"unknown"}),
         });
         let registry = Registry::new();
-        let mut manager = PluginManager::new(registry.shared_handle(), EventBus::new());
+        let manager = PluginManager::new(registry.shared_handle(), EventBus::new());
         manager
             .register_service(manifest("echo", &["echo.*"]), socket)
             .unwrap();
@@ -1524,7 +1598,7 @@ mod tests {
     fn an_unreachable_service_marks_the_plugin_failed() {
         let socket = temp_socket("missing.sock");
         let registry = Registry::new();
-        let mut manager = PluginManager::new(registry.shared_handle(), EventBus::new());
+        let manager = PluginManager::new(registry.shared_handle(), EventBus::new());
         manager
             .register_service(manifest("echo", &["echo.*"]), socket)
             .unwrap();

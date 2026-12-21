@@ -23,4 +23,5 @@ companion-adapters.workspace = true
 companion-idle.workspace = true
 companion-rotate.workspace = true
 companion-plugin.workspace = true
+libc = "0.2"
 serde_json.workspace = true

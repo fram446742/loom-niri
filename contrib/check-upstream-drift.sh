@@ -5,6 +5,10 @@
 # Usage:
 #   contrib/check-upstream-drift.sh                 # compare with upstream/main
 #   contrib/check-upstream-drift.sh <ref>           # compare with another ref
+#   contrib/check-upstream-drift.sh --report [remote...]
+#       # per-remote "commits behind main" counts, upstream first, as TSV:
+#       #   <remote>\t<count|missing|no-main>
+#       # A remote that is not configured is reported as "missing", not an error.
 #
 # Exit code: 0 when nothing upstream has is missing here and the Smithay pin is
 # consistent; 1 on drift; 2 on usage/setup errors.
@@ -14,9 +18,67 @@
 
 set -euo pipefail
 
-ref="${1:-upstream/main}"
+# Reference remotes are read-only sources for ports; only upstream is a merge
+# parent. `kde` may not be configured (it used to be a local path).
+reference_remotes=(upstream elite biri urayde demoji kde)
+
+mode="check"
+case "${1:-}" in
+    --report)
+        mode="report"
+        shift
+        ;;
+    -h | --help)
+        cat <<'EOF'
+Usage:
+  contrib/check-upstream-drift.sh                 # compare with upstream/main
+  contrib/check-upstream-drift.sh <ref>           # compare with another ref
+  contrib/check-upstream-drift.sh --report [remote...]
+      # per-remote "commits behind main" counts, upstream first, as TSV:
+      #   <remote>\t<count|missing|no-main>
+
+Exit code: 0 when nothing upstream has is missing here and the Smithay pin is
+consistent; 1 on drift; 2 on usage/setup errors.
+EOF
+        exit 0
+        ;;
+esac
+
 repo_root="$(git rev-parse --show-toplevel)"
 cd "$repo_root"
+
+if [ "$mode" = "report" ]; then
+    if [ "$#" -gt 0 ]; then
+        reference_remotes=("$@")
+    fi
+
+    computed=0
+    for remote in "${reference_remotes[@]}"; do
+        if ! git remote get-url "$remote" >/dev/null 2>&1; then
+            printf '%s\tmissing\n' "$remote"
+            continue
+        fi
+
+        if ! git rev-parse --verify --quiet "$remote/main" >/dev/null; then
+            printf '%s\tno-main\n' "$remote"
+            continue
+        fi
+
+        # Commits the remote has that main does not: how far behind we are.
+        count="$(git rev-list --count "main..$remote/main")" || exit 2
+        printf '%s\t%s\n' "$remote" "$count"
+        computed=$((computed + 1))
+    done
+
+    if [ "$computed" -eq 0 ]; then
+        echo "error: no reference remote could be read; fetch them first" >&2
+        exit 2
+    fi
+
+    exit 0
+fi
+
+ref="${1:-upstream/main}"
 
 if ! git rev-parse --verify --quiet "$ref" >/dev/null; then
     echo "error: ref '$ref' not found; add the upstream remote and fetch it first:" >&2

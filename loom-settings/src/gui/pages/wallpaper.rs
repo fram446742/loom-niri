@@ -855,6 +855,7 @@ impl WallpaperDraft {
                 image: None,
                 playlist: None,
                 playlist_shared: false,
+                problem: None,
             });
         let playlist_shared = target.playlist_shared;
         let value = integrations::wallpaper_show(runner, scene)?;
@@ -1362,11 +1363,21 @@ fn apply_playlist_scalar(
 
 /// The workspaces and outputs the compositor currently reports, used to
 /// derive the target rows.
-#[derive(Clone, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct RuntimeTargets {
     /// Workspace name and the output it is on.
     workspaces: Vec<(String, Option<String>)>,
     outputs: Vec<String>,
+}
+
+/// Replaces the runtime snapshot in place; returns whether it changed.
+///
+/// The editor keeps one snapshot so rows can be refreshed on demand without
+/// rebuilding the page.
+fn refresh_runtime(runtime: &RefCell<RuntimeTargets>, fresh: RuntimeTargets) -> bool {
+    let changed = *runtime.borrow() != fresh;
+    *runtime.borrow_mut() = fresh;
+    changed
 }
 
 fn dedupe<T: PartialEq>(items: &mut Vec<T>) {
@@ -1385,8 +1396,11 @@ fn runtime_targets(runner: &dyn integrations::CommandRunner) -> RuntimeTargets {
         .into_iter()
         .map(|workspace| {
             (
-                workspace.name.unwrap_or_else(|| workspace.idx.to_string()),
-                workspace.output,
+                workspace
+                    .name
+                    .filter(|name| !name.is_empty())
+                    .unwrap_or_else(|| workspace.idx.to_string()),
+                workspace.output.filter(|output| !output.is_empty()),
             )
         })
         .collect::<Vec<_>>();
@@ -1414,68 +1428,77 @@ fn target_keys(
     same_monitors: bool,
     runtime: &RuntimeTargets,
 ) -> Vec<String> {
-    let mut keys = Vec::new();
+    use integrations::TargetKey;
+    let mut keys: Vec<TargetKey> = Vec::new();
     match (same_workspaces, same_monitors) {
-        (true, true) => keys.push(SHARED_TARGET.to_owned()),
-        (true, false) => keys.extend(
-            runtime
-                .outputs
-                .iter()
-                .map(|output| format!("output:{output}")),
-        ),
-        (false, true) => keys.extend(
-            runtime
-                .workspaces
-                .iter()
-                .map(|(workspace, _)| format!("workspace:{workspace}")),
-        ),
+        (true, true) => keys.push(TargetKey::Shared),
+        (true, false) => keys.extend(runtime.outputs.iter().cloned().map(TargetKey::Output)),
+        (false, true) => {
+            for (workspace, output) in &runtime.workspaces {
+                // A name shared by workspaces on different outputs cannot be
+                // addressed by `workspace:<name>` alone: each occurrence gets
+                // the combined key so every output keeps its own row.
+                let shared_name = runtime
+                    .workspaces
+                    .iter()
+                    .filter(|(other, _)| other == workspace)
+                    .count()
+                    > 1;
+                keys.push(match (shared_name, output) {
+                    (true, Some(output)) => TargetKey::OutputWorkspace {
+                        output: output.clone(),
+                        workspace: workspace.clone(),
+                    },
+                    _ => TargetKey::Workspace(workspace.clone()),
+                });
+            }
+        }
         (false, false) => {
             keys.extend(runtime.workspaces.iter().filter_map(|(workspace, output)| {
-                output
-                    .as_ref()
-                    .map(|output| format!("output:{output}/workspace:{workspace}"))
+                output.as_ref().map(|output| TargetKey::OutputWorkspace {
+                    output: output.clone(),
+                    workspace: workspace.clone(),
+                })
             }))
         }
     }
+    let mut keys: Vec<String> = keys.iter().map(TargetKey::canonical).collect();
     dedupe(&mut keys);
     keys
 }
 
-/// One assignment row: the title shown and the exact store key it writes.
+/// One assignment row: the title shown, the exact store key it writes and,
+/// for an invalid stored key, why it cannot be edited.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct TargetRow {
     display: String,
     key: String,
-}
-
-/// A stored key without a prefix is the legacy bare workspace key; `default`
-/// is the shared target, not a workspace named default.
-fn canonical_target(key: &str) -> String {
-    if key == SHARED_TARGET || key.contains(':') {
-        key.to_owned()
-    } else {
-        format!("workspace:{key}")
-    }
+    problem: Option<String>,
 }
 
 /// The stored keys that belong to the level the sharing switches show: the
 /// shared target, per-monitor, per-workspace or per workspace/monitor pair.
 /// Keys from another level stay in the store but are edited by switching the
-/// level.
+/// level. A malformed key belongs to no level and is kept everywhere so it is
+/// never hidden.
 fn stored_keys_for_level(
     keys: &[String],
     same_workspaces: bool,
     same_monitors: bool,
 ) -> Vec<String> {
     keys.iter()
-        .filter(|key| match (same_workspaces, same_monitors) {
-            (true, true) => key.as_str() == SHARED_TARGET,
-            (true, false) => key.starts_with("output:") && !key.contains("/workspace:"),
-            (false, true) => {
-                key.starts_with("workspace:")
-                    || (!key.contains(':') && key.as_str() != SHARED_TARGET)
-            }
-            (false, false) => key.starts_with("output:") && key.contains("/workspace:"),
+        .filter(|key| match integrations::TargetKey::parse(key) {
+            Err(_) => true,
+            Ok(target) => match (same_workspaces, same_monitors) {
+                (true, true) => target.is_shared(),
+                (true, false) => matches!(target, integrations::TargetKey::Output(_)),
+                (false, true) => matches!(
+                    target,
+                    integrations::TargetKey::Workspace(_)
+                        | integrations::TargetKey::LegacyWorkspace(_)
+                ),
+                (false, false) => matches!(target, integrations::TargetKey::OutputWorkspace { .. }),
+            },
         })
         .cloned()
         .collect()
@@ -1483,10 +1506,22 @@ fn stored_keys_for_level(
 
 /// Stored targets first (a legacy bare key displays as its workspace row but
 /// keeps writing the exact stored key), then runtime targets with no row yet.
+/// A malformed stored key gets a read-only row carrying its reason.
 fn target_rows(stored: &[String], runtime: &[String]) -> Vec<TargetRow> {
     let mut rows: Vec<TargetRow> = Vec::new();
     for key in stored {
-        let display = canonical_target(key);
+        let target = match integrations::TargetKey::parse(key) {
+            Ok(target) => target,
+            Err(err) => {
+                rows.push(TargetRow {
+                    display: key.clone(),
+                    key: key.clone(),
+                    problem: Some(err.to_string()),
+                });
+                continue;
+            }
+        };
+        let display = target.canonical();
         if let Some(index) = rows.iter().position(|row| row.display == display) {
             let existing = rows[index].clone();
             if existing.key == *key {
@@ -1498,20 +1533,26 @@ fn target_rows(stored: &[String], runtime: &[String]) -> Vec<TargetRow> {
             rows.push(TargetRow {
                 display,
                 key: key.clone(),
+                problem: None,
             });
         } else {
             rows.push(TargetRow {
                 display,
                 key: key.clone(),
+                problem: None,
             });
         }
     }
     for key in runtime {
-        let display = canonical_target(key);
+        let Ok(target) = integrations::TargetKey::parse(key) else {
+            continue;
+        };
+        let display = target.canonical();
         if !rows.iter().any(|row| row.display == display) {
             rows.push(TargetRow {
                 display,
                 key: key.clone(),
+                problem: None,
             });
         }
     }
@@ -1664,7 +1705,8 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> Vec<adw::Preferenc
     };
     // The target the draft editor and playlist edit; the assignment rows set it.
     let selected_target = Rc::new(RefCell::new(SHARED_TARGET.to_owned()));
-    let runtime = Rc::new(runtime_targets(app.runner.as_ref()));
+    // One runtime snapshot, refreshed on demand by the Refresh button below.
+    let runtime = Rc::new(RefCell::new(runtime_targets(app.runner.as_ref())));
     // The keys the assignment rows currently show, so a toggle change can
     // pick a valid target.
     let current_keys: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
@@ -2065,7 +2107,7 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> Vec<adw::Preferenc
             let runtime_keys = target_keys(
                 same_workspaces.is_active(),
                 same_monitors.is_active(),
-                &runtime,
+                &runtime.borrow(),
             );
             let Some(scene) = current() else {
                 return;
@@ -2079,20 +2121,38 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> Vec<adw::Preferenc
                 same_monitors.is_active(),
             );
             let rows = target_rows(&stored_keys, &runtime_keys);
-            *current_keys.borrow_mut() = rows.iter().map(|row| row.key.clone()).collect();
+            // Only addressable targets may be selected for editing.
+            *current_keys.borrow_mut() = rows
+                .iter()
+                .filter(|row| row.problem.is_none())
+                .map(|row| row.key.clone())
+                .collect();
             if rows.is_empty() {
                 targets_list.append(&widgets::info_row(
                     "Targets",
                     "No runtime workspaces or outputs were reported.",
                 ));
             }
-            for TargetRow { display, key } in rows {
+            for TargetRow {
+                display,
+                key,
+                problem,
+            } in rows
+            {
                 let summary = stored
                     .iter()
                     .find(|target| target.key == key)
                     .map(target_summary)
                     .unwrap_or_else(|| "not set".to_owned());
                 let row = widgets::info_row(&display, &summary);
+                if let Some(problem) = problem {
+                    // A malformed stored key is shown so it is not silently
+                    // ignored, but it cannot be edited from here.
+                    row.add_css_class("error");
+                    row.set_subtitle(&format!("{summary} · {problem}"));
+                    targets_list.append(&row);
+                    continue;
+                }
                 row.set_activatable(true);
 
                 let pick = gtk::Button::with_label("Pick");
@@ -2177,6 +2237,22 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> Vec<adw::Preferenc
             }
         })
     };
+
+    {
+        let app = app.clone();
+        let runtime = runtime.clone();
+        let render_targets = render_targets.clone();
+        assignment.add(&widgets::button_row(
+            "Refresh targets",
+            "Re-reads the compositor's workspaces and outputs without rebuilding the page.",
+            "Refresh",
+            false,
+            move || {
+                refresh_runtime(&runtime, runtime_targets(app.runner.as_ref()));
+                render_targets();
+            },
+        ));
+    }
 
     // The sharing level decides which target rows exist; changing it selects
     // the first remaining target so the editor never edits a hidden one.
@@ -2770,19 +2846,23 @@ mod tests {
                 TargetRow {
                     display: "workspace:1".to_owned(),
                     key: "1".to_owned(),
+                    problem: None,
                 },
                 TargetRow {
                     display: "workspace:2".to_owned(),
                     key: "workspace:2".to_owned(),
+                    problem: None,
                 },
                 // Stored targets for absent outputs are still listed.
                 TargetRow {
                     display: "output:DP-9".to_owned(),
                     key: "output:DP-9".to_owned(),
+                    problem: None,
                 },
                 TargetRow {
                     display: "output:DP-1/workspace:2".to_owned(),
                     key: "output:DP-1/workspace:2".to_owned(),
+                    problem: None,
                 },
             ]
         );
@@ -2794,6 +2874,7 @@ mod tests {
             [TargetRow {
                 display: "default".to_owned(),
                 key: "default".to_owned(),
+                problem: None,
             }]
         );
 
@@ -2805,10 +2886,12 @@ mod tests {
                 TargetRow {
                     display: "workspace:1 (legacy \"1\")".to_owned(),
                     key: "1".to_owned(),
+                    problem: None,
                 },
                 TargetRow {
                     display: "workspace:1".to_owned(),
                     key: "workspace:1".to_owned(),
+                    problem: None,
                 },
             ]
         );
@@ -3130,5 +3213,75 @@ mod tests {
             file_description(&dir.join("absent.png")).is_err(),
             "a missing file must be rejected"
         );
+    }
+
+    #[test]
+    fn same_named_workspaces_get_one_row_per_output() {
+        let runtime = RuntimeTargets {
+            workspaces: vec![
+                ("1".to_owned(), Some("DP-1".to_owned())),
+                ("1".to_owned(), Some("DP-2".to_owned())),
+                ("2".to_owned(), Some("DP-1".to_owned())),
+            ],
+            outputs: vec!["DP-1".to_owned(), "DP-2".to_owned()],
+        };
+        assert_eq!(
+            target_keys(false, true, &runtime),
+            [
+                "output:DP-1/workspace:1".to_owned(),
+                "output:DP-2/workspace:1".to_owned(),
+                "workspace:2".to_owned(),
+            ],
+            "a name shared by two workspaces must not collapse their rows"
+        );
+    }
+
+    #[test]
+    fn runtime_targets_refresh_in_place() {
+        let runtime = RefCell::new(RuntimeTargets {
+            workspaces: vec![("1".to_owned(), Some("DP-1".to_owned()))],
+            outputs: vec!["DP-1".to_owned()],
+        });
+        let fresh = RuntimeTargets {
+            workspaces: vec![("1".to_owned(), Some("DP-2".to_owned()))],
+            outputs: vec!["DP-2".to_owned()],
+        };
+        assert!(refresh_runtime(&runtime, fresh.clone()));
+        assert_eq!(*runtime.borrow(), fresh);
+        // Re-reading the same compositor state changes nothing.
+        assert!(!refresh_runtime(&runtime, fresh));
+    }
+
+    #[test]
+    fn a_malformed_stored_key_is_shown_but_not_editable() {
+        let rows = target_rows(&["output:".to_owned(), "workspace:1".to_owned()], &[]);
+        assert_eq!(rows[0].display, "output:");
+        assert_eq!(rows[0].key, "output:");
+        assert!(
+            rows[0].problem.is_some(),
+            "the invalid row must carry its reason"
+        );
+        assert_eq!(
+            rows[1],
+            TargetRow {
+                display: "workspace:1".to_owned(),
+                key: "workspace:1".to_owned(),
+                problem: None,
+            }
+        );
+    }
+
+    #[test]
+    fn a_malformed_stored_key_is_kept_at_every_level() {
+        let keys = ["output:".to_owned(), "workspace:".to_owned()];
+        for (same_workspaces, same_monitors) in
+            [(true, true), (true, false), (false, true), (false, false)]
+        {
+            assert_eq!(
+                stored_keys_for_level(&keys, same_workspaces, same_monitors),
+                keys,
+                "a malformed key belongs to no level but must not be hidden"
+            );
+        }
     }
 }

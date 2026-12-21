@@ -1753,6 +1753,150 @@ pub struct WallpaperPlan {
     pub template: Option<String>,
 }
 
+/// A parsed wallpaper target key.
+///
+/// The store keeps target keys as strings: `default` is the shared target,
+/// `workspace:<name>` and `output:<connector>` narrow it to one workspace or
+/// monitor, `output:<connector>/workspace:<name>` to one workspace on one
+/// monitor, and a bare key is the legacy form of `workspace:<name>`.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum TargetKey {
+    /// `default`: every workspace on every output.
+    Shared,
+    /// `workspace:<name>`.
+    Workspace(String),
+    /// `output:<connector>`.
+    Output(String),
+    /// `output:<connector>/workspace:<name>`.
+    OutputWorkspace { output: String, workspace: String },
+    /// A bare workspace name, written before target keys existed.
+    LegacyWorkspace(String),
+}
+
+/// A stored target key that cannot be addressed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TargetKeyError {
+    /// The key as stored.
+    pub key: String,
+    /// What is wrong with it.
+    pub reason: String,
+}
+
+impl fmt::Display for TargetKeyError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "invalid target key `{}`: {}",
+            self.key, self.reason
+        )
+    }
+}
+
+impl std::error::Error for TargetKeyError {}
+
+impl TargetKey {
+    /// Parses one stored key.
+    ///
+    /// `workspace:<name>`, `output:<connector>`,
+    /// `output:<connector>/workspace:<name>` and `default` are the target
+    /// forms; a bare key is the legacy `workspace:<name>`.
+    pub fn parse(key: &str) -> Result<Self, TargetKeyError> {
+        let invalid = |reason: &str| TargetKeyError {
+            key: key.to_owned(),
+            reason: reason.to_owned(),
+        };
+        if key.is_empty() {
+            return Err(invalid("the key is empty"));
+        }
+        if key == "default" {
+            return Ok(Self::Shared);
+        }
+        if let Some(rest) = key.strip_prefix("output:") {
+            let (output, workspace) = match rest.split_once("/workspace:") {
+                Some((output, workspace)) => (output, Some(workspace)),
+                None => (rest, None),
+            };
+            if output.is_empty() {
+                return Err(invalid("the output name is empty"));
+            }
+            if output.contains('/') {
+                return Err(invalid(
+                    "expected `output:<connector>` or `output:<connector>/workspace:<name>`",
+                ));
+            }
+            if let Some(workspace) = workspace {
+                if workspace.is_empty() {
+                    return Err(invalid("the workspace name is empty"));
+                }
+                return Ok(Self::OutputWorkspace {
+                    output: output.to_owned(),
+                    workspace: workspace.to_owned(),
+                });
+            }
+            return Ok(Self::Output(output.to_owned()));
+        }
+        if let Some(workspace) = key.strip_prefix("workspace:") {
+            if workspace.is_empty() {
+                return Err(invalid("the workspace name is empty"));
+            }
+            return Ok(Self::Workspace(workspace.to_owned()));
+        }
+        if key.contains(':') {
+            return Err(invalid(
+                "expected `workspace:<name>`, `output:<connector>`, \
+                 `output:<connector>/workspace:<name>`, `default` or a bare workspace name",
+            ));
+        }
+        Ok(Self::LegacyWorkspace(key.to_owned()))
+    }
+
+    /// The key with every target prefixed; a legacy bare key becomes
+    /// `workspace:<name>` for display.
+    pub fn canonical(&self) -> String {
+        match self {
+            Self::Shared => "default".to_owned(),
+            Self::Workspace(name) => format!("workspace:{name}"),
+            Self::Output(connector) => format!("output:{connector}"),
+            Self::OutputWorkspace { output, workspace } => {
+                format!("output:{output}/workspace:{workspace}")
+            }
+            Self::LegacyWorkspace(name) => format!("workspace:{name}"),
+        }
+    }
+
+    /// The exact key to write: a legacy bare key stays bare so the write
+    /// reaches the entry that already exists.
+    pub fn store_key(&self) -> String {
+        match self {
+            Self::LegacyWorkspace(name) => name.clone(),
+            other => other.canonical(),
+        }
+    }
+
+    /// The workspace this target names, if any.
+    pub fn workspace(&self) -> Option<&str> {
+        match self {
+            Self::Workspace(name) | Self::LegacyWorkspace(name) => Some(name),
+            Self::OutputWorkspace { workspace, .. } => Some(workspace),
+            Self::Shared | Self::Output(_) => None,
+        }
+    }
+
+    /// The output this target names, if any.
+    pub fn output(&self) -> Option<&str> {
+        match self {
+            Self::Output(connector) => Some(connector),
+            Self::OutputWorkspace { output, .. } => Some(output),
+            Self::Shared | Self::Workspace(_) | Self::LegacyWorkspace(_) => None,
+        }
+    }
+
+    /// Whether this is the scene-wide `default` target.
+    pub fn is_shared(&self) -> bool {
+        matches!(self, Self::Shared)
+    }
+}
+
 /// One rotation stored under a target key (`workspace:<name>`,
 /// `output:<connector>`, `output:<connector>/workspace:<name>` or `default`).
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -1771,6 +1915,10 @@ pub struct WallpaperTarget {
     /// The playlist shown is the scene-wide fallback, not one stored under
     /// `key`; editing it must be explicit about affecting every target.
     pub playlist_shared: bool,
+    /// Why `key` is not a valid target key; `None` for a valid one. An
+    /// invalid key is still listed (with its stored image and playlist) so it
+    /// is visible instead of silently ignored.
+    pub problem: Option<String>,
 }
 
 pub fn wallpaper_status(runner: &dyn CommandRunner) -> Result<WallpaperStatus, IntegrationError> {
@@ -1873,6 +2021,9 @@ pub fn wallpaper_scene_duplicate(
 }
 
 /// Removes one image (`default` or a workspace override) from a scene.
+///
+/// The key is passed exactly as stored and is not validated: removal is also
+/// how an invalid stored key is cleaned up.
 pub fn wallpaper_unset(
     runner: &dyn CommandRunner,
     scene: &str,
@@ -1885,6 +2036,12 @@ pub fn wallpaper_unset(
     )
 }
 
+/// Parses the target a write addresses. An invalid key is refused before the
+/// CLI runs, so a typo cannot become another stored target.
+fn writable_target(target: &str) -> Result<TargetKey, IntegrationError> {
+    TargetKey::parse(target).map_err(|err| IntegrationError::new(Tool::Wallpaper, err.to_string()))
+}
+
 /// Creates a scene (when missing) or replaces one image: `default` or a
 /// workspace key.
 pub fn wallpaper_set(
@@ -1893,11 +2050,12 @@ pub fn wallpaper_set(
     workspace: &str,
     image: &Path,
 ) -> Result<Value, IntegrationError> {
+    let workspace = writable_target(workspace)?.store_key();
     let image = image.display().to_string();
     tool_json(
         runner,
         Tool::Wallpaper,
-        &["scene", "set", scene, workspace, &image],
+        &["scene", "set", scene, &workspace, &image],
     )
 }
 
@@ -1912,7 +2070,8 @@ pub fn wallpaper_show(runner: &dyn CommandRunner, scene: &str) -> Result<Value, 
 /// Keys come from the `wallpapers` and `playlists` maps of `scene show`;
 /// `default` also carries the scene-level `default` image and falls back to the
 /// legacy scene playlist, because that is what `resolve_at` uses when no
-/// target-specific value exists.
+/// target-specific value exists. A key the target model cannot address is
+/// still listed, with [`WallpaperTarget::problem`] set.
 pub fn wallpaper_targets(
     runner: &dyn CommandRunner,
     scene: &str,
@@ -1961,11 +2120,13 @@ pub fn wallpaper_targets(
                 None
             };
             let playlist_shared = playlist.is_none() && legacy.is_some();
+            let problem = TargetKey::parse(&key).err().map(|err| err.to_string());
             Ok(WallpaperTarget {
                 key,
                 image,
                 playlist: playlist.or(legacy),
                 playlist_shared,
+                problem,
             })
         })
         .collect()
@@ -2003,10 +2164,11 @@ pub fn wallpaper_set_target_image(
     target: &str,
     image: &str,
 ) -> Result<Value, IntegrationError> {
+    let target = writable_target(target)?.store_key();
     tool_json(
         runner,
         Tool::Wallpaper,
-        &["scene", "set", scene, target, image],
+        &["scene", "set", scene, &target, image],
     )
 }
 
@@ -2016,7 +2178,8 @@ pub fn wallpaper_clear_target(
     scene: &str,
     target: &str,
 ) -> Result<Value, IntegrationError> {
-    tool_json(runner, Tool::Wallpaper, &["scene", "unset", scene, target])
+    let target = writable_target(target)?.store_key();
+    tool_json(runner, Tool::Wallpaper, &["scene", "unset", scene, &target])
 }
 
 /// Edits the playlist stored under one target key: `add`, `remove`, `list`,
@@ -2028,7 +2191,8 @@ pub fn wallpaper_playlist(
     verb: &str,
     arg: Option<&str>,
 ) -> Result<Value, IntegrationError> {
-    let mut args = vec!["scene", "playlist", scene, "--for", target, verb];
+    let target = writable_target(target)?.store_key();
+    let mut args = vec!["scene", "playlist", scene, "--for", &target, verb];
     if let Some(arg) = arg {
         args.push(arg);
     }
@@ -2045,13 +2209,14 @@ pub fn wallpaper_playlist_move(
     from: usize,
     to: usize,
 ) -> Result<Value, IntegrationError> {
+    let target = writable_target(target)?.store_key();
     let from = from.to_string();
     let to = to.to_string();
     tool_json(
         runner,
         Tool::Wallpaper,
         &[
-            "scene", "playlist", scene, "--for", target, "move", &from, &to,
+            "scene", "playlist", scene, "--for", &target, "move", &from, &to,
         ],
     )
 }
@@ -2095,8 +2260,12 @@ pub fn wallpaper_playlist_clear(
     scene: &str,
     target: Option<&str>,
 ) -> Result<Value, IntegrationError> {
+    let target = target
+        .map(writable_target)
+        .transpose()?
+        .map(|target| target.store_key());
     let mut args = vec!["scene", "playlist", scene];
-    if let Some(target) = target {
+    if let Some(target) = &target {
         args.push("--for");
         args.push(target);
     }
@@ -7690,6 +7859,136 @@ mod tests {
             wallpaper_set_target_image(&runner, "night", "workspace:1", "/p.png").unwrap_err();
         assert_eq!(err.tool, "loom-wallpaper");
         assert!(err.message.contains("scene `night` is invalid"));
+    }
+
+    #[test]
+    fn target_keys_parse_classify_and_keep_legacy_keys() {
+        let shared = TargetKey::parse("default").unwrap();
+        assert_eq!(shared, TargetKey::Shared);
+        assert_eq!(shared.canonical(), "default");
+        assert_eq!(shared.store_key(), "default");
+        assert_eq!((shared.workspace(), shared.output()), (None, None));
+
+        let workspace = TargetKey::parse("workspace:1").unwrap();
+        assert_eq!(workspace, TargetKey::Workspace("1".to_owned()));
+        assert_eq!(workspace.canonical(), "workspace:1");
+        assert_eq!(workspace.store_key(), "workspace:1");
+        assert_eq!(
+            (workspace.workspace(), workspace.output()),
+            (Some("1"), None)
+        );
+
+        let output = TargetKey::parse("output:DP-1").unwrap();
+        assert_eq!(output, TargetKey::Output("DP-1".to_owned()));
+        assert_eq!((output.workspace(), output.output()), (None, Some("DP-1")));
+
+        let combined = TargetKey::parse("output:DP-1/workspace:2").unwrap();
+        assert_eq!(
+            combined,
+            TargetKey::OutputWorkspace {
+                output: "DP-1".to_owned(),
+                workspace: "2".to_owned(),
+            }
+        );
+        assert_eq!(
+            (combined.workspace(), combined.output()),
+            (Some("2"), Some("DP-1"))
+        );
+
+        // A bare key is a legacy workspace key: it displays as a workspace
+        // but writes the exact stored key.
+        let legacy = TargetKey::parse("1").unwrap();
+        assert_eq!(legacy, TargetKey::LegacyWorkspace("1".to_owned()));
+        assert_eq!(legacy.canonical(), "workspace:1");
+        assert_eq!(legacy.store_key(), "1");
+        assert_eq!(legacy.workspace(), Some("1"));
+    }
+
+    #[test]
+    fn malformed_target_keys_are_rejected() {
+        for key in [
+            "",
+            "workspace:",
+            "output:",
+            "output:/workspace:2",
+            "output:DP-1/workspace:",
+            "output:DP-1/oops",
+            "output:DP-1/",
+            "foo:bar",
+        ] {
+            let err = TargetKey::parse(key).unwrap_err();
+            assert_eq!(err.key, key);
+            assert!(err.to_string().contains("invalid target key"), "{err}");
+        }
+        // A workspace name may contain the separator characters.
+        assert_eq!(
+            TargetKey::parse("workspace:a:b/c").unwrap(),
+            TargetKey::Workspace("a:b/c".to_owned())
+        );
+    }
+
+    #[test]
+    fn wallpaper_targets_flag_malformed_stored_keys() {
+        let args = ["scene", "show", "night"];
+        let runner = ScriptedRunner::new().on(
+            "loom-wallpaper",
+            &args,
+            result(
+                "loom-wallpaper",
+                &args,
+                &serde_json::json!({
+                    "wallpapers": {
+                        "output:": "/bad-output.png",
+                        "output:DP-1/workspace:": "/bad-workspace.png",
+                        "output:DP-1/workspace:2": "/good.png",
+                    },
+                }),
+            ),
+        );
+
+        let targets = wallpaper_targets(&runner, "night").unwrap();
+        let target = |key: &str| targets.iter().find(|target| target.key == key).unwrap();
+        assert!(target("output:").problem.is_some());
+        assert!(target("output:DP-1/workspace:").problem.is_some());
+        assert_eq!(target("output:DP-1/workspace:2").problem, None);
+        // The image stored under a malformed key is still shown.
+        assert_eq!(target("output:").image.as_deref(), Some("/bad-output.png"));
+    }
+
+    #[test]
+    fn malformed_targets_are_never_written() {
+        let runner = ScriptedRunner::new();
+        for err in [
+            wallpaper_set(&runner, "night", "output:", Path::new("/p.png")).unwrap_err(),
+            wallpaper_set_target_image(&runner, "night", "output:/workspace:1", "/p.png")
+                .unwrap_err(),
+            wallpaper_clear_target(&runner, "night", "workspace:").unwrap_err(),
+            wallpaper_playlist(&runner, "night", "output:DP-1/oops", "list", None).unwrap_err(),
+            wallpaper_playlist_move(&runner, "night", "foo:bar", 1, 2).unwrap_err(),
+        ] {
+            assert!(err.to_string().contains("invalid target key"), "{err}");
+        }
+        assert!(
+            runner.calls().is_empty(),
+            "an invalid key reached the CLI: {:?}",
+            runner.calls()
+        );
+    }
+
+    #[test]
+    fn a_legacy_bare_target_still_writes_the_bare_key() {
+        let args = ["scene", "set", "night", "1", "/p.png"];
+        let runner = ScriptedRunner::new().on(
+            "loom-wallpaper",
+            &args,
+            result(
+                "loom-wallpaper",
+                &args,
+                &serde_json::json!({ "scene": "night", "workspace": "1" }),
+            ),
+        );
+        wallpaper_set_target_image(&runner, "night", "1", "/p.png").unwrap();
+        assert_eq!(runner.calls(), ["loom-wallpaper scene set night 1 /p.png"]);
     }
 
     #[test]

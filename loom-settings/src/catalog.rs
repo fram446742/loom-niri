@@ -3707,19 +3707,22 @@ pub fn output_names(text: &str) -> Result<Vec<String>, PatchError> {
 ///
 /// The unnamed `keyboard { … }` block is the global fallback, not a device, so
 /// it is not listed here and keeps the static `input.keyboard.*` rows.
+///
+/// Derived from [`scan`]'s blocks, like [`output_names`], so a same-line
+/// `keyboard "<device>" { … }` block stays opaque and gets no rows: `patch`
+/// cannot insert into it and would append a duplicate block that niri ignores.
 pub fn keyboard_names(text: &str) -> Result<Vec<String>, PatchError> {
-    let found = crate::nodes::nodes(text);
+    let scan = scan(text)?;
     let mut names = Vec::new();
-    for index in 0..found.len() {
-        let path = crate::nodes::node_path(&found, index);
-        if path.len() == 2
-            && path[0].name == "input"
-            && path[0].args.is_empty()
-            && path[1].name == "keyboard"
-            && path[1].args.len() == 1
-            && !names.contains(&path[1].args[0])
+    for block in &scan.blocks {
+        if block.path.len() == 2
+            && block.path[0].name == "input"
+            && block.path[0].args.is_empty()
+            && block.path[1].name == "keyboard"
+            && block.path[1].args.len() == 1
+            && !names.contains(&block.path[1].args[0])
         {
-            names.push(path[1].args[0].clone());
+            names.push(block.path[1].args[0].clone());
         }
     }
     Ok(names)
@@ -4389,6 +4392,29 @@ window-shaders {
                 .filter(|setting| setting.path == "input.keyboard.repeat-delay")
                 .count(),
             1
+        );
+    }
+
+    #[test]
+    fn inline_keyboard_block_gets_no_dead_rows() {
+        // A same-line block has no line of its own to insert a child into, so
+        // the scanner keeps it opaque. Emitting rows for it would let a save
+        // append a second `keyboard "dev"` block that niri ignores (the first
+        // block wins), silently losing the edit.
+        let text = "input {\n    keyboard \"dev\" { repeat-delay 100 }\n}\n";
+        assert_eq!(keyboard_names(text).unwrap(), Vec::<String>::new());
+        let settings = catalog_for(text);
+        assert!(
+            !settings
+                .iter()
+                .any(|setting| setting.path.starts_with(r#"input.keyboard "dev""#)),
+            "inline keyboard block must not produce device rows"
+        );
+        // The global fallback rows remain available.
+        assert!(
+            settings
+                .iter()
+                .any(|setting| setting.path == "input.keyboard.repeat-delay")
         );
     }
 

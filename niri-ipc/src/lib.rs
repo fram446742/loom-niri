@@ -1809,6 +1809,7 @@ pub struct ConfiguredPosition {
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")]
 #[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub enum HdrModeArg {
     /// Enable HDR while fullscreen HDR content is shown, SDR otherwise.
     #[default]
@@ -1824,6 +1825,7 @@ pub enum HdrModeArg {
 /// HDR settings accepted by the runtime output action.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
 #[cfg_attr(feature = "clap", derive(clap::Args))]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct HdrToSet {
     /// HDR mode to set.
     #[cfg_attr(feature = "clap", arg(value_name = "AUTO|ON|HYBRID|OFF"))]

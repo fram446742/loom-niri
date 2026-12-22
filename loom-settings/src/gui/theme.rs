@@ -281,8 +281,8 @@ fn save_palette(app: &Rc<App>, file: &Path, rows: &Rc<RefCell<Vec<settings::Cata
         }
     }
     invalidate();
-    app.reload();
     app.toast("Theme colours saved");
+    app.reload_guarded();
 }
 
 /// Offers to link the generated palette into the other config tree.
@@ -381,6 +381,6 @@ fn link_palette(app: &Rc<App>) {
         }
     }
     invalidate();
-    app.reload();
     app.toast("Noctalia colours linked");
+    app.reload_guarded();
 }

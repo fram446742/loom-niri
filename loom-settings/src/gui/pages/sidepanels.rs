@@ -592,6 +592,11 @@ fn panels_editor(app: &Rc<App>, path: &Path) -> Vec<adw::PreferencesGroup> {
         let editor = editor.clone();
         save.connect_clicked(move |_| editor.save());
     }
+    {
+        // A whole-app reload rebuilds this page; the guard makes it ask first.
+        let editor = editor.clone();
+        app.register_draft(Rc::new(move || editor.dirty()));
+    }
     editor.render();
     vec![list, form]
 }
@@ -1252,6 +1257,11 @@ fn rows_editor(app: &Rc<App>, path: &Path) -> Vec<adw::PreferencesGroup> {
         // handle is the editor's owner rather than a cycle.
         let editor = editor.clone();
         save.connect_clicked(move |_| editor.save());
+    }
+    {
+        // A whole-app reload rebuilds this page; the guard makes it ask first.
+        let editor = editor.clone();
+        app.register_draft(Rc::new(move || editor.dirty()));
     }
     editor.render();
     vec![list, form]
@@ -2395,6 +2405,11 @@ fn profiles_editor(app: &Rc<App>, path: &Path) -> Vec<adw::PreferencesGroup> {
             }
         });
     }
+    {
+        // A whole-app reload rebuilds this page; the guard makes it ask first.
+        let editor = editor.clone();
+        app.register_draft(Rc::new(move || editor.dirty()));
+    }
     editor.render();
     vec![list, form, create]
 }
@@ -2733,6 +2748,11 @@ fn rules_editor(app: &Rc<App>, path: &Path) -> Vec<adw::PreferencesGroup> {
         // handle is the editor's owner rather than a cycle.
         let editor = editor.clone();
         save.connect_clicked(move |_| editor.save());
+    }
+    {
+        // A whole-app reload rebuilds this page; the guard makes it ask first.
+        let editor = editor.clone();
+        app.register_draft(Rc::new(move || editor.dirty()));
     }
     editor.render();
     vec![list, form]

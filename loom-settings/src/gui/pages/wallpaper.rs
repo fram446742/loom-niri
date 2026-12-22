@@ -2032,6 +2032,8 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> Vec<adw::Preferenc
             )
         })
     };
+    // A whole-app reload rebuilds this page; the guard makes it ask first.
+    app.register_draft(draft_dirty.clone());
 
     // Runs an action, asking first when the draft has unsaved edits. Shared by
     // every reload (target and scene switches, sharing switches, Revert) so the

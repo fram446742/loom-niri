@@ -47,6 +47,9 @@ pub(crate) struct App {
     /// File shown in the Advanced viewer and opened by "Open in editor".
     pub active: RefCell<PathBuf>,
     pub rows: RefCell<Vec<CatalogRow>>,
+    /// Page-provided checks for drafts that a rebuild would discard. Pages
+    /// register one while they are built; `rebuild` clears the list first.
+    pub drafts: RefCell<Vec<Rc<dyn Fn() -> bool>>>,
     pub runner: Arc<dyn CommandRunner>,
     pub busy: gtk::Spinner,
 }
@@ -246,6 +249,36 @@ impl App {
         dialog.present(Some(&self.window));
     }
 
+    /// Registers a page's check for edits a rebuild would discard.
+    pub fn register_draft(&self, check: Rc<dyn Fn() -> bool>) {
+        self.drafts.borrow_mut().push(check);
+    }
+
+    /// Whether any page holds edits that rebuilding would discard: changed
+    /// catalog rows and the drafts pages registered.
+    pub fn has_unsaved_drafts(&self) -> bool {
+        let pending = settings::pending_edits(&self.rows.borrow());
+        pending.changed > 0
+            || !pending.errors.is_empty()
+            || self.drafts.borrow().iter().any(|check| check())
+    }
+
+    /// Reloads from disk, but asks first when a rebuild would discard drafts.
+    /// Cancelling leaves every page as it is.
+    pub fn reload_guarded(self: &Rc<Self>) {
+        if !self.has_unsaved_drafts() {
+            self.reload();
+            return;
+        }
+        let app = self.clone();
+        self.confirm(
+            "Discard unsaved edits?",
+            "Reloading rebuilds every page and discards drafts that were not saved.",
+            "Discard and reload",
+            move || app.reload(),
+        );
+    }
+
     /// Re-reads the root and its includes, then rebuilds every page.
     pub fn reload(self: &Rc<Self>) {
         match ConfigSet::load(&self.root) {
@@ -289,6 +322,7 @@ impl App {
             self.stack.remove(&child);
         }
         self.rows.borrow_mut().clear();
+        self.drafts.borrow_mut().clear();
         for page in Page::ALL {
             let widget = pages::build(self, page);
             self.stack.add_named(&widget, Some(page.name()));
@@ -1287,6 +1321,7 @@ fn build_application_with_config(
         root,
         active: RefCell::new(active_path),
         rows: RefCell::new(Vec::new()),
+        drafts: RefCell::new(Vec::new()),
         runner,
         busy,
     });
@@ -1378,7 +1413,7 @@ fn build_application_with_config(
         let weak = Rc::downgrade(&app);
         reload_item.connect_clicked(move |_| {
             if let Some(app) = weak.upgrade() {
-                app.reload();
+                app.reload_guarded();
             }
         });
     }
@@ -1812,31 +1847,30 @@ mod tests {
         button.emit_by_name::<()>("clicked", &[]);
     }
 
-    /// Clicks a button by label in the most recently presented alert dialog.
-    /// An already answered dialog can stay in the widget tree, so the newest
-    /// one is used instead of the first match.
+    /// Clicks a button by label in an open alert dialog. Answered dialogs can
+    /// stay in the widget tree, so every alert is searched (newest first) for
+    /// the button instead of assuming the last one is the intended dialog.
     fn click_toplevel_button(label: &str) -> bool {
-        let mut alert = None;
+        let mut alerts = Vec::new();
         for toplevel in gtk::Window::list_toplevels() {
-            find_last_alert(&toplevel, &mut alert);
+            collect_alerts(toplevel.upcast_ref(), &mut alerts);
         }
-        let Some(alert) = alert else {
-            return false;
-        };
-        let Some(button) = find_button(alert.upcast_ref(), label) else {
-            return false;
-        };
-        click(&button);
-        true
+        for alert in alerts.iter().rev() {
+            if let Some(button) = find_button(alert.upcast_ref(), label) {
+                click(&button);
+                return true;
+            }
+        }
+        false
     }
 
-    fn find_last_alert(widget: &gtk::Widget, found: &mut Option<adw::AlertDialog>) {
+    fn collect_alerts(widget: &gtk::Widget, found: &mut Vec<adw::AlertDialog>) {
         if let Some(dialog) = widget.downcast_ref::<adw::AlertDialog>() {
-            *found = Some(dialog.clone());
+            found.push(dialog.clone());
         }
         let mut child = widget.first_child();
         while let Some(current) = child {
-            find_last_alert(&current, found);
+            collect_alerts(&current, found);
             child = current.next_sibling();
         }
     }
@@ -4756,6 +4790,65 @@ window-shaders {
                 calls,
                 "Save wrote something after a failed load: {:?}",
                 scripted.calls()
+            );
+
+            // Reload from disk rebuilds every page, so it follows the same
+            // discard contract as the other reloads: cancel keeps the draft.
+            let header = app.window.upcast_ref::<gtk::Widget>();
+            let reload =
+                find_button(header, "Reload from disk").expect("the Reload menu item is missing");
+            // Reload reads the root from disk; this test's config is in memory
+            // until it is written.
+            std::fs::write(&app.root, app.config_text()).expect("cannot write the test config");
+            click(&reload);
+            pump(120);
+            let wallpaper = app
+                .stack
+                .child_by_name(Page::Wallpaper.name())
+                .expect("the wallpaper page is missing after Reload");
+            let interval = find_entry_row(&wallpaper, "Playlist interval (seconds)")
+                .expect("the playlist interval entry is missing after Reload");
+            assert_eq!(
+                interval.text(),
+                "1",
+                "Reload did not rebuild the scene that failed to load"
+            );
+            interval.set_text("77");
+            pump(60);
+            click(&reload);
+            pump(60);
+            assert_eq!(
+                interval.text(),
+                "77",
+                "Reload discarded the draft without confirmation"
+            );
+            assert!(
+                click_toplevel_button("Cancel"),
+                "the Reload discard confirmation was not shown"
+            );
+            pump(60);
+            assert_eq!(
+                interval.text(),
+                "77",
+                "cancelling Reload still discarded the draft"
+            );
+            click(&reload);
+            pump(60);
+            assert!(
+                click_toplevel_button("Discard and reload"),
+                "the Reload discard confirmation was not shown"
+            );
+            pump(120);
+            let wallpaper = app
+                .stack
+                .child_by_name(Page::Wallpaper.name())
+                .expect("the wallpaper page is missing after Reload");
+            let interval = find_entry_row(&wallpaper, "Playlist interval (seconds)")
+                .expect("the playlist interval entry is missing after Reload");
+            assert_eq!(
+                interval.text(),
+                "1",
+                "confirmed Reload did not rebuild from disk"
             );
         }
         if let Some(audio) = app.stack.child_by_name(Page::Audio.name()) {

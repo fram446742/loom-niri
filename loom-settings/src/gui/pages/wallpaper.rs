@@ -225,6 +225,12 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         let scene_name = adw::EntryRow::new();
         scene_name.set_title("Scene name");
         scene_name.set_tooltip_text(Some("Used by New, Duplicate and Rename"));
+        {
+            // A whole-app reload rebuilds this page; the guard makes it ask
+            // first when the name entry holds text that was not used yet.
+            let scene_name = scene_name.clone();
+            app.register_draft(Rc::new(move || !scene_name.text().trim().is_empty()));
+        }
         combo.add_suffix(&scene_actions(app, &selection, &scene_name));
         scenes_group.add(&combo);
         scenes_group.add(&scene_name);

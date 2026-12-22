@@ -240,8 +240,14 @@ impl App {
         dialog.set_response_appearance("go", adw::ResponseAppearance::Destructive);
         dialog.set_default_response(Some("cancel"));
         dialog.set_close_response("cancel");
+        // Widget tests need to tell an open dialog from an answered one that
+        // is still in the tree; the marker is cleared on every response.
+        #[cfg(test)]
+        dialog.set_widget_name("loom-alert-open");
         let action = Rc::new(action);
         dialog.connect_response(None, move |_dialog: &adw::AlertDialog, response: &str| {
+            #[cfg(test)]
+            _dialog.set_widget_name("");
             if response == "go" {
                 action();
             }
@@ -266,16 +272,32 @@ impl App {
     /// Reloads from disk, but asks first when a rebuild would discard drafts.
     /// Cancelling leaves every page as it is.
     pub fn reload_guarded(self: &Rc<Self>) {
+        self.reload_guarded_with(None);
+    }
+
+    /// Like [`App::reload_guarded`], but shows `saved` only once the reload is
+    /// certain: after any discard confirmation, never before it.
+    pub fn reload_guarded_after(self: &Rc<Self>, saved: &str) {
+        self.reload_guarded_with(Some(saved.to_owned()));
+    }
+
+    fn reload_guarded_with(self: &Rc<Self>, saved: Option<String>) {
+        let app = self.clone();
+        let finish: Rc<dyn Fn()> = Rc::new(move || {
+            if let Some(saved) = &saved {
+                app.toast(saved);
+            }
+            app.reload();
+        });
         if !self.has_unsaved_drafts() {
-            self.reload();
+            finish();
             return;
         }
-        let app = self.clone();
         self.confirm(
             "Discard unsaved edits?",
             "Reloading rebuilds every page and discards drafts that were not saved.",
             "Discard and reload",
-            move || app.reload(),
+            move || finish(),
         );
     }
 
@@ -301,6 +323,11 @@ impl App {
 
     /// Rebuilds after the next frame so the spinner is visible while the
     /// synchronous probes on each page run.
+    ///
+    /// Known hole (deferred): callers other than [`App::reload_guarded`] call
+    /// this directly (for example the Audio "Refresh status" action or the
+    /// Advanced file selector) and so can still drop a dirty draft without a
+    /// prompt. `reload_guarded` covers the whole-app reload paths only.
     pub fn rebuild_deferred(self: &Rc<Self>) {
         self.set_busy(true);
         let app = self.clone();
@@ -660,6 +687,9 @@ impl App {
         }
         let buffer = gtk::TextBuffer::new(None);
         buffer.set_text(&initial);
+        // The text the file (or the default document) had when it was loaded:
+        // anything else in the buffer is an unsaved edit.
+        let saved_text = Rc::new(RefCell::new(initial.clone()));
         let default = default.to_owned();
         let view = gtk::TextView::with_buffer(&buffer);
         view.set_monospace(true);
@@ -697,6 +727,13 @@ impl App {
                     .to_string()
             }
         };
+        {
+            // A whole-app reload rebuilds this page; the guard makes it ask
+            // first when the buffer holds text that was not saved.
+            let read = buffer_text.clone();
+            let saved_text = saved_text.clone();
+            self.register_draft(Rc::new(move || read() != *saved_text.borrow()));
+        }
         // Saving is disabled until a successful Reload when the file could not
         // be read: showing the default document must not lead to overwriting a
         // file the editor never saw.
@@ -737,18 +774,41 @@ impl App {
             let default = default.clone();
             let writable = writable.clone();
             let save_button = save_button.clone();
-            button.connect_clicked(move |_| match read(&path) {
-                Ok(text) => {
-                    buffer.set_text(if text.trim().is_empty() {
-                        &default
-                    } else {
-                        &text
-                    });
-                    writable.set(true);
-                    save_button.set_sensitive(true);
-                    app.toast(format!("Reloaded {}", path.display()));
+            let saved_text = saved_text.clone();
+            let read_buffer = buffer_text.clone();
+            button.connect_clicked(move |_| {
+                let app_for_reload = app.clone();
+                let buffer = buffer.clone();
+                let path = path.clone();
+                let default = default.clone();
+                let writable = writable.clone();
+                let save_button = save_button.clone();
+                let saved_text_for_reload = saved_text.clone();
+                let reload = move || match read(&path) {
+                    Ok(text) => {
+                        let text = if text.trim().is_empty() {
+                            default.clone()
+                        } else {
+                            text
+                        };
+                        buffer.set_text(&text);
+                        *saved_text_for_reload.borrow_mut() = text;
+                        writable.set(true);
+                        save_button.set_sensitive(true);
+                        app_for_reload.toast(format!("Reloaded {}", path.display()));
+                    }
+                    Err(err) => app_for_reload.report("Cannot reload", &err),
+                };
+                if read_buffer() != *saved_text.borrow() {
+                    app.confirm(
+                        "Discard unsaved edits?",
+                        "Reloading the file replaces the text in this editor.",
+                        "Discard and reload",
+                        reload,
+                    );
+                } else {
+                    reload();
                 }
-                Err(err) => app.report("Cannot reload", &err),
             });
             secondary.append(&button);
         }
@@ -785,6 +845,7 @@ impl App {
             let default = default.clone();
             let writable_for_reset = writable.clone();
             let save_button_for_reset = save_button.clone();
+            let saved_text_for_reset = saved_text.clone();
             button.connect_clicked(move |_| {
                 let current = read();
                 let unchanged = current.trim().is_empty() || current == default;
@@ -794,10 +855,12 @@ impl App {
                 let default_for_reset = default.clone();
                 let writable_for_reset = writable_for_reset.clone();
                 let save_button_for_reset = save_button_for_reset.clone();
+                let saved_text_for_reset = saved_text_for_reset.clone();
                 let reset = move || {
                     match save_json_text(&path_for_reset, &default_for_reset) {
                         Ok(_) => {
                             buffer_for_reset.set_text(&default_for_reset);
+                            *saved_text_for_reset.borrow_mut() = default_for_reset.clone();
                             writable_for_reset.set(true);
                             save_button_for_reset.set_sensitive(true);
                             app_for_reset.toast(format!(
@@ -835,6 +898,7 @@ impl App {
             let path = path.to_path_buf();
             let read = buffer_text.clone();
             let validator = validator.clone();
+            let saved_text = saved_text.clone();
             button.connect_clicked(move |_| {
                 let text = read();
                 if let Some(validate) = &validator
@@ -845,6 +909,7 @@ impl App {
                 }
                 match save_json_text(&path, &text) {
                     Ok(backup) => {
+                        *saved_text.borrow_mut() = text.clone();
                         let summary = match backup {
                             Some(backup) => {
                                 format!("Saved {}; backup at {}", path.display(), backup.display())
@@ -1848,20 +1913,32 @@ mod tests {
     }
 
     /// Clicks a button by label in an open alert dialog. Answered dialogs can
-    /// stay in the widget tree, so every alert is searched (newest first) for
-    /// the button instead of assuming the last one is the intended dialog.
+    /// stay in the widget tree, so only dialogs `App::confirm` still marks as
+    /// open are searched, and the label must be unambiguous among them:
+    /// clicking a stale dialog would make an assertion pass for the wrong
+    /// reason.
     fn click_toplevel_button(label: &str) -> bool {
         let mut alerts = Vec::new();
         for toplevel in gtk::Window::list_toplevels() {
             collect_alerts(toplevel.upcast_ref(), &mut alerts);
         }
-        for alert in alerts.iter().rev() {
+        let mut matches = Vec::new();
+        for alert in alerts
+            .iter()
+            .filter(|alert| alert.widget_name() == "loom-alert-open")
+        {
             if let Some(button) = find_button(alert.upcast_ref(), label) {
-                click(&button);
-                return true;
+                matches.push(button);
             }
         }
-        false
+        match matches.len() {
+            0 => false,
+            1 => {
+                click(&matches[0]);
+                true
+            }
+            count => panic!("`{label}` appears in {count} open alert dialogs"),
+        }
     }
 
     fn collect_alerts(widget: &gtk::Widget, found: &mut Vec<adw::AlertDialog>) {
@@ -4817,6 +4894,15 @@ window-shaders {
             pump(60);
             click(&reload);
             pump(60);
+            // Look the widget up again: the captured handle keeps its old text
+            // after a rebuild, so only a fresh lookup can tell whether Reload
+            // actually rebuilt the page.
+            let wallpaper = app
+                .stack
+                .child_by_name(Page::Wallpaper.name())
+                .expect("the wallpaper page is missing after Reload");
+            let interval = find_entry_row(&wallpaper, "Playlist interval (seconds)")
+                .expect("the playlist interval entry is missing after Reload");
             assert_eq!(
                 interval.text(),
                 "77",
@@ -4827,6 +4913,12 @@ window-shaders {
                 "the Reload discard confirmation was not shown"
             );
             pump(60);
+            let wallpaper = app
+                .stack
+                .child_by_name(Page::Wallpaper.name())
+                .expect("the wallpaper page is missing after Reload");
+            let interval = find_entry_row(&wallpaper, "Playlist interval (seconds)")
+                .expect("the playlist interval entry is missing after Reload");
             assert_eq!(
                 interval.text(),
                 "77",
@@ -5317,6 +5409,40 @@ window-shaders {
                     .contains("#abcdef"),
                 "Save theme colours did not rewrite the palette"
             );
+            // The earlier background-colour edit is still a draft, so the
+            // post-save reload asks before rebuilding. Discard it so the next
+            // step starts from a clean page.
+            if click_toplevel_button("Discard and reload") {
+                pump(120);
+            }
+        }
+
+        // An edited palette row is a draft: Reload asks before discarding it.
+        {
+            let compositor = app.stack.child_by_name(Page::Compositor.name()).unwrap();
+            let theme = find_group(&compositor, "Noctalia theme colours").unwrap();
+            let primary = find_entry_row(theme.upcast_ref(), "Primary").unwrap();
+            primary.set_text("#fedcba");
+            let reload = find_button(app.window.upcast_ref::<gtk::Widget>(), "Reload from disk")
+                .expect("the Reload menu item is missing");
+            click(&reload);
+            pump(60);
+            assert!(
+                click_toplevel_button("Cancel"),
+                "the palette draft did not guard Reload"
+            );
+            pump(60);
+            // Re-fetch: a captured row keeps its text even after a rebuild.
+            let compositor = app.stack.child_by_name(Page::Compositor.name()).unwrap();
+            let theme = find_group(&compositor, "Noctalia theme colours").unwrap();
+            let primary = find_entry_row(theme.upcast_ref(), "Primary").unwrap();
+            assert_eq!(
+                primary.text(),
+                "#fedcba",
+                "cancelling Reload discarded the palette edit"
+            );
+            // Back to the saved value so the next steps start clean.
+            primary.set_text("#abcdef");
         }
 
         // The selected wallpaper path reaches the form and is described.

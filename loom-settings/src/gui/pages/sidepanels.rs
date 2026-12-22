@@ -2023,8 +2023,18 @@ fn output_form(
         &format!("Output {output}"),
         Some("Applied to every panel on this output."),
     );
-    let fields = OutputFields::new(&group, &overrides);
+    let fields = Rc::new(OutputFields::new(&group, &overrides));
     let baseline = Rc::new(RefCell::new(overrides));
+    {
+        // A whole-app reload rebuilds this page; the guard makes it ask first
+        // when a field holds an edit that was not saved.
+        let fields = fields.clone();
+        let baseline = baseline.clone();
+        app.register_draft(Rc::new(move || match fields.changes(&baseline.borrow()) {
+            Ok(changes) => !changes.is_empty(),
+            Err(_) => true,
+        }));
+    }
 
     let actions = adw::ActionRow::new();
     actions.set_title("Output actions");
@@ -2377,6 +2387,7 @@ fn profiles_editor(app: &Rc<App>, path: &Path) -> Vec<adw::PreferencesGroup> {
         list: list.clone(),
         list_rows: RefCell::new(Vec::new()),
         name,
+        new_name: new_name.clone(),
         rename,
         activate,
         delete,
@@ -2385,8 +2396,7 @@ fn profiles_editor(app: &Rc<App>, path: &Path) -> Vec<adw::PreferencesGroup> {
         // The create group is not owned by the editor, so this closure may
         // keep it alive; the rows and buttons it owns use weak handles.
         let editor = editor.clone();
-        let new_name = new_name.clone();
-        create_button.connect_clicked(move |_| editor.create(&new_name.text()));
+        create_button.connect_clicked(move |_| editor.create());
     }
     for (button, action) in [
         (&editor.rename, ProfileAction::Rename),
@@ -2426,6 +2436,8 @@ struct ProfilesEditor {
     list: adw::PreferencesGroup,
     list_rows: RefCell<Vec<adw::ActionRow>>,
     name: adw::EntryRow,
+    /// The "New profile" entry: typed text is an unsaved draft too.
+    new_name: adw::EntryRow,
     rename: gtk::Button,
     activate: gtk::Button,
     delete: gtk::Button,
@@ -2504,12 +2516,15 @@ impl ProfilesEditor {
         self.render();
     }
 
-    /// Whether the name entry is an unsaved rename of the selected profile.
+    /// Whether the name entry is an unsaved rename of the selected profile, or
+    /// the "New profile" entry holds a name that was not created yet.
     fn dirty(&self) -> bool {
-        self.selected
-            .borrow()
-            .as_deref()
-            .is_some_and(|name| self.name.text().trim() != name)
+        !self.new_name.text().trim().is_empty()
+            || self
+                .selected
+                .borrow()
+                .as_deref()
+                .is_some_and(|name| self.name.text().trim() != name)
     }
 
     /// Re-reads the file and renders it, clamping the selection.
@@ -2603,10 +2618,12 @@ impl ProfilesEditor {
         );
     }
 
-    fn create(self: &Rc<Self>, name: &str) {
-        let name = name.trim().to_owned();
+    fn create(self: &Rc<Self>) {
+        let name = self.new_name.text().trim().to_owned();
         match integrations::create_profile(&self.path, &name) {
             Ok(()) => {
+                // The entry is no longer a draft once its name is created.
+                self.new_name.set_text("");
                 *self.selected.borrow_mut() = Some(name.clone());
                 self.reload();
                 self.app().toast(format!("Profile {name} created"));

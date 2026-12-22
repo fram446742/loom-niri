@@ -653,18 +653,23 @@ binds {
 }
 ```
 
-#### `toggle-workspace-visibility`
+#### `toggle-workspace-visibility`, `hide-workspace`, `unhide-workspace`
 
 <sup>Since: next release</sup>
 
-Toggle whether a named workspace is hidden.
+Hide or show a named workspace.
 Hidden workspaces are kept out of the overview and the render regions.
 
-Takes the workspace name as an argument.
+Each takes the workspace name as an argument.
+`toggle-workspace-visibility` flips the current visibility, `hide-workspace` hides the workspace, and `unhide-workspace` makes it permanently visible again.
+
+`toggle-workspace-visibility` and `unhide-workspace` accept `focus=true` to focus the workspace when it becomes visible.
 
 ```kdl
 binds {
     Mod+Shift+S { toggle-workspace-visibility "scratch"; }
+    Mod+Shift+H { hide-workspace "scratch"; }
+    Mod+Shift+U { unhide-workspace "scratch" focus=true; }
 }
 ```
 

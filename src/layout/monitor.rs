@@ -4213,7 +4213,27 @@ impl<W: LayoutElement> Monitor<W> {
             !self.workspaces.is_empty(),
             "monitor must have at least one workspace"
         );
-        assert!(self.active_workspace_idx < self.workspaces.len());
+        assert!(
+            self.active_workspace_idx < self.workspaces.len(),
+            "active workspace index must be in bounds"
+        );
+
+        // Hidden workspaces are kept after the visible ones, so the visible region ends
+        // before the hidden block. Its last workspace must be empty (the guard before the
+        // hidden block when one exists).
+        let visible_count = self
+            .workspaces
+            .iter()
+            .position(|ws| ws.hidden)
+            .unwrap_or(self.workspaces.len());
+        assert!(
+            visible_count > 0,
+            "monitor must have at least one visible workspace"
+        );
+        assert!(
+            !self.workspaces[visible_count - 1].has_windows(),
+            "monitor must have an empty workspace at the end of the visible region"
+        );
 
         for ws in &self.workspaces {
             if ws.is_grid_overview_open() {
@@ -4237,10 +4257,6 @@ impl<W: LayoutElement> Monitor<W> {
             assert!(after_idx < self.workspaces.len());
         }
 
-        assert!(
-            !self.workspaces.last().unwrap().has_windows(),
-            "monitor must have an empty workspace in the end"
-        );
         if self.options.layout.empty_workspace_above_first {
             assert!(
                 !self.workspaces.first().unwrap().has_windows(),
@@ -4249,8 +4265,8 @@ impl<W: LayoutElement> Monitor<W> {
         }
 
         assert!(
-            self.workspaces.last().unwrap().name.is_none(),
-            "monitor must have an unnamed workspace in the end"
+            self.workspaces[visible_count - 1].name.is_none(),
+            "monitor must have an unnamed workspace at the end of the visible region"
         );
         if self.options.layout.empty_workspace_above_first {
             assert!(
@@ -4275,8 +4291,7 @@ impl<W: LayoutElement> Monitor<W> {
             0
         };
         if self.workspace_switch.is_none() {
-            for (idx, ws) in self
-                .workspaces
+            for (idx, ws) in self.workspaces[..visible_count]
                 .iter()
                 .enumerate()
                 .skip(pre_skip)

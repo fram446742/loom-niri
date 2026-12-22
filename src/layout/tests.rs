@@ -1955,6 +1955,75 @@ fn workspace_output_name(layout: &Layout<TestWindow>, ws_name: usize) -> &str {
 }
 
 #[test]
+fn hide_unhide_workspace_by_name() {
+    let mut layout = check_ops([
+        Op::AddOutput(1),
+        Op::AddWindow {
+            params: TestWindowParams::new(1),
+        },
+        Op::SetWorkspaceName {
+            new_ws_name: 1,
+            ws_name: None,
+        },
+        Op::FocusWorkspaceDown,
+    ]);
+
+    fn ws1_state(layout: &Layout<TestWindow>) -> Option<(bool, bool)> {
+        layout.workspaces().find_map(|(_, _, ws)| {
+            (ws.name() == Some(&"ws1".to_string())).then_some((ws.hidden, ws.needs_hidden))
+        })
+    }
+
+    assert_eq!(layout.hide_workspace("nope"), None);
+    assert_eq!(layout.unhide_workspace("nope"), None);
+    assert_eq!(layout.toggle_workspace_visibility("nope".to_string()), None);
+
+    assert_eq!(layout.hide_workspace("ws1"), Some(true));
+    layout.verify_invariants();
+    assert_eq!(ws1_state(&layout), Some((true, false)));
+
+    // Hiding again is a no-op.
+    assert_eq!(layout.hide_workspace("ws1"), Some(false));
+    layout.verify_invariants();
+    assert_eq!(ws1_state(&layout), Some((true, false)));
+
+    assert_eq!(layout.unhide_workspace("ws1"), Some(true));
+    layout.verify_invariants();
+    assert_eq!(ws1_state(&layout), Some((false, false)));
+
+    assert_eq!(layout.unhide_workspace("ws1"), Some(false));
+    layout.verify_invariants();
+
+    // Toggle reports the new visibility.
+    assert_eq!(
+        layout.toggle_workspace_visibility("ws1".to_string()),
+        Some(false)
+    );
+    layout.verify_invariants();
+    assert_eq!(ws1_state(&layout), Some((true, false)));
+    assert_eq!(
+        layout.toggle_workspace_visibility("ws1".to_string()),
+        Some(true)
+    );
+    layout.verify_invariants();
+    assert_eq!(ws1_state(&layout), Some((false, false)));
+
+    // Focusing a hidden workspace by name shows it temporarily; an explicit unhide makes
+    // that permanent.
+    assert_eq!(layout.hide_workspace("ws1"), Some(true));
+    let idx = layout
+        .workspaces()
+        .position(|(_, _, ws)| ws.name() == Some(&"ws1".to_string()))
+        .unwrap();
+    layout.switch_workspace(idx, true);
+    layout.verify_invariants();
+    assert_eq!(ws1_state(&layout), Some((false, true)));
+    assert_eq!(layout.unhide_workspace("ws1"), Some(true));
+    layout.verify_invariants();
+    assert_eq!(ws1_state(&layout), Some((false, false)));
+}
+
+#[test]
 fn workspace_output_fallback_promotes_preferred_in_reverse_connection_order() {
     // output3 is not a candidate, so it stays the primary monitor throughout; every assertion
     // below can only hold because of the candidate list.

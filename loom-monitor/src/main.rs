@@ -604,21 +604,29 @@ fn run_mirror(cli: &Cli, store: &mut Store) -> Result<bool, String> {
     apply_mirror(store, &profile, &output, mirror_of.as_deref())?;
 
     let command = format!("mirror {action}");
+    let desired = store
+        .get(&profile)
+        .map(|profile| mirror::desired_from(&profile.outputs))
+        .unwrap_or_default();
     if cli.dry_run {
+        let steps = mirror::plan(&cli.state, &desired);
+        let ok = steps
+            .iter()
+            .all(|step| step.status != mirror::MirrorStatus::Failed);
         emit(
             cli,
             &command,
-            true,
+            ok,
             json!({
                 "profile": profile,
                 "output": output,
                 "mirror": mirror_of,
                 "dry_run": true,
                 "saved": false,
-                "steps": [],
+                "steps": steps,
             }),
         );
-        return Ok(true);
+        return Ok(ok);
     }
 
     store.version = SCHEMA_VERSION;
@@ -626,10 +634,6 @@ fn run_mirror(cli: &Cli, store: &mut Store) -> Result<bool, String> {
     store
         .save(&cli.state)
         .map_err(|err| format!("cannot save state: {err}"))?;
-    let desired = store
-        .get(&profile)
-        .map(|profile| mirror::desired_from(&profile.outputs))
-        .unwrap_or_default();
     let steps = mirror::sync(&cli.state, &desired, &connected);
     let ok = steps
         .iter()

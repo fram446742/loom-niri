@@ -67,6 +67,8 @@ pub enum MirrorStatus {
     Running,
     /// A tracked child was stopped.
     Stopped,
+    /// A dry run would start or stop this mirror.
+    Planned,
     /// The step could not be performed.
     Failed,
 }
@@ -77,6 +79,7 @@ impl MirrorStatus {
             Self::Started => "started",
             Self::Running => "running",
             Self::Stopped => "stopped",
+            Self::Planned => "planned",
             Self::Failed => "failed",
         }
     }
@@ -164,6 +167,63 @@ pub fn desired_from(desired: &BTreeMap<String, OutputProfile>) -> Vec<MirrorRela
             })
         })
         .collect()
+}
+
+/// Plans the steps [`sync`] would take for `desired`, without spawning or
+/// stopping any process and without querying the compositor. The tracked
+/// children are read so a dry run shows what would be kept, replaced and
+/// stopped.
+pub fn plan(profiles: &Path, desired: &[MirrorRelation]) -> Vec<MirrorStep> {
+    match load(&state_path(profiles)) {
+        Ok(tracked) => plan_from(desired, &tracked),
+        Err(err) => vec![MirrorStep::failed("mirror state", err)],
+    }
+}
+
+fn plan_from(desired: &[MirrorRelation], tracked: &[MirrorChild]) -> Vec<MirrorStep> {
+    let mut remaining: Vec<&MirrorChild> = tracked.iter().collect();
+    let mut steps = Vec::new();
+
+    for relation in desired {
+        if let Some(index) = remaining
+            .iter()
+            .position(|child| child.output == relation.output && child.source == relation.source)
+        {
+            let child = remaining.remove(index);
+            steps.push(MirrorStep::from_child(child, MirrorStatus::Running, None));
+            continue;
+        }
+
+        if let Some(index) = remaining
+            .iter()
+            .position(|child| child.output == relation.output)
+        {
+            let child = remaining.remove(index);
+            steps.push(MirrorStep::from_child(
+                child,
+                MirrorStatus::Planned,
+                Some("would be replaced".to_owned()),
+            ));
+        }
+
+        steps.push(MirrorStep {
+            output: relation.output.clone(),
+            source: relation.source.clone(),
+            target: relation.output.clone(),
+            status: MirrorStatus::Planned,
+            pid: None,
+            detail: Some("would start".to_owned()),
+        });
+    }
+
+    for child in remaining {
+        steps.push(MirrorStep::from_child(
+            child,
+            MirrorStatus::Planned,
+            Some("would stop".to_owned()),
+        ));
+    }
+    steps
 }
 
 fn load(path: &Path) -> Result<Vec<MirrorChild>, String> {
@@ -564,6 +624,15 @@ mod tests {
         }
     }
 
+    fn child(output: &str, source: &str, pid: u32) -> MirrorChild {
+        MirrorChild {
+            output: output.to_owned(),
+            source: source.to_owned(),
+            target: output.to_owned(),
+            pid,
+        }
+    }
+
     fn wait_for_log(path: &Path, lines: usize) -> String {
         for _ in 0..100 {
             if let Ok(text) = std::fs::read_to_string(path)
@@ -649,6 +718,86 @@ mod tests {
         assert!(load(&state_path(&profiles)).unwrap().is_empty());
 
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn desired_from_skips_disabled_and_unmirrored_outputs() {
+        let mut desired = BTreeMap::new();
+        desired.insert(
+            "eDP-1".to_owned(),
+            OutputProfile {
+                mirror: Some("DP-1".to_owned()),
+                ..OutputProfile::default()
+            },
+        );
+        desired.insert(
+            "HDMI-1".to_owned(),
+            OutputProfile {
+                off: true,
+                mirror: Some("DP-1".to_owned()),
+                ..OutputProfile::default()
+            },
+        );
+        desired.insert("DP-1".to_owned(), OutputProfile::default());
+
+        assert_eq!(desired_from(&desired), vec![relation("eDP-1", "DP-1")]);
+    }
+
+    #[test]
+    fn plan_reports_starts_keeps_replacements_and_stops() {
+        let tracked = [
+            child("eDP-1", "DP-1", 10),
+            child("HDMI-1", "DP-1", 11),
+            child("DP-2", "eDP-1", 12),
+        ];
+        let desired = [relation("eDP-1", "DP-1"), relation("HDMI-1", "eDP-1")];
+
+        let steps = plan_from(&desired, &tracked);
+
+        // The unchanged relation is kept.
+        assert_eq!(steps[0].status, MirrorStatus::Running, "{steps:?}");
+        assert_eq!(steps[0].pid, Some(10));
+        // A changed source stops the old child, then starts the new one.
+        assert_eq!(steps[1].status, MirrorStatus::Planned);
+        assert_eq!(steps[1].pid, Some(11));
+        assert_eq!(steps[1].detail.as_deref(), Some("would be replaced"));
+        assert_eq!(steps[2].status, MirrorStatus::Planned);
+        assert_eq!(steps[2].output, "HDMI-1");
+        assert_eq!(steps[2].source, "eDP-1");
+        assert_eq!(steps[2].pid, None);
+        // A tracked child no longer desired is stopped.
+        assert_eq!(steps[3].status, MirrorStatus::Planned);
+        assert_eq!(steps[3].output, "DP-2");
+        assert_eq!(steps[3].pid, Some(12));
+        assert_eq!(steps[3].detail.as_deref(), Some("would stop"));
+    }
+
+    #[test]
+    fn plan_of_a_clear_stops_every_tracked_child() {
+        let tracked = [child("eDP-1", "DP-1", 10), child("HDMI-1", "DP-1", 11)];
+        let steps = plan_from(&[], &tracked);
+        assert_eq!(steps.len(), 2);
+        assert!(
+            steps
+                .iter()
+                .all(|step| step.status == MirrorStatus::Planned)
+        );
+        assert_eq!(steps[0].output, "eDP-1");
+        assert_eq!(steps[1].output, "HDMI-1");
+    }
+
+    #[test]
+    fn plan_reads_the_tracked_children_without_changing_them() {
+        let profiles = temp_state("plan");
+        let path = state_path(&profiles);
+        save(&path, &[child("eDP-1", "DP-1", 10)]).unwrap();
+
+        let steps = plan(&profiles, &[relation("eDP-1", "DP-1")]);
+
+        assert_eq!(steps[0].status, MirrorStatus::Running);
+        assert_eq!(steps[0].pid, Some(10));
+        assert_eq!(load(&path).unwrap(), vec![child("eDP-1", "DP-1", 10)]);
+        let _ = std::fs::remove_dir_all(profiles.parent().unwrap());
     }
 
     #[test]

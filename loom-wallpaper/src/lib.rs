@@ -119,15 +119,7 @@ impl Default for Store {
 }
 
 pub fn state_path() -> PathBuf {
-    let dir = std::env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            std::env::var_os("HOME")
-                .map(PathBuf::from)
-                .unwrap_or_default()
-                .join(".local/state")
-        });
-    dir.join("loom-wallpaper/scenes.json")
+    loom_state::state_path("loom-wallpaper/scenes.json")
 }
 
 impl Store {
@@ -1781,5 +1773,74 @@ mod tests {
         assert!(minute < 1440);
         let (_now, minute) = local_now();
         assert!(minute < 1440);
+    }
+
+    /// Serialises tests that mutate process-wide environment variables, and
+    /// restores `XDG_STATE_HOME` and `HOME` afterwards.
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    struct EnvGuard {
+        xdg_state_home: Option<std::ffi::OsString>,
+        home: Option<std::ffi::OsString>,
+    }
+
+    impl EnvGuard {
+        fn capture() -> Self {
+            Self {
+                xdg_state_home: std::env::var_os("XDG_STATE_HOME"),
+                home: std::env::var_os("HOME"),
+            }
+        }
+    }
+
+    impl Drop for EnvGuard {
+        fn drop(&mut self) {
+            restore_env("XDG_STATE_HOME", &self.xdg_state_home);
+            restore_env("HOME", &self.home);
+        }
+    }
+
+    fn restore_env(name: &str, value: &Option<std::ffi::OsString>) {
+        // SAFETY: the tests hold ENV_LOCK while the variables are changed.
+        unsafe {
+            match value {
+                Some(value) => std::env::set_var(name, value),
+                None => std::env::remove_var(name),
+            }
+        }
+    }
+
+    #[test]
+    fn state_path_uses_a_non_empty_xdg_state_home() {
+        let _lock = ENV_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _guard = EnvGuard::capture();
+        // SAFETY: the tests hold ENV_LOCK while the variables are changed.
+        unsafe {
+            std::env::set_var("XDG_STATE_HOME", "/tmp/loom-wallpaper-xdg");
+            std::env::set_var("HOME", "/tmp/loom-wallpaper-home");
+        }
+        assert_eq!(
+            state_path(),
+            PathBuf::from("/tmp/loom-wallpaper-xdg/loom-wallpaper/scenes.json")
+        );
+    }
+
+    #[test]
+    fn state_path_falls_back_when_xdg_state_home_is_empty() {
+        let _lock = ENV_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _guard = EnvGuard::capture();
+        // SAFETY: the tests hold ENV_LOCK while the variables are changed.
+        unsafe {
+            std::env::set_var("XDG_STATE_HOME", "");
+            std::env::set_var("HOME", "/tmp/loom-wallpaper-home");
+        }
+        assert_eq!(
+            state_path(),
+            PathBuf::from("/tmp/loom-wallpaper-home/.local/state/loom-wallpaper/scenes.json")
+        );
     }
 }

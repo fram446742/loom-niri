@@ -15,6 +15,7 @@ calloop-wayland-source = "0.4.1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 lcms2 = "6.3"
 libc = "0.2"
+loom-state = { path = "../loom-state" }
 niri-ipc = { path = "../niri-ipc" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

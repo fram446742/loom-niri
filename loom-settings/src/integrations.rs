@@ -1119,7 +1119,7 @@ pub fn auto_hdr_state_path() -> PathBuf {
     std::env::var_os("LOOM_AUTO_HDR_STATE")
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| xdg_state_home().join("loom/auto-hdr.json"))
+        .unwrap_or_else(|| loom_state::state_home().join("loom/auto-hdr.json"))
 }
 
 /// Reads the Auto HDR state. A missing file means no app has a rule yet.
@@ -3028,17 +3028,6 @@ fn xdg_config_home() -> PathBuf {
         })
 }
 
-fn xdg_state_home() -> PathBuf {
-    std::env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            std::env::var_os("HOME")
-                .map(PathBuf::from)
-                .unwrap_or_default()
-                .join(".local/state")
-        })
-}
-
 /// `loom-companion` optional config (`--config`).
 pub fn companion_config_path() -> PathBuf {
     xdg_config_home().join("loom-companion/config.json")
@@ -3053,33 +3042,33 @@ pub fn audio_config_path() -> PathBuf {
 
 /// `loom-monitor` profile store.
 pub fn monitor_profiles_path() -> PathBuf {
-    xdg_state_home().join("loom-monitor/profiles.json")
+    loom_state::state_home().join("loom-monitor/profiles.json")
 }
 
 /// `loom-monitor` matching rules.
 pub fn monitor_rules_path() -> PathBuf {
-    xdg_state_home().join("loom-monitor/rules.json")
+    loom_state::state_home().join("loom-monitor/rules.json")
 }
 
 /// `loom-session` saved contexts.
 pub fn session_state_path() -> PathBuf {
     std::env::var_os("LOOM_SESSION_STATE")
         .map(PathBuf::from)
-        .unwrap_or_else(|| xdg_state_home().join("loom-session/contexts.json"))
+        .unwrap_or_else(|| loom_state::state_home().join("loom-session/contexts.json"))
 }
 
 /// `loom-wallpaper` scenes and workspace overrides.
 pub fn wallpaper_state_path() -> PathBuf {
     std::env::var_os("LOOM_WALLPAPER_STATE")
         .map(PathBuf::from)
-        .unwrap_or_else(|| xdg_state_home().join("loom-wallpaper/scenes.json"))
+        .unwrap_or_else(|| loom_state::state_home().join("loom-wallpaper/scenes.json"))
 }
 
 /// Sidepanels runtime session (`profile` and auto-hide visibility).
 pub fn sidepanels_state_path() -> PathBuf {
     std::env::var_os("LOOM_SIDEPANELS_STATE")
         .map(PathBuf::from)
-        .unwrap_or_else(|| xdg_state_home().join("loom-sidepanels/state.json"))
+        .unwrap_or_else(|| loom_state::state_home().join("loom-sidepanels/state.json"))
 }
 
 /// `loom-sidepanels-stack` TOML config (`enabled`, panels, strut bases).
@@ -3264,9 +3253,13 @@ pub fn parse_sidepanels(path: &Path, value: &Value) -> Result<SidepanelsConfig, 
                 side: panel
                     .get("side")
                     .and_then(Value::as_str)
-                    .unwrap_or("left")
+                    .unwrap_or(loom_state::PANEL_DEFAULTS.side)
                     .to_owned(),
-                width: panel.get("width").and_then(Value::as_u64).unwrap_or(260) as u32,
+                width: panel
+                    .get("width")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(loom_state::PANEL_DEFAULTS.width.into())
+                    as u32,
                 title: panel
                     .get("title")
                     .and_then(Value::as_str)
@@ -3576,20 +3569,22 @@ fn sidepanels_panel(value: &Value) -> Result<SidepanelsPanel, IntegrationError> 
     let object = value.as_object().ok_or_else(|| {
         IntegrationError::new(Tool::Sidepanels, "expected a JSON object for panel")
     })?;
-    // Defaults mirror the app's `PanelConfig`; present fields must have the
-    // app's types or the whole file is rejected.
+    // Defaults come from `loom_state::PANEL_DEFAULTS`, the same definition the
+    // app's `PanelConfig` uses; present fields must have the app's types or
+    // the whole file is rejected.
+    let defaults = loom_state::PANEL_DEFAULTS;
     Ok(SidepanelsPanel {
         output: sidepanels_string(object, "output")?,
-        side: sidepanels_string_or(object, "side", "left")?,
-        width: sidepanels_u32_or(object, "width", 260)?,
-        margin: sidepanels_u32_or(object, "margin", 8)?,
-        padding: sidepanels_u32_or(object, "padding", 12)?,
-        row_height: sidepanels_u32_or(object, "row_height", 34)?,
-        title: sidepanels_string_or(object, "title", "LOOM")?,
+        side: sidepanels_string_or(object, "side", defaults.side)?,
+        width: sidepanels_u32_or(object, "width", defaults.width)?,
+        margin: sidepanels_u32_or(object, "margin", defaults.margin)?,
+        padding: sidepanels_u32_or(object, "padding", defaults.padding)?,
+        row_height: sidepanels_u32_or(object, "row_height", defaults.row_height)?,
+        title: sidepanels_string_or(object, "title", defaults.title)?,
         height: sidepanels_option_u32(object, "height")?,
-        auto_hide: sidepanels_bool_or(object, "auto_hide", false)?,
-        reveal: sidepanels_u32_or(object, "reveal", 6)?,
-        floating: sidepanels_bool_or(object, "floating", false)?,
+        auto_hide: sidepanels_bool_or(object, "auto_hide", defaults.auto_hide)?,
+        reveal: sidepanels_u32_or(object, "reveal", defaults.reveal)?,
+        floating: sidepanels_bool_or(object, "floating", defaults.floating)?,
         theme: object.get("theme").cloned().unwrap_or(Value::Null),
         rows: sidepanels_rows(object)?,
     })
@@ -5019,18 +5014,20 @@ fn panel_mut(
 }
 
 /// A new panel with the app's `PanelConfig` defaults spelled out, so the file
-/// stays readable without the GUI.
+/// stays readable without the GUI. The values come from
+/// [`loom_state::PANEL_DEFAULTS`], the definition the app itself uses.
 fn default_panel() -> Value {
+    let defaults = loom_state::PANEL_DEFAULTS;
     serde_json::json!({
-        "side": "left",
-        "width": 260,
-        "margin": 8,
-        "padding": 12,
-        "row_height": 34,
-        "title": "LOOM",
-        "auto_hide": false,
-        "reveal": 6,
-        "floating": false,
+        "side": defaults.side,
+        "width": defaults.width,
+        "margin": defaults.margin,
+        "padding": defaults.padding,
+        "row_height": defaults.row_height,
+        "title": defaults.title,
+        "auto_hide": defaults.auto_hide,
+        "reveal": defaults.reveal,
+        "floating": defaults.floating,
         "rows": [],
     })
 }
@@ -8482,6 +8479,42 @@ mod tests {
         assert_eq!(value["panels"][0]["title"], "OLD");
         assert_eq!(value["panels"][0]["side"], "top");
         assert_eq!(value["panels"].as_array().unwrap().len(), 2);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn added_panel_uses_the_shared_panel_defaults() {
+        let dir = temp_dir("sidepanels-shared-default");
+        let path = dir.join("config.json");
+        std::fs::write(&path, r#"{"version":2,"panels":[]}"#).unwrap();
+        add_panel(&path).unwrap();
+
+        let shared = loom_state::PANEL_DEFAULTS;
+        let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let panel = &value["panels"][0];
+        assert_eq!(panel["side"].as_str(), Some(shared.side));
+        assert_eq!(panel["width"].as_u64(), Some(shared.width.into()));
+        assert_eq!(panel["margin"].as_u64(), Some(shared.margin.into()));
+        assert_eq!(panel["padding"].as_u64(), Some(shared.padding.into()));
+        assert_eq!(panel["row_height"].as_u64(), Some(shared.row_height.into()));
+        assert_eq!(panel["title"].as_str(), Some(shared.title));
+        assert_eq!(panel["auto_hide"].as_bool(), Some(shared.auto_hide));
+        assert_eq!(panel["reveal"].as_u64(), Some(shared.reveal.into()));
+        assert_eq!(panel["floating"].as_bool(), Some(shared.floating));
+
+        // The app-shaped reader accepts the written panel with the same values.
+        let view = read_sidepanels_full(&path).unwrap().unwrap();
+        let read = &view.panels[0];
+        assert_eq!(read.side, shared.side);
+        assert_eq!(read.width, shared.width);
+        assert_eq!(read.margin, shared.margin);
+        assert_eq!(read.padding, shared.padding);
+        assert_eq!(read.row_height, shared.row_height);
+        assert_eq!(read.title, shared.title);
+        assert_eq!(read.auto_hide, shared.auto_hide);
+        assert_eq!(read.reveal, shared.reveal);
+        assert_eq!(read.floating, shared.floating);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

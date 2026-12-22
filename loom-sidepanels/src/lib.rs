@@ -454,19 +454,19 @@ pub struct PanelConfig {
 }
 
 fn default_width() -> u32 {
-    260
+    loom_state::PANEL_DEFAULTS.width
 }
 fn default_margin() -> u32 {
-    8
+    loom_state::PANEL_DEFAULTS.margin
 }
 fn default_padding() -> u32 {
-    12
+    loom_state::PANEL_DEFAULTS.padding
 }
 fn default_row_height() -> u32 {
-    34
+    loom_state::PANEL_DEFAULTS.row_height
 }
 fn default_title() -> String {
-    "LOOM".to_owned()
+    loom_state::PANEL_DEFAULTS.title.to_owned()
 }
 fn default_reveal() -> u32 {
     behavior::DEFAULT_REVEAL
@@ -2236,6 +2236,22 @@ mod tests {
 
         let missing = PanelConfig::load(&dir.join("missing.json")).unwrap();
         assert_eq!(missing, PanelConfig::default());
+    }
+
+    #[test]
+    fn serde_defaults_match_the_shared_panel_defaults() {
+        // A bare `rows` object exercises every serde field default.
+        let panel: PanelConfig = serde_json::from_str(r#"{"rows":[]}"#).unwrap();
+        let shared = loom_state::PANEL_DEFAULTS;
+        assert_eq!(panel.side.as_str(), shared.side);
+        assert_eq!(panel.width, shared.width);
+        assert_eq!(panel.margin, shared.margin);
+        assert_eq!(panel.padding, shared.padding);
+        assert_eq!(panel.row_height, shared.row_height);
+        assert_eq!(panel.title, shared.title);
+        assert_eq!(panel.auto_hide, shared.auto_hide);
+        assert_eq!(panel.reveal, shared.reveal);
+        assert_eq!(panel.floating, shared.floating);
     }
 
     #[test]

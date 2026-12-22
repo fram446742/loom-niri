@@ -280,12 +280,13 @@ struct Paths {
 impl Paths {
     fn from_env() -> Self {
         let config_home = xdg("XDG_CONFIG_HOME", ".config");
-        let state_home = xdg("XDG_STATE_HOME", ".local/state");
         let config_dir = config_home.join("loom-niri");
         Self {
             rule_file: config_dir.join("cfg/auto-hdr.kdl"),
             shader_dir: config_dir.join("shaders"),
-            state_file: state_home.join("loom/auto-hdr.json"),
+            // The same resolver the settings GUI uses, so an empty
+            // XDG_STATE_HOME falls back identically in both.
+            state_file: loom_state::state_path("loom/auto-hdr.json"),
         }
     }
 }

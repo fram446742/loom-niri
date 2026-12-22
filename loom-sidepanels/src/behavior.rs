@@ -236,7 +236,7 @@ impl PeekState {
 }
 
 /// Size of a hidden panel along its stacking axis.
-pub const DEFAULT_REVEAL: u32 = 6;
+pub const DEFAULT_REVEAL: u32 = loom_state::PANEL_DEFAULTS.reveal;
 
 /// A SIGHUP reload latch shared with a signal handler.
 ///

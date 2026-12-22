@@ -7,6 +7,7 @@
 //! Reconnection is automatic, with the same backoff used by the other tools.
 
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
@@ -78,6 +79,60 @@ pub struct StateClient {
 /// lives in [`loom_niri_connection`], the one place that finds and follows the
 /// compositor socket.
 pub use loom_niri_connection::default_socket_path;
+
+/// Defaults for a `loom-sidepanels` panel.
+///
+/// The daemon's serde defaults, the settings GUI's "add panel" writer and its
+/// read view all use these, so a default cannot drift between the tools.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PanelDefaults {
+    /// `side` as the app serializes it (`left`, `right`, `top`, `bottom`).
+    pub side: &'static str,
+    pub width: u32,
+    pub margin: u32,
+    pub padding: u32,
+    pub row_height: u32,
+    pub title: &'static str,
+    pub auto_hide: bool,
+    pub reveal: u32,
+    pub floating: bool,
+}
+
+/// The shared default panel. `rows`, `theme`, `output` and `height` keep their
+/// serde defaults (empty rows, the default theme and `None`).
+pub const PANEL_DEFAULTS: PanelDefaults = PanelDefaults {
+    side: "left",
+    width: 260,
+    margin: 8,
+    padding: 12,
+    row_height: 34,
+    title: "LOOM",
+    auto_hide: false,
+    reveal: 6,
+    floating: false,
+};
+
+/// The XDG state directory: `$XDG_STATE_HOME` when it is set and non-empty,
+/// otherwise `$HOME/.local/state`.
+pub fn state_home() -> PathBuf {
+    state_home_from(std::env::var_os("XDG_STATE_HOME"), std::env::var_os("HOME"))
+}
+
+/// A path under [`state_home`], e.g. `state_path("loom/auto-hdr.json")`.
+pub fn state_path(relative: impl AsRef<Path>) -> PathBuf {
+    state_home().join(relative)
+}
+
+fn state_home_from(xdg_state_home: Option<OsString>, home: Option<OsString>) -> PathBuf {
+    xdg_state_home
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            home.map(PathBuf::from)
+                .unwrap_or_default()
+                .join(".local/state")
+        })
+}
 
 impl StateClient {
     /// Connects to the socket selected by `NIRI_SOCKET` / `LOOM_NIRI_SOCKET`.
@@ -314,9 +369,6 @@ pub fn apply_event(state: &mut State, event: Event) {
 #[cfg(test)]
 mod tests {
 
-    use std::fs;
-    use std::time::SystemTime;
-
     use niri_ipc::{Event, WindowLayout};
 
     use super::*;
@@ -361,19 +413,6 @@ mod tests {
         }
     }
 
-    fn temp_dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "loom-state-{tag}-{}-{}",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(SystemTime::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
     #[test]
     fn replacing_workspaces_and_windows_keeps_the_snapshot_consistent() {
         let mut state = State::default();
@@ -414,6 +453,25 @@ mod tests {
         assert_eq!(state.windows[0].title.as_deref(), Some("changed"));
         apply_event(&mut state, Event::WindowClosed { id: 7 });
         assert!(state.windows.is_empty());
+    }
+
+    #[test]
+    fn state_home_prefers_xdg_and_falls_back_when_it_is_empty() {
+        assert_eq!(
+            state_home_from(Some("/state".into()), Some("/home/user".into())),
+            PathBuf::from("/state")
+        );
+        // An empty XDG_STATE_HOME is the same as an unset one, as the XDG spec
+        // says; the settings GUI and loomctl must agree on this.
+        assert_eq!(
+            state_home_from(Some("".into()), Some("/home/user".into())),
+            PathBuf::from("/home/user/.local/state")
+        );
+        assert_eq!(
+            state_home_from(None, Some("/home/user".into())),
+            PathBuf::from("/home/user/.local/state")
+        );
+        assert_eq!(state_home_from(None, None), PathBuf::from(".local/state"));
     }
 
     #[test]

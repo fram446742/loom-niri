@@ -87,8 +87,9 @@ overview {
 `off` and `on` toggle the strip; without either, the block keeps its default.
 
 Each `match` entry in `custom-order` takes `app-id` (one app id or a comma-separated list), `title` and `exclude-title` (regular expressions), `floating`, and `output`.
-A `match` with no properties matches every window.
+A `match` with no properties matches every window: each absent property is a wildcard, so an empty `match` is the natural match-all and is kept as documented behaviour.
 Entries are positional: the first matching entry wins, windows in a group keep their default order, and unmatched windows go last.
+Because the first match wins, an empty `match` placed first takes every window and the entries after it get nothing.
 `floating` is accepted for parity with better-nsticky, but a sticky window always is floating.
 Invalid regexes and unknown match fields are config errors.
 

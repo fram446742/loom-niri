@@ -1062,6 +1062,12 @@ pub enum StickyStripOrder {
 }
 
 /// One `match` entry of a sticky strip's `custom-order`.
+///
+/// Every property is optional and an absent property is a wildcard, so an
+/// empty `match` (no properties) matches every window. That is the natural
+/// match-all and is kept as documented behaviour. Entries are positional with
+/// the first match winning, so an empty entry placed first takes every window
+/// and later entries get nothing.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct StickyOrderMatch {
     pub app_id: Vec<String>,

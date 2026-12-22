@@ -1598,6 +1598,37 @@ mod tests {
         )
     }
 
+    /// A runner that validates like [`accepting_sidepanels_runner`] and, for
+    /// `--init`, actually writes the config the way the real tool does, so a
+    /// rebuilt page has a file to read.
+    struct InitWritingRunner {
+        inner: ScriptedRunner,
+        config: String,
+    }
+
+    impl CommandRunner for InitWritingRunner {
+        fn run(&self, program: &str, args: &[&str]) -> CommandResult {
+            if program == "loom-sidepanels" && args.contains(&"--init") {
+                let path = args
+                    .iter()
+                    .position(|arg| *arg == "--config")
+                    .and_then(|index| args.get(index + 1))
+                    .map(PathBuf::from)
+                    .expect("--init without --config");
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(&path, &self.config).unwrap();
+                return CommandResult::output(
+                    program,
+                    args.iter().copied(),
+                    0,
+                    format!("wrote {}", path.display()),
+                    "",
+                );
+            }
+            self.inner.run(program, args)
+        }
+    }
+
     fn display_available() -> bool {
         std::env::var_os("DISPLAY").is_some() || std::env::var_os("WAYLAND_DISPLAY").is_some()
     }
@@ -1840,6 +1871,21 @@ mod tests {
         while let Some(current) = child {
             if let Some(button) = find_icon_button(&current, icon) {
                 return Some(button);
+            }
+            child = current.next_sibling();
+        }
+        None
+    }
+
+    /// A preferences group by exact title, for scoping a lookup to one editor.
+    fn find_text_view(widget: &gtk::Widget) -> Option<gtk::TextView> {
+        if let Some(view) = widget.downcast_ref::<gtk::TextView>() {
+            return Some(view.clone());
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            if let Some(view) = find_text_view(&current) {
+                return Some(view);
             }
             child = current.next_sibling();
         }
@@ -2240,6 +2286,7 @@ mod tests {
         sidepanels_outputs_tab();
         sidepanels_profiles_tab();
         sidepanels_rules_tab();
+        sidepanels_rebuilds_after_init_and_advanced_saves();
         displays_mirror_apply_reaches_the_monitor_cli();
         automation_plugins_group();
     }
@@ -3905,6 +3952,97 @@ window-shaders {
         assert!(
             has_row_title(&page, "Rule 1 · (any app)"),
             "Add rule did not update the list after the discard"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Init writes a missing config and rebuilds the page, and a save in the
+    /// Advanced JSON editor rebuilds it again so the structured tabs see the
+    /// edit. Both used to leave the page showing the pre-write state.
+    fn sidepanels_rebuilds_after_init_and_advanced_saves() {
+        if !ensure_gtk() {
+            return;
+        }
+        let application = adw::Application::builder()
+            .application_id("org.loom.Settings.SidepanelsRebuildTest")
+            .build();
+        let _ = application.register(None::<&gtk::gio::Cancellable>);
+        application.connect_activate(|_| {});
+        application.activate();
+
+        let dir = std::env::temp_dir().join(format!(
+            "loom-settings-sidepanels-rebuild-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let config_path = dir.join("config.json");
+        let fixture = std::fs::read_to_string(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sidepanels-config.json"),
+        )
+        .unwrap();
+
+        // The page resolves its path when it is built, and a rebuild builds it
+        // again: the override has to stay set for the whole test.
+        let _env = EnvGuard::set("LOOM_SIDEPANELS_CONFIG", &config_path);
+        let app = build_application(
+            &application,
+            dir.join("config.kdl"),
+            String::new(),
+            Arc::new(InitWritingRunner {
+                inner: accepting_sidepanels_runner(),
+                config: fixture,
+            }) as Arc<dyn CommandRunner>,
+        );
+        let page = app
+            .stack
+            .child_by_name(Page::Sidepanels.name())
+            .expect("the Sidepanels page is not in the stack");
+        assert!(
+            has_row_title(&page, "No config file"),
+            "the missing config is not reported"
+        );
+
+        click(&find_button(&page, "Init").expect("Init is missing"));
+        pump(60);
+        assert!(
+            click_toplevel_button("Init default"),
+            "the init confirmation was not shown"
+        );
+        pump(500);
+        let page = app
+            .stack
+            .child_by_name(Page::Sidepanels.name())
+            .expect("the Sidepanels page is not in the stack");
+        assert!(
+            !has_row_title(&page, "No config file"),
+            "Init did not rebuild the page"
+        );
+        assert!(
+            has_row_title(&page, "Panel 0 · LOOM"),
+            "the rebuilt page does not list the new config's panels"
+        );
+
+        // Saving the Advanced JSON editor changes the file; the rebuild makes
+        // the Panels tab (built from the same file) show the new title.
+        let group =
+            find_group(&page, "Panel configuration").expect("the config JSON editor is missing");
+        let view = find_text_view(group.upcast_ref()).expect("the JSON editor has no text view");
+        let buffer = view.buffer();
+        let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), true);
+        let mut value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        value["panels"][0]["title"] = serde_json::json!("ADVANCED");
+        buffer.set_text(&serde_json::to_string_pretty(&value).unwrap());
+        click(&find_button(group.upcast_ref(), "Save").expect("the JSON Save button is missing"));
+        pump(500);
+        let page = app
+            .stack
+            .child_by_name(Page::Sidepanels.name())
+            .expect("the Sidepanels page is not in the stack");
+        assert!(
+            has_row_title(&page, "Panel 0 · ADVANCED"),
+            "the Advanced save did not rebuild the page"
         );
 
         let _ = std::fs::remove_dir_all(&dir);

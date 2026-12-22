@@ -68,10 +68,21 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
                     "Init default",
                     move || {
                         let path = path.clone();
-                        app.run_report("Default config written", move |runner| {
-                            integrations::sidepanels_init(runner, &path)
-                                .map_err(|err| err.to_string())
-                        });
+                        app.run_with_runner(
+                            move |runner| {
+                                integrations::sidepanels_init(runner, &path)
+                                    .map_err(|err| err.to_string())
+                            },
+                            |app, result| match result {
+                                Ok(text) => {
+                                    app.toast(text);
+                                    // The editors were built for the old file;
+                                    // rebuild so they show the new one.
+                                    app.rebuild_deferred();
+                                }
+                                Err(err) => app.report("Default config written", &err),
+                            },
+                        );
                     },
                 );
             },

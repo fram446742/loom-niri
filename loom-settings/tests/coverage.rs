@@ -581,13 +581,17 @@ fn choice_and_text_values_are_quoted_strings() {
 #[test]
 fn named_keyboard_blocks_are_edited_in_place() {
     let config = "input {\n    keyboard \"logitech\" {\n        repeat-delay 200\n    }\n}\n";
-    let patched = patch(config, &Edit::new("input.keyboard.repeat-delay", "300")).unwrap();
+    let patched = patch(
+        config,
+        &Edit::new(r#"input.keyboard "logitech".repeat-delay"#, "300"),
+    )
+    .unwrap();
     assert_eq!(
         patched,
         "input {\n    keyboard \"logitech\" {\n        repeat-delay 300\n    }\n}\n"
     );
     assert_eq!(
-        current(&patched, "input.keyboard.repeat-delay")
+        current(&patched, r#"input.keyboard "logitech".repeat-delay"#)
             .unwrap()
             .as_deref(),
         Some("300")

@@ -28,7 +28,7 @@ pub use arrange::{
 };
 pub use catalog::{
     CATALOG, Kind, OUTPUT_TEMPLATES, OutputTemplate, OwnedSetting, SettingSpec, catalog_for, find,
-    normalize, output_names,
+    keyboard_names, normalize, output_names,
 };
 pub use configset::{ConfigFile, ConfigSet, FilePatch, paired_switch, switch_edits};
 pub use diff::unified_diff;
@@ -192,11 +192,20 @@ pub struct Scan {
 }
 
 /// A requested segment without arguments matches any block argument list, so
-/// `input.keyboard` finds `keyboard "logitech"` and `hdr` finds `hdr mode="on"`.
-/// A requested segment *with* arguments still matches exactly, keeping
-/// `output "eDP-1"` distinct from `output "DP-1"`.
+/// `hdr` finds `hdr mode="on"`. A requested segment *with* arguments still
+/// matches exactly, keeping `output "eDP-1"` distinct from `output "DP-1"`.
+///
+/// `keyboard` is the exception: the unnamed block is the global fallback and
+/// the named blocks are separate devices, so an arg-less `keyboard` matches
+/// only the unnamed block. Named devices are addressed with their argument.
 fn segment_matches(requested: &Segment, actual: &Segment) -> bool {
-    requested.name == actual.name && (requested.args.is_empty() || requested.args == actual.args)
+    if requested.name != actual.name {
+        return false;
+    }
+    if requested.args.is_empty() {
+        return actual.args.is_empty() || requested.name != "keyboard";
+    }
+    requested.args == actual.args
 }
 
 fn path_matches(requested: &[Segment], actual: &[Segment]) -> bool {
@@ -2596,6 +2605,40 @@ prefer-no-csd
         assert_eq!(
             value_of(&patched, "output \"HDMI-A-1\".scale").as_deref(),
             Some("1")
+        );
+    }
+
+    #[test]
+    fn edits_only_the_addressed_keyboard_device() {
+        let text = "input {\n    keyboard \"first\" {\n        repeat-delay 100\n    }\n    keyboard \"second\" {\n        repeat-delay 200\n    }\n}\n";
+        let patched = patch(
+            text,
+            &Edit::new(r#"input.keyboard "second".repeat-delay"#, "250"),
+        )
+        .unwrap();
+        assert_eq!(
+            value_of(&patched, r#"input.keyboard "first".repeat-delay"#).as_deref(),
+            Some("100")
+        );
+        assert_eq!(
+            value_of(&patched, r#"input.keyboard "second".repeat-delay"#).as_deref(),
+            Some("250")
+        );
+    }
+
+    #[test]
+    fn the_unnamed_keyboard_block_is_the_global_one() {
+        let text = "input {\n    keyboard \"first\" {\n        repeat-delay 100\n    }\n}\n";
+        // The global row represents the unnamed block only, not the first device.
+        assert_eq!(value_of(text, "input.keyboard.repeat-delay"), None);
+        let patched = patch(text, &Edit::new("input.keyboard.repeat-delay", "300")).unwrap();
+        assert_eq!(
+            value_of(&patched, r#"input.keyboard "first".repeat-delay"#).as_deref(),
+            Some("100")
+        );
+        assert_eq!(
+            value_of(&patched, "input.keyboard.repeat-delay").as_deref(),
+            Some("300")
         );
     }
 

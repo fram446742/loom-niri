@@ -2,7 +2,8 @@
 //!
 //! [CATALOG] holds global settings. [catalog_for] expands it with one copy
 //! of each output-specific setting per output "<name>" block found in the
-//! config, plus workspace and shader-preset settings for every named
+//! config, one copy of each keyboard setting per `keyboard "<device>"` block,
+//! plus workspace and shader-preset settings for every named
 //! `workspace`/`preset` block, so the GUI can edit the blocks that exist.
 
 use crate::{PatchError, Segment, scan};
@@ -3701,6 +3702,29 @@ pub fn output_names(text: &str) -> Result<Vec<String>, PatchError> {
     Ok(names)
 }
 
+/// Device names declared by `input { keyboard "<device>" { … } }` blocks, in
+/// file order and without duplicates.
+///
+/// The unnamed `keyboard { … }` block is the global fallback, not a device, so
+/// it is not listed here and keeps the static `input.keyboard.*` rows.
+pub fn keyboard_names(text: &str) -> Result<Vec<String>, PatchError> {
+    let found = crate::nodes::nodes(text);
+    let mut names = Vec::new();
+    for index in 0..found.len() {
+        let path = crate::nodes::node_path(&found, index);
+        if path.len() == 2
+            && path[0].name == "input"
+            && path[0].args.is_empty()
+            && path[1].name == "keyboard"
+            && path[1].args.len() == 1
+            && !names.contains(&path[1].args[0])
+        {
+            names.push(path[1].args[0].clone());
+        }
+    }
+    Ok(names)
+}
+
 /// Settings that are repeated per `workspace "<name>"` block.
 #[derive(Debug, Clone, Copy)]
 pub struct WorkspaceTemplate {
@@ -3913,6 +3937,32 @@ pub fn catalog_for(text: &str) -> Vec<OwnedSetting> {
         }
     }
 
+    for name in keyboard_names(text).unwrap_or_default() {
+        // `KeyboardPart` accepts every global keyboard child, so reuse the
+        // keyboard catalog instead of repeating each entry in a template.
+        let prefix = format!("input.{}", Segment::with_arg("keyboard", name.as_str()));
+        for spec in CATALOG
+            .iter()
+            .filter(|spec| spec.path.starts_with("input.keyboard."))
+        {
+            let suffix = spec
+                .path
+                .strip_prefix("input.keyboard.")
+                .unwrap_or_default();
+            let path = format!("{prefix}.{suffix}");
+            if settings.iter().any(|setting| setting.path == path) {
+                continue;
+            }
+            settings.push(OwnedSetting {
+                path,
+                label: format!("{name}: {}", spec.label),
+                help: spec.help,
+                kind: spec.kind,
+                section: spec.section,
+            });
+        }
+    }
+
     for name in workspace_names(text).unwrap_or_default() {
         let prefix = Segment::with_arg("workspace", name.as_str()).to_string();
         for template in WORKSPACE_TEMPLATES {
@@ -4048,10 +4098,9 @@ pub fn config_paths(text: &str) -> Result<Vec<String>, PatchError> {
 /// The key paths of `text` that [`catalog_for`] does not resolve.
 ///
 /// Matching is argument-tolerant, exactly like the editor's own path lookup
-/// ([`crate::path_matches`]): a block named `keyboard "logitech"` still
-/// resolves the canonical `input.keyboard.repeat-delay` row. Template paths
-/// count only when their block exists, because `catalog_for` expands
-/// output/workspace/preset settings from the text itself.
+/// ([`crate::path_matches`]): template paths count only when their block
+/// exists, because `catalog_for` expands output/workspace/preset/keyboard
+/// settings from the text itself.
 pub fn uncatalogued_paths(text: &str) -> Result<Vec<String>, PatchError> {
     let catalogued: Vec<Vec<Segment>> = catalog_for(text)
         .into_iter()
@@ -4320,6 +4369,27 @@ window-shaders {
         assert!(paths.contains(&r#"workspace "chat".hidden"#.to_owned()));
         assert!(paths.contains(&r#"workspace "media".hidden"#.to_owned()));
         assert!(paths.contains(&r#"window-shaders.preset "video".path"#.to_owned()));
+    }
+
+    #[test]
+    fn keyboard_rows_expand_per_device() {
+        let text = "input {\n    keyboard \"first\" {\n        repeat-delay 100\n    }\n    keyboard \"second\" {\n        xkb {\n            layout \"de\"\n        }\n    }\n}\n";
+        let settings = catalog_for(text);
+        let row = |path: &str| settings.iter().find(|setting| setting.path == path);
+        // Each named device owns its row set, labelled with the device name.
+        let layout = row(r#"input.keyboard "second".xkb.layout"#)
+            .unwrap_or_else(|| panic!("missing second device layout row"));
+        assert_eq!(layout.label, "second: Keyboard layout");
+        assert!(row(r#"input.keyboard "first".repeat-delay"#).is_some());
+        // The unnamed block stays the global row set, emitted once.
+        assert!(row("input.keyboard.repeat-delay").is_some());
+        assert_eq!(
+            settings
+                .iter()
+                .filter(|setting| setting.path == "input.keyboard.repeat-delay")
+                .count(),
+            1
+        );
     }
 
     #[test]

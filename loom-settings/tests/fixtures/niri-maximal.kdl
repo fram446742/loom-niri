@@ -141,6 +141,21 @@ input {
         numlock
     }
 
+    keyboard {
+        xkb {
+            rules "evdev"
+            model "pc105"
+            layout "us"
+            variant "intl"
+            options "grp:alt_shift_toggle"
+            file "/dev/null"
+        }
+        repeat-delay 500
+        repeat-rate 30
+        track-layout "global"
+        numlock
+    }
+
     touchpad {
         off
         tap

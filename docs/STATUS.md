@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-12-21 (Polish round 2; Smithay pin refreshed 2026-12-18; current pins are in [`COMPATIBILITY.md`](COMPATIBILITY.md)).
+Last updated: 2026-12-22 (Polish round 3; Smithay pin refreshed 2026-12-18; current pins are in [`COMPATIBILITY.md`](COMPATIBILITY.md)).
 
 Validation campaign: the reproducible infrastructure, baselines, headless E2E,
 live AMD evidence and blocked register live in [`validation/`](../validation/).
@@ -168,6 +168,30 @@ workspaces, sidepanel stack, packaging, completions and its generator tests,
 Noctalia plugins, better-nsticky) and `mkdocs build --strict` passes. The
 compositor workspace run was 1171 passed, the minimal build 601, settings 261,
 companion 355 and the completion generator 36 tests.
+
+## Polish round 3 (2026-12-22)
+
+The third polish round closed the remaining redesign-scale findings of the
+settings, sticky-strip and monitor plans: draft/save semantics, the target-key
+model, per-device keyboards, inline GLSL, numeric allowed values, transactional
+writes, shared state paths, the real mirror dry run, page rebuilds, the
+empty-match decision and shared panel defaults. Per-item accounting is in the
+round's SDD reports (`.superpowers/sdd/2026-12-21-polish-round-3/`).
+
+| Area | What changed |
+| --- | --- |
+| Settings | `max-bpc` is a combo of niri's allowed 6/8/10/12/14/16 and border/focus-ring `width` accepts 0..65535 as a float or int; a `{`/`}` inside a quoted inline GLSL source is content, not a block; one draft model asks before Reload/Refresh/row actions discard, keeps the draft and baseline after a failed save, records a partial save, clears before interval/shuffle edits and keeps interval/shuffle on the legacy playlist for a shared reorder; one target-key parser validates read and write, keeps malformed stored keys visible read-only, gives same-named workspaces one row per output and refreshes runtime targets in place; each named `keyboard "<device>"` block has its own row set while the unnamed block stays global; the sidepanels page rebuilds after Init and Advanced saves; Auto HDR writes its state and KDL include as a staged pair. |
+| Shared state | `loom-state` owns the panel defaults (`PANEL_DEFAULTS`) and the one state-path resolver: `$XDG_STATE_HOME` only when set and non-empty, else `$HOME/.local/state`. Settings, sidepanels and loomctl use it, so the GUI and the daemon agree. |
+| Monitor | `mirror set/clear --dry-run` computes the planned steps (keep, replace, start, stop) and classifies dead/recycled children like the real sync, without touching the compositor or the state file. |
+| Sticky strip | The empty `match {}` decision is recorded as documented behaviour: every property is a wildcard, so an empty match matches every window; `custom-order` is positional and first-match-wins, so an empty entry placed first takes every window. No behaviour change. |
+
+Final verification on 2026-12-22 in the `polish3/settings` worktree:
+`cargo test -p niri` **994 passed**, `-p niri-config` **159**, `-p niri-ipc`
+**14**, settings under Xvfb **279**, wallpaper **120**, monitor **112**, the
+companion workspace **355**, and the completion generator **36** plus a clean
+`--check`. `cargo test -p niri-ipc --all-features` still does not compile
+(E0277, `HdrModeArg`/`HdrToSet` are not `JsonSchema`); that is a pre-existing
+feature-gated failure, not from this round.
 
 ## What is published
 

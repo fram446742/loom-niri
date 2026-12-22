@@ -40,7 +40,7 @@ The catalog pages are split into tabs (see [Pages](#pages)):
 | Layout / Shadow | `off`, `on`, `softness`, `spread`, `offset`, `color`, `inactive-color`, `draw-behind-window` |
 | Layout / Insert hint | `off`, `on`, `color`, `gradient` |
 | Layout / Tab indicator | `off`, `on`, `hide-when-single-tab`, `place-within-column`, `hide-titles`, `title-font-size`, `gap`, `width`, `length`, `position`, `gaps-between-tabs`, `corner-radius`, `active-color`, `inactive-color`, `urgent-color`, `active-gradient`, `inactive-gradient`, `urgent-gradient` |
-| Input / Keyboard | `repeat-delay`, `repeat-rate`, `track-layout`, `numlock`, `xkb.layout/variant/options/model/rules/file`; also named `keyboard "<device>"` blocks |
+| Input / Keyboard | `repeat-delay`, `repeat-rate`, `track-layout`, `numlock`, `xkb.layout/variant/options/model/rules/file`; every named `keyboard "<device>"` block gets its own row set, and the unnamed block is the global one |
 | Input / Touchpad | `off`, `tap`, `dwt`, `dwtp`, `drag`, `drag-lock`, `natural-scroll`, `accel-speed`, `accel-profile`, `scroll-method`, `scroll-button`, `scroll-button-lock`, `tap-button-map`, `click-method`, `left-handed`, `disabled-on-external-mouse`, `middle-emulation`, `pinch-sensitivity`, `scroll-factor` |
 | Input / Mouse | `off`, `natural-scroll`, `accel-speed`, `accel-profile`, `scroll-method`, `scroll-button`, `scroll-button-lock`, `left-handed`, `middle-emulation`, `scroll-factor` |
 | Input / Trackpoint | `off`, `natural-scroll`, `accel-speed`, `accel-profile`, `scroll-method`, `scroll-button`, `scroll-button-lock`, `left-handed`, `middle-emulation` |
@@ -64,7 +64,7 @@ The catalog pages are split into tabs (see [Pages](#pages)):
 | Global shader | `global-shader.enable`, `source`, `path`, `mode`, `reads-cursor`, `cursor-radius`, `redraw`, pass chain |
 | Region shader | `region-shader.geometry`, `output`, `source`, `path`, `mode`, pass chain |
 | Decoration shader | `layout.focus-ring.shader.source/path/enable/animated/speed/padding/draw-inside/light` and the same keys for `layout.border.shader` |
-| Outputs | `off`, `create-virtual`, `mode`, `modeline`, `scale`, `transform`, `position`, `variable-refresh-rate` (and `on-demand`), `allow-tearing`, `focus-at-startup`, `isolated`, `drm-lease`, `backdrop-color`, `background-color`, `max-bpc`, `hdr.mode`, `hdr.reference-luminance`, `hdr.peak-luminance` |
+| Outputs | `off`, `create-virtual`, `mode`, `modeline`, `scale`, `transform`, `position`, `variable-refresh-rate` (and `on-demand`), `allow-tearing`, `focus-at-startup`, `isolated`, `drm-lease`, `backdrop-color`, `background-color`, `max-bpc` (6/8/10/12/14/16), `hdr.mode`, `hdr.reference-luminance`, `hdr.peak-luminance` |
 | Outputs / Hot corners | `hot-corners.off/top-left/top-right/bottom-left/bottom-right` |
 | Outputs / Shader | per-output `shader.source`, `path`, `mode`, `preset`, pass chain |
 | Outputs / Layout | every `Layout` key above under `output "<name>".layout.*`, including the focus-ring, border and shader settings |
@@ -74,6 +74,10 @@ The catalog pages are split into tabs (see [Pages](#pages)):
 | Output shader presets | `output-shaders.preset "<name>".source/path/mode/preset`, pass chain |
 | Clipboard | `disable-primary` |
 | Miscellaneous | `prefer-no-csd`, `screenshot-path`, `hotkey-overlay.skip-at-startup`, `hotkey-overlay.hide-not-bound`, `config-notification.disable-failed` |
+
+Values are checked against niri's own limits: `max-bpc` is a combo of 6, 8, 10,
+12, 14 and 16, and border/focus-ring `width` accepts 0 to 65535 as a float or
+an integer.
 
 Lists and free-form blocks are edited outside the catalog:
 
@@ -171,9 +175,11 @@ builds the CLI only and needs neither GUI library.
 
 Values present in the config are loaded; changing a row and pressing **Save**
 patches only those lines. **Preview** shows the diff without writing. **Reload**
-re-reads the file, rebuilds every page, and reports structural/round-trip
-validation errors. Companion pages use the same explicit split: their own dry
-run where the CLI supports one, otherwise a confirmation dialog. Structured
+asks before discarding unsaved edits (catalog rows, the wallpaper draft, the
+sidepanels editors, palette rows and Advanced JSON buffers), then re-reads the
+file, rebuilds every page, and reports structural/round-trip validation
+errors. Companion pages use the same explicit split: their own dry run where
+the CLI supports one, otherwise a confirmation dialog. Structured
 changes go through each app's own CLI, while the Advanced JSON editors edit the
 owning tool's state file directly (sidepanels config and layouts, monitor
 profiles/rules, audio rules, session contexts, wallpaper scenes and companion
@@ -190,6 +196,15 @@ Config path: `$LOOM_SETTINGS_CONFIG`, then `$LOOM_NIRI_CONFIG`, then
 Every save copies the previous file to `<name>.bak-<epoch>` (with a numeric
 suffix if the same second is saved twice), writes through a temporary file, and
 refuses to save a config that fails validation.
+
+The Auto HDR actions write two files (the JSON state and the KDL include
+generated from it) as one pair: both are staged first, each existing file gets
+one timestamped backup, and a failed second rename restores the first, so the
+pair is old-or-new and never mixed.
+
+State files resolve `$XDG_STATE_HOME` only when it is set and non-empty, else
+`$HOME/.local/state`, through the shared `loom-state` resolver that
+`loom-sidepanels` and `loomctl` also use.
 
 ## CLI
 
@@ -418,11 +433,25 @@ the draft's target (unsaved edits ask first). The picker accepts several files:
 one image sets that target's image and clears its playlist; several images fill
 the target's playlist and clear its image. Clear empties both in the draft.
 
+Target keys go through one parser for both rows and writes: `default`,
+`workspace:<name>`, `output:<connector>`, `output:<connector>/workspace:<name>`,
+and a legacy bare key (shown as a workspace but written back bare). A malformed
+stored key (`output:`, `workspace:`, an unknown prefix, …) stays visible as a
+read-only error row with its reason and is never written. At the per-workspace
+level a workspace name that exists on several outputs gets one combined row per
+output instead of collapsing into one. **Refresh targets** re-reads the live
+workspaces and outputs in place, without rebuilding the page.
+
 Everything below edits a **draft**: appearance (fit, backdrop, transition,
 easing, random), the playlist list (Up/Down/Remove, interval and shuffle) and the
 time rules (add/remove). Nothing is written until **Save draft**, which applies
 the changed fields through `loom-wallpaper` in order and reports each failed
-step; **Revert draft** reloads the scene and discards the draft. When the
+step. A failed save keeps the draft and the last saved baseline, so the next
+Save retries exactly what still differs, and a partial save records the steps
+that succeeded. The playlist clear runs before the interval/shuffle edits, and
+a reorder of the shared legacy playlist keeps interval/shuffle on that same
+playlist. **Revert draft** asks first, then reloads the scene and discards the
+draft. When the
 `default` target has no playlist of its own, the editor shows the scene-wide
 legacy playlist as "shared" and reorders it in place; clearing it asks for
 confirmation because it affects every target without a playlist. Other target
@@ -459,7 +488,12 @@ available from the page, and `Open` hands the file to `$VISUAL`/`$EDITOR`.
 
 Panel `theme` is not a scalar field: edit it in the Advanced JSON editor, like
 any value the structured tabs do not show. An unknown `side` is shown as
-`<value> (unknown)` and kept until another side is picked.
+`<value> (unknown)` and kept until another side is picked. A new panel starts
+from the shared `loom_state::PANEL_DEFAULTS`, the same constant
+`loom-sidepanels` uses, and Init default config and an Advanced JSON save
+rebuild the page so the editors show the file that was just written. The
+panels, rows, rules and profiles editors ask before a selection or row action
+discards unsaved edits.
 
 ### Automation plugins
 
@@ -490,6 +524,8 @@ row instead of an empty list.
   (`default-column-width { proportion 0.5; }`), and are expanded to a multi-line
   block only when their value actually changes.
 - `//` and `/* … */` comments are never treated as settings and are preserved.
+- Quoted strings are opaque: a `{` or `}` inside a value (for example an inline
+  GLSL shader source) is content, not a block delimiter.
 - Missing keys are inserted into their block; missing blocks are created outer
   before inner, at the end of the file or inside the deepest existing parent.
 

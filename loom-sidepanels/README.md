@@ -238,6 +238,10 @@ older `--init`) is still accepted and wrapped in a single panel.
 | `theme`      | see above  | Colours, `font`, `opacity`                                          |
 | `rows`       | —          | List of rows                                                        |
 
+The defaults come from the shared `loom_state::PANEL_DEFAULTS` constant, which
+`loom-settings` also uses when it adds a panel, so the GUI and the daemon cannot
+drift apart.
+
 ### Row fields
 
 | Field         | Meaning                                                                 |
@@ -419,7 +423,10 @@ plain shell command action.
 ## Session state
 
 Runtime state is stored in `$LOOM_SIDEPANELS_STATE`, then
-`$XDG_STATE_HOME/loom-sidepanels/state.json`:
+`$XDG_STATE_HOME/loom-sidepanels/state.json`. `$XDG_STATE_HOME` is used only
+when it is set and non-empty; otherwise the path is under `~/.local/state`
+(the shared `loom-state` resolver, also used by `loom-settings` and `loomctl`,
+so the daemon and the GUI agree on the file):
 
 ```json
 {

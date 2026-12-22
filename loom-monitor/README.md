@@ -40,7 +40,9 @@ and reported as **config-only**; HDR, max BPC and VRR are applied with
 - Runtime `position` / `arrange` commands validate and apply logical output
   positions through niri IPC, with `--dry-run`, `__previous` and rollback.
 - `mirror set` / `mirror clear` edit one profile's mirror relation without
-  hand-editing its JSON, then resync the `wl-mirror` children.
+  hand-editing its JSON, then resync the `wl-mirror` children. `--dry-run`
+  prints the planned steps (keep, start, replace, stop) without spawning,
+  stopping or saving anything.
 - Watch mode with debounce, an advisory process lock, a post-apply cooldown and
   a post-apply fingerprint so its own changes cannot loop. `--once` evaluates
   one cycle for tests/adapters.
@@ -252,7 +254,13 @@ with their output, source, target and PID:
 - A missing binary or a failed spawn produces a `failed` field in the report's
   `mirrors` array with the reason, leaves no PID in the state file, and does
   not stop the rest of the apply.
-- `--dry-run` spawns nothing and keeps the `config_only` note for `mirror`.
+- `--dry-run` spawns nothing, saves nothing and keeps the `config_only` note
+  for `mirror`. It still prints the planned steps: `running` for an unchanged
+  tracked relation, `planned` for a start, replacement or stop, `stopped` for a
+  tracked child whose process is gone, and `failed` for a PID that no longer
+  belongs to the mirror (a recycled PID is never signalled). The plan uses the
+  same liveness/ownership classification as the real sync, so it shows what an
+  apply would do; it cannot check whether an output is still connected.
 
 Only PIDs recorded in `mirrors.json` whose `/proc/<pid>/cmdline` still carries
 both output names are signalled, so a recycled PID is left alone.

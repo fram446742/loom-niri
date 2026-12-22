@@ -384,6 +384,45 @@ fn mirror_set_dry_run_prints_the_planned_steps_without_spawning() {
 }
 
 #[test]
+fn corrupt_mirror_state_makes_the_dry_run_fail() {
+    let _guard = lock();
+    let fake = FakeNiri::start("mirror-corrupt", outputs());
+    let temp = TempState::new("mirror-corrupt");
+    let (mirror_bin, _log) = fake_wl_mirror(&temp);
+    store_profile(&temp, "desk", mirror_profile());
+    std::fs::write(temp.profiles.with_file_name("mirrors.json"), "{not json").unwrap();
+
+    let output = run(
+        &temp,
+        &fake.path,
+        &mirror_bin,
+        &[
+            "--json",
+            "mirror",
+            "set",
+            "--profile",
+            "desk",
+            "--output",
+            "eDP-1",
+            "--mirror-of",
+            "DP-1",
+            "--dry-run",
+        ],
+    );
+
+    assert!(
+        !output.status.success(),
+        "a corrupt state file must fail the dry run, not lie with an empty plan"
+    );
+    let value = envelope(&output);
+    assert_eq!(value["ok"], false);
+    let steps = value["data"]["steps"].as_array().unwrap();
+    assert_eq!(steps.len(), 1, "{steps:?}");
+    assert_eq!(steps[0]["status"], "failed");
+    assert_eq!(steps[0]["output"], "mirror state");
+}
+
+#[test]
 fn watch_once_cleans_up_when_the_source_output_disappears() {
     let _guard = lock();
     let fake = FakeNiri::start("mirror-watch", outputs());

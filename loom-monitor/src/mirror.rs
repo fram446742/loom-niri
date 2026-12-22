@@ -171,16 +171,27 @@ pub fn desired_from(desired: &BTreeMap<String, OutputProfile>) -> Vec<MirrorRela
 
 /// Plans the steps [`sync`] would take for `desired`, without spawning or
 /// stopping any process and without querying the compositor. The tracked
-/// children are read so a dry run shows what would be kept, replaced and
-/// stopped.
+/// children are read and classified exactly like `sync` does (dead and
+/// recycled pids included), so a dry run shows what would be kept, replaced,
+/// started and stopped.
 pub fn plan(profiles: &Path, desired: &[MirrorRelation]) -> Vec<MirrorStep> {
     match load(&state_path(profiles)) {
-        Ok(tracked) => plan_from(desired, &tracked),
+        Ok(tracked) => plan_from(desired, tracked),
         Err(err) => vec![MirrorStep::failed("mirror state", err)],
     }
 }
 
-fn plan_from(desired: &[MirrorRelation], tracked: &[MirrorChild]) -> Vec<MirrorStep> {
+/// Classifies the recorded children before planning, so a stale entry is
+/// reported as `Stopped` or `Failed` instead of `Running`, matching [`sync`].
+fn plan_from(desired: &[MirrorRelation], prior: Vec<MirrorChild>) -> Vec<MirrorStep> {
+    let (tracked, mut steps) = classify(prior);
+    steps.extend(plan_tracked(desired, &tracked));
+    steps
+}
+
+/// Plans the steps for children already known to be alive and owned by this
+/// tool.
+fn plan_tracked(desired: &[MirrorRelation], tracked: &[MirrorChild]) -> Vec<MirrorStep> {
     let mut remaining: Vec<&MirrorChild> = tracked.iter().collect();
     let mut steps = Vec::new();
 
@@ -224,6 +235,33 @@ fn plan_from(desired: &[MirrorRelation], tracked: &[MirrorChild]) -> Vec<MirrorS
         ));
     }
     steps
+}
+
+/// Splits the children recorded in the state file into the ones still alive
+/// and owned by this tool, with a step for each one that is not. The real sync
+/// and the dry run share this so a stale state file is reported the same way
+/// by both. It never reaps or writes.
+fn classify(prior: Vec<MirrorChild>) -> (Vec<MirrorChild>, Vec<MirrorStep>) {
+    let mut tracked = Vec::new();
+    let mut steps = Vec::new();
+    for child in prior {
+        if !alive(child.pid) {
+            steps.push(MirrorStep::from_child(
+                &child,
+                MirrorStatus::Stopped,
+                Some("process had exited".to_owned()),
+            ));
+        } else if !owns(&child) {
+            steps.push(MirrorStep::from_child(
+                &child,
+                MirrorStatus::Failed,
+                Some("pid no longer belongs to this mirror; leaving it alone".to_owned()),
+            ));
+        } else {
+            tracked.push(child);
+        }
+    }
+    (tracked, steps)
 }
 
 fn load(path: &Path) -> Result<Vec<MirrorChild>, String> {
@@ -279,24 +317,8 @@ fn sync_with(
         }
     };
 
-    let mut tracked = Vec::new();
-    for child in prior {
-        if !alive(child.pid) {
-            steps.push(MirrorStep::from_child(
-                &child,
-                MirrorStatus::Stopped,
-                Some("process had exited".to_owned()),
-            ));
-        } else if !owns(&child) {
-            steps.push(MirrorStep::from_child(
-                &child,
-                MirrorStatus::Failed,
-                Some("pid no longer belongs to this mirror; leaving it alone".to_owned()),
-            ));
-        } else {
-            tracked.push(child);
-        }
-    }
+    let (mut tracked, classified) = classify(prior);
+    steps.extend(classified);
 
     let mut next = Vec::new();
     for relation in desired {
@@ -462,6 +484,19 @@ fn spawn(binary: &Path, relation: &MirrorRelation) -> Result<u32, String> {
             _ => format!("cannot start `{}`: {err}", binary.display()),
         })?;
     let pid = child.id();
+    // A freshly forked child can still show its parent's command line for a
+    // moment after `spawn` returns; wait until the exec is visible so a caller
+    // that checks ownership right away does not mistake it for a recycled pid.
+    let tracked = MirrorChild {
+        output: relation.output.clone(),
+        source: relation.source.clone(),
+        target: relation.output.clone(),
+        pid,
+    };
+    let start = Instant::now();
+    while !owns(&tracked) && alive(pid) && start.elapsed() < Duration::from_millis(100) {
+        std::thread::sleep(Duration::from_millis(2));
+    }
     if let Ok(mut spawned) = SPAWNED.lock() {
         spawned.push(child);
     }
@@ -752,7 +787,7 @@ mod tests {
         ];
         let desired = [relation("eDP-1", "DP-1"), relation("HDMI-1", "eDP-1")];
 
-        let steps = plan_from(&desired, &tracked);
+        let steps = plan_tracked(&desired, &tracked);
 
         // The unchanged relation is kept.
         assert_eq!(steps[0].status, MirrorStatus::Running, "{steps:?}");
@@ -775,7 +810,7 @@ mod tests {
     #[test]
     fn plan_of_a_clear_stops_every_tracked_child() {
         let tracked = [child("eDP-1", "DP-1", 10), child("HDMI-1", "DP-1", 11)];
-        let steps = plan_from(&[], &tracked);
+        let steps = plan_tracked(&[], &tracked);
         assert_eq!(steps.len(), 2);
         assert!(
             steps
@@ -788,16 +823,64 @@ mod tests {
 
     #[test]
     fn plan_reads_the_tracked_children_without_changing_them() {
+        let _guard = lock();
         let profiles = temp_state("plan");
+        let dir = profiles.parent().unwrap();
+        let log = dir.join("calls.log");
+        let binary = fake_binary(dir, &log);
+        let pid = spawn(&binary, &relation("eDP-1", "DP-1")).unwrap();
         let path = state_path(&profiles);
-        save(&path, &[child("eDP-1", "DP-1", 10)]).unwrap();
+        save(&path, &[child("eDP-1", "DP-1", pid)]).unwrap();
 
         let steps = plan(&profiles, &[relation("eDP-1", "DP-1")]);
 
+        assert_eq!(steps.len(), 1, "{steps:?}");
         assert_eq!(steps[0].status, MirrorStatus::Running);
-        assert_eq!(steps[0].pid, Some(10));
-        assert_eq!(load(&path).unwrap(), vec![child("eDP-1", "DP-1", 10)]);
-        let _ = std::fs::remove_dir_all(profiles.parent().unwrap());
+        assert_eq!(steps[0].pid, Some(pid));
+        assert_eq!(load(&path).unwrap(), vec![child("eDP-1", "DP-1", pid)]);
+
+        let _ = stop_pid(pid);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn plan_reports_a_dead_child_as_stopped_and_starts_a_fresh_mirror() {
+        // u32::MAX cannot be a live pid: Linux pid_max is far below it.
+        let dead = u32::MAX;
+        assert!(!alive(dead));
+
+        let steps = plan_from(
+            &[relation("eDP-1", "DP-1")],
+            vec![child("eDP-1", "DP-1", dead)],
+        );
+
+        assert_eq!(steps[0].status, MirrorStatus::Stopped, "{steps:?}");
+        assert_eq!(steps[0].pid, Some(dead));
+        assert_eq!(steps[0].detail.as_deref(), Some("process had exited"));
+        assert_eq!(steps[1].status, MirrorStatus::Planned);
+        assert_eq!(steps[1].pid, None);
+        assert_eq!(steps[1].detail.as_deref(), Some("would start"));
+    }
+
+    #[test]
+    fn plan_reports_a_recycled_pid_as_failed_and_starts_a_fresh_mirror() {
+        let own = std::process::id();
+        let steps = plan_from(
+            &[relation("eDP-1", "DP-1")],
+            vec![child("eDP-1", "DP-1", own)],
+        );
+
+        assert_eq!(steps[0].status, MirrorStatus::Failed, "{steps:?}");
+        assert!(
+            steps[0]
+                .detail
+                .as_deref()
+                .unwrap()
+                .contains("leaving it alone")
+        );
+        assert_eq!(steps[1].status, MirrorStatus::Planned);
+        assert_eq!(steps[1].detail.as_deref(), Some("would start"));
+        assert!(alive(own), "the plan never signals the recycled pid");
     }
 
     #[test]

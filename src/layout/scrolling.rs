@@ -469,15 +469,13 @@ impl<W: LayoutElement> ScrollingSpace<W> {
         let parent_area = axis.rect_in(parent_area);
         let rebase_offset = axis.point_in(rebase_offset);
 
-        // The view offset is absolute in workspace coordinates. On the overview rebase, the
-        // working area rebases to the origin (it drops the layout struts too); compensate both
-        // axes so this frame stays screen-identical and only the size delta animates. The cross
-        // axis has no view offset, so columns start at their old position instead.
-        let view_offset_delta = if rebase {
-            old_working_area.loc.x - working_area.loc.x
-        } else {
-            0.
-        };
+        // On the overview rebase the working area goes back to (or from) the origin, and the
+        // overview tile origin (working area plus the sticky strip's reserve) stops applying.
+        // Compensate both axes so this frame stays screen-identical and only the size delta
+        // animates. The main axis is driven by the view offset, which is subtracted when
+        // rendering, hence the negated rebase offset; the cross axis has no view offset, so
+        // columns start at their old position instead.
+        let view_offset_delta = if rebase { -rebase_offset.x } else { 0. };
         let cross_offset_delta = if rebase {
             old_working_area.loc.y + rebase_offset.y - working_area.loc.y
         } else {

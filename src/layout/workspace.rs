@@ -2269,6 +2269,9 @@ impl<W: LayoutElement> Workspace<W> {
             self.working_area,
             self.scale.fractional_scale(),
             options.clone(),
+            rebase,
+            rebase_offset,
+            resize_anim,
         );
 
         let shadow_config =
@@ -2488,7 +2491,7 @@ impl<W: LayoutElement> Workspace<W> {
         // A working-area change (a bar shown or hidden, a strut change) animates instead of
         // snapping the windows to their new size.
         let anim = Some(self.options.animations.overview_window_resize_anim());
-        self.apply_view_geometry(scale, transform, anim, false, Point::from((0., 0.)));
+        self.apply_view_geometry(scale, transform, anim, false, false, Point::from((0., 0.)));
     }
 
     /// Lays the workspace out for the overview, or back for the desktop.
@@ -2512,7 +2515,7 @@ impl<W: LayoutElement> Workspace<W> {
         } else {
             origin
         };
-        self.apply_view_geometry(scale, transform, animate, true, rebase_offset);
+        self.apply_view_geometry(scale, transform, animate, true, true, rebase_offset);
     }
 
     /// Sets the area the workspace is laid out in while the overview is open.
@@ -2532,7 +2535,7 @@ impl<W: LayoutElement> Workspace<W> {
         // change must not turn into an animated configure. The overview open/close animation
         // already covers the transition.
         let (scale, transform) = (self.scale, self.transform);
-        self.apply_view_geometry(scale, transform, None, false, Point::from((0., 0.)));
+        self.apply_view_geometry(scale, transform, None, false, false, Point::from((0., 0.)));
     }
 
     /// Simulates a layer-shell working-area change in layout tests.
@@ -2544,6 +2547,7 @@ impl<W: LayoutElement> Workspace<W> {
             self.scale,
             self.transform,
             animate,
+            false,
             false,
             Point::from((0., 0.)),
         );
@@ -2557,6 +2561,7 @@ impl<W: LayoutElement> Workspace<W> {
         transform: Transform,
         animate: Option<niri_config::Animation>,
         force: bool,
+        rebase: bool,
         rebase_offset: Point<f64, Logical>,
     ) {
         let scale_transform_changed = self.transform != transform
@@ -2619,6 +2624,9 @@ impl<W: LayoutElement> Workspace<W> {
                 working_area,
                 scale.fractional_scale(),
                 self.options.clone(),
+                rebase,
+                rebase_offset,
+                animate,
             );
 
             let shadow_config =

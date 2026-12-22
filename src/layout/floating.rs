@@ -257,11 +257,25 @@ impl<W: LayoutElement> FloatingSpace<W> {
         working_area: Rectangle<f64, Logical>,
         scale: f64,
         options: Rc<Options>,
+        rebase: bool,
+        rebase_offset: Point<f64, Logical>,
+        animation: Option<niri_config::Animation>,
     ) {
         for (tile, data) in zip(&mut self.tiles, &mut self.data) {
             tile.update_config(view_size, scale, options.clone());
+            let old_logical_pos = data.logical_pos;
             data.update(tile);
             data.update_config(working_area);
+            if rebase {
+                // The layout was rebased (the overview tile origin dropped or restored), so
+                // start the move animation from the on-screen position instead of letting the
+                // window snap by the working-area origin.
+                let from = old_logical_pos + rebase_offset - data.logical_pos;
+                if from.x != 0. || from.y != 0. {
+                    let config = animation.unwrap_or(options.animations.window_movement.anim);
+                    tile.animate_move_from_with_config(from, config);
+                }
+            }
         }
 
         self.view_size = view_size;

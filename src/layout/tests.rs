@@ -17106,6 +17106,106 @@ fn overview_window_screen_rect(layout: &Layout<TestWindow>, id: usize) -> Rectan
     Rectangle::new(geo.loc + pos.upscale(zoom), tile.tile_size().upscale(zoom))
 }
 
+/// One frame of an overview transition: the rectangles before and after it, and the largest
+/// coordinate step between them.
+type OverviewTransitionFrame = (
+    Vec<Rectangle<f64, Logical>>,
+    Vec<Rectangle<f64, Logical>>,
+    f64,
+);
+
+/// Steps an overview open or close transition in 1 ms frames and returns the index of the
+/// boundary frame together with each frame's rectangles and largest coordinate step.
+fn overview_transition_steps(
+    layout: &mut Layout<TestWindow>,
+    measured: &[usize],
+) -> (usize, Vec<OverviewTransitionFrame>) {
+    let rects = |layout: &Layout<TestWindow>| -> Vec<Rectangle<f64, Logical>> {
+        measured
+            .iter()
+            .map(|&id| overview_window_screen_rect(layout, id))
+            .collect()
+    };
+    let mut prev = rects(layout);
+    let mut prev_in_overview = layout
+        .active_monitor_ref()
+        .unwrap()
+        .overview_progress_value()
+        .is_some();
+    layout.toggle_overview();
+    let mut steps = Vec::new();
+    let mut boundary = None;
+    let mut frames_after_boundary = 0;
+    for _ in 0..1000 {
+        let now = layout.clock.now_unadjusted() + Duration::from_millis(1);
+        layout.clock.set_unadjusted(now);
+        layout.advance_animations();
+
+        let cur = rects(layout);
+        let in_overview = layout
+            .active_monitor_ref()
+            .unwrap()
+            .overview_progress_value()
+            .is_some();
+        let step = prev
+            .iter()
+            .zip(&cur)
+            .map(|(prev, cur)| {
+                (cur.loc.x - prev.loc.x)
+                    .abs()
+                    .max((cur.loc.y - prev.loc.y).abs())
+                    .max((cur.size.w - prev.size.w).abs())
+                    .max((cur.size.h - prev.size.h).abs())
+            })
+            .fold(0., f64::max);
+        steps.push((prev.clone(), cur.clone(), step));
+        if prev_in_overview != in_overview {
+            boundary = Some(steps.len() - 1);
+        }
+        prev = cur;
+        prev_in_overview = in_overview;
+
+        if boundary.is_some() {
+            frames_after_boundary += 1;
+            if frames_after_boundary > 50 {
+                break;
+            }
+        }
+    }
+
+    let boundary = boundary.unwrap_or_else(|| panic!("the overview never toggled"));
+    (boundary, steps)
+}
+
+fn assert_overview_transition_continuous(
+    name: &str,
+    action: &str,
+    boundary: usize,
+    steps: &[OverviewTransitionFrame],
+) {
+    let (before, after, boundary_step) = &steps[boundary];
+    let largest_normal = steps
+        .iter()
+        .enumerate()
+        .filter(|(idx, _)| *idx != boundary)
+        .map(|(_, (_, _, step))| *step)
+        .fold(0., f64::max);
+
+    // Sanity: the animation actually moved the window around.
+    assert!(largest_normal > 1., "{name}: no animation to measure");
+
+    assert!(
+        *boundary_step <= largest_normal,
+        "{name}: window jumps {boundary_step:.3} px when the overview {action}, \
+         larger than any animation step ({largest_normal:.3}): {before:?} -> {after:?}",
+    );
+    assert!(
+        *boundary_step < 1.,
+        "{name}: window jumps {boundary_step:.3} px when the overview {action}: \
+         {before:?} -> {after:?}",
+    );
+}
+
 /// The overview close must not make windows jump when the overview ends.
 ///
 /// While the overview is open the workspace is laid out in the overview tile, rebased to the
@@ -17122,13 +17222,21 @@ fn overview_close_is_continuous_at_the_overview_boundary() {
         ..Default::default()
     };
     let top_bar = Rectangle::new(Point::from((0., 30.)), Size::from((1280., 690.)));
-    let scenarios: [(&str, Options, Option<Rectangle<f64, Logical>>, bool); 3] = [
+    let left_bar = Rectangle::new(Point::from((100., 0.)), Size::from((1180., 720.)));
+    let sticky_options = sticky_strip_options(sticky);
+    let mut sticky_vertical = sticky_options.clone();
+    sticky_vertical.layout.main_axis = MainAxis::Vertical;
+    let scenarios: [(&str, Options, Option<Rectangle<f64, Logical>>, bool); 5] = [
         ("plain", Options::default(), None, false),
         ("top bar", Options::default(), Some(top_bar), false),
-        ("sticky strip", sticky_strip_options(sticky), None, true),
+        ("left bar", Options::default(), Some(left_bar), false),
+        ("sticky strip", sticky_options, None, true),
+        ("sticky strip, vertical", sticky_vertical, None, true),
     ];
 
     for (name, options, working_area, make_sticky) in scenarios {
+        let mut floating = TestWindowParams::new(3);
+        floating.is_floating = true;
         let mut layout = check_ops_with_options(
             options,
             [
@@ -17139,8 +17247,10 @@ fn overview_close_is_continuous_at_the_overview_boundary() {
                 Op::AddWindow {
                     params: TestWindowParams::new(2),
                 },
+                Op::AddWindow { params: floating },
                 Op::Communicate(1),
                 Op::Communicate(2),
+                Op::Communicate(3),
                 Op::CompleteAnimations,
                 Op::ToggleOverview,
                 Op::CompleteAnimations,
@@ -17162,69 +17272,17 @@ fn overview_close_is_continuous_at_the_overview_boundary() {
             layout.toggle_window_sticky(Some(&2));
         }
 
-        // Close the overview and step the animation in 1 ms frames.
-        layout.toggle_overview();
-        let mut prev = overview_window_screen_rect(&layout, 1);
-        let mut prev_in_overview = layout
-            .active_monitor_ref()
-            .unwrap()
-            .overview_progress_value()
-            .is_some();
-        let mut steps = Vec::new();
-        let mut boundary = None;
-        let mut frames_after_boundary = 0;
-        for _ in 0..1000 {
-            let now = layout.clock.now_unadjusted() + Duration::from_millis(1);
-            layout.clock.set_unadjusted(now);
-            layout.advance_animations();
+        // Close the overview and step the animation in 1 ms frames. Measure both a tiled and a
+        // floating window: they take different paths through the rebase.
+        let measured = [1, 3];
+        let (boundary, steps) = overview_transition_steps(&mut layout, &measured);
+        assert_overview_transition_continuous(name, "closes", boundary, &steps);
 
-            let cur = overview_window_screen_rect(&layout, 1);
-            let in_overview = layout
-                .active_monitor_ref()
-                .unwrap()
-                .overview_progress_value()
-                .is_some();
-            let step = (cur.loc.x - prev.loc.x)
-                .abs()
-                .max((cur.loc.y - prev.loc.y).abs())
-                .max((cur.size.w - prev.size.w).abs())
-                .max((cur.size.h - prev.size.h).abs());
-            steps.push((prev, cur, step));
-            if prev_in_overview && !in_overview {
-                boundary = Some(steps.len() - 1);
-            }
-            prev = cur;
-            prev_in_overview = in_overview;
-
-            if boundary.is_some() {
-                frames_after_boundary += 1;
-                if frames_after_boundary > 50 {
-                    break;
-                }
-            }
-        }
-
-        let boundary = boundary.unwrap_or_else(|| panic!("{name}: the overview never ended"));
-        let (before, after, boundary_step) = steps[boundary];
-        let largest_normal = steps
-            .iter()
-            .enumerate()
-            .filter(|(idx, _)| *idx != boundary)
-            .map(|(_, (_, _, step))| *step)
-            .fold(0., f64::max);
-
-        // Sanity: the animation actually moved the window around.
-        assert!(largest_normal > 1., "{name}: no animation to measure");
-
-        assert!(
-            boundary_step <= largest_normal,
-            "{name}: window jumps {boundary_step:.3} px at the overview boundary, \
-             larger than any animation step ({largest_normal:.3}): {before:?} -> {after:?}",
-        );
-        assert!(
-            boundary_step < 1.,
-            "{name}: window jumps {boundary_step:.3} px at the overview boundary: \
-             {before:?} -> {after:?}",
-        );
+        // Opening mirrors the rebase, so check it too.
+        layout.clock.set_complete_instantly(true);
+        layout.advance_animations();
+        layout.clock.set_complete_instantly(false);
+        let (boundary, steps) = overview_transition_steps(&mut layout, &measured);
+        assert_overview_transition_continuous(name, "opens", boundary, &steps);
     }
 }

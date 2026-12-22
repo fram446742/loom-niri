@@ -2371,6 +2371,9 @@ impl<W: LayoutElement> Monitor<W> {
             self.working_area,
             self.scale.fractional_scale(),
             options.clone(),
+            false,
+            Point::from((0., 0.)),
+            None,
         );
 
         self.insert_hint_element
@@ -2415,6 +2418,9 @@ impl<W: LayoutElement> Monitor<W> {
             self.working_area,
             self.scale.fractional_scale(),
             self.options.clone(),
+            false,
+            Point::from((0., 0.)),
+            None,
         );
 
         for ws in &mut self.workspaces {

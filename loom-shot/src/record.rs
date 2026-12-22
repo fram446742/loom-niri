@@ -409,7 +409,10 @@ impl Env {
             command: std::env::var("LOOM_SHOT_RECORD_COMMAND")
                 .ok()
                 .filter(|value| !value.trim().is_empty()),
-            state_home: std::env::var_os("XDG_STATE_HOME").map(PathBuf::from),
+            // An empty XDG_STATE_HOME counts as unset, like the shared resolver.
+            state_home: std::env::var_os("XDG_STATE_HOME")
+                .filter(|value| !value.is_empty())
+                .map(PathBuf::from),
             videos_dir: std::env::var_os("XDG_VIDEOS_DIR").map(PathBuf::from),
             home: std::env::var_os("HOME").map(PathBuf::from),
             niri_socket: std::env::var_os("NIRI_SOCKET").map(PathBuf::from),
@@ -987,9 +990,12 @@ pub fn generated_recording_path(env: &Env, unix_secs: u64, container: Container)
 
 /// `$XDG_STATE_HOME/loom-shot/recordings` (or the `~/.local/state` fallback).
 pub fn state_dir(env: &Env) -> PathBuf {
+    // An injected empty value is normalised to unset, matching the shared
+    // resolver, while keeping the temp-dir fallback reachable.
     let base = env
         .state_home
         .clone()
+        .filter(|dir| !dir.as_os_str().is_empty())
         .or_else(|| env.home.as_ref().map(|home| home.join(".local/state")))
         .unwrap_or_else(|| std::env::temp_dir().join("loom-shot-state"));
     base.join("loom-shot/recordings")
@@ -3435,5 +3441,31 @@ mod tests {
         assert_eq!(RecordHdr::parse("Tonemap"), Some(RecordHdr::Tonemap));
         assert_eq!(BackendChoice::parse("wf"), Some(BackendChoice::WfRecorder));
         assert_eq!(BackendChoice::parse("cmd"), Some(BackendChoice::Command));
+    }
+
+    #[test]
+    fn state_dir_uses_a_non_empty_injected_state_home() {
+        let env = Env {
+            state_home: Some(PathBuf::from("/tmp/loom-shot-xdg")),
+            home: Some(PathBuf::from("/tmp/loom-shot-home")),
+            ..Env::default()
+        };
+        assert_eq!(
+            state_dir(&env),
+            PathBuf::from("/tmp/loom-shot-xdg/loom-shot/recordings")
+        );
+    }
+
+    #[test]
+    fn state_dir_falls_back_when_the_injected_state_home_is_empty() {
+        let env = Env {
+            state_home: Some(PathBuf::new()),
+            home: Some(PathBuf::from("/tmp/loom-shot-home")),
+            ..Env::default()
+        };
+        assert_eq!(
+            state_dir(&env),
+            PathBuf::from("/tmp/loom-shot-home/.local/state/loom-shot/recordings")
+        );
     }
 }

@@ -242,15 +242,7 @@ impl<'de> Deserialize<'de> for Store {
 }
 
 fn state_dir() -> PathBuf {
-    let dir = std::env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            std::env::var_os("HOME")
-                .map(PathBuf::from)
-                .unwrap_or_default()
-                .join(".local/state")
-        });
-    dir.join("loom-session")
+    loom_state::state_path("loom-session")
 }
 
 /// State path: `$LOOM_SESSION_STATE`, else
@@ -1846,6 +1838,52 @@ pub fn import_into(
     report.updated.sort();
     report.removed.sort();
     Ok(report)
+}
+
+/// Helpers for tests that mutate process-wide environment variables.
+#[cfg(test)]
+pub(crate) mod test_env {
+    use std::ffi::OsString;
+    use std::sync::{Mutex, MutexGuard};
+
+    static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+    /// Serialises env-mutating tests until the returned guard is dropped.
+    pub(crate) fn lock() -> MutexGuard<'static, ()> {
+        ENV_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Restores the captured variables when dropped.
+    pub(crate) struct EnvGuard {
+        saved: Vec<(&'static str, Option<OsString>)>,
+    }
+
+    impl EnvGuard {
+        pub(crate) fn capture(names: &[&'static str]) -> Self {
+            Self {
+                saved: names
+                    .iter()
+                    .map(|name| (*name, std::env::var_os(name)))
+                    .collect(),
+            }
+        }
+    }
+
+    impl Drop for EnvGuard {
+        fn drop(&mut self) {
+            for (name, value) in &self.saved {
+                // SAFETY: the caller holds the ENV_LOCK for the guard's lifetime.
+                unsafe {
+                    match value {
+                        Some(value) => std::env::set_var(name, value),
+                        None => std::env::remove_var(name),
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -3480,5 +3518,50 @@ mod tests {
         assert!(store.get("desk").is_some());
         assert!(store.remove("desk"));
         assert!(!store.remove("desk"));
+    }
+
+    #[test]
+    fn state_path_uses_a_non_empty_xdg_state_home() {
+        let _lock = crate::test_env::lock();
+        let _guard =
+            crate::test_env::EnvGuard::capture(&["XDG_STATE_HOME", "HOME", "LOOM_SESSION_STATE"]);
+        // SAFETY: the tests hold the env lock while the variables are changed.
+        unsafe {
+            std::env::set_var("XDG_STATE_HOME", "/tmp/loom-session-xdg");
+            std::env::set_var("HOME", "/tmp/loom-session-home");
+            std::env::remove_var("LOOM_SESSION_STATE");
+        }
+        assert_eq!(
+            state_dir(),
+            PathBuf::from("/tmp/loom-session-xdg/loom-session")
+        );
+        assert_eq!(
+            state_path(),
+            PathBuf::from("/tmp/loom-session-xdg/loom-session/contexts.json")
+        );
+        // LOOM_SESSION_STATE keeps its precedence over the XDG path.
+        // SAFETY: the tests hold the env lock while the variables are changed.
+        unsafe { std::env::set_var("LOOM_SESSION_STATE", "/tmp/loom-session-override.json") };
+        assert_eq!(
+            state_path(),
+            PathBuf::from("/tmp/loom-session-override.json")
+        );
+    }
+
+    #[test]
+    fn state_path_falls_back_when_xdg_state_home_is_empty() {
+        let _lock = crate::test_env::lock();
+        let _guard =
+            crate::test_env::EnvGuard::capture(&["XDG_STATE_HOME", "HOME", "LOOM_SESSION_STATE"]);
+        // SAFETY: the tests hold the env lock while the variables are changed.
+        unsafe {
+            std::env::set_var("XDG_STATE_HOME", "");
+            std::env::set_var("HOME", "/tmp/loom-session-home");
+            std::env::remove_var("LOOM_SESSION_STATE");
+        }
+        assert_eq!(
+            state_path(),
+            PathBuf::from("/tmp/loom-session-home/.local/state/loom-session/contexts.json")
+        );
     }
 }

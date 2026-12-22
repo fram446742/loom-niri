@@ -172,12 +172,6 @@ fn home_dir() -> PathBuf {
         .unwrap_or_default()
 }
 
-fn state_home() -> PathBuf {
-    std::env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home_dir().join(".local/state"))
-}
-
 fn config_home() -> PathBuf {
     std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
@@ -196,7 +190,7 @@ impl ProfileEnv {
             path_dirs: std::env::var_os("PATH").map(|path| std::env::split_paths(&path).collect()),
             monitor_state: std::env::var_os("LOOM_MONITOR_STATE")
                 .map(PathBuf::from)
-                .unwrap_or_else(|| state_home().join("loom-monitor/profiles.json")),
+                .unwrap_or_else(|| loom_state::state_path("loom-monitor/profiles.json")),
             audio_config_dir: std::env::var_os("LOOM_AUDIO_CONFIG")
                 .map(PathBuf::from)
                 .and_then(|path| path.parent().map(Path::to_path_buf))
@@ -1239,5 +1233,39 @@ mod tests {
         assert_eq!(shell_quote("work"), "work");
         assert_eq!(shell_quote("/tmp/a b"), "'/tmp/a b'");
         assert_eq!(shell_quote("a'b"), "'a'\\''b'");
+    }
+
+    #[test]
+    fn monitor_state_uses_a_non_empty_xdg_state_home() {
+        let _lock = crate::test_env::lock();
+        let _guard =
+            crate::test_env::EnvGuard::capture(&["XDG_STATE_HOME", "HOME", "LOOM_MONITOR_STATE"]);
+        // SAFETY: the tests hold the env lock while the variables are changed.
+        unsafe {
+            std::env::set_var("XDG_STATE_HOME", "/tmp/loom-session-xdg");
+            std::env::set_var("HOME", "/tmp/loom-session-home");
+            std::env::remove_var("LOOM_MONITOR_STATE");
+        }
+        assert_eq!(
+            ProfileEnv::detect().monitor_state,
+            PathBuf::from("/tmp/loom-session-xdg/loom-monitor/profiles.json")
+        );
+    }
+
+    #[test]
+    fn monitor_state_falls_back_when_xdg_state_home_is_empty() {
+        let _lock = crate::test_env::lock();
+        let _guard =
+            crate::test_env::EnvGuard::capture(&["XDG_STATE_HOME", "HOME", "LOOM_MONITOR_STATE"]);
+        // SAFETY: the tests hold the env lock while the variables are changed.
+        unsafe {
+            std::env::set_var("XDG_STATE_HOME", "");
+            std::env::set_var("HOME", "/tmp/loom-session-home");
+            std::env::remove_var("LOOM_MONITOR_STATE");
+        }
+        assert_eq!(
+            ProfileEnv::detect().monitor_state,
+            PathBuf::from("/tmp/loom-session-home/.local/state/loom-monitor/profiles.json")
+        );
     }
 }

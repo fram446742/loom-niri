@@ -478,7 +478,7 @@ it debounces hotplug churn and holds the loop lock.
 | --- | --- |
 | `$XDG_STATE_HOME/loom-monitor/profiles.json` | profile store (`version`, `profiles`) |
 | `$XDG_STATE_HOME/loom-monitor/rules.json` | rules (`version`, `rules`) |
-| `$XDG_STATE_HOME/loom-monitor/mirrors.json` | tracked `wl-mirror` children (`output`, `source`, `target`, `pid`) |
+| `$XDG_STATE_HOME/loom-monitor/mirrors.json` | tracked `wl-mirror` children (`output`, `source`, `target`, `pid`, `start_time`) |
 | `$XDG_STATE_HOME/loom-monitor/pending.json` | confirmation record for an apply with `--confirm-timeout` |
 | `$XDG_STATE_HOME/loom-monitor/watch.lock` | PID lock for continuous watch |
 

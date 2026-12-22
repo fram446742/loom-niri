@@ -147,6 +147,11 @@ pub struct MirrorChild {
     pub source: String,
     pub target: String,
     pub pid: u32,
+    /// Field 22 of `/proc/<pid>/stat`, fixed at fork. Identifies the process
+    /// even after the pid is recycled. `None` for state files written before
+    /// this field existed; ownership then falls back to the command line.
+    #[serde(default)]
+    pub start_time: Option<u64>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -369,13 +374,7 @@ fn sync_with(
         }
 
         match spawn(binary, relation) {
-            Ok(pid) => {
-                let child = MirrorChild {
-                    output: relation.output.clone(),
-                    source: relation.source.clone(),
-                    target: relation.output.clone(),
-                    pid,
-                };
+            Ok(child) => {
                 steps.push(MirrorStep::from_child(&child, MirrorStatus::Started, None));
                 next.push(child);
             }
@@ -467,7 +466,7 @@ fn disconnected(relation: &MirrorRelation, connected: &BTreeMap<String, Output>)
     None
 }
 
-fn spawn(binary: &Path, relation: &MirrorRelation) -> Result<u32, String> {
+fn spawn(binary: &Path, relation: &MirrorRelation) -> Result<MirrorChild, String> {
     let child = Command::new(binary)
         .arg(&relation.source)
         .arg("--fullscreen-output")
@@ -484,23 +483,19 @@ fn spawn(binary: &Path, relation: &MirrorRelation) -> Result<u32, String> {
             _ => format!("cannot start `{}`: {err}", binary.display()),
         })?;
     let pid = child.id();
-    // A freshly forked child can still show its parent's command line for a
-    // moment after `spawn` returns; wait until the exec is visible so a caller
-    // that checks ownership right away does not mistake it for a recycled pid.
+    // The start time is fixed at fork, and the live `Child` handle (not yet
+    // reaped) keeps the pid from being reused while it is read.
     let tracked = MirrorChild {
         output: relation.output.clone(),
         source: relation.source.clone(),
         target: relation.output.clone(),
         pid,
+        start_time: start_time(pid),
     };
-    let start = Instant::now();
-    while !owns(&tracked) && alive(pid) && start.elapsed() < Duration::from_millis(100) {
-        std::thread::sleep(Duration::from_millis(2));
-    }
     if let Ok(mut spawned) = SPAWNED.lock() {
         spawned.push(child);
     }
-    Ok(pid)
+    Ok(tracked)
 }
 
 fn stop_child(child: &MirrorChild) -> MirrorStep {
@@ -577,9 +572,30 @@ fn alive(pid: u32) -> bool {
     Path::new("/proc").join(pid.to_string()).exists()
 }
 
+/// The process start time in clock ticks since boot (field 22 of
+/// `/proc/<pid>/stat`), or `None` when the process is gone.
+fn start_time(pid: u32) -> Option<u64> {
+    let stat =
+        std::fs::read_to_string(Path::new("/proc").join(pid.to_string()).join("stat")).ok()?;
+    parse_start_time(&stat)
+}
+
+/// Parses field 22 from a `/proc/<pid>/stat` line. `comm` (field 2) may contain
+/// spaces and parentheses, so the fields are counted from after the last `)`.
+fn parse_start_time(stat: &str) -> Option<u64> {
+    let (_, rest) = stat.rsplit_once(')')?;
+    // `rest` starts at field 3 (state); starttime is field 22.
+    rest.split_whitespace().nth(22 - 3)?.parse().ok()
+}
+
 /// Whether the PID still runs the command this tool started. Guards against a
-/// recycled PID: the command line must still carry both output names.
+/// recycled PID: the recorded start time must still match, or, for state files
+/// written before it was recorded, the command line must carry both output
+/// names.
 fn owns(child: &MirrorChild) -> bool {
+    if let Some(recorded) = child.start_time {
+        return start_time(child.pid) == Some(recorded);
+    }
     let path = Path::new("/proc")
         .join(child.pid.to_string())
         .join("cmdline");
@@ -665,6 +681,7 @@ mod tests {
             source: source.to_owned(),
             target: output.to_owned(),
             pid,
+            start_time: None,
         }
     }
 
@@ -756,6 +773,66 @@ mod tests {
     }
 
     #[test]
+    fn owns_compares_the_recorded_start_time() {
+        let _guard = lock();
+        let profiles = temp_state("start-time");
+        let dir = profiles.parent().unwrap();
+        let log = dir.join("calls.log");
+        let binary = fake_binary(dir, &log);
+        let spawned = spawn(&binary, &relation("eDP-1", "DP-1")).unwrap();
+        let pid = spawned.pid;
+        let recorded = spawned.start_time.expect("a fresh child has a start time");
+        assert_eq!(recorded, start_time(pid).unwrap());
+
+        assert!(owns(&spawned));
+
+        let recycled = MirrorChild {
+            start_time: Some(recorded + 1),
+            ..spawned
+        };
+        assert!(!owns(&recycled));
+
+        let _ = stop_pid(pid);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_old_state_file_without_start_time_classifies_by_cmdline() {
+        let _guard = lock();
+        let profiles = temp_state("old-state");
+        let dir = profiles.parent().unwrap();
+        let log = dir.join("calls.log");
+        let binary = fake_binary(dir, &log);
+        let pid = spawn(&binary, &relation("eDP-1", "DP-1")).unwrap().pid;
+        wait_for_log(&log, 1);
+
+        // A mirrors.json written before `start_time` existed.
+        let path = state_path(&profiles);
+        let old = format!(
+            r#"{{"children":[{{"output":"eDP-1","source":"DP-1","target":"eDP-1","pid":{pid}}}]}}"#
+        );
+        std::fs::write(&path, old).unwrap();
+
+        let tracked = load(&path).unwrap();
+        assert_eq!(tracked.len(), 1);
+        assert_eq!(tracked[0].start_time, None);
+        let (owned, steps) = classify(tracked);
+        assert_eq!(owned.len(), 1, "{steps:?}");
+        assert!(steps.is_empty(), "{steps:?}");
+
+        let _ = stop_pid(pid);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn start_time_parses_field_22_after_the_last_paren() {
+        // comm may contain spaces and parentheses; field 22 follows it.
+        let stat = "1234 (wl (mirror) x) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 98765 20";
+        assert_eq!(parse_start_time(stat), Some(98765));
+        assert_eq!(parse_start_time("not a stat line"), None);
+    }
+
+    #[test]
     fn desired_from_skips_disabled_and_unmirrored_outputs() {
         let mut desired = BTreeMap::new();
         desired.insert(
@@ -828,7 +905,8 @@ mod tests {
         let dir = profiles.parent().unwrap();
         let log = dir.join("calls.log");
         let binary = fake_binary(dir, &log);
-        let pid = spawn(&binary, &relation("eDP-1", "DP-1")).unwrap();
+        let pid = spawn(&binary, &relation("eDP-1", "DP-1")).unwrap().pid;
+        wait_for_log(&log, 1);
         let path = state_path(&profiles);
         save(&path, &[child("eDP-1", "DP-1", pid)]).unwrap();
 
@@ -895,6 +973,7 @@ mod tests {
                 source: "DP-1".to_owned(),
                 target: "eDP-1".to_owned(),
                 pid: std::process::id(),
+                start_time: None,
             }],
         )
         .unwrap();

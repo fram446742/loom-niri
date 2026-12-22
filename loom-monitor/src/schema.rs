@@ -17,20 +17,12 @@ pub const SCHEMA_VERSION: u32 = 2;
 /// State directory: `$XDG_STATE_HOME/loom-monitor` or
 /// `~/.local/state/loom-monitor`.
 pub fn state_dir() -> PathBuf {
-    let dir = std::env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            std::env::var_os("HOME")
-                .map(PathBuf::from)
-                .unwrap_or_default()
-                .join(".local/state")
-        });
-    dir.join("loom-monitor")
+    loom_state::state_path("loom-monitor")
 }
 
 /// Default profile store: `$XDG_STATE_HOME/loom-monitor/profiles.json`.
 pub fn state_path() -> PathBuf {
-    state_dir().join("profiles.json")
+    loom_state::state_path("loom-monitor/profiles.json")
 }
 
 /// Matching predicate for an output.
@@ -619,6 +611,75 @@ mod tests {
         assert!(wildcard_match("abc", "abc"));
         assert!(!wildcard_match("abc", "abcd"));
         assert!(!wildcard_match("a*c", "abd"));
+    }
+
+    /// Serialises tests that mutate process-wide environment variables, and
+    /// restores `XDG_STATE_HOME` and `HOME` afterwards.
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    struct EnvGuard {
+        xdg_state_home: Option<std::ffi::OsString>,
+        home: Option<std::ffi::OsString>,
+    }
+
+    impl EnvGuard {
+        fn capture() -> Self {
+            Self {
+                xdg_state_home: std::env::var_os("XDG_STATE_HOME"),
+                home: std::env::var_os("HOME"),
+            }
+        }
+    }
+
+    impl Drop for EnvGuard {
+        fn drop(&mut self) {
+            restore_env("XDG_STATE_HOME", &self.xdg_state_home);
+            restore_env("HOME", &self.home);
+        }
+    }
+
+    fn restore_env(name: &str, value: &Option<std::ffi::OsString>) {
+        // SAFETY: the tests hold ENV_LOCK while the variables are changed.
+        unsafe {
+            match value {
+                Some(value) => std::env::set_var(name, value),
+                None => std::env::remove_var(name),
+            }
+        }
+    }
+
+    #[test]
+    fn state_path_uses_a_non_empty_xdg_state_home() {
+        let _lock = ENV_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _guard = EnvGuard::capture();
+        // SAFETY: the tests hold ENV_LOCK while the variables are changed.
+        unsafe {
+            std::env::set_var("XDG_STATE_HOME", "/tmp/loom-monitor-xdg");
+            std::env::set_var("HOME", "/tmp/loom-monitor-home");
+        }
+        assert_eq!(
+            state_path(),
+            PathBuf::from("/tmp/loom-monitor-xdg/loom-monitor/profiles.json")
+        );
+    }
+
+    #[test]
+    fn state_path_falls_back_when_xdg_state_home_is_empty() {
+        let _lock = ENV_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _guard = EnvGuard::capture();
+        // SAFETY: the tests hold ENV_LOCK while the variables are changed.
+        unsafe {
+            std::env::set_var("XDG_STATE_HOME", "");
+            std::env::set_var("HOME", "/tmp/loom-monitor-home");
+        }
+        assert_eq!(
+            state_path(),
+            PathBuf::from("/tmp/loom-monitor-home/.local/state/loom-monitor/profiles.json")
+        );
     }
 }
 

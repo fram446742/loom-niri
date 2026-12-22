@@ -482,7 +482,8 @@ it debounces hotplug churn and holds the loop lock.
 | `$XDG_STATE_HOME/loom-monitor/pending.json` | confirmation record for an apply with `--confirm-timeout` |
 | `$XDG_STATE_HOME/loom-monitor/watch.lock` | PID lock for continuous watch |
 
-`$XDG_STATE_HOME` defaults to `~/.local/state`. `LOOM_MONITOR_STATE` can point
+`$XDG_STATE_HOME` defaults to `~/.local/state` (an empty value counts as
+unset). `LOOM_MONITOR_STATE` can point
 `profiles.json` elsewhere; rules then default to `rules.json` beside it and the
 mirror state to `mirrors.json` beside it. `LOOM_MONITOR_RULES` overrides the
 rules path; `LOOM_MONITOR_WL_MIRROR` overrides the `wl-mirror` binary. Writes

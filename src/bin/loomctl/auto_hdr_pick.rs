@@ -136,8 +136,10 @@ fn remove_from(paths: &Paths, app_id: &str) -> Result<(), String> {
     {
         fs::create_dir_all(dir).map_err(|err| format!("cannot create {}: {err}", dir.display()))?;
     }
-    write_atomic(&paths.state_file, &state)?;
-    write_atomic(&paths.rule_file, &kdl)
+    // The KDL include is derived from the state, so the state is committed
+    // last: a crash between the two renames leaves the rule ahead of the
+    // source of truth, never behind it.
+    write_pair((&paths.rule_file, &kdl), (&paths.state_file, &state))
 }
 
 fn reload_config(client: &str) -> Result<(), String> {
@@ -280,12 +282,13 @@ struct Paths {
 impl Paths {
     fn from_env() -> Self {
         let config_home = xdg("XDG_CONFIG_HOME", ".config");
-        let state_home = xdg("XDG_STATE_HOME", ".local/state");
         let config_dir = config_home.join("loom-niri");
         Self {
             rule_file: config_dir.join("cfg/auto-hdr.kdl"),
             shader_dir: config_dir.join("shaders"),
-            state_file: state_home.join("loom/auto-hdr.json"),
+            // The same resolver the settings GUI uses, so an empty
+            // XDG_STATE_HOME falls back identically in both.
+            state_file: loom_state::state_path("loom/auto-hdr.json"),
         }
     }
 }
@@ -353,10 +356,13 @@ fn apply(
 
     let state = serde_json::to_string_pretty(&rules)
         .map_err(|err| format!("cannot serialise the Auto HDR state: {err}"))?;
-    write_atomic(&paths.state_file, &(state + "\n"))?;
-
     let kdl = render_kdl(&rules);
-    write_atomic(&paths.rule_file, &kdl)?;
+    // Rule first, state last: the JSON state is the source of truth, so it is
+    // only committed once the include that reads it is in place.
+    write_pair(
+        (&paths.rule_file, &kdl),
+        (&paths.state_file, &(state + "\n")),
+    )?;
 
     Ok(Applied {
         rule_file: paths.rule_file.clone(),
@@ -411,6 +417,128 @@ fn write_atomic(path: &Path, contents: &str) -> Result<(), String> {
         let _ = fs::remove_file(&tmp);
         format!("cannot replace {}: {err}", path.display())
     })
+}
+
+/// The staged file a pair write uses: in the target's directory, so the final
+/// rename stays on one filesystem.
+fn staged_path(path: &Path) -> PathBuf {
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "config".to_owned());
+    path.with_file_name(format!("{name}.tmp-{}", std::process::id()))
+}
+
+fn backup_path(path: &Path, millis: u128) -> PathBuf {
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "config".to_owned());
+    path.with_file_name(format!("{name}.bak-{millis}"))
+}
+
+/// Writes two files as one unit: both are staged before either target is
+/// replaced, and a failure after the first rename restores it from its backup,
+/// so the pair is old-or-new and never mixed. Each existing file is backed up
+/// once, before any rename.
+fn write_pair(first: (&Path, &str), second: (&Path, &str)) -> Result<(), String> {
+    write_pair_with(first, second, |from, to| fs::rename(from, to))
+}
+
+fn write_pair_with(
+    first: (&Path, &str),
+    second: (&Path, &str),
+    rename: impl Fn(&Path, &Path) -> std::io::Result<()>,
+) -> Result<(), String> {
+    let (first_path, first_contents) = first;
+    let (second_path, second_contents) = second;
+    for path in [first_path, second_path] {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|err| format!("cannot create {}: {err}", parent.display()))?;
+        }
+    }
+
+    let first_tmp = staged_path(first_path);
+    let second_tmp = staged_path(second_path);
+    let discard_staged = || {
+        let _ = fs::remove_file(&first_tmp);
+        let _ = fs::remove_file(&second_tmp);
+    };
+    // Stage both before touching either target.
+    if let Err(err) = fs::write(&first_tmp, first_contents) {
+        discard_staged();
+        return Err(format!("cannot write {}: {err}", first_tmp.display()));
+    }
+    if let Err(err) = fs::write(&second_tmp, second_contents) {
+        discard_staged();
+        return Err(format!("cannot write {}: {err}", second_tmp.display()));
+    }
+
+    // One backup per file, taken before the first rename. A missing file needs
+    // none: there is nothing to restore.
+    let millis = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis();
+    let first_backup = match backup(first_path, millis) {
+        Ok(backup) => backup,
+        Err(err) => {
+            discard_staged();
+            return Err(err);
+        }
+    };
+    let second_backup = match backup(second_path, millis) {
+        Ok(backup) => backup,
+        Err(err) => {
+            if let Some(backup) = &first_backup {
+                let _ = fs::remove_file(backup);
+            }
+            discard_staged();
+            return Err(err);
+        }
+    };
+
+    if let Err(err) = rename(&first_tmp, first_path) {
+        discard_staged();
+        for backup in [&first_backup, &second_backup].into_iter().flatten() {
+            let _ = fs::remove_file(backup);
+        }
+        return Err(format!("cannot replace {}: {err}", first_path.display()));
+    }
+    if let Err(err) = rename(&second_tmp, second_path) {
+        let _ = fs::remove_file(&second_tmp);
+        restore(first_path, first_backup.as_deref());
+        if let Some(backup) = &second_backup {
+            let _ = fs::remove_file(backup);
+        }
+        return Err(format!("cannot replace {}: {err}", second_path.display()));
+    }
+    Ok(())
+}
+
+/// Copies an existing file to a timestamped backup. Missing files need none.
+fn backup(path: &Path, millis: u128) -> Result<Option<PathBuf>, String> {
+    if !path.exists() {
+        return Ok(None);
+    }
+    let backup = backup_path(path, millis);
+    fs::copy(path, &backup)
+        .map_err(|err| format!("cannot back up to {}: {err}", backup.display()))?;
+    Ok(Some(backup))
+}
+
+/// Puts a file back after a half-committed pair write: the backup is renamed
+/// over the new content, or a file that did not exist before is removed.
+fn restore(path: &Path, backup: Option<&Path>) {
+    match backup {
+        Some(backup) => {
+            let _ = fs::rename(backup, path);
+        }
+        None => {
+            let _ = fs::remove_file(path);
+        }
+    }
 }
 
 fn read_state(path: &Path) -> Result<Value, String> {
@@ -596,6 +724,133 @@ mod tests {
         assert!(!rule.contains("steam_app_1"), "{rule}");
         assert!(rule.contains("firefox"), "{rule}");
         assert!(remove_from(&paths, "steam_app_1").is_err());
+
+        fs::remove_dir_all(paths.rule_file.parent().unwrap().parent().unwrap()).ok();
+    }
+
+    /// The file names a pair write leaves next to its targets.
+    fn entries(paths: &Paths, marker: &str) -> Vec<String> {
+        let mut found = Vec::new();
+        for dir in [
+            paths.rule_file.parent().unwrap(),
+            paths.state_file.parent().unwrap(),
+        ] {
+            let Ok(read) = fs::read_dir(dir) else {
+                continue;
+            };
+            for entry in read.flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if name.contains(marker) {
+                    found.push(name);
+                }
+            }
+        }
+        found.sort();
+        found
+    }
+
+    fn seed_pair(paths: &Paths, rule: &str, state: &str) {
+        fs::create_dir_all(paths.rule_file.parent().unwrap()).unwrap();
+        fs::create_dir_all(paths.state_file.parent().unwrap()).unwrap();
+        fs::write(&paths.rule_file, rule).unwrap();
+        fs::write(&paths.state_file, state).unwrap();
+    }
+
+    #[test]
+    fn a_pair_write_commits_both_files_with_one_backup_each() {
+        let paths = temp_paths();
+        seed_pair(&paths, "old rule", "old state");
+
+        write_pair(
+            (&paths.rule_file, "new rule"),
+            (&paths.state_file, "new state"),
+        )
+        .unwrap();
+
+        assert_eq!(fs::read_to_string(&paths.rule_file).unwrap(), "new rule");
+        assert_eq!(fs::read_to_string(&paths.state_file).unwrap(), "new state");
+        let backups = entries(&paths, ".bak-");
+        assert_eq!(backups.len(), 2, "one backup per written file: {backups:?}");
+        let rule_backup = backups
+            .iter()
+            .find(|name| name.starts_with("auto-hdr.kdl.bak-"))
+            .expect("no rule backup");
+        assert_eq!(
+            fs::read_to_string(paths.rule_file.with_file_name(rule_backup)).unwrap(),
+            "old rule"
+        );
+        let state_backup = backups
+            .iter()
+            .find(|name| name.starts_with("auto-hdr.json.bak-"))
+            .expect("no state backup");
+        assert_eq!(
+            fs::read_to_string(paths.state_file.with_file_name(state_backup)).unwrap(),
+            "old state"
+        );
+        assert!(
+            entries(&paths, ".tmp-").is_empty(),
+            "staged files survived a successful write"
+        );
+
+        fs::remove_dir_all(paths.rule_file.parent().unwrap().parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn a_failed_second_rename_restores_the_first_file() {
+        let paths = temp_paths();
+        seed_pair(&paths, "old rule", "old state");
+
+        let error = write_pair_with(
+            (&paths.rule_file, "new rule"),
+            (&paths.state_file, "new state"),
+            |from, to| {
+                if to == paths.state_file {
+                    Err(std::io::Error::other("injected rename failure"))
+                } else {
+                    fs::rename(from, to)
+                }
+            },
+        )
+        .unwrap_err();
+
+        assert!(error.contains("cannot replace"), "{error}");
+        assert_eq!(
+            fs::read_to_string(&paths.rule_file).unwrap(),
+            "old rule",
+            "the already-replaced file was not restored"
+        );
+        assert_eq!(fs::read_to_string(&paths.state_file).unwrap(), "old state");
+        assert!(
+            entries(&paths, ".tmp-").is_empty(),
+            "staged files survived a failed write"
+        );
+
+        fs::remove_dir_all(paths.rule_file.parent().unwrap().parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn a_pair_write_touches_nothing_when_the_second_file_cannot_be_staged() {
+        let paths = temp_paths();
+        seed_pair(&paths, "old rule", "old state");
+        // A directory where the second staged file goes makes its write fail
+        // after the first file was already staged.
+        let blocked = staged_path(&paths.state_file);
+        fs::create_dir_all(&blocked).unwrap();
+
+        assert!(
+            write_pair(
+                (&paths.rule_file, "new rule"),
+                (&paths.state_file, "new state"),
+            )
+            .is_err()
+        );
+        assert_eq!(fs::read_to_string(&paths.rule_file).unwrap(), "old rule");
+        assert_eq!(fs::read_to_string(&paths.state_file).unwrap(), "old state");
+        assert!(
+            !staged_path(&paths.rule_file).exists(),
+            "the first staged file was not cleaned up"
+        );
+        assert!(entries(&paths, ".bak-").is_empty(), "a backup was written");
 
         fs::remove_dir_all(paths.rule_file.parent().unwrap().parent().unwrap()).ok();
     }

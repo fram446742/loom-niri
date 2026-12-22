@@ -37,7 +37,7 @@ layout {
     focus-ring {
         off
         on
-        width 4
+        width 96
         active-color "#7fc8ff"
         inactive-color "#505050"
         urgent-color "#9b0000"
@@ -59,7 +59,7 @@ layout {
     border {
         off
         on
-        width 4
+        width 100.5
         active-color "#ffc87f"
         inactive-color "#505050"
         urgent-color "#9b0000"
@@ -68,7 +68,7 @@ layout {
         urgent-gradient from="#800" to="#a33" angle=45
         rainbow-ripple enable=false
         shader {
-            source "tex2D_screen(c.xy).rgba"
+            source "vec4 shader(vec2 uv) { return tex2D_screen(uv); }"
             enable false
             animated true
             speed 3
@@ -138,6 +138,21 @@ input {
         repeat-delay 600
         repeat-rate 25
         track-layout "window"
+        numlock
+    }
+
+    keyboard {
+        xkb {
+            rules "evdev"
+            model "pc105"
+            layout "us"
+            variant "intl"
+            options "grp:alt_shift_toggle"
+            file "/dev/null"
+        }
+        repeat-delay 500
+        repeat-rate 30
+        track-layout "global"
         numlock
     }
 
@@ -367,7 +382,7 @@ overview {
     focus-ring {
         off
         on
-        width 4
+        width 96
         active-color "#7fc8ff"
         inactive-color "#505050"
         urgent-color "#9b0000"
@@ -689,13 +704,13 @@ workspace "chat" {
         default-column-width
         focus-ring {
             on
-            width 6
+            width 72
             active-gradient from="#80c8ff" to="#bbddff"
             rainbow-ripple speed=1.5
         }
         border {
             on
-            width 5
+            width 80.5
             off
         }
         shadow {

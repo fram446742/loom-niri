@@ -47,6 +47,9 @@ pub(crate) struct App {
     /// File shown in the Advanced viewer and opened by "Open in editor".
     pub active: RefCell<PathBuf>,
     pub rows: RefCell<Vec<CatalogRow>>,
+    /// Page-provided checks for drafts that a rebuild would discard. Pages
+    /// register one while they are built; `rebuild` clears the list first.
+    pub drafts: RefCell<Vec<Rc<dyn Fn() -> bool>>>,
     pub runner: Arc<dyn CommandRunner>,
     pub busy: gtk::Spinner,
 }
@@ -237,14 +240,65 @@ impl App {
         dialog.set_response_appearance("go", adw::ResponseAppearance::Destructive);
         dialog.set_default_response(Some("cancel"));
         dialog.set_close_response("cancel");
+        // Widget tests need to tell an open dialog from an answered one that
+        // is still in the tree; the marker is cleared on every response.
+        #[cfg(test)]
+        dialog.set_widget_name("loom-alert-open");
         let action = Rc::new(action);
-        dialog.connect_response(None, move |dialog: &adw::AlertDialog, response: &str| {
+        dialog.connect_response(None, move |_dialog: &adw::AlertDialog, response: &str| {
+            #[cfg(test)]
+            _dialog.set_widget_name("");
             if response == "go" {
                 action();
             }
-            dialog.close();
         });
         dialog.present(Some(&self.window));
+    }
+
+    /// Registers a page's check for edits a rebuild would discard.
+    pub fn register_draft(&self, check: Rc<dyn Fn() -> bool>) {
+        self.drafts.borrow_mut().push(check);
+    }
+
+    /// Whether any page holds edits that rebuilding would discard: changed
+    /// catalog rows and the drafts pages registered.
+    pub fn has_unsaved_drafts(&self) -> bool {
+        let pending = settings::pending_edits(&self.rows.borrow());
+        pending.changed > 0
+            || !pending.errors.is_empty()
+            || self.drafts.borrow().iter().any(|check| check())
+    }
+
+    /// Reloads from disk, but asks first when a rebuild would discard drafts.
+    /// Cancelling leaves every page as it is.
+    pub fn reload_guarded(self: &Rc<Self>) {
+        self.reload_guarded_with(None);
+    }
+
+    /// Like [`App::reload_guarded`], but shows `saved` only once the reload is
+    /// certain: after any discard confirmation, never before it.
+    pub fn reload_guarded_after(self: &Rc<Self>, saved: &str) {
+        self.reload_guarded_with(Some(saved.to_owned()));
+    }
+
+    fn reload_guarded_with(self: &Rc<Self>, saved: Option<String>) {
+        let app = self.clone();
+        let finish: Rc<dyn Fn()> = Rc::new(move || {
+            if let Some(saved) = &saved {
+                app.toast(saved);
+            }
+            app.reload();
+        });
+        if !self.has_unsaved_drafts() {
+            finish();
+            return;
+        }
+        self.confirm(
+            "Discard unsaved edits?",
+            "Reloading rebuilds every page and discards drafts that were not saved.",
+            "Discard and reload",
+            move || finish(),
+        );
     }
 
     /// Re-reads the root and its includes, then rebuilds every page.
@@ -269,6 +323,11 @@ impl App {
 
     /// Rebuilds after the next frame so the spinner is visible while the
     /// synchronous probes on each page run.
+    ///
+    /// Known hole (deferred): callers other than [`App::reload_guarded`] call
+    /// this directly (for example the Audio "Refresh status" action or the
+    /// Advanced file selector) and so can still drop a dirty draft without a
+    /// prompt. `reload_guarded` covers the whole-app reload paths only.
     pub fn rebuild_deferred(self: &Rc<Self>) {
         self.set_busy(true);
         let app = self.clone();
@@ -290,6 +349,7 @@ impl App {
             self.stack.remove(&child);
         }
         self.rows.borrow_mut().clear();
+        self.drafts.borrow_mut().clear();
         for page in Page::ALL {
             let widget = pages::build(self, page);
             self.stack.add_named(&widget, Some(page.name()));
@@ -627,6 +687,9 @@ impl App {
         }
         let buffer = gtk::TextBuffer::new(None);
         buffer.set_text(&initial);
+        // The text the file (or the default document) had when it was loaded:
+        // anything else in the buffer is an unsaved edit.
+        let saved_text = Rc::new(RefCell::new(initial.clone()));
         let default = default.to_owned();
         let view = gtk::TextView::with_buffer(&buffer);
         view.set_monospace(true);
@@ -664,6 +727,13 @@ impl App {
                     .to_string()
             }
         };
+        {
+            // A whole-app reload rebuilds this page; the guard makes it ask
+            // first when the buffer holds text that was not saved.
+            let read = buffer_text.clone();
+            let saved_text = saved_text.clone();
+            self.register_draft(Rc::new(move || read() != *saved_text.borrow()));
+        }
         // Saving is disabled until a successful Reload when the file could not
         // be read: showing the default document must not lead to overwriting a
         // file the editor never saw.
@@ -704,18 +774,41 @@ impl App {
             let default = default.clone();
             let writable = writable.clone();
             let save_button = save_button.clone();
-            button.connect_clicked(move |_| match read(&path) {
-                Ok(text) => {
-                    buffer.set_text(if text.trim().is_empty() {
-                        &default
-                    } else {
-                        &text
-                    });
-                    writable.set(true);
-                    save_button.set_sensitive(true);
-                    app.toast(format!("Reloaded {}", path.display()));
+            let saved_text = saved_text.clone();
+            let read_buffer = buffer_text.clone();
+            button.connect_clicked(move |_| {
+                let app_for_reload = app.clone();
+                let buffer = buffer.clone();
+                let path = path.clone();
+                let default = default.clone();
+                let writable = writable.clone();
+                let save_button = save_button.clone();
+                let saved_text_for_reload = saved_text.clone();
+                let reload = move || match read(&path) {
+                    Ok(text) => {
+                        let text = if text.trim().is_empty() {
+                            default.clone()
+                        } else {
+                            text
+                        };
+                        buffer.set_text(&text);
+                        *saved_text_for_reload.borrow_mut() = text;
+                        writable.set(true);
+                        save_button.set_sensitive(true);
+                        app_for_reload.toast(format!("Reloaded {}", path.display()));
+                    }
+                    Err(err) => app_for_reload.report("Cannot reload", &err),
+                };
+                if read_buffer() != *saved_text.borrow() {
+                    app.confirm(
+                        "Discard unsaved edits?",
+                        "Reloading the file replaces the text in this editor.",
+                        "Discard and reload",
+                        reload,
+                    );
+                } else {
+                    reload();
                 }
-                Err(err) => app.report("Cannot reload", &err),
             });
             secondary.append(&button);
         }
@@ -752,6 +845,7 @@ impl App {
             let default = default.clone();
             let writable_for_reset = writable.clone();
             let save_button_for_reset = save_button.clone();
+            let saved_text_for_reset = saved_text.clone();
             button.connect_clicked(move |_| {
                 let current = read();
                 let unchanged = current.trim().is_empty() || current == default;
@@ -761,10 +855,12 @@ impl App {
                 let default_for_reset = default.clone();
                 let writable_for_reset = writable_for_reset.clone();
                 let save_button_for_reset = save_button_for_reset.clone();
+                let saved_text_for_reset = saved_text_for_reset.clone();
                 let reset = move || {
                     match save_json_text(&path_for_reset, &default_for_reset) {
                         Ok(_) => {
                             buffer_for_reset.set_text(&default_for_reset);
+                            *saved_text_for_reset.borrow_mut() = default_for_reset.clone();
                             writable_for_reset.set(true);
                             save_button_for_reset.set_sensitive(true);
                             app_for_reset.toast(format!(
@@ -802,6 +898,7 @@ impl App {
             let path = path.to_path_buf();
             let read = buffer_text.clone();
             let validator = validator.clone();
+            let saved_text = saved_text.clone();
             button.connect_clicked(move |_| {
                 let text = read();
                 if let Some(validate) = &validator
@@ -812,6 +909,7 @@ impl App {
                 }
                 match save_json_text(&path, &text) {
                     Ok(backup) => {
+                        *saved_text.borrow_mut() = text.clone();
                         let summary = match backup {
                             Some(backup) => {
                                 format!("Saved {}; backup at {}", path.display(), backup.display())
@@ -1288,6 +1386,7 @@ fn build_application_with_config(
         root,
         active: RefCell::new(active_path),
         rows: RefCell::new(Vec::new()),
+        drafts: RefCell::new(Vec::new()),
         runner,
         busy,
     });
@@ -1379,7 +1478,7 @@ fn build_application_with_config(
         let weak = Rc::downgrade(&app);
         reload_item.connect_clicked(move |_| {
             if let Some(app) = weak.upgrade() {
-                app.reload();
+                app.reload_guarded();
             }
         });
     }
@@ -1497,6 +1596,37 @@ mod tests {
             &["--validate", "--config"],
             CommandResult::output("loom-sidepanels", ["--validate", "--config"], 0, "", ""),
         )
+    }
+
+    /// A runner that validates like [`accepting_sidepanels_runner`] and, for
+    /// `--init`, actually writes the config the way the real tool does, so a
+    /// rebuilt page has a file to read.
+    struct InitWritingRunner {
+        inner: ScriptedRunner,
+        config: String,
+    }
+
+    impl CommandRunner for InitWritingRunner {
+        fn run(&self, program: &str, args: &[&str]) -> CommandResult {
+            if program == "loom-sidepanels" && args.contains(&"--init") {
+                let path = args
+                    .iter()
+                    .position(|arg| *arg == "--config")
+                    .and_then(|index| args.get(index + 1))
+                    .map(PathBuf::from)
+                    .expect("--init without --config");
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(&path, &self.config).unwrap();
+                return CommandResult::output(
+                    program,
+                    args.iter().copied(),
+                    0,
+                    format!("wrote {}", path.display()),
+                    "",
+                );
+            }
+            self.inner.run(program, args)
+        }
     }
 
     fn display_available() -> bool {
@@ -1747,6 +1877,21 @@ mod tests {
         None
     }
 
+    /// A preferences group by exact title, for scoping a lookup to one editor.
+    fn find_text_view(widget: &gtk::Widget) -> Option<gtk::TextView> {
+        if let Some(view) = widget.downcast_ref::<gtk::TextView>() {
+            return Some(view.clone());
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            if let Some(view) = find_text_view(&current) {
+                return Some(view);
+            }
+            child = current.next_sibling();
+        }
+        None
+    }
+
     fn find_combo_row(widget: &gtk::Widget, title: &str) -> Option<adw::ComboRow> {
         if let Some(row) = widget.downcast_ref::<adw::ComboRow>()
             && row.title() == title
@@ -1779,6 +1924,22 @@ mod tests {
         None
     }
 
+    /// The first plain [`gtk::Switch`] inside `widget` (titled rows carry one
+    /// as a suffix instead of being a `SwitchRow`).
+    fn find_switch(widget: &gtk::Widget) -> Option<gtk::Switch> {
+        if let Some(switch) = widget.downcast_ref::<gtk::Switch>() {
+            return Some(switch.clone());
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            if let Some(switch) = find_switch(&current) {
+                return Some(switch);
+            }
+            child = current.next_sibling();
+        }
+        None
+    }
+
     fn find_dropdown(widget: &gtk::Widget) -> Option<gtk::DropDown> {
         if let Some(dropdown) = widget.downcast_ref::<gtk::DropDown>() {
             return Some(dropdown.clone());
@@ -1797,16 +1958,44 @@ mod tests {
         button.emit_by_name::<()>("clicked", &[]);
     }
 
-    /// Clicks a button by label in any toplevel, including a presented alert
-    /// dialog. Returns whether the button was found.
+    /// Clicks a button by label in an open alert dialog. Answered dialogs can
+    /// stay in the widget tree, so only dialogs `App::confirm` still marks as
+    /// open are searched, and the label must be unambiguous among them:
+    /// clicking a stale dialog would make an assertion pass for the wrong
+    /// reason.
     fn click_toplevel_button(label: &str) -> bool {
+        let mut alerts = Vec::new();
         for toplevel in gtk::Window::list_toplevels() {
-            if let Some(button) = find_button(&toplevel, label) {
-                click(&button);
-                return true;
+            collect_alerts(toplevel.upcast_ref(), &mut alerts);
+        }
+        let mut matches = Vec::new();
+        for alert in alerts
+            .iter()
+            .filter(|alert| alert.widget_name() == "loom-alert-open")
+        {
+            if let Some(button) = find_button(alert.upcast_ref(), label) {
+                matches.push(button);
             }
         }
-        false
+        match matches.len() {
+            0 => false,
+            1 => {
+                click(&matches[0]);
+                true
+            }
+            count => panic!("`{label}` appears in {count} open alert dialogs"),
+        }
+    }
+
+    fn collect_alerts(widget: &gtk::Widget, found: &mut Vec<adw::AlertDialog>) {
+        if let Some(dialog) = widget.downcast_ref::<adw::AlertDialog>() {
+            found.push(dialog.clone());
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            collect_alerts(&current, found);
+            child = current.next_sibling();
+        }
     }
 
     fn pump(milliseconds: u64) {
@@ -2097,6 +2286,7 @@ mod tests {
         sidepanels_outputs_tab();
         sidepanels_profiles_tab();
         sidepanels_rules_tab();
+        sidepanels_rebuilds_after_init_and_advanced_saves();
         displays_mirror_apply_reaches_the_monitor_cli();
         automation_plugins_group();
     }
@@ -2851,8 +3041,36 @@ window-shaders {
             "the form was reloaded and lost the side edit"
         );
 
+        // Add is a discarding action: it asks first while the form has
+        // unsaved edits, and cancelling keeps them.
+        click(&find_button(&page, "Add panel").expect("Add panel is missing"));
+        pump(60);
+        assert!(
+            !has_row_title(&page, "Panel 2"),
+            "Add panel ran before the discard was confirmed"
+        );
+        assert!(
+            click_toplevel_button("Cancel"),
+            "the panel discard confirmation was not shown"
+        );
+        pump(60);
+        assert_eq!(
+            width.text(),
+            "not a number",
+            "cancelling the discard lost the form's edits"
+        );
+        assert!(
+            !has_row_title(&page, "Panel 2"),
+            "cancelling the discard still added a panel"
+        );
+
         // Add appends a panel and updates the list.
         click(&find_button(&page, "Add panel").expect("Add panel is missing"));
+        pump(60);
+        assert!(
+            click_toplevel_button("Discard changes"),
+            "the panel discard confirmation was not shown"
+        );
         pump(60);
         assert!(
             has_row_title(&page, "Panel 2"),
@@ -3170,6 +3388,55 @@ window-shaders {
             "Remove row removed the wrong row"
         );
 
+        // Row actions ask before discarding unsaved form edits, and a
+        // cancelled confirmation keeps them.
+        let label = find_entry_row(&page, "Label").expect("the Label entry is missing");
+        label.set_text("Unsaved");
+        click(&find_button(&page, "Add row").expect("Add row is missing"));
+        pump(60);
+        assert!(
+            !has_row_title(&page, "Row 1 · New row"),
+            "Add row ran before the discard was confirmed"
+        );
+        assert!(
+            click_toplevel_button("Cancel"),
+            "the row discard confirmation was not shown"
+        );
+        pump(60);
+        assert_eq!(
+            label.text(),
+            "Unsaved",
+            "cancelling the discard lost the row's edits"
+        );
+
+        // Changing the panel selector is the same kind of discard: cancel
+        // puts the selector back and keeps the form.
+        let panel = find_combo_row(&page, "Panel").expect("the panel selector is missing");
+        panel.set_selected(0);
+        pump(60);
+        assert_eq!(
+            panel.selected(),
+            1,
+            "a cancelled panel change must put the selector back"
+        );
+        assert!(click_toplevel_button("Cancel"));
+        pump(60);
+        assert_eq!(panel.selected(), 1, "cancelling changed the panel anyway");
+        assert_eq!(label.text(), "Unsaved", "cancelling lost the row's edits");
+
+        // Confirming the discard runs the action.
+        click(&find_button(&page, "Add row").expect("Add row is missing"));
+        pump(60);
+        assert!(
+            click_toplevel_button("Discard changes"),
+            "the row discard confirmation was not shown"
+        );
+        pump(60);
+        assert!(
+            has_row_title(&page, "Row 1 · New row"),
+            "Add row did not update the list"
+        );
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -3469,6 +3736,30 @@ window-shaders {
         );
         assert_eq!(name.text(), "wide", "the created profile is not selected");
 
+        // Selecting another profile asks before discarding an unsaved rename.
+        name.set_text("pending");
+        let row =
+            find_row_with_title(&page, "Profile dense").expect("the renamed profile is listed");
+        activate_row(&row);
+        pump(60);
+        assert_eq!(
+            name.text(),
+            "pending",
+            "a profile switch discarded the rename without asking"
+        );
+        assert!(
+            click_toplevel_button("Cancel"),
+            "the profile discard confirmation was not shown"
+        );
+        pump(60);
+        assert_eq!(
+            name.text(),
+            "pending",
+            "cancelling the profile switch lost the rename"
+        );
+        // Back to the selected profile's name, so the next actions are clean.
+        name.set_text("wide");
+
         // Activate writes the config default; the running layout is applied
         // from the Layouts tab.
         click(&find_button(&page, "Activate").expect("Activate is missing"));
@@ -3630,6 +3921,128 @@ window-shaders {
             saved["rules"][0]["app"],
             serde_json::json!("kitty"),
             "Remove rule removed the wrong rule"
+        );
+
+        // Rule actions ask before discarding unsaved form edits.
+        let app_entry = find_entry_row(&page, "App").expect("the App entry is missing");
+        app_entry.set_text("dirty");
+        click(&find_button(&page, "Add rule").expect("Add rule is missing"));
+        pump(60);
+        assert!(
+            !has_row_title(&page, "Rule 1 · (any app)"),
+            "Add rule ran before the discard was confirmed"
+        );
+        assert!(
+            click_toplevel_button("Cancel"),
+            "the rule discard confirmation was not shown"
+        );
+        pump(60);
+        assert_eq!(
+            app_entry.text(),
+            "dirty",
+            "cancelling the discard lost the rule's edits"
+        );
+        click(&find_button(&page, "Add rule").expect("Add rule is missing"));
+        pump(60);
+        assert!(
+            click_toplevel_button("Discard changes"),
+            "the rule discard confirmation was not shown"
+        );
+        pump(60);
+        assert!(
+            has_row_title(&page, "Rule 1 · (any app)"),
+            "Add rule did not update the list after the discard"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Init writes a missing config and rebuilds the page, and a save in the
+    /// Advanced JSON editor rebuilds it again so the structured tabs see the
+    /// edit. Both used to leave the page showing the pre-write state.
+    fn sidepanels_rebuilds_after_init_and_advanced_saves() {
+        if !ensure_gtk() {
+            return;
+        }
+        let application = adw::Application::builder()
+            .application_id("org.loom.Settings.SidepanelsRebuildTest")
+            .build();
+        let _ = application.register(None::<&gtk::gio::Cancellable>);
+        application.connect_activate(|_| {});
+        application.activate();
+
+        let dir = std::env::temp_dir().join(format!(
+            "loom-settings-sidepanels-rebuild-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let config_path = dir.join("config.json");
+        let fixture = std::fs::read_to_string(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sidepanels-config.json"),
+        )
+        .unwrap();
+
+        // The page resolves its path when it is built, and a rebuild builds it
+        // again: the override has to stay set for the whole test.
+        let _env = EnvGuard::set("LOOM_SIDEPANELS_CONFIG", &config_path);
+        let app = build_application(
+            &application,
+            dir.join("config.kdl"),
+            String::new(),
+            Arc::new(InitWritingRunner {
+                inner: accepting_sidepanels_runner(),
+                config: fixture,
+            }) as Arc<dyn CommandRunner>,
+        );
+        let page = app
+            .stack
+            .child_by_name(Page::Sidepanels.name())
+            .expect("the Sidepanels page is not in the stack");
+        assert!(
+            has_row_title(&page, "No config file"),
+            "the missing config is not reported"
+        );
+
+        click(&find_button(&page, "Init").expect("Init is missing"));
+        pump(60);
+        assert!(
+            click_toplevel_button("Init default"),
+            "the init confirmation was not shown"
+        );
+        pump(500);
+        let page = app
+            .stack
+            .child_by_name(Page::Sidepanels.name())
+            .expect("the Sidepanels page is not in the stack");
+        assert!(
+            !has_row_title(&page, "No config file"),
+            "Init did not rebuild the page"
+        );
+        assert!(
+            has_row_title(&page, "Panel 0 · LOOM"),
+            "the rebuilt page does not list the new config's panels"
+        );
+
+        // Saving the Advanced JSON editor changes the file; the rebuild makes
+        // the Panels tab (built from the same file) show the new title.
+        let group =
+            find_group(&page, "Panel configuration").expect("the config JSON editor is missing");
+        let view = find_text_view(group.upcast_ref()).expect("the JSON editor has no text view");
+        let buffer = view.buffer();
+        let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), true);
+        let mut value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        value["panels"][0]["title"] = serde_json::json!("ADVANCED");
+        buffer.set_text(&serde_json::to_string_pretty(&value).unwrap());
+        click(&find_button(group.upcast_ref(), "Save").expect("the JSON Save button is missing"));
+        pump(500);
+        let page = app
+            .stack
+            .child_by_name(Page::Sidepanels.name())
+            .expect("the Sidepanels page is not in the stack");
+        assert!(
+            has_row_title(&page, "Panel 0 · ADVANCED"),
+            "the Advanced save did not rebuild the page"
         );
 
         let _ = std::fs::remove_dir_all(&dir);
@@ -4145,7 +4558,31 @@ window-shaders {
                 "editing the interval called the runner before Save: {:?}",
                 scripted.calls()
             );
+            // Revert is a reload: a dirty draft is only discarded after a
+            // confirmation, and cancelling keeps it.
             click(&find_button(&wallpaper, "Revert draft").expect("Revert draft is missing"));
+            pump(60);
+            assert_eq!(
+                interval.text(),
+                "99",
+                "Revert discarded the draft without confirmation"
+            );
+            assert!(
+                click_toplevel_button("Cancel"),
+                "the Revert discard confirmation was not shown"
+            );
+            pump(60);
+            assert_eq!(
+                interval.text(),
+                "99",
+                "cancelling Revert still discarded the draft"
+            );
+            click(&find_button(&wallpaper, "Revert draft").expect("Revert draft is missing"));
+            pump(60);
+            assert!(
+                click_toplevel_button("Discard and reload"),
+                "the Revert discard confirmation was not shown"
+            );
             pump(60);
             assert_eq!(
                 interval.text(),
@@ -4167,6 +4604,11 @@ window-shaders {
             // resync the baseline before switching targets.
             click(&find_button(&wallpaper, "Revert draft").expect("Revert draft is missing"));
             pump(60);
+            assert!(
+                click_toplevel_button("Discard and reload"),
+                "the Revert discard confirmation was not shown"
+            );
+            pump(60);
 
             // The sharing switches decide which target rows exist: with both
             // on there is one shared target, with both off one row per runtime
@@ -4187,6 +4629,36 @@ window-shaders {
                 .expect("the workspace sharing switch is missing");
             let same_monitors = find_switch_row(&assignment, "Same for every monitor")
                 .expect("the monitor sharing switch is missing");
+            // A sharing switch changes the edited target, so it follows the
+            // same discard contract: confirm while dirty, and put the switch
+            // back when the confirmation is cancelled.
+            interval.set_text("88");
+            pump(60);
+            same_workspaces.set_active(false);
+            pump(60);
+            assert!(
+                same_workspaces.is_active(),
+                "the sharing switch changed while its discard was unconfirmed"
+            );
+            assert!(
+                click_toplevel_button("Cancel"),
+                "the sharing switch discard confirmation was not shown"
+            );
+            pump(60);
+            assert!(
+                same_workspaces.is_active(),
+                "cancelling must put the sharing switch back"
+            );
+            assert_eq!(
+                interval.text(),
+                "88",
+                "cancelling the sharing switch discarded the draft"
+            );
+            click(&find_button(&wallpaper, "Revert draft").expect("Revert draft is missing"));
+            pump(60);
+            assert!(click_toplevel_button("Discard and reload"));
+            pump(60);
+            assert_eq!(interval.text(), "1");
             same_workspaces.set_active(false);
             pump(60);
             assert_eq!(
@@ -4285,6 +4757,181 @@ window-shaders {
                 "confirming the switch must reload the new target"
             );
 
+            // A failed save keeps the draft and does not advance the
+            // baseline: the next Save offers the same edit again.
+            let fit_combo = find_combo_row(&wallpaper, "Fit").expect("the Fit selector is missing");
+            scripted.script(
+                "loom-wallpaper",
+                &["scene", "fit", "day", "contain"],
+                CommandResult::output(
+                    "loom-wallpaper",
+                    ["scene", "fit", "day", "contain"],
+                    1,
+                    "",
+                    "fit refused",
+                ),
+            );
+            fit_combo.set_selected(1);
+            pump(60);
+            let fit_calls = || {
+                scripted
+                    .calls()
+                    .iter()
+                    .filter(|call| *call == "loom-wallpaper scene fit day contain")
+                    .count()
+            };
+            click(&find_button(&wallpaper, "Save draft").expect("Save draft is missing"));
+            pump(120);
+            assert_eq!(fit_combo.selected(), 1, "a failed save discarded the draft");
+            assert_eq!(fit_calls(), 1, "the failed save did not run the fit write");
+            click(&find_button(&wallpaper, "Save draft").expect("Save draft is missing"));
+            pump(120);
+            assert_eq!(fit_calls(), 2, "a failed save advanced the baseline");
+
+            // A save whose result cannot be re-read keeps the old baseline
+            // too, instead of pretending the write advanced it.
+            let interval_42 = [
+                "scene",
+                "playlist",
+                "day",
+                "--for",
+                "workspace:2",
+                "interval",
+                "42",
+            ];
+            scripted.script(
+                "loom-wallpaper",
+                &interval_42,
+                CommandResult::output("loom-wallpaper", interval_42, 0, "{}", ""),
+            );
+            scripted.script(
+                "loom-wallpaper",
+                &["scene", "show", "day"],
+                CommandResult::output(
+                    "loom-wallpaper",
+                    ["scene", "show", "day"],
+                    1,
+                    "",
+                    "show refused",
+                ),
+            );
+            interval.set_text("42");
+            pump(60);
+            let interval_calls = || {
+                scripted
+                    .calls()
+                    .iter()
+                    .filter(|call| {
+                        *call == "loom-wallpaper scene playlist day --for workspace:2 interval 42"
+                    })
+                    .count()
+            };
+            click(&find_button(&wallpaper, "Save draft").expect("Save draft is missing"));
+            pump(120);
+            assert_eq!(
+                interval.text(),
+                "42",
+                "a failed post-save reload discarded the draft"
+            );
+            assert_eq!(interval_calls(), 1);
+            click(&find_button(&wallpaper, "Save draft").expect("Save draft is missing"));
+            pump(120);
+            assert_eq!(
+                interval_calls(),
+                2,
+                "a failed post-save reload advanced the baseline"
+            );
+            scripted.script(
+                "loom-wallpaper",
+                &["scene", "show", "day"],
+                response(
+                    "loom-wallpaper",
+                    &["scene", "show", "day"],
+                    "wallpaper-scene-show.json",
+                ),
+            );
+            click(&find_button(&wallpaper, "Revert draft").expect("Revert draft is missing"));
+            pump(60);
+            assert!(click_toplevel_button("Discard and reload"));
+            pump(60);
+
+            // A partial save records what succeeded: the re-read baseline
+            // keeps the random edit, so the next Save retries only the fit.
+            let random_row =
+                find_row_with_title(&wallpaper, "Random image").expect("the random row is missing");
+            let random =
+                find_switch(random_row.upcast_ref()).expect("the random switch is missing");
+            scripted.script(
+                "loom-wallpaper",
+                &["scene", "random", "day", "on"],
+                CommandResult::output(
+                    "loom-wallpaper",
+                    ["scene", "random", "day", "on"],
+                    0,
+                    "{}",
+                    "",
+                ),
+            );
+            let mut show_after: serde_json::Value = fixture("wallpaper-scene-show.json");
+            show_after["random"] = serde_json::json!(true);
+            scripted.script(
+                "loom-wallpaper",
+                &["scene", "show", "day"],
+                CommandResult::output(
+                    "loom-wallpaper",
+                    ["scene", "show", "day"],
+                    0,
+                    show_after.to_string(),
+                    "",
+                ),
+            );
+            let random_calls = || {
+                scripted
+                    .calls()
+                    .iter()
+                    .filter(|call| *call == "loom-wallpaper scene random day on")
+                    .count()
+            };
+            random.set_active(true);
+            fit_combo.set_selected(1);
+            pump(60);
+            let fit_before = fit_calls();
+            click(&find_button(&wallpaper, "Save draft").expect("Save draft is missing"));
+            pump(120);
+            assert_eq!(
+                fit_combo.selected(),
+                1,
+                "a partial save discarded the draft"
+            );
+            assert!(random.is_active(), "a partial save discarded the draft");
+            assert_eq!(fit_calls(), fit_before + 1);
+            assert_eq!(random_calls(), 1);
+            click(&find_button(&wallpaper, "Save draft").expect("Save draft is missing"));
+            pump(120);
+            assert_eq!(
+                fit_calls(),
+                fit_before + 2,
+                "the failed fit was not retried"
+            );
+            assert_eq!(
+                random_calls(),
+                1,
+                "the successful random edit was not recorded in the baseline"
+            );
+            scripted.script(
+                "loom-wallpaper",
+                &["scene", "show", "day"],
+                response(
+                    "loom-wallpaper",
+                    &["scene", "show", "day"],
+                    "wallpaper-scene-show.json",
+                ),
+            );
+            click(&find_button(&wallpaper, "Revert draft").expect("Revert draft is missing"));
+            pump(60);
+            assert!(click_toplevel_button("Discard and reload"));
+            pump(60);
+
             same_monitors.set_active(false);
             pump(120);
             for key in ["output:DP-1/workspace:1", "output:eDP-1/workspace:2"] {
@@ -4358,6 +5005,80 @@ window-shaders {
                 calls,
                 "Save wrote something after a failed load: {:?}",
                 scripted.calls()
+            );
+
+            // Reload from disk rebuilds every page, so it follows the same
+            // discard contract as the other reloads: cancel keeps the draft.
+            let header = app.window.upcast_ref::<gtk::Widget>();
+            let reload =
+                find_button(header, "Reload from disk").expect("the Reload menu item is missing");
+            // Reload reads the root from disk; this test's config is in memory
+            // until it is written.
+            std::fs::write(&app.root, app.config_text()).expect("cannot write the test config");
+            click(&reload);
+            pump(120);
+            let wallpaper = app
+                .stack
+                .child_by_name(Page::Wallpaper.name())
+                .expect("the wallpaper page is missing after Reload");
+            let interval = find_entry_row(&wallpaper, "Playlist interval (seconds)")
+                .expect("the playlist interval entry is missing after Reload");
+            assert_eq!(
+                interval.text(),
+                "1",
+                "Reload did not rebuild the scene that failed to load"
+            );
+            interval.set_text("77");
+            pump(60);
+            click(&reload);
+            pump(60);
+            // Look the widget up again: the captured handle keeps its old text
+            // after a rebuild, so only a fresh lookup can tell whether Reload
+            // actually rebuilt the page.
+            let wallpaper = app
+                .stack
+                .child_by_name(Page::Wallpaper.name())
+                .expect("the wallpaper page is missing after Reload");
+            let interval = find_entry_row(&wallpaper, "Playlist interval (seconds)")
+                .expect("the playlist interval entry is missing after Reload");
+            assert_eq!(
+                interval.text(),
+                "77",
+                "Reload discarded the draft without confirmation"
+            );
+            assert!(
+                click_toplevel_button("Cancel"),
+                "the Reload discard confirmation was not shown"
+            );
+            pump(60);
+            let wallpaper = app
+                .stack
+                .child_by_name(Page::Wallpaper.name())
+                .expect("the wallpaper page is missing after Reload");
+            let interval = find_entry_row(&wallpaper, "Playlist interval (seconds)")
+                .expect("the playlist interval entry is missing after Reload");
+            assert_eq!(
+                interval.text(),
+                "77",
+                "cancelling Reload still discarded the draft"
+            );
+            click(&reload);
+            pump(60);
+            assert!(
+                click_toplevel_button("Discard and reload"),
+                "the Reload discard confirmation was not shown"
+            );
+            pump(120);
+            let wallpaper = app
+                .stack
+                .child_by_name(Page::Wallpaper.name())
+                .expect("the wallpaper page is missing after Reload");
+            let interval = find_entry_row(&wallpaper, "Playlist interval (seconds)")
+                .expect("the playlist interval entry is missing after Reload");
+            assert_eq!(
+                interval.text(),
+                "1",
+                "confirmed Reload did not rebuild from disk"
             );
         }
         if let Some(audio) = app.stack.child_by_name(Page::Audio.name()) {
@@ -4826,6 +5547,40 @@ window-shaders {
                     .contains("#abcdef"),
                 "Save theme colours did not rewrite the palette"
             );
+            // The earlier background-colour edit is still a draft, so the
+            // post-save reload asks before rebuilding. Discard it so the next
+            // step starts from a clean page.
+            if click_toplevel_button("Discard and reload") {
+                pump(120);
+            }
+        }
+
+        // An edited palette row is a draft: Reload asks before discarding it.
+        {
+            let compositor = app.stack.child_by_name(Page::Compositor.name()).unwrap();
+            let theme = find_group(&compositor, "Noctalia theme colours").unwrap();
+            let primary = find_entry_row(theme.upcast_ref(), "Primary").unwrap();
+            primary.set_text("#fedcba");
+            let reload = find_button(app.window.upcast_ref::<gtk::Widget>(), "Reload from disk")
+                .expect("the Reload menu item is missing");
+            click(&reload);
+            pump(60);
+            assert!(
+                click_toplevel_button("Cancel"),
+                "the palette draft did not guard Reload"
+            );
+            pump(60);
+            // Re-fetch: a captured row keeps its text even after a rebuild.
+            let compositor = app.stack.child_by_name(Page::Compositor.name()).unwrap();
+            let theme = find_group(&compositor, "Noctalia theme colours").unwrap();
+            let primary = find_entry_row(theme.upcast_ref(), "Primary").unwrap();
+            assert_eq!(
+                primary.text(),
+                "#fedcba",
+                "cancelling Reload discarded the palette edit"
+            );
+            // Back to the saved value so the next steps start clean.
+            primary.set_text("#abcdef");
         }
 
         // The selected wallpaper path reaches the form and is described.

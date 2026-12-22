@@ -15,7 +15,7 @@ use loom_settings::{ConfigSet, Edit, Kind, OwnedSetting, normalize};
 /// The editable control behind one catalog row.
 pub enum Control {
     Switch(adw::SwitchRow),
-    Combo(adw::ComboRow, &'static [&'static str]),
+    Combo(adw::ComboRow, Vec<String>),
     Spin(adw::SpinRow),
     Entry(adw::EntryRow),
     Multiline(gtk::TextView),
@@ -316,6 +316,22 @@ pub fn build_row(spec: OwnedSetting, value: Option<&str>) -> CatalogRow {
                 .and_then(|value| choices.iter().position(|choice| *choice == value))
                 .unwrap_or(0);
             row.set_selected(index as u32);
+            let choices = choices.iter().map(|choice| (*choice).to_owned()).collect();
+            (Control::Combo(row.clone(), choices), row.upcast())
+        }
+        Kind::OneOfInt(allowed) => {
+            let row = adw::ComboRow::new();
+            row.set_title(&spec.label);
+            row.set_subtitle(spec.help);
+            let choices: Vec<String> = allowed.iter().map(i64::to_string).collect();
+            let labels: Vec<&str> = choices.iter().map(String::as_str).collect();
+            let model = gtk::StringList::new(&labels);
+            row.set_model(Some(&model));
+            let index = value
+                .and_then(|value| value.trim().parse::<i64>().ok())
+                .and_then(|value| allowed.iter().position(|allowed| *allowed == value))
+                .unwrap_or(0);
+            row.set_selected(index as u32);
             (Control::Combo(row.clone(), choices), row.upcast())
         }
         Kind::Int { min, max, .. } => {
@@ -329,22 +345,6 @@ pub fn build_row(spec: OwnedSetting, value: Option<&str>) -> CatalogRow {
                     .and_then(|value| value.trim().parse::<f64>().ok())
                     .unwrap_or(min as f64),
             );
-            (Control::Spin(row.clone()), row.upcast())
-        }
-        Kind::MaxBpc => {
-            // Only the even values 6..=16 are valid, so the step cannot land
-            // on a value niri rejects. An existing odd value is snapped to the
-            // nearest valid one for display; it is only rewritten if edited.
-            let stored = value
-                .and_then(|value| value.trim().parse::<f64>().ok())
-                .unwrap_or(6.0);
-            let snapped = (6.0 + ((stored - 6.0) / 2.0).round() * 2.0).clamp(6.0, 16.0);
-            let row = adw::SpinRow::with_range(6.0, 16.0, 2.0);
-            row.set_title(&spec.label);
-            row.set_subtitle(spec.help);
-            row.set_digits(0);
-            row.set_numeric(true);
-            row.set_value(snapped);
             (Control::Spin(row.clone()), row.upcast())
         }
         Kind::Float { min, max, .. } => {
@@ -455,9 +455,8 @@ pub fn value_of(row: &CatalogRow) -> String {
         Control::Switch(switch) => switch.is_active().to_string(),
         Control::Combo(combo, choices) => choices
             .get(combo.selected() as usize)
-            .copied()
-            .unwrap_or("")
-            .to_owned(),
+            .cloned()
+            .unwrap_or_default(),
         Control::Spin(spin) => match row.spec.kind {
             Kind::Int { .. } => (spin.value().round() as i64).to_string(),
             _ => format!("{}", spin.value()),

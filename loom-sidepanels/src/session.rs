@@ -77,11 +77,9 @@ impl SessionState {
 }
 
 pub fn state_path() -> PathBuf {
-    let base = std::env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")))
-        .unwrap_or_default();
-    base.join("loom-sidepanels/state.json")
+    // The same resolver the settings GUI uses for this file, so an empty
+    // XDG_STATE_HOME falls back identically in both.
+    loom_state::state_path("loom-sidepanels/state.json")
 }
 
 #[cfg(test)]

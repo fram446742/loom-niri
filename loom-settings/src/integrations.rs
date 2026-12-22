@@ -292,6 +292,18 @@ impl ScriptedRunner {
         self
     }
 
+    /// Registers a response for the rest of the test, replacing any earlier
+    /// exact response for the same command. Lets a widget test change what a
+    /// re-read returns after a write without rebuilding the app.
+    pub fn script(&self, program: &str, args: &[&str], result: CommandResult) {
+        let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
+        let mut rules = self.rules.lock().expect("scripted runner lock");
+        rules.retain(|(rule_program, rule_args, _)| {
+            !(rule_program == program && *rule_args == args)
+        });
+        rules.push((program.to_owned(), args, result));
+    }
+
     /// Records and returns the commands that were run, in order.
     pub fn calls(&self) -> Vec<String> {
         self.calls
@@ -1107,7 +1119,7 @@ pub fn auto_hdr_state_path() -> PathBuf {
     std::env::var_os("LOOM_AUTO_HDR_STATE")
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| xdg_state_home().join("loom/auto-hdr.json"))
+        .unwrap_or_else(|| loom_state::state_home().join("loom/auto-hdr.json"))
 }
 
 /// Reads the Auto HDR state. A missing file means no app has a rule yet.
@@ -1741,6 +1753,150 @@ pub struct WallpaperPlan {
     pub template: Option<String>,
 }
 
+/// A parsed wallpaper target key.
+///
+/// The store keeps target keys as strings: `default` is the shared target,
+/// `workspace:<name>` and `output:<connector>` narrow it to one workspace or
+/// monitor, `output:<connector>/workspace:<name>` to one workspace on one
+/// monitor, and a bare key is the legacy form of `workspace:<name>`.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum TargetKey {
+    /// `default`: every workspace on every output.
+    Shared,
+    /// `workspace:<name>`.
+    Workspace(String),
+    /// `output:<connector>`.
+    Output(String),
+    /// `output:<connector>/workspace:<name>`.
+    OutputWorkspace { output: String, workspace: String },
+    /// A bare workspace name, written before target keys existed.
+    LegacyWorkspace(String),
+}
+
+/// A stored target key that cannot be addressed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TargetKeyError {
+    /// The key as stored.
+    pub key: String,
+    /// What is wrong with it.
+    pub reason: String,
+}
+
+impl fmt::Display for TargetKeyError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "invalid target key `{}`: {}",
+            self.key, self.reason
+        )
+    }
+}
+
+impl std::error::Error for TargetKeyError {}
+
+impl TargetKey {
+    /// Parses one stored key.
+    ///
+    /// `workspace:<name>`, `output:<connector>`,
+    /// `output:<connector>/workspace:<name>` and `default` are the target
+    /// forms; a bare key is the legacy `workspace:<name>`.
+    pub fn parse(key: &str) -> Result<Self, TargetKeyError> {
+        let invalid = |reason: &str| TargetKeyError {
+            key: key.to_owned(),
+            reason: reason.to_owned(),
+        };
+        if key.is_empty() {
+            return Err(invalid("the key is empty"));
+        }
+        if key == "default" {
+            return Ok(Self::Shared);
+        }
+        if let Some(rest) = key.strip_prefix("output:") {
+            let (output, workspace) = match rest.split_once("/workspace:") {
+                Some((output, workspace)) => (output, Some(workspace)),
+                None => (rest, None),
+            };
+            if output.is_empty() {
+                return Err(invalid("the output name is empty"));
+            }
+            if output.contains('/') {
+                return Err(invalid(
+                    "expected `output:<connector>` or `output:<connector>/workspace:<name>`",
+                ));
+            }
+            if let Some(workspace) = workspace {
+                if workspace.is_empty() {
+                    return Err(invalid("the workspace name is empty"));
+                }
+                return Ok(Self::OutputWorkspace {
+                    output: output.to_owned(),
+                    workspace: workspace.to_owned(),
+                });
+            }
+            return Ok(Self::Output(output.to_owned()));
+        }
+        if let Some(workspace) = key.strip_prefix("workspace:") {
+            if workspace.is_empty() {
+                return Err(invalid("the workspace name is empty"));
+            }
+            return Ok(Self::Workspace(workspace.to_owned()));
+        }
+        if key.contains(':') {
+            return Err(invalid(
+                "expected `workspace:<name>`, `output:<connector>`, \
+                 `output:<connector>/workspace:<name>`, `default` or a bare workspace name",
+            ));
+        }
+        Ok(Self::LegacyWorkspace(key.to_owned()))
+    }
+
+    /// The key with every target prefixed; a legacy bare key becomes
+    /// `workspace:<name>` for display.
+    pub fn canonical(&self) -> String {
+        match self {
+            Self::Shared => "default".to_owned(),
+            Self::Workspace(name) => format!("workspace:{name}"),
+            Self::Output(connector) => format!("output:{connector}"),
+            Self::OutputWorkspace { output, workspace } => {
+                format!("output:{output}/workspace:{workspace}")
+            }
+            Self::LegacyWorkspace(name) => format!("workspace:{name}"),
+        }
+    }
+
+    /// The exact key to write: a legacy bare key stays bare so the write
+    /// reaches the entry that already exists.
+    pub fn store_key(&self) -> String {
+        match self {
+            Self::LegacyWorkspace(name) => name.clone(),
+            other => other.canonical(),
+        }
+    }
+
+    /// The workspace this target names, if any.
+    pub fn workspace(&self) -> Option<&str> {
+        match self {
+            Self::Workspace(name) | Self::LegacyWorkspace(name) => Some(name),
+            Self::OutputWorkspace { workspace, .. } => Some(workspace),
+            Self::Shared | Self::Output(_) => None,
+        }
+    }
+
+    /// The output this target names, if any.
+    pub fn output(&self) -> Option<&str> {
+        match self {
+            Self::Output(connector) => Some(connector),
+            Self::OutputWorkspace { output, .. } => Some(output),
+            Self::Shared | Self::Workspace(_) | Self::LegacyWorkspace(_) => None,
+        }
+    }
+
+    /// Whether this is the scene-wide `default` target.
+    pub fn is_shared(&self) -> bool {
+        matches!(self, Self::Shared)
+    }
+}
+
 /// One rotation stored under a target key (`workspace:<name>`,
 /// `output:<connector>`, `output:<connector>/workspace:<name>` or `default`).
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -1759,6 +1915,10 @@ pub struct WallpaperTarget {
     /// The playlist shown is the scene-wide fallback, not one stored under
     /// `key`; editing it must be explicit about affecting every target.
     pub playlist_shared: bool,
+    /// Why `key` is not a valid target key; `None` for a valid one. An
+    /// invalid key is still listed (with its stored image and playlist) so it
+    /// is visible instead of silently ignored.
+    pub problem: Option<String>,
 }
 
 pub fn wallpaper_status(runner: &dyn CommandRunner) -> Result<WallpaperStatus, IntegrationError> {
@@ -1861,6 +2021,9 @@ pub fn wallpaper_scene_duplicate(
 }
 
 /// Removes one image (`default` or a workspace override) from a scene.
+///
+/// The key is passed exactly as stored and is not validated: removal is also
+/// how an invalid stored key is cleaned up.
 pub fn wallpaper_unset(
     runner: &dyn CommandRunner,
     scene: &str,
@@ -1873,6 +2036,12 @@ pub fn wallpaper_unset(
     )
 }
 
+/// Parses the target a write addresses. An invalid key is refused before the
+/// CLI runs, so a typo cannot become another stored target.
+fn writable_target(target: &str) -> Result<TargetKey, IntegrationError> {
+    TargetKey::parse(target).map_err(|err| IntegrationError::new(Tool::Wallpaper, err.to_string()))
+}
+
 /// Creates a scene (when missing) or replaces one image: `default` or a
 /// workspace key.
 pub fn wallpaper_set(
@@ -1881,11 +2050,12 @@ pub fn wallpaper_set(
     workspace: &str,
     image: &Path,
 ) -> Result<Value, IntegrationError> {
+    let workspace = writable_target(workspace)?.store_key();
     let image = image.display().to_string();
     tool_json(
         runner,
         Tool::Wallpaper,
-        &["scene", "set", scene, workspace, &image],
+        &["scene", "set", scene, &workspace, &image],
     )
 }
 
@@ -1900,7 +2070,8 @@ pub fn wallpaper_show(runner: &dyn CommandRunner, scene: &str) -> Result<Value, 
 /// Keys come from the `wallpapers` and `playlists` maps of `scene show`;
 /// `default` also carries the scene-level `default` image and falls back to the
 /// legacy scene playlist, because that is what `resolve_at` uses when no
-/// target-specific value exists.
+/// target-specific value exists. A key the target model cannot address is
+/// still listed, with [`WallpaperTarget::problem`] set.
 pub fn wallpaper_targets(
     runner: &dyn CommandRunner,
     scene: &str,
@@ -1949,11 +2120,13 @@ pub fn wallpaper_targets(
                 None
             };
             let playlist_shared = playlist.is_none() && legacy.is_some();
+            let problem = TargetKey::parse(&key).err().map(|err| err.to_string());
             Ok(WallpaperTarget {
                 key,
                 image,
                 playlist: playlist.or(legacy),
                 playlist_shared,
+                problem,
             })
         })
         .collect()
@@ -1991,10 +2164,11 @@ pub fn wallpaper_set_target_image(
     target: &str,
     image: &str,
 ) -> Result<Value, IntegrationError> {
+    let target = writable_target(target)?.store_key();
     tool_json(
         runner,
         Tool::Wallpaper,
-        &["scene", "set", scene, target, image],
+        &["scene", "set", scene, &target, image],
     )
 }
 
@@ -2004,7 +2178,8 @@ pub fn wallpaper_clear_target(
     scene: &str,
     target: &str,
 ) -> Result<Value, IntegrationError> {
-    tool_json(runner, Tool::Wallpaper, &["scene", "unset", scene, target])
+    let target = writable_target(target)?.store_key();
+    tool_json(runner, Tool::Wallpaper, &["scene", "unset", scene, &target])
 }
 
 /// Edits the playlist stored under one target key: `add`, `remove`, `list`,
@@ -2016,7 +2191,8 @@ pub fn wallpaper_playlist(
     verb: &str,
     arg: Option<&str>,
 ) -> Result<Value, IntegrationError> {
-    let mut args = vec!["scene", "playlist", scene, "--for", target, verb];
+    let target = writable_target(target)?.store_key();
+    let mut args = vec!["scene", "playlist", scene, "--for", &target, verb];
     if let Some(arg) = arg {
         args.push(arg);
     }
@@ -2033,13 +2209,14 @@ pub fn wallpaper_playlist_move(
     from: usize,
     to: usize,
 ) -> Result<Value, IntegrationError> {
+    let target = writable_target(target)?.store_key();
     let from = from.to_string();
     let to = to.to_string();
     tool_json(
         runner,
         Tool::Wallpaper,
         &[
-            "scene", "playlist", scene, "--for", target, "move", &from, &to,
+            "scene", "playlist", scene, "--for", &target, "move", &from, &to,
         ],
     )
 }
@@ -2083,8 +2260,12 @@ pub fn wallpaper_playlist_clear(
     scene: &str,
     target: Option<&str>,
 ) -> Result<Value, IntegrationError> {
+    let target = target
+        .map(writable_target)
+        .transpose()?
+        .map(|target| target.store_key());
     let mut args = vec!["scene", "playlist", scene];
-    if let Some(target) = target {
+    if let Some(target) = &target {
         args.push("--for");
         args.push(target);
     }
@@ -2847,17 +3028,6 @@ fn xdg_config_home() -> PathBuf {
         })
 }
 
-fn xdg_state_home() -> PathBuf {
-    std::env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            std::env::var_os("HOME")
-                .map(PathBuf::from)
-                .unwrap_or_default()
-                .join(".local/state")
-        })
-}
-
 /// `loom-companion` optional config (`--config`).
 pub fn companion_config_path() -> PathBuf {
     xdg_config_home().join("loom-companion/config.json")
@@ -2872,33 +3042,33 @@ pub fn audio_config_path() -> PathBuf {
 
 /// `loom-monitor` profile store.
 pub fn monitor_profiles_path() -> PathBuf {
-    xdg_state_home().join("loom-monitor/profiles.json")
+    loom_state::state_home().join("loom-monitor/profiles.json")
 }
 
 /// `loom-monitor` matching rules.
 pub fn monitor_rules_path() -> PathBuf {
-    xdg_state_home().join("loom-monitor/rules.json")
+    loom_state::state_home().join("loom-monitor/rules.json")
 }
 
 /// `loom-session` saved contexts.
 pub fn session_state_path() -> PathBuf {
     std::env::var_os("LOOM_SESSION_STATE")
         .map(PathBuf::from)
-        .unwrap_or_else(|| xdg_state_home().join("loom-session/contexts.json"))
+        .unwrap_or_else(|| loom_state::state_home().join("loom-session/contexts.json"))
 }
 
 /// `loom-wallpaper` scenes and workspace overrides.
 pub fn wallpaper_state_path() -> PathBuf {
     std::env::var_os("LOOM_WALLPAPER_STATE")
         .map(PathBuf::from)
-        .unwrap_or_else(|| xdg_state_home().join("loom-wallpaper/scenes.json"))
+        .unwrap_or_else(|| loom_state::state_home().join("loom-wallpaper/scenes.json"))
 }
 
 /// Sidepanels runtime session (`profile` and auto-hide visibility).
 pub fn sidepanels_state_path() -> PathBuf {
     std::env::var_os("LOOM_SIDEPANELS_STATE")
         .map(PathBuf::from)
-        .unwrap_or_else(|| xdg_state_home().join("loom-sidepanels/state.json"))
+        .unwrap_or_else(|| loom_state::state_home().join("loom-sidepanels/state.json"))
 }
 
 /// `loom-sidepanels-stack` TOML config (`enabled`, panels, strut bases).
@@ -3083,9 +3253,13 @@ pub fn parse_sidepanels(path: &Path, value: &Value) -> Result<SidepanelsConfig, 
                 side: panel
                     .get("side")
                     .and_then(Value::as_str)
-                    .unwrap_or("left")
+                    .unwrap_or(loom_state::PANEL_DEFAULTS.side)
                     .to_owned(),
-                width: panel.get("width").and_then(Value::as_u64).unwrap_or(260) as u32,
+                width: panel
+                    .get("width")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(loom_state::PANEL_DEFAULTS.width.into())
+                    as u32,
                 title: panel
                     .get("title")
                     .and_then(Value::as_str)
@@ -3395,20 +3569,22 @@ fn sidepanels_panel(value: &Value) -> Result<SidepanelsPanel, IntegrationError> 
     let object = value.as_object().ok_or_else(|| {
         IntegrationError::new(Tool::Sidepanels, "expected a JSON object for panel")
     })?;
-    // Defaults mirror the app's `PanelConfig`; present fields must have the
-    // app's types or the whole file is rejected.
+    // Defaults come from `loom_state::PANEL_DEFAULTS`, the same definition the
+    // app's `PanelConfig` uses; present fields must have the app's types or
+    // the whole file is rejected.
+    let defaults = loom_state::PANEL_DEFAULTS;
     Ok(SidepanelsPanel {
         output: sidepanels_string(object, "output")?,
-        side: sidepanels_string_or(object, "side", "left")?,
-        width: sidepanels_u32_or(object, "width", 260)?,
-        margin: sidepanels_u32_or(object, "margin", 8)?,
-        padding: sidepanels_u32_or(object, "padding", 12)?,
-        row_height: sidepanels_u32_or(object, "row_height", 34)?,
-        title: sidepanels_string_or(object, "title", "LOOM")?,
+        side: sidepanels_string_or(object, "side", defaults.side)?,
+        width: sidepanels_u32_or(object, "width", defaults.width)?,
+        margin: sidepanels_u32_or(object, "margin", defaults.margin)?,
+        padding: sidepanels_u32_or(object, "padding", defaults.padding)?,
+        row_height: sidepanels_u32_or(object, "row_height", defaults.row_height)?,
+        title: sidepanels_string_or(object, "title", defaults.title)?,
         height: sidepanels_option_u32(object, "height")?,
-        auto_hide: sidepanels_bool_or(object, "auto_hide", false)?,
-        reveal: sidepanels_u32_or(object, "reveal", 6)?,
-        floating: sidepanels_bool_or(object, "floating", false)?,
+        auto_hide: sidepanels_bool_or(object, "auto_hide", defaults.auto_hide)?,
+        reveal: sidepanels_u32_or(object, "reveal", defaults.reveal)?,
+        floating: sidepanels_bool_or(object, "floating", defaults.floating)?,
         theme: object.get("theme").cloned().unwrap_or(Value::Null),
         rows: sidepanels_rows(object)?,
     })
@@ -4838,18 +5014,20 @@ fn panel_mut(
 }
 
 /// A new panel with the app's `PanelConfig` defaults spelled out, so the file
-/// stays readable without the GUI.
+/// stays readable without the GUI. The values come from
+/// [`loom_state::PANEL_DEFAULTS`], the definition the app itself uses.
 fn default_panel() -> Value {
+    let defaults = loom_state::PANEL_DEFAULTS;
     serde_json::json!({
-        "side": "left",
-        "width": 260,
-        "margin": 8,
-        "padding": 12,
-        "row_height": 34,
-        "title": "LOOM",
-        "auto_hide": false,
-        "reveal": 6,
-        "floating": false,
+        "side": defaults.side,
+        "width": defaults.width,
+        "margin": defaults.margin,
+        "padding": defaults.padding,
+        "row_height": defaults.row_height,
+        "title": defaults.title,
+        "auto_hide": defaults.auto_hide,
+        "reveal": defaults.reveal,
+        "floating": defaults.floating,
         "rows": [],
     })
 }
@@ -7681,6 +7859,136 @@ mod tests {
     }
 
     #[test]
+    fn target_keys_parse_classify_and_keep_legacy_keys() {
+        let shared = TargetKey::parse("default").unwrap();
+        assert_eq!(shared, TargetKey::Shared);
+        assert_eq!(shared.canonical(), "default");
+        assert_eq!(shared.store_key(), "default");
+        assert_eq!((shared.workspace(), shared.output()), (None, None));
+
+        let workspace = TargetKey::parse("workspace:1").unwrap();
+        assert_eq!(workspace, TargetKey::Workspace("1".to_owned()));
+        assert_eq!(workspace.canonical(), "workspace:1");
+        assert_eq!(workspace.store_key(), "workspace:1");
+        assert_eq!(
+            (workspace.workspace(), workspace.output()),
+            (Some("1"), None)
+        );
+
+        let output = TargetKey::parse("output:DP-1").unwrap();
+        assert_eq!(output, TargetKey::Output("DP-1".to_owned()));
+        assert_eq!((output.workspace(), output.output()), (None, Some("DP-1")));
+
+        let combined = TargetKey::parse("output:DP-1/workspace:2").unwrap();
+        assert_eq!(
+            combined,
+            TargetKey::OutputWorkspace {
+                output: "DP-1".to_owned(),
+                workspace: "2".to_owned(),
+            }
+        );
+        assert_eq!(
+            (combined.workspace(), combined.output()),
+            (Some("2"), Some("DP-1"))
+        );
+
+        // A bare key is a legacy workspace key: it displays as a workspace
+        // but writes the exact stored key.
+        let legacy = TargetKey::parse("1").unwrap();
+        assert_eq!(legacy, TargetKey::LegacyWorkspace("1".to_owned()));
+        assert_eq!(legacy.canonical(), "workspace:1");
+        assert_eq!(legacy.store_key(), "1");
+        assert_eq!(legacy.workspace(), Some("1"));
+    }
+
+    #[test]
+    fn malformed_target_keys_are_rejected() {
+        for key in [
+            "",
+            "workspace:",
+            "output:",
+            "output:/workspace:2",
+            "output:DP-1/workspace:",
+            "output:DP-1/oops",
+            "output:DP-1/",
+            "foo:bar",
+        ] {
+            let err = TargetKey::parse(key).unwrap_err();
+            assert_eq!(err.key, key);
+            assert!(err.to_string().contains("invalid target key"), "{err}");
+        }
+        // A workspace name may contain the separator characters.
+        assert_eq!(
+            TargetKey::parse("workspace:a:b/c").unwrap(),
+            TargetKey::Workspace("a:b/c".to_owned())
+        );
+    }
+
+    #[test]
+    fn wallpaper_targets_flag_malformed_stored_keys() {
+        let args = ["scene", "show", "night"];
+        let runner = ScriptedRunner::new().on(
+            "loom-wallpaper",
+            &args,
+            result(
+                "loom-wallpaper",
+                &args,
+                &serde_json::json!({
+                    "wallpapers": {
+                        "output:": "/bad-output.png",
+                        "output:DP-1/workspace:": "/bad-workspace.png",
+                        "output:DP-1/workspace:2": "/good.png",
+                    },
+                }),
+            ),
+        );
+
+        let targets = wallpaper_targets(&runner, "night").unwrap();
+        let target = |key: &str| targets.iter().find(|target| target.key == key).unwrap();
+        assert!(target("output:").problem.is_some());
+        assert!(target("output:DP-1/workspace:").problem.is_some());
+        assert_eq!(target("output:DP-1/workspace:2").problem, None);
+        // The image stored under a malformed key is still shown.
+        assert_eq!(target("output:").image.as_deref(), Some("/bad-output.png"));
+    }
+
+    #[test]
+    fn malformed_targets_are_never_written() {
+        let runner = ScriptedRunner::new();
+        for err in [
+            wallpaper_set(&runner, "night", "output:", Path::new("/p.png")).unwrap_err(),
+            wallpaper_set_target_image(&runner, "night", "output:/workspace:1", "/p.png")
+                .unwrap_err(),
+            wallpaper_clear_target(&runner, "night", "workspace:").unwrap_err(),
+            wallpaper_playlist(&runner, "night", "output:DP-1/oops", "list", None).unwrap_err(),
+            wallpaper_playlist_move(&runner, "night", "foo:bar", 1, 2).unwrap_err(),
+        ] {
+            assert!(err.to_string().contains("invalid target key"), "{err}");
+        }
+        assert!(
+            runner.calls().is_empty(),
+            "an invalid key reached the CLI: {:?}",
+            runner.calls()
+        );
+    }
+
+    #[test]
+    fn a_legacy_bare_target_still_writes_the_bare_key() {
+        let args = ["scene", "set", "night", "1", "/p.png"];
+        let runner = ScriptedRunner::new().on(
+            "loom-wallpaper",
+            &args,
+            result(
+                "loom-wallpaper",
+                &args,
+                &serde_json::json!({ "scene": "night", "workspace": "1" }),
+            ),
+        );
+        wallpaper_set_target_image(&runner, "night", "1", "/p.png").unwrap();
+        assert_eq!(runner.calls(), ["loom-wallpaper scene set night 1 /p.png"]);
+    }
+
+    #[test]
     fn wallpaper_scene_actions_reach_the_cli() {
         let runner = ScriptedRunner::new()
             .on(
@@ -8171,6 +8479,42 @@ mod tests {
         assert_eq!(value["panels"][0]["title"], "OLD");
         assert_eq!(value["panels"][0]["side"], "top");
         assert_eq!(value["panels"].as_array().unwrap().len(), 2);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn added_panel_uses_the_shared_panel_defaults() {
+        let dir = temp_dir("sidepanels-shared-default");
+        let path = dir.join("config.json");
+        std::fs::write(&path, r#"{"version":2,"panels":[]}"#).unwrap();
+        add_panel(&path).unwrap();
+
+        let shared = loom_state::PANEL_DEFAULTS;
+        let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let panel = &value["panels"][0];
+        assert_eq!(panel["side"].as_str(), Some(shared.side));
+        assert_eq!(panel["width"].as_u64(), Some(shared.width.into()));
+        assert_eq!(panel["margin"].as_u64(), Some(shared.margin.into()));
+        assert_eq!(panel["padding"].as_u64(), Some(shared.padding.into()));
+        assert_eq!(panel["row_height"].as_u64(), Some(shared.row_height.into()));
+        assert_eq!(panel["title"].as_str(), Some(shared.title));
+        assert_eq!(panel["auto_hide"].as_bool(), Some(shared.auto_hide));
+        assert_eq!(panel["reveal"].as_u64(), Some(shared.reveal.into()));
+        assert_eq!(panel["floating"].as_bool(), Some(shared.floating));
+
+        // The app-shaped reader accepts the written panel with the same values.
+        let view = read_sidepanels_full(&path).unwrap().unwrap();
+        let read = &view.panels[0];
+        assert_eq!(read.side, shared.side);
+        assert_eq!(read.width, shared.width);
+        assert_eq!(read.margin, shared.margin);
+        assert_eq!(read.padding, shared.padding);
+        assert_eq!(read.row_height, shared.row_height);
+        assert_eq!(read.title, shared.title);
+        assert_eq!(read.auto_hide, shared.auto_hide);
+        assert_eq!(read.reveal, shared.reveal);
+        assert_eq!(read.floating, shared.floating);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -217,6 +217,16 @@ pub fn group(app: &Rc<App>, index: &settings::SearchIndex) -> adw::PreferencesGr
         rows.borrow_mut().push(row);
     }
 
+    {
+        // A whole-app reload rebuilds this page; the guard makes it ask first
+        // when a palette row holds an edit that was not saved.
+        let rows = rows.clone();
+        app.register_draft(Rc::new(move || {
+            let pending = settings::pending_edits(&rows.borrow());
+            pending.changed > 0 || !pending.errors.is_empty()
+        }));
+    }
+
     if !palette.colors.is_empty() {
         let app = app.clone();
         let rows = rows.clone();
@@ -281,8 +291,13 @@ fn save_palette(app: &Rc<App>, file: &Path, rows: &Rc<RefCell<Vec<settings::Cata
         }
     }
     invalidate();
-    app.reload();
-    app.toast("Theme colours saved");
+    // The rows now match the file: move their baselines so a reload after a
+    // successful save does not ask to discard edits that were just written.
+    for row in rows.borrow_mut().iter_mut() {
+        let value = settings::value_of(row);
+        row.initial = value;
+    }
+    app.reload_guarded_after("Theme colours saved");
 }
 
 /// Offers to link the generated palette into the other config tree.
@@ -381,6 +396,5 @@ fn link_palette(app: &Rc<App>) {
         }
     }
     invalidate();
-    app.reload();
-    app.toast("Noctalia colours linked");
+    app.reload_guarded_after("Noctalia colours linked");
 }

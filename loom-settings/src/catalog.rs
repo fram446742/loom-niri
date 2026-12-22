@@ -2,7 +2,8 @@
 //!
 //! [CATALOG] holds global settings. [catalog_for] expands it with one copy
 //! of each output-specific setting per output "<name>" block found in the
-//! config, plus workspace and shader-preset settings for every named
+//! config, one copy of each keyboard setting per `keyboard "<device>"` block,
+//! plus workspace and shader-preset settings for every named
 //! `workspace`/`preset` block, so the GUI can edit the blocks that exist.
 
 use crate::{PatchError, Segment, scan};
@@ -40,9 +41,9 @@ pub enum Kind {
     /// A multi-line raw KDL fragment edited as one block, such as a shader
     /// pass chain. The GUI shows a text view; the CLI needs `--raw`.
     Multiline,
-    /// Bits per channel: only the values `niri_ipc::MaxBpc` accepts
-    /// (6, 8, 10, 12, 14 and 16).
-    MaxBpc,
+    /// An integer restricted to an explicit set of allowed values, such as
+    /// `max-bpc` (6, 8, 10, 12, 14 and 16).
+    OneOfInt(&'static [i64]),
     /// A key niri accepts more than once: one ordered list of values instead
     /// of a single row that would edit only the first occurrence.
     Repeatable,
@@ -231,11 +232,11 @@ pub const CATALOG: &[SettingSpec] = &[
     SettingSpec {
         path: "layout.focus-ring.width",
         label: "Focus ring width",
-        help: "Thickness of the focus ring in logical pixels.",
-        kind: Kind::Int {
-            min: 0,
-            max: 64,
-            default: Some(4),
+        help: "Thickness of the focus ring in logical pixels (fractional values allowed).",
+        kind: Kind::Float {
+            min: 0.0,
+            max: 65535.0,
+            default: Some(4.0),
         },
         section: "Layout / Focus ring",
     },
@@ -305,11 +306,11 @@ pub const CATALOG: &[SettingSpec] = &[
     SettingSpec {
         path: "layout.border.width",
         label: "Border width",
-        help: "Thickness of window borders in logical pixels.",
-        kind: Kind::Int {
-            min: 0,
-            max: 64,
-            default: Some(4),
+        help: "Thickness of window borders in logical pixels (fractional values allowed).",
+        kind: Kind::Float {
+            min: 0.0,
+            max: 65535.0,
+            default: Some(4.0),
         },
         section: "Layout / Border",
     },
@@ -3581,7 +3582,7 @@ pub const OUTPUT_TEMPLATES: &[OutputTemplate] = &[
         suffix: "max-bpc",
         label: "Maximum bits per channel",
         help: "Maximum bits per color channel: 6, 8, 10, 12, 14 or 16. Unset lets the compositor choose.",
-        kind: Kind::MaxBpc,
+        kind: Kind::OneOfInt(&[6, 8, 10, 12, 14, 16]),
         section: "Outputs",
     },
     OutputTemplate {
@@ -3696,6 +3697,32 @@ pub fn output_names(text: &str) -> Result<Vec<String>, PatchError> {
             if !names.contains(&name) {
                 names.push(name);
             }
+        }
+    }
+    Ok(names)
+}
+
+/// Device names declared by `input { keyboard "<device>" { … } }` blocks, in
+/// file order and without duplicates.
+///
+/// The unnamed `keyboard { … }` block is the global fallback, not a device, so
+/// it is not listed here and keeps the static `input.keyboard.*` rows.
+///
+/// Derived from [`scan`]'s blocks, like [`output_names`], so a same-line
+/// `keyboard "<device>" { … }` block stays opaque and gets no rows: `patch`
+/// cannot insert into it and would append a duplicate block that niri ignores.
+pub fn keyboard_names(text: &str) -> Result<Vec<String>, PatchError> {
+    let scan = scan(text)?;
+    let mut names = Vec::new();
+    for block in &scan.blocks {
+        if block.path.len() == 2
+            && block.path[0].name == "input"
+            && block.path[0].args.is_empty()
+            && block.path[1].name == "keyboard"
+            && block.path[1].args.len() == 1
+            && !names.contains(&block.path[1].args[0])
+        {
+            names.push(block.path[1].args[0].clone());
         }
     }
     Ok(names)
@@ -3913,6 +3940,32 @@ pub fn catalog_for(text: &str) -> Vec<OwnedSetting> {
         }
     }
 
+    for name in keyboard_names(text).unwrap_or_default() {
+        // `KeyboardPart` accepts every global keyboard child, so reuse the
+        // keyboard catalog instead of repeating each entry in a template.
+        let prefix = format!("input.{}", Segment::with_arg("keyboard", name.as_str()));
+        for spec in CATALOG
+            .iter()
+            .filter(|spec| spec.path.starts_with("input.keyboard."))
+        {
+            let suffix = spec
+                .path
+                .strip_prefix("input.keyboard.")
+                .unwrap_or_default();
+            let path = format!("{prefix}.{suffix}");
+            if settings.iter().any(|setting| setting.path == path) {
+                continue;
+            }
+            settings.push(OwnedSetting {
+                path,
+                label: format!("{name}: {}", spec.label),
+                help: spec.help,
+                kind: spec.kind,
+                section: spec.section,
+            });
+        }
+    }
+
     for name in workspace_names(text).unwrap_or_default() {
         let prefix = Segment::with_arg("workspace", name.as_str()).to_string();
         for template in WORKSPACE_TEMPLATES {
@@ -4048,10 +4101,9 @@ pub fn config_paths(text: &str) -> Result<Vec<String>, PatchError> {
 /// The key paths of `text` that [`catalog_for`] does not resolve.
 ///
 /// Matching is argument-tolerant, exactly like the editor's own path lookup
-/// ([`crate::path_matches`]): a block named `keyboard "logitech"` still
-/// resolves the canonical `input.keyboard.repeat-delay` row. Template paths
-/// count only when their block exists, because `catalog_for` expands
-/// output/workspace/preset settings from the text itself.
+/// ([`crate::path_matches`]): template paths count only when their block
+/// exists, because `catalog_for` expands output/workspace/preset/keyboard
+/// settings from the text itself.
 pub fn uncatalogued_paths(text: &str) -> Result<Vec<String>, PatchError> {
     let catalogued: Vec<Vec<Segment>> = catalog_for(text)
         .into_iter()
@@ -4163,10 +4215,20 @@ pub fn normalize(kind: Kind, raw: &str) -> Result<String, String> {
             }
             Ok(value.to_string())
         }
-        Kind::MaxBpc => {
-            let value: u8 = raw.parse().map_err(|_| format!("{raw} is not a number"))?;
-            niri_ipc::MaxBpc::try_from(value).map_err(str::to_owned)?;
-            Ok(value.to_string())
+        Kind::OneOfInt(allowed) => {
+            let value: i64 = raw
+                .parse()
+                .map_err(|_| format!("{raw} is not an integer"))?;
+            if allowed.contains(&value) {
+                Ok(value.to_string())
+            } else {
+                let allowed = allowed
+                    .iter()
+                    .map(i64::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                Err(format!("{value} must be one of {allowed}"))
+            }
         }
         Kind::Flag | Kind::Bool { .. } => match raw {
             "true" | "yes" | "on" | "1" => Ok("true".to_owned()),
@@ -4310,6 +4372,50 @@ window-shaders {
         assert!(paths.contains(&r#"workspace "chat".hidden"#.to_owned()));
         assert!(paths.contains(&r#"workspace "media".hidden"#.to_owned()));
         assert!(paths.contains(&r#"window-shaders.preset "video".path"#.to_owned()));
+    }
+
+    #[test]
+    fn keyboard_rows_expand_per_device() {
+        let text = "input {\n    keyboard \"first\" {\n        repeat-delay 100\n    }\n    keyboard \"second\" {\n        xkb {\n            layout \"de\"\n        }\n    }\n}\n";
+        let settings = catalog_for(text);
+        let row = |path: &str| settings.iter().find(|setting| setting.path == path);
+        // Each named device owns its row set, labelled with the device name.
+        let layout = row(r#"input.keyboard "second".xkb.layout"#)
+            .unwrap_or_else(|| panic!("missing second device layout row"));
+        assert_eq!(layout.label, "second: Keyboard layout");
+        assert!(row(r#"input.keyboard "first".repeat-delay"#).is_some());
+        // The unnamed block stays the global row set, emitted once.
+        assert!(row("input.keyboard.repeat-delay").is_some());
+        assert_eq!(
+            settings
+                .iter()
+                .filter(|setting| setting.path == "input.keyboard.repeat-delay")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn inline_keyboard_block_gets_no_dead_rows() {
+        // A same-line block has no line of its own to insert a child into, so
+        // the scanner keeps it opaque. Emitting rows for it would let a save
+        // append a second `keyboard "dev"` block that niri ignores (the first
+        // block wins), silently losing the edit.
+        let text = "input {\n    keyboard \"dev\" { repeat-delay 100 }\n}\n";
+        assert_eq!(keyboard_names(text).unwrap(), Vec::<String>::new());
+        let settings = catalog_for(text);
+        assert!(
+            !settings
+                .iter()
+                .any(|setting| setting.path.starts_with(r#"input.keyboard "dev""#)),
+            "inline keyboard block must not produce device rows"
+        );
+        // The global fallback rows remain available.
+        assert!(
+            settings
+                .iter()
+                .any(|setting| setting.path == "input.keyboard.repeat-delay")
+        );
     }
 
     #[test]
@@ -4732,10 +4838,18 @@ layout {
 
     #[test]
     fn max_bpc_accepts_only_the_values_niri_accepts() {
+        // The output row uses an explicit allowed-value set, not a plain
+        // integer range.
+        let spec = OUTPUT_TEMPLATES
+            .iter()
+            .find(|template| template.suffix == "max-bpc")
+            .expect("max-bpc row");
+        assert_eq!(spec.kind, Kind::OneOfInt(&[6, 8, 10, 12, 14, 16]));
+
         let mut accepted = Vec::new();
         for value in 0..=u8::MAX {
             let text = value.to_string();
-            let accepted_here = normalize(Kind::MaxBpc, &text).is_ok();
+            let accepted_here = normalize(spec.kind, &text).is_ok();
             assert_eq!(
                 accepted_here,
                 niri_ipc::MaxBpc::try_from(value).is_ok(),
@@ -4746,14 +4860,31 @@ layout {
             }
         }
         assert_eq!(accepted, vec![6, 8, 10, 12, 14, 16]);
-        assert!(normalize(Kind::MaxBpc, "7").is_err());
-        assert!(normalize(Kind::MaxBpc, "300").is_err());
-        // The output row uses the restricted kind, not a plain integer.
-        let spec = OUTPUT_TEMPLATES
-            .iter()
-            .find(|template| template.suffix == "max-bpc")
-            .expect("max-bpc row");
-        assert_eq!(spec.kind, Kind::MaxBpc);
+        assert!(normalize(spec.kind, "7").is_err());
+        assert!(normalize(spec.kind, "300").is_err());
+    }
+
+    #[test]
+    fn border_width_accepts_float_or_int_up_to_65535() {
+        for path in ["layout.focus-ring.width", "layout.border.width"] {
+            let kind = CATALOG
+                .iter()
+                .find(|spec| spec.path == path)
+                .unwrap_or_else(|| panic!("missing {path}"))
+                .kind;
+            assert!(matches!(kind, Kind::Float { .. }), "{path} is FloatOrInt");
+            assert_eq!(normalize(kind, "96").unwrap(), "96");
+            assert_eq!(normalize(kind, "100.5").unwrap(), "100.5");
+            assert_eq!(normalize(kind, "65535").unwrap(), "65535");
+            assert!(
+                normalize(kind, "65536").is_err(),
+                "{path} above the maximum"
+            );
+            assert!(normalize(kind, "-1").is_err(), "{path} below the minimum");
+        }
+        // The compositor's own parser accepts the widened values.
+        let config = "layout {\n    focus-ring {\n        width 96\n    }\n    border {\n        width 100.5\n    }\n}\n";
+        niri_config::Config::parse_mem(config).expect("niri accepts FloatOrInt border widths");
     }
 
     #[test]

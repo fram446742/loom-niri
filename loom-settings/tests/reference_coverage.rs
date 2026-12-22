@@ -104,6 +104,16 @@ const EXPECTED_PATHS: &[&str] = &[
     r#"input.keyboard "Device Name".repeat-rate"#,
     r#"input.keyboard "Device Name".track-layout"#,
     r#"input.keyboard "Device Name".numlock"#,
+    "input.keyboard.xkb.rules",
+    "input.keyboard.xkb.model",
+    "input.keyboard.xkb.layout",
+    "input.keyboard.xkb.variant",
+    "input.keyboard.xkb.options",
+    "input.keyboard.xkb.file",
+    "input.keyboard.repeat-delay",
+    "input.keyboard.repeat-rate",
+    "input.keyboard.track-layout",
+    "input.keyboard.numlock",
     "input.touchpad.off",
     "input.touchpad.tap",
     "input.touchpad.dwt",
@@ -827,7 +837,7 @@ fn sample(kind: Kind, path: &str) -> String {
         }
         Kind::Raw => "x=0 y=5".to_owned(),
         Kind::Multiline => "pass {\n    path \"/tmp/pass.frag\"\n}".to_owned(),
-        Kind::MaxBpc => "10".to_owned(),
+        Kind::OneOfInt(allowed) => allowed.first().copied().unwrap_or_default().to_string(),
         Kind::Repeatable => "sample value".to_owned(),
     }
 }

@@ -365,6 +365,115 @@ fn normalize_tab_indicator_config(
     config
 }
 
+#[derive(Debug, Default)]
+struct FocusTransition {
+    target: Option<bool>,
+    animation: Option<Animation>,
+}
+
+impl FocusTransition {
+    fn set_target(&mut self, target: bool, clock: &Clock, config: niri_config::Animation) {
+        if config.off {
+            self.target = Some(target);
+            self.animation = None;
+            return;
+        }
+
+        if let Some(previous) = self.target {
+            if previous != target {
+                self.animation = Some(Animation::new(
+                    clock.clone(),
+                    self.value(),
+                    f64::from(target as u8),
+                    0.,
+                    config,
+                ));
+            }
+        }
+
+        // The first refresh establishes the state without a startup fade.
+        self.target = Some(target);
+    }
+
+    fn value(&self) -> f64 {
+        self.animation
+            .as_ref()
+            .map(Animation::clamped_value)
+            .unwrap_or(f64::from(self.target.unwrap_or(false) as u8))
+    }
+
+    fn advance(&mut self) {
+        if self.animation.as_ref().is_some_and(Animation::is_done) {
+            self.animation = None;
+        }
+    }
+
+    fn is_ongoing(&self) -> bool {
+        self.animation.is_some()
+    }
+
+    fn is_fading_out(&self) -> bool {
+        self.target == Some(false) && self.is_ongoing()
+    }
+
+    /// Jumps to the target, dropping any ongoing animation.
+    fn finish(&mut self) {
+        self.animation = None;
+    }
+}
+
+#[cfg(test)]
+mod focus_transition_tests {
+    use std::time::Duration;
+
+    use niri_config::animations::{Curve, EasingParams, Kind};
+
+    use super::*;
+
+    #[test]
+    fn starts_from_initial_state_and_reverses_without_a_jump() {
+        let mut clock = Clock::with_time(Duration::ZERO);
+        let config = niri_config::Animation {
+            off: false,
+            kind: Kind::Easing(EasingParams {
+                duration_ms: 1000,
+                curve: Curve::Linear,
+            }),
+        };
+        let mut transition = FocusTransition::default();
+
+        transition.set_target(true, &clock, config);
+        assert_eq!(transition.value(), 1.);
+        assert!(!transition.is_ongoing());
+
+        transition.set_target(false, &clock, config);
+        assert_eq!(transition.value(), 1.);
+        assert!(transition.is_fading_out());
+        clock.set_unadjusted(Duration::from_millis(400));
+        assert!((transition.value() - 0.6).abs() < 1e-6);
+
+        transition.set_target(true, &clock, config);
+        assert!((transition.value() - 0.6).abs() < 1e-6);
+        assert!(!transition.is_fading_out());
+        clock.set_unadjusted(Duration::from_millis(1400));
+        transition.advance();
+        assert!(!transition.is_ongoing());
+        assert_eq!(transition.value(), 1.);
+
+        transition.set_target(false, &clock, niri_config::Animation::new_off());
+        assert!(!transition.is_ongoing());
+        assert_eq!(transition.value(), 0.);
+
+        clock.set_complete_instantly(true);
+        transition.set_target(true, &clock, config);
+        assert_eq!(transition.value(), 1.);
+        transition.advance();
+        assert!(!transition.is_ongoing());
+        clock.set_complete_instantly(false);
+        assert_eq!(transition.value(), 1.);
+    }
+}
+
 /// Toplevel window with decorations.
 #[derive(Debug)]
 pub struct Tile<W: LayoutElement> {
@@ -383,17 +492,10 @@ pub struct Tile<W: LayoutElement> {
     /// The focus ring around the window.
     focus_ring: FocusRing,
 
-    /// Whether the focus ring shows, as last set with [`Tile::set_focus_ring_shown`].
-    ///
-    /// `None` until first set, so that a window that just showed up doesn't grow its ring in.
-    focus_ring_shown: Option<bool>,
-
-    /// The focus ring growing in or shrinking back after `focus_ring_shown` changed.
-    focus_ring_anim: Option<Animation>,
-
-    /// Whether the focus ring had its active colors when it last showed, which it keeps while
-    /// shrinking back.
-    focus_ring_was_active: bool,
+    // Selection persists on inactive outputs; shadow activation does not.
+    focus_ring_transition: FocusTransition,
+    focus_ring_fade_out_active_color: bool,
+    shadow_transition: FocusTransition,
 
     /// The shadow around the window.
     shadow: Shadow,
@@ -603,10 +705,10 @@ impl<W: LayoutElement> Tile<W> {
             minimized_at: None,
             border: FocusRing::new(border_config.into()),
             focus_ring: FocusRing::new(focus_ring_config),
-            focus_ring_shown: None,
-            focus_ring_anim: None,
-            focus_ring_was_active: false,
             shadow: Shadow::new(shadow_config),
+            focus_ring_transition: FocusTransition::default(),
+            focus_ring_fade_out_active_color: false,
+            shadow_transition: FocusTransition::default(),
             in_overview: false,
             sizing_mode,
             fullscreen_backdrop: SolidColorBuffer::new((0., 0.), fullscreen_backdrop_color),
@@ -944,61 +1046,56 @@ impl<W: LayoutElement> Tile<W> {
             self.alpha_animation = None;
         }
 
-        if self
-            .focus_ring_anim
-            .as_ref()
-            .is_some_and(|anim| anim.is_done())
-        {
-            self.focus_ring_anim = None;
-        }
+        self.focus_ring_transition.advance();
+        self.shadow_transition.advance();
 
         self.tab_indicator.advance_animations();
     }
 
     pub fn are_animations_ongoing(&self) -> bool {
         self.are_transitions_ongoing()
-            || self.focus_ring_anim.is_some()
+            || self.focus_ring_transition.is_ongoing()
+            || self.shadow_transition.is_ongoing()
             || self.window.focused_window().rules().baba_is_float == Some(true)
     }
 
-    /// Shows or hides the focus ring, growing it in or shrinking it back if `animate`.
-    pub fn set_focus_ring_shown(&mut self, shown: bool, animate: bool) {
-        let from = self.focus_ring_progress();
-        let prev = self.focus_ring_shown.replace(shown);
-
-        if !animate {
-            self.focus_ring_anim = None;
-            return;
-        }
-        if prev.is_none_or(|prev| prev == shown) {
-            return;
-        }
-
-        // Start from wherever an ongoing animation has got to.
-        let to = if shown { 1. } else { 0. };
+    pub fn update_focus(&mut self, is_selected: bool, is_active: bool) {
         let config = self.options.animations.focus_ring.0;
-        self.focus_ring_anim = Some(Animation::new(self.clock.clone(), from, to, 0., config));
-    }
-
-    /// How far the focus ring is grown in: 1 when shown, 0 when hidden.
-    ///
-    /// A spring can take it past 1.
-    fn focus_ring_progress(&self) -> f64 {
-        match &self.focus_ring_anim {
-            Some(anim) => anim.value(),
-            None => {
-                if self.focus_ring_shown == Some(true) {
-                    1.
-                } else {
-                    0.
-                }
-            }
+        if self.focus_ring_transition.target == Some(true) && !is_selected {
+            self.focus_ring_fade_out_active_color =
+                self.shadow_transition.target.unwrap_or(is_active);
         }
+        let ring_config = if self.focus_ring.is_off() {
+            niri_config::Animation::new_off()
+        } else {
+            config
+        };
+        self.focus_ring_transition
+            .set_target(is_selected, &self.clock, ring_config);
+        let shadow_config = if self.shadow.is_on() {
+            config
+        } else {
+            niri_config::Animation::new_off()
+        };
+        self.shadow_transition
+            .set_target(is_active, &self.clock, shadow_config);
     }
 
-    /// Whether the focus ring is on screen: shown, or still shrinking back.
-    pub fn focus_ring_visible(&self) -> bool {
-        self.focus_ring_shown == Some(true) || self.focus_ring_anim.is_some()
+    #[cfg(test)]
+    pub(super) fn focus_progresses(&self) -> (f64, f64) {
+        (
+            self.focus_ring_transition.value(),
+            self.shadow_transition.value(),
+        )
+    }
+
+    /// Jumps the focus-ring and shadow fades to their targets.
+    ///
+    /// Used while the grid overview draws its own rings: a tile ring caught mid-way would pop
+    /// when the grid hands back to it.
+    pub fn finish_focus_transitions(&mut self) {
+        self.focus_ring_transition.finish();
+        self.shadow_transition.finish();
     }
 
     /// The scale and the opacity of the window opening animation, if one is ongoing.
@@ -1110,7 +1207,9 @@ impl<W: LayoutElement> Tile<W> {
         };
         self.shadow.update_render_elements(
             animated_tile_size,
-            is_active,
+            self.shadow_transition
+                .target
+                .map_or(f64::from(is_active), |_| self.shadow_transition.value()),
             radius,
             self.scale,
             1. - expanded_progress as f32,
@@ -1123,20 +1222,17 @@ impl<W: LayoutElement> Tile<W> {
         };
 
         // Grow the ring in from the window's edge and shrink it back, fading with it.
-        let ring_progress = self.focus_ring_progress();
+        let ring_progress = self.focus_ring_transition.value();
         if ring_progress == 1. {
             self.focus_ring.clear_width_override();
         } else {
             let width = self.focus_ring.config().width * ring_progress.max(0.);
             self.focus_ring.set_width_override(width);
         }
-        if self.focus_ring_shown == Some(true) {
-            self.focus_ring_was_active = is_active;
-        }
-        let ring_is_active = if self.focus_ring_shown == Some(true) {
-            is_active
+        let ring_is_active = if self.focus_ring_transition.is_fading_out() {
+            self.focus_ring_fade_out_active_color
         } else {
-            self.focus_ring_was_active
+            is_active
         };
         let ring_alpha = (1. - expanded_progress) * ring_progress.clamp(0., 1.);
 
@@ -2397,7 +2493,7 @@ impl<W: LayoutElement> Tile<W> {
         // being outside the monitor or obscured by a solid colored bar, but it is visible under
         // semitransparent bars in maximized state (which is a bit weird) and in the overview (also
         // a bit weird).
-        if focus_ring && expanded_progress < 1. {
+        if (focus_ring || self.focus_ring_transition.is_fading_out()) && expanded_progress < 1. {
             self.focus_ring
                 .render(ctx.renderer, location, &mut |elem| push(elem.into()));
         }
@@ -2487,7 +2583,7 @@ impl<W: LayoutElement> Tile<W> {
         #[cfg(feature = "effects")]
         if self.open_animation.is_none() && self.expanded_progress() < 1. {
             let location = location + self.bob_offset();
-            if focus_ring
+            if (focus_ring || self.focus_ring_transition.is_fading_out())
                 && let Some(light) =
                     self.focus_ring
                         .render_light(ctx.renderer, location, tile_alpha)
@@ -2772,7 +2868,8 @@ impl<W: LayoutElement> Tile<W> {
         !self.clock.should_complete_instantly()
             && self.clock.rate() > 0.
             && self.expanded_progress() < 1.
-            && ((focus_ring && self.focus_ring.is_animating())
+            && (((focus_ring || self.focus_ring_transition.is_fading_out())
+                && self.focus_ring.is_animating())
                 || (self.visual_border_width().is_some() && self.border.is_animating()))
     }
 

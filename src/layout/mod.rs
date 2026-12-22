@@ -8638,10 +8638,11 @@ impl<W: LayoutElement> Layout<W> {
                         mon.dnd_scroll_gesture_end();
                     }
 
-                    let workspace_is_active = is_active && !mon.sticky_is_active();
+                    let workspace_focus_ring = !mon.sticky_is_active();
+                    let workspace_is_active = is_active && workspace_focus_ring;
                     for (ws_idx, ws) in mon.workspaces.iter_mut().enumerate() {
                         let is_focused = workspace_is_active && ws_idx == mon.active_workspace_idx;
-                        ws.refresh(workspace_is_active, is_focused);
+                        ws.refresh(workspace_is_active, is_focused, workspace_focus_ring);
 
                         if let Some(is_scrolling) = ongoing_scrolling_dnd {
                             // Lock or unlock the view for scrolling interactive move.
@@ -8659,13 +8660,15 @@ impl<W: LayoutElement> Layout<W> {
                     }
 
                     let sticky_is_active = is_active && mon.sticky_is_active();
+                    let sticky_focus_ring = mon.sticky_is_active();
                     mon.update_sticky_strip_layout();
-                    mon.sticky.refresh(sticky_is_active, sticky_is_active, true);
+                    mon.sticky
+                        .refresh(sticky_is_active, sticky_is_active, true, sticky_focus_ring);
                 }
             }
             MonitorSet::NoOutputs { workspaces, .. } => {
                 for ws in workspaces {
-                    ws.refresh(false, false);
+                    ws.refresh(false, false, true);
                     ws.view_offset_gesture_end(None);
                 }
             }

@@ -1467,7 +1467,8 @@ impl<W: LayoutElement> FloatingSpace<W> {
                     continue;
                 }
 
-                let focus_ring = focus_ring && tile.focus_ring_visible();
+                let focus_ring =
+                    focus_ring && Some(tile.window().id()) == self.active_window_id.as_ref();
                 let tile_size = tile.tile_size();
                 let scale = Scale::from((
                     if tile_size.w > 0. {
@@ -1507,7 +1508,8 @@ impl<W: LayoutElement> FloatingSpace<W> {
             // For the active tile, draw the focus ring.
             // The active tile shows its focus ring, and a tile that lost the focus shows it while
             // it shrinks back.
-            let focus_ring = focus_ring && tile.focus_ring_visible();
+            let focus_ring =
+                focus_ring && Some(tile.window().id()) == self.active_window_id.as_ref();
 
             let xray_pos = xray_pos.offset(tile_pos);
             tile.render(ctx.r(), tile_pos, xray_pos, focus_ring, &mut |elem| {
@@ -1651,9 +1653,20 @@ impl<W: LayoutElement> FloatingSpace<W> {
         self.interactive_resize = None;
     }
 
-    pub fn refresh(&mut self, is_active: bool, is_focused: bool, is_sticky: bool) {
+    pub fn refresh(
+        &mut self,
+        is_active: bool,
+        is_focused: bool,
+        is_sticky: bool,
+        focus_ring: bool,
+    ) {
         let active = self.active_window_id.clone();
         for tile in &mut self.tiles {
+            let selected = focus_ring && Some(tile.window().id()) == active.as_ref();
+            tile.update_focus(
+                selected,
+                is_active && Some(tile.window().id()) == active.as_ref(),
+            );
             let win = tile.window_mut();
 
             win.set_active_in_column(true);

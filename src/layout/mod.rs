@@ -103,6 +103,7 @@ pub mod grid_overview;
 pub mod insert_hint_element;
 pub mod monitor;
 pub mod opening_window;
+pub mod pure;
 pub mod scrolling;
 pub mod shadow;
 pub mod sticky_order;
@@ -9240,16 +9241,7 @@ impl<W: LayoutElement> Default for MonitorSet<W> {
     }
 }
 
-fn compute_overview_zoom(target_zoom: f64, overview_progress: Option<f64>) -> f64 {
-    // Clamp to some sane values.
-    let zoom = target_zoom.clamp(0.0001, 0.75);
-
-    if let Some(p) = overview_progress {
-        (1. - p * (1. - zoom)).max(0.0001)
-    } else {
-        1.
-    }
-}
+use pure::compute_overview_zoom;
 
 #[cfg(not(feature = "navigation"))]
 impl<W: LayoutElement> Layout<W> {

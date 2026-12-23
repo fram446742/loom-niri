@@ -48,5 +48,11 @@ mod sticky_strip;
 #[path = "../../../src/utils/commit_timing.rs"]
 mod commit_timing;
 
+#[path = "../../../src/layout/pure.rs"]
+mod layout_pure;
+
+#[path = "../../../src/utils/pure.rs"]
+mod pure;
+
 #[path = "../../../src/utils/region.rs"]
 mod region;

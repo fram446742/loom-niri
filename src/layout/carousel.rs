@@ -271,3 +271,72 @@ mod tests {
         }
     }
 }
+
+/// Formal verification harness, run with Kani (`cargo kani`), not by `cargo test`.
+/// See `docs/TESTING.md` for how to run it.
+#[cfg(kani)]
+mod verification {
+    use super::*;
+
+    const MAX_OUTPUTS: u8 = 4;
+
+    /// `ring_positions` depends only on how the positions compare, and any weak order on at
+    /// most four outputs is realised by five x values with y fixed. So this covers every
+    /// input pattern while keeping the symbolic search small.
+    fn any_position() -> (i32, i32) {
+        let x: i8 = kani::any();
+        kani::assume((-2..=2).contains(&x));
+        (x as i32, 0)
+    }
+
+    fn check<const N: usize>() {
+        let n = N;
+        let host_idx: u8 = kani::any();
+        kani::assume((host_idx as usize) < n);
+        let host_idx = host_idx as usize;
+        let positions: [(i32, i32); N] = core::array::from_fn(|_| any_position());
+
+        let ring = ring_positions(&positions, host_idx);
+
+        assert_eq!(ring.len(), n);
+        assert_eq!(ring[host_idx], 0.0);
+
+        // Stable sort order: by key, ties by original index.
+        let precedes = |i: usize, j: usize| {
+            positions[i] < positions[j] || (positions[i] == positions[j] && i < j)
+        };
+        let mut host_rank = 0usize;
+        for j in 0..n {
+            if precedes(j, host_idx) {
+                host_rank += 1;
+            }
+        }
+
+        // Each output sits at its sort rank minus the host's rank: a bijection onto
+        // [-host_rank, n - 1 - host_rank] that preserves order, so the host's ring neighbours
+        // are exactly -1 and +1.
+        for i in 0..n {
+            let mut rank = 0usize;
+            for j in 0..n {
+                if precedes(j, i) {
+                    rank += 1;
+                }
+            }
+            assert_eq!(ring[i], rank as f64 - host_rank as f64);
+        }
+        if host_rank > 0 {
+            assert!(ring.contains(&-1.0));
+        }
+        if host_rank + 1 < n {
+            assert!(ring.contains(&1.0));
+        }
+    }
+
+    #[kani::proof]
+    fn ring_positions_is_a_bijection_around_the_host() {
+        check::<1>();
+        check::<2>();
+        check::<3>();
+        check::<4>();
+    }
+}

@@ -216,3 +216,100 @@ mod tests {
         assert_eq!(value, 7);
     }
 }
+
+/// Formal verification harnesses, run with Kani (`cargo kani`), not by `cargo test`.
+/// See `docs/TESTING.md` for how to run them.
+#[cfg(kani)]
+mod verification {
+    use super::*;
+
+    fn any_axis() -> AxisMap {
+        AxisMap::new(if kani::any() {
+            MainAxis::Vertical
+        } else {
+            MainAxis::Horizontal
+        })
+    }
+
+    /// Small exact integers: every f64 intermediate is an integer, so the proofs are about
+    /// the geometry and not about rounding.
+    fn any_coord() -> f64 {
+        let v: i8 = kani::any();
+        kani::assume((-4..=4).contains(&v));
+        v as f64
+    }
+
+    /// Sizes must be non-negative (Smithay asserts it in `Size::new`).
+    fn any_size() -> f64 {
+        let v: i8 = kani::any();
+        kani::assume((0..=4).contains(&v));
+        v as f64
+    }
+
+    #[kani::proof]
+    fn axis_map_swaps_main_and_cross_exactly() {
+        let map = any_axis();
+        let point = Point::<f64, Logical>::from((any_coord(), any_coord()));
+
+        assert_eq!(map.point_in(map.point_in(point)), point);
+        assert_eq!(map.point_out(point), map.point_in(point));
+        if map.is_vertical() {
+            assert_eq!(map.point_in(point), Point::from((point.y, point.x)));
+        } else {
+            assert_eq!(map.point_in(point), point);
+        }
+
+        let size = Size::<f64, Logical>::from((any_size(), any_size()));
+
+        assert_eq!(map.size_in(map.size_in(size)), size);
+        assert_eq!(map.size_out(size), map.size_in(size));
+        if map.is_vertical() {
+            assert_eq!(map.size_in(size), Size::from((size.h, size.w)));
+        } else {
+            assert_eq!(map.size_in(size), size);
+        }
+
+        let rect = Rectangle::new(point, size);
+
+        assert_eq!(map.rect_in(map.rect_in(rect)), rect);
+        assert_eq!(map.rect_out(rect), map.rect_in(rect));
+        assert_eq!(
+            map.rect_in(rect),
+            Rectangle::new(map.point_in(rect.loc), map.size_in(rect.size))
+        );
+    }
+
+    #[kani::proof]
+    fn resize_edges_in_is_an_involution_preserving_bits() {
+        let map = any_axis();
+        let bits: u8 = kani::any();
+        kani::assume(bits <= 0b1111);
+        let edges = ResizeEdge::from_bits_truncate(bits as u32);
+        let mapped = map.resize_edges_in(edges);
+
+        assert_eq!(map.resize_edges_in(mapped), edges);
+        assert_eq!(map.resize_edges_out(edges), mapped);
+        assert_eq!(mapped.bits().count_ones(), edges.bits().count_ones());
+
+        if map.is_vertical() {
+            assert_eq!(
+                mapped.contains(ResizeEdge::TOP),
+                edges.contains(ResizeEdge::LEFT)
+            );
+            assert_eq!(
+                mapped.contains(ResizeEdge::BOTTOM),
+                edges.contains(ResizeEdge::RIGHT)
+            );
+            assert_eq!(
+                mapped.contains(ResizeEdge::LEFT),
+                edges.contains(ResizeEdge::TOP)
+            );
+            assert_eq!(
+                mapped.contains(ResizeEdge::RIGHT),
+                edges.contains(ResizeEdge::BOTTOM)
+            );
+        } else {
+            assert_eq!(mapped, edges);
+        }
+    }
+}

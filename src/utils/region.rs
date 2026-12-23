@@ -342,3 +342,21 @@ mod tests {
         }
     }
 }
+
+/// Formal verification harness, run with Kani (`cargo kani`), not by `cargo test`.
+/// The band-sweep proof over symbolic rects does not converge in bounded time (see
+/// `docs/TESTING.md`), so only the empty-region contract is verified.
+#[cfg(kani)]
+mod verification {
+    use super::*;
+
+    #[kani::proof]
+    fn empty_region_gives_empty_output() {
+        let region = RegionAttributes { rects: Vec::new() };
+        let mut output = vec![Rectangle::from_extremities((0, 0), (1, 1))];
+
+        region_to_non_overlapping_rects(&region, &mut output);
+
+        assert!(output.is_empty());
+    }
+}

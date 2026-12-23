@@ -338,14 +338,22 @@ pub fn build_row(spec: OwnedSetting, value: Option<&str>) -> CatalogRow {
             let row = adw::ComboRow::new();
             row.set_title(&spec.label);
             row.set_subtitle(spec.help);
-            let choices: Vec<String> = allowed.iter().map(i64::to_string).collect();
+            let mut choices: Vec<String> = allowed.iter().map(i64::to_string).collect();
+            let index = match value {
+                Some(value) => choices
+                    .iter()
+                    .position(|choice| choice == value.trim())
+                    .unwrap_or_else(|| {
+                        // An out-of-set stored value is shown as it is, not as
+                        // the first allowed one: an untouched row keeps it.
+                        choices.insert(0, value.trim().to_owned());
+                        0
+                    }),
+                None => 0,
+            };
             let labels: Vec<&str> = choices.iter().map(String::as_str).collect();
             let model = gtk::StringList::new(&labels);
             row.set_model(Some(&model));
-            let index = value
-                .and_then(|value| value.trim().parse::<i64>().ok())
-                .and_then(|value| allowed.iter().position(|allowed| *allowed == value))
-                .unwrap_or(0);
             row.set_selected(index as u32);
             (Control::Combo(row.clone(), choices), row.upcast())
         }

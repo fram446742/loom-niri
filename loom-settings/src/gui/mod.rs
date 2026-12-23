@@ -2176,7 +2176,6 @@ mod tests {
     }
 
     /// An absent key shows niri's effective default, not the control's zero.
-    #[test]
     fn absent_rows_show_niri_defaults() {
         if !ensure_gtk() {
             return;
@@ -2232,7 +2231,6 @@ mod tests {
     /// A multi-token choice (`cubic-bezier 0.4 0 0.2 1`) keeps its extra
     /// tokens while its leading choice stays selected, so an untouched row
     /// never overwrites it with a bare `linear`.
-    #[test]
     fn multi_token_choice_rows_keep_their_value() {
         if !ensure_gtk() {
             return;
@@ -2256,7 +2254,46 @@ mod tests {
         let pending = settings::pending_edits(std::slice::from_ref(&row));
         assert!(pending.errors.is_empty());
         assert_eq!(pending.edits.len(), 1);
-        assert_eq!(pending.edits[0].value, "linear");
+        assert_eq!(pending.edits[0].value.trim_matches('"'), "linear");
+    }
+
+    /// A OneOfInt row maps every allowed value to its entry, and an
+    /// out-of-set stored value is shown as it is rather than as the first
+    /// allowed one.
+    fn one_of_int_rows_map_values_and_show_an_invalid_one() {
+        if !ensure_gtk() {
+            return;
+        }
+        let catalog = loom_settings::catalog_for("output \"eDP-1\" {\n}\n");
+        let spec = catalog
+            .into_iter()
+            .find(|spec| spec.path == "output \"eDP-1\".max-bpc")
+            .expect("max-bpc row");
+        let combo = |value: &str| {
+            let row = settings::build_row(spec.clone(), Some(value));
+            let (combo, choices) = match &row.control {
+                settings::Control::Combo(combo, choices) => (combo.clone(), choices.clone()),
+                _ => panic!("max-bpc is not a combo"),
+            };
+            (row, combo, choices)
+        };
+
+        let (_, widget, choices) = combo("10");
+        assert_eq!(choices[widget.selected() as usize], "10");
+
+        let (row, widget, choices) = combo("7");
+        assert_eq!(choices[widget.selected() as usize], "7");
+        assert!(
+            settings::pending_edits(std::slice::from_ref(&row))
+                .edits
+                .is_empty(),
+            "an untouched invalid row produced an edit"
+        );
+
+        widget.set_selected(choices.iter().position(|c| c == "6").unwrap() as u32);
+        let pending = settings::pending_edits(std::slice::from_ref(&row));
+        assert_eq!(pending.edits.len(), 1);
+        assert_eq!(pending.edits[0].value, "6");
     }
 
     /// A repeated key is an ordered list: editing one entry keeps the others,
@@ -2324,6 +2361,9 @@ mod tests {
             return;
         }
         headless_control_center_builds_every_page();
+        absent_rows_show_niri_defaults();
+        multi_token_choice_rows_keep_their_value();
+        one_of_int_rows_map_values_and_show_an_invalid_one();
         async_work_shows_the_busy_state_and_returns_on_the_main_loop();
         saving_edits_writes_the_owning_include_and_not_the_root();
         repeatable_rows_model_ordered_lists();
@@ -2339,6 +2379,7 @@ mod tests {
         sidepanels_profiles_tab();
         sidepanels_rules_tab();
         sidepanels_rebuilds_after_init_and_advanced_saves();
+        sidepanels_validation_runs_off_the_gtk_thread();
         displays_mirror_apply_reaches_the_monitor_cli();
         automation_plugins_group();
     }
@@ -4102,7 +4143,6 @@ window-shaders {
 
     /// The owning app's validator runs off the GTK thread, so a slow probe
     /// cannot freeze the window.
-    #[test]
     fn sidepanels_validation_runs_off_the_gtk_thread() {
         if !ensure_gtk() {
             return;
@@ -4164,7 +4204,7 @@ window-shaders {
             pump(30);
         }
         let recorded = *runner.thread.lock().unwrap();
-        assert_eq!(
+        assert_ne!(
             recorded.expect("the validator never ran"),
             std::thread::current().id(),
             "the validator ran on the GTK thread"

@@ -144,6 +144,8 @@ files instead of a copy.
 | `best_candidate_is_the_nearest_within_the_threshold` | `loom-settings/src/arrange.rs` | A returned candidate is within the threshold and no closer candidate exists; `None` means nothing is within it | ~0.5 s |
 | `intersects_is_symmetric_and_means_positive_overlap` | `loom-settings/src/arrange.rs` | Intersection is symmetric and equivalent to overlapping on both axes | ~0.16 s |
 | `lcs_1_1_covers_both_sides_in_order` | `loom-settings/src/diff.rs` | For one line per side, the LCS ops cover every index of both sides exactly once, in order | ~1.4 s |
+| `enabled_state_prefers_the_configured_side` | `loom-settings/src/pure.rs` | `enabled_state` matches the switch model: `"false"` counts as absent, `off` wins iff `off_wins`, and both keys present is a tie the switch breaks | ~0.1 s |
+| `bool_from_raw_accepts_exactly_the_documented_words` | `loom-settings/src/pure.rs` | Over every UTF-8 string of at most 4 bytes, the accepted boolean spellings are exactly true/yes/on/1 and false/no/off/0 | ~6 s |
 
 The strip harnesses are bounded: the working area is at most 8x8 with an origin
 in -2..=2, percent heights are limited to 0/25/50/100, aspects to 0..=2, there
@@ -180,6 +182,8 @@ The `loom-settings` harnesses run from `loom-settings/verification/kani`:
 cargo kani --harness best_candidate_is_the_nearest_within_the_threshold
 cargo kani --harness intersects_is_symmetric_and_means_positive_overlap
 cargo kani --no-assertion-reach-checks --harness lcs_1_1_covers_both_sides_in_order
+cargo kani --no-assertion-reach-checks --harness enabled_state_prefers_the_configured_side
+cargo kani --no-assertion-reach-checks --harness bool_from_raw_accepts_exactly_the_documented_words
 ```
 
 Loops whose bounds are symbolic need an explicit `#[kani::unwind]`, otherwise
@@ -242,9 +246,11 @@ Also surveyed and rejected, with the exact command and outcome:
   `coarse_ops` at 1x1 (`coarse_3_3_covers_both_sides_in_order`) also ran out of memory after
   ~100-160 s, as did the symbolic `&str` model at 1x2. CBMC's symex finishes in seconds; the
   solver then exhausts memory on the bit-blasted formula.
-- `Viewport::fit`/`rectangle`/`to_logical`, `enabled_state` and `catalog::normalize` were not
-  attempted: the first needs heavy symbolic f64 arithmetic and the other two live in modules
-  that pull `crate::`/GTK dependencies, which the include-based member cannot compile.
+- `Viewport::fit`/`rectangle`/`to_logical` was not attempted: it needs heavy symbolic f64
+  arithmetic, which Kani does not handle well.
+  `enabled_state` and the boolean arm of `catalog::normalize` now live in
+  `loom-settings/src/pure.rs` and are verified above with the Kani member including only
+  that module.
 
 ## 3. Feature test plan
 

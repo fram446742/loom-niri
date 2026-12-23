@@ -11,6 +11,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::catalog::{Kind, normalize};
+use crate::pure::enabled_state;
 use crate::{
     Edit, PatchError, Segment, current, parse_path, patch, patch_occurrence, quote_if_needed,
     remove_key, scan, tokens,
@@ -435,28 +436,6 @@ pub fn paired_switch(path: &str) -> Option<(&'static str, bool, bool)> {
         "layout.insert-hint.on" => Some(("layout.insert-hint.off", true, false)),
         _ => None,
     }
-}
-
-fn enabled_state(default: bool, on: Option<&str>, off: Option<&str>, off_wins: bool) -> bool {
-    let on = on.is_some_and(|value| value != "false");
-    let off = off.is_some_and(|value| value != "false");
-    let mut state = default;
-    if off_wins {
-        if on {
-            state = true;
-        }
-        if off {
-            state = false;
-        }
-    } else {
-        if off {
-            state = false;
-        }
-        if on {
-            state = true;
-        }
-    }
-    state
 }
 
 /// Edits for turning a paired switch on or off: the enabled key is written

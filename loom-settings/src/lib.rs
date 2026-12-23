@@ -199,13 +199,26 @@ pub struct Scan {
 /// the named blocks are separate devices, so an arg-less `keyboard` matches
 /// only the unnamed block. Named devices are addressed with their argument.
 fn segment_matches(requested: &Segment, actual: &Segment) -> bool {
-    if requested.name != actual.name {
+    if !requested.name.eq_ignore_ascii_case(&actual.name) {
         return false;
     }
+    // Device names are matched case-insensitively by niri
+    // (`keyboard_named` uses `eq_ignore_ascii_case`); other arguments, such
+    // as workspace names, stay exact.
+    let device = requested.name.eq_ignore_ascii_case("keyboard");
     if requested.args.is_empty() {
-        return actual.args.is_empty() || requested.name != "keyboard";
+        return actual.args.is_empty() || !device;
     }
-    requested.args == actual.args
+    if device {
+        requested.args.len() == actual.args.len()
+            && requested
+                .args
+                .iter()
+                .zip(&actual.args)
+                .all(|(requested, actual)| requested.eq_ignore_ascii_case(actual))
+    } else {
+        requested.args == actual.args
+    }
 }
 
 fn path_matches(requested: &[Segment], actual: &[Segment]) -> bool {
@@ -863,10 +876,12 @@ fn header_property_at(
     name: &str,
 ) -> Result<Option<String>, PatchError> {
     let scan = scan(text)?;
+    // The effective definition is the last one, matching niri's
+    // repeated-block semantics.
     let line = scan
-        .block(path)
+        .last_block(path)
         .map(|block| block.header_line)
-        .or_else(|| scan.key(path).map(|key| key.line));
+        .or_else(|| scan.last_key(path).map(|key| key.line));
     let Some(line) = line else {
         return Ok(None);
     };
@@ -886,7 +901,7 @@ fn set_custom_shader_path(
     let mut node = block.to_vec();
     node.push(Segment::new("custom-shader"));
     let scan = scan(text)?;
-    if let Some(key) = scan.key(&node) {
+    if let Some(key) = scan.last_key(&node) {
         let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
         lines[key.line] = set_header_property(&lines[key.line], "path", &quoted);
         return Ok(join_lines_with(
@@ -1305,9 +1320,9 @@ pub(crate) fn validate_header(path: &[Segment], raw: &str) -> Result<(), PatchEr
 fn hdr_mode_at(text: &str, parent: &[Segment]) -> Result<Option<String>, PatchError> {
     let scan = scan(text)?;
     let line = scan
-        .block(parent)
+        .last_block(parent)
         .map(|block| block.header_line)
-        .or_else(|| scan.key(parent).map(|key| key.line));
+        .or_else(|| scan.last_key(parent).map(|key| key.line));
     let Some(line) = line else {
         return Ok(None);
     };
@@ -1325,7 +1340,7 @@ fn set_hdr_mode(text: &str, parent: &[Segment], value: &str) -> Result<String, P
     let quoted = nodes::quote_always(value);
     let scan = scan(text)?;
     let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
-    if let Some(block) = scan.block(parent) {
+    if let Some(block) = scan.last_block(parent) {
         lines[block.header_line] = set_header_property(&lines[block.header_line], "mode", &quoted);
         return Ok(join_lines_with(
             lines,
@@ -1333,7 +1348,7 @@ fn set_hdr_mode(text: &str, parent: &[Segment], value: &str) -> Result<String, P
             line_ending(text),
         ));
     }
-    if let Some(key) = scan.key(parent) {
+    if let Some(key) = scan.last_key(parent) {
         lines[key.line] = set_header_property(&lines[key.line], "mode", &quoted);
         return Ok(join_lines_with(
             lines,
@@ -1342,7 +1357,7 @@ fn set_hdr_mode(text: &str, parent: &[Segment], value: &str) -> Result<String, P
         ));
     }
     let parents = &parent[..parent.len() - 1];
-    let block = scan.block(parents).ok_or_else(|| {
+    let block = scan.last_block(parents).ok_or_else(|| {
         PatchError::Syntax(format!(
             "cannot create `{}` without its parent block",
             parent
@@ -1377,9 +1392,9 @@ fn set_hdr_mode(text: &str, parent: &[Segment], value: &str) -> Result<String, P
 fn vrr_on_demand_at(text: &str, parent: &[Segment]) -> Result<Option<String>, PatchError> {
     let scan = scan(text)?;
     let line = scan
-        .block(parent)
+        .last_block(parent)
         .map(|block| block.header_line)
-        .or_else(|| scan.key(parent).map(|key| key.line));
+        .or_else(|| scan.last_key(parent).map(|key| key.line));
     let Some(line) = line else {
         return Ok(None);
     };
@@ -1399,7 +1414,7 @@ fn set_vrr_on_demand(text: &str, parent: &[Segment], value: &str) -> Result<Stri
     }
     let scan = scan(text)?;
     let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
-    if let Some(block) = scan.block(parent) {
+    if let Some(block) = scan.last_block(parent) {
         lines[block.header_line] =
             set_header_property(&lines[block.header_line], "on-demand", &value);
         return Ok(join_lines_with(
@@ -1408,7 +1423,7 @@ fn set_vrr_on_demand(text: &str, parent: &[Segment], value: &str) -> Result<Stri
             line_ending(text),
         ));
     }
-    if let Some(key) = scan.key(parent) {
+    if let Some(key) = scan.last_key(parent) {
         lines[key.line] = set_header_property(&lines[key.line], "on-demand", &value);
         return Ok(join_lines_with(
             lines,
@@ -1422,7 +1437,7 @@ fn set_vrr_on_demand(text: &str, parent: &[Segment], value: &str) -> Result<Stri
         return Ok(text.to_owned());
     }
     let parents = &parent[..parent.len() - 1];
-    let block = scan.block(parents).ok_or_else(|| {
+    let block = scan.last_block(parents).ok_or_else(|| {
         PatchError::Syntax(format!(
             "cannot create `{}` without its parent block",
             parent
@@ -3152,5 +3167,79 @@ layout {
             assert!(!path.is_empty());
             assert!(seen.insert(spec.path), "duplicate path {}", spec.path);
         }
+    }
+
+    #[test]
+    fn keyboard_device_arguments_match_case_insensitively() {
+        let text = "input {\n    keyboard \"My Keyboard\" {\n        repeat-delay 100\n    }\n}\n";
+        assert_eq!(
+            current(text, r#"input.keyboard "my keyboard".repeat-delay"#).unwrap(),
+            Some("100".to_owned())
+        );
+        // Other argument-bearing nodes stay exact: workspace names are not
+        // device names.
+        let workspaces = "workspace \"Main\" {\n    hidden true\n}\n";
+        assert_eq!(
+            current(workspaces, "workspace \"main\".hidden").unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn header_properties_resolve_the_last_repeated_node() {
+        // Two blocks with the same path: the last one is effective, so both
+        // the read and the write must target it.
+        let vrr = "output \"eDP-1\" {\n    variable-refresh-rate on-demand=true\n}\noutput \"eDP-1\" {\n    variable-refresh-rate on-demand=false\n}\n";
+        assert_eq!(
+            current_last(vrr, "output \"eDP-1\".variable-refresh-rate.on-demand").unwrap(),
+            Some("false".to_owned())
+        );
+        let patched = patch(
+            vrr,
+            &Edit::new(
+                "output \"eDP-1\".variable-refresh-rate.on-demand",
+                "true",
+            ),
+        )
+        .unwrap();
+        // The first block stays byte-identical; only the second changed.
+        assert_eq!(
+            patched,
+            "output \"eDP-1\" {\n    variable-refresh-rate on-demand=true\n}\noutput \"eDP-1\" {\n    variable-refresh-rate on-demand=true\n}\n"
+        );
+        assert_eq!(
+            current_last(&patched, "output \"eDP-1\".variable-refresh-rate.on-demand").unwrap(),
+            Some("true".to_owned())
+        );
+
+        let hdr = "output \"eDP-1\" {\n    hdr mode=\"on\"\n}\noutput \"eDP-1\" {\n    hdr mode=\"off\"\n}\n";
+        assert_eq!(
+            current_last(hdr, "output \"eDP-1\".hdr.mode").unwrap(),
+            Some("off".to_owned())
+        );
+        let patched =
+            patch(hdr, &Edit::new("output \"eDP-1\".hdr.mode", "on")).unwrap();
+        assert_eq!(
+            patched,
+            "output \"eDP-1\" {\n    hdr mode=\"on\"\n}\noutput \"eDP-1\" {\n    hdr mode=\"on\"\n}\n"
+        );
+        assert_eq!(
+            current_last(&patched, "output \"eDP-1\".hdr.mode").unwrap(),
+            Some("on".to_owned())
+        );
+    }
+
+    #[test]
+    fn custom_shader_path_resolves_the_last_block() {
+        let text = "layout {\n    focus-ring {\n        shader {\n            custom-shader path=\"/tmp/first.frag\"\n        }\n    }\n}\nlayout {\n    focus-ring {\n        shader {\n            custom-shader path=\"/tmp/second.frag\"\n        }\n    }\n}\n";
+        let path = "layout.focus-ring.shader.custom-shader.path";
+        assert_eq!(
+            current_last(text, path).unwrap(),
+            Some("/tmp/second.frag".to_owned())
+        );
+        let patched = patch(text, &Edit::string(path, "/tmp/third.frag")).unwrap();
+        assert!(patched.contains("/tmp/first.frag"));
+        assert!(patched.contains("/tmp/third.frag"));
+        assert!(!patched.contains("/tmp/second.frag"));
     }
 }

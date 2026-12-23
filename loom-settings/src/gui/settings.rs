@@ -30,6 +30,10 @@ pub struct CatalogRow {
     pub control: Control,
     /// The value the widget showed when it was built; a mismatch means dirty.
     pub initial: String,
+    /// The value read from the file, before a combo fell back to a choice.
+    /// A multi-token value (`cubic-bezier 0.4 0 0.2 1`) is kept verbatim while
+    /// its leading choice stays selected, so an untouched row writes nothing.
+    pub original: Option<String>,
     pub widget: gtk::Widget,
 }
 
@@ -292,6 +296,7 @@ pub fn build_row(spec: OwnedSetting, value: Option<&str>) -> CatalogRow {
     // default-true switch must look on and a number must not read as its
     // minimum. `initial` is still what the widget shows, so an untouched row
     // writes nothing.
+    let original = value.map(str::to_owned);
     let effective = value
         .map(str::to_owned)
         .or_else(|| spec.kind.default_value());
@@ -312,8 +317,18 @@ pub fn build_row(spec: OwnedSetting, value: Option<&str>) -> CatalogRow {
             row.set_subtitle(spec.help);
             let model = gtk::StringList::new(choices);
             row.set_model(Some(&model));
+            // A multi-token value (`cubic-bezier 0.4 0 0.2 1`) belongs to the
+            // choice its first token names, not to the first choice.
             let index = value
-                .and_then(|value| choices.iter().position(|choice| *choice == value))
+                .and_then(|value| {
+                    choices
+                        .iter()
+                        .position(|choice| *choice == value)
+                        .or_else(|| {
+                            let first = value.split_whitespace().next()?;
+                            choices.iter().position(|choice| *choice == first)
+                        })
+                })
                 .unwrap_or(0);
             row.set_selected(index as u32);
             let choices = choices.iter().map(|choice| (*choice).to_owned()).collect();
@@ -439,6 +454,7 @@ pub fn build_row(spec: OwnedSetting, value: Option<&str>) -> CatalogRow {
         spec,
         control,
         initial: String::new(),
+        original,
         widget,
     };
     // The initial value is what the widget actually shows: an absent flag is
@@ -453,10 +469,23 @@ pub fn build_row(spec: OwnedSetting, value: Option<&str>) -> CatalogRow {
 pub fn value_of(row: &CatalogRow) -> String {
     match &row.control {
         Control::Switch(switch) => switch.is_active().to_string(),
-        Control::Combo(combo, choices) => choices
-            .get(combo.selected() as usize)
-            .cloned()
-            .unwrap_or_default(),
+        Control::Combo(combo, choices) => {
+            let chosen = choices
+                .get(combo.selected() as usize)
+                .cloned()
+                .unwrap_or_default();
+            // Keep a multi-token value verbatim while its leading choice is
+            // still selected: the combo cannot represent the extra tokens.
+            match &row.original {
+                Some(original)
+                    if original != &chosen
+                        && original.split_whitespace().next() == Some(chosen.as_str()) =>
+                {
+                    original.clone()
+                }
+                _ => chosen,
+            }
+        }
         Control::Spin(spin) => match row.spec.kind {
             Kind::Int { .. } => (spin.value().round() as i64).to_string(),
             _ => format!("{}", spin.value()),

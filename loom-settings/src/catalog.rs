@@ -88,7 +88,7 @@ pub const CATALOG: &[SettingSpec] = &[
         label: "Gaps",
         help: "Logical pixels between windows (fractional values allowed).",
         kind: Kind::Float {
-            min: -65535.0,
+            min: 0.0,
             max: 65535.0,
             default: Some(16.0),
         },
@@ -3713,14 +3713,16 @@ pub fn output_names(text: &str) -> Result<Vec<String>, PatchError> {
 /// cannot insert into it and would append a duplicate block that niri ignores.
 pub fn keyboard_names(text: &str) -> Result<Vec<String>, PatchError> {
     let scan = scan(text)?;
-    let mut names = Vec::new();
+    let mut names: Vec<String> = Vec::new();
     for block in &scan.blocks {
         if block.path.len() == 2
             && block.path[0].name == "input"
             && block.path[0].args.is_empty()
             && block.path[1].name == "keyboard"
             && block.path[1].args.len() == 1
-            && !names.contains(&block.path[1].args[0])
+            && !names
+                .iter()
+                .any(|name| name.eq_ignore_ascii_case(&block.path[1].args[0]))
         {
             names.push(block.path[1].args[0].clone());
         }
@@ -4396,6 +4398,14 @@ window-shaders {
     }
 
     #[test]
+    fn keyboard_device_names_dedupe_case_insensitively() {
+        // niri matches device names with `eq_ignore_ascii_case`, so two blocks
+        // differing only in case are one device.
+        let text = "input {\n    keyboard \"Dev\" {\n        repeat-delay 100\n    }\n    keyboard \"dev\" {\n        repeat-delay 200\n    }\n}\n";
+        assert_eq!(keyboard_names(text).unwrap(), vec!["Dev".to_owned()]);
+    }
+
+    #[test]
     fn inline_keyboard_block_gets_no_dead_rows() {
         // A same-line block has no line of its own to insert a child into, so
         // the scanner keeps it opaque. Emitting rows for it would let a save
@@ -4885,6 +4895,20 @@ layout {
         // The compositor's own parser accepts the widened values.
         let config = "layout {\n    focus-ring {\n        width 96\n    }\n    border {\n        width 100.5\n    }\n}\n";
         niri_config::Config::parse_mem(config).expect("niri accepts FloatOrInt border widths");
+    }
+
+    #[test]
+    fn gaps_reject_negative_values() {
+        let kind = CATALOG
+            .iter()
+            .find(|spec| spec.path == "layout.gaps")
+            .expect("gaps row")
+            .kind;
+        assert_eq!(normalize(kind, "0").unwrap(), "0");
+        assert_eq!(normalize(kind, "12.5").unwrap(), "12.5");
+        assert!(normalize(kind, "-1").is_err(), "negative gaps");
+        niri_config::Config::parse_mem("layout {\n    gaps -1\n}\n")
+            .expect_err("niri rejects negative gaps");
     }
 
     #[test]

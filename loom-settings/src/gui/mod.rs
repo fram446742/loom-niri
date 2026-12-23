@@ -2185,6 +2185,8 @@ mod tests {
         for (path, expected) in [
             ("layout.gaps", 16.0),
             ("input.keyboard.repeat-delay", 600.0),
+            // niri's shader speed defaults to 1, not the control's 0.
+            ("layout.focus-ring.shader.speed", 1.0),
         ] {
             match row(path, None).control {
                 settings::Control::Spin(spin) => assert_eq!(spin.value(), expected, "{path}"),
@@ -2205,6 +2207,36 @@ mod tests {
                 .is_empty(),
             "an untouched default row produced an edit"
         );
+    }
+
+    /// A multi-token choice (`cubic-bezier 0.4 0 0.2 1`) keeps its extra
+    /// tokens while its leading choice stays selected, so an untouched row
+    /// never overwrites it with a bare `linear`.
+    #[test]
+    fn multi_token_choice_rows_keep_their_value() {
+        if !ensure_gtk() {
+            return;
+        }
+        let path = "animations.layer-open.curve";
+        let spec = loom_settings::catalog_for("")
+            .into_iter()
+            .find(|spec| spec.path == path)
+            .expect("curve row");
+        let row = settings::build_row(spec, Some("cubic-bezier 0.4 0 0.2 1"));
+        let combo = match &row.control {
+            settings::Control::Combo(combo, _) => combo.clone(),
+            _ => panic!("curve is not a combo"),
+        };
+        assert_eq!(combo.selected(), 4, "cubic-bezier is the fifth choice");
+        let pending = settings::pending_edits(std::slice::from_ref(&row));
+        assert!(pending.edits.is_empty(), "an untouched row produced an edit");
+
+        // Deliberately picking another curve is a real edit.
+        combo.set_selected(0);
+        let pending = settings::pending_edits(std::slice::from_ref(&row));
+        assert!(pending.errors.is_empty());
+        assert_eq!(pending.edits.len(), 1);
+        assert_eq!(pending.edits[0].value, "linear");
     }
 
     /// A repeated key is an ordered list: editing one entry keeps the others,

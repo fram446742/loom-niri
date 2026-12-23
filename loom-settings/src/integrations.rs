@@ -3053,6 +3053,7 @@ pub fn monitor_rules_path() -> PathBuf {
 /// `loom-session` saved contexts.
 pub fn session_state_path() -> PathBuf {
     std::env::var_os("LOOM_SESSION_STATE")
+        .filter(|value| !value.is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(|| loom_state::state_home().join("loom-session/contexts.json"))
 }
@@ -3060,6 +3061,7 @@ pub fn session_state_path() -> PathBuf {
 /// `loom-wallpaper` scenes and workspace overrides.
 pub fn wallpaper_state_path() -> PathBuf {
     std::env::var_os("LOOM_WALLPAPER_STATE")
+        .filter(|value| !value.is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(|| loom_state::state_home().join("loom-wallpaper/scenes.json"))
 }
@@ -3067,6 +3069,7 @@ pub fn wallpaper_state_path() -> PathBuf {
 /// Sidepanels runtime session (`profile` and auto-hide visibility).
 pub fn sidepanels_state_path() -> PathBuf {
     std::env::var_os("LOOM_SIDEPANELS_STATE")
+        .filter(|value| !value.is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(|| loom_state::state_home().join("loom-sidepanels/state.json"))
 }
@@ -4110,6 +4113,7 @@ pub fn set_panel_field(
 /// writes nothing and leaves no backup. The fields have the same meaning as in
 /// [`set_panel_field`], and one call leaves exactly one backup.
 pub fn apply_panel_fields(
+    runner: &dyn CommandRunner,
     path: &Path,
     index: usize,
     fields: &[(&str, &str)],
@@ -4124,22 +4128,28 @@ pub fn apply_panel_fields(
     ensure_bar_v2(&mut config);
     let panel = panel_mut(&mut config, index)?;
     apply_encoded(panel, encoded);
+    validate_sidepanels_value(runner, &config)?;
     write_bar_json(path, &config)
 }
 
 /// Appends a panel with the app's defaults and returns its index.
-pub fn add_panel(path: &Path) -> Result<usize, IntegrationError> {
+pub fn add_panel(runner: &dyn CommandRunner, path: &Path) -> Result<usize, IntegrationError> {
     let mut config = read_bar_json(path)?;
     ensure_bar_v2(&mut config);
     let panels = panels_array_mut(&mut config)?;
     let index = panels.len();
     panels.push(default_panel());
+    validate_sidepanels_value(runner, &config)?;
     write_bar_json(path, &config)?;
     Ok(index)
 }
 
 /// Removes panel `index`.
-pub fn remove_panel(path: &Path, index: usize) -> Result<(), IntegrationError> {
+pub fn remove_panel(
+    runner: &dyn CommandRunner,
+    path: &Path,
+    index: usize,
+) -> Result<(), IntegrationError> {
     let mut config = read_bar_json(path)?;
     ensure_bar_v2(&mut config);
     let panels = panels_array_mut(&mut config)?;
@@ -4148,11 +4158,17 @@ pub fn remove_panel(path: &Path, index: usize) -> Result<(), IntegrationError> {
         return Err(panel_index_error(index, count));
     }
     panels.remove(index);
+    validate_sidepanels_value(runner, &config)?;
     write_bar_json(path, &config)
 }
 
 /// Moves panel `from` to position `to` (the other panels shift).
-pub fn move_panel(path: &Path, from: usize, to: usize) -> Result<(), IntegrationError> {
+pub fn move_panel(
+    runner: &dyn CommandRunner,
+    path: &Path,
+    from: usize,
+    to: usize,
+) -> Result<(), IntegrationError> {
     let mut config = read_bar_json(path)?;
     ensure_bar_v2(&mut config);
     let panels = panels_array_mut(&mut config)?;
@@ -4168,6 +4184,7 @@ pub fn move_panel(path: &Path, from: usize, to: usize) -> Result<(), Integration
     }
     let panel = panels.remove(from);
     panels.insert(to, panel);
+    validate_sidepanels_value(runner, &config)?;
     write_bar_json(path, &config)
 }
 
@@ -4176,7 +4193,12 @@ pub fn move_panel(path: &Path, from: usize, to: usize) -> Result<(), Integration
 ///
 /// `row` must be a JSON object; it is stored as given so unknown/future row
 /// fields survive.
-pub fn add_row(path: &Path, panel: usize, row: &Value) -> Result<usize, IntegrationError> {
+pub fn add_row(
+    runner: &dyn CommandRunner,
+    path: &Path,
+    panel: usize,
+    row: &Value,
+) -> Result<usize, IntegrationError> {
     if !row.is_object() {
         return Err(IntegrationError::new(
             Tool::Sidepanels,
@@ -4188,12 +4210,18 @@ pub fn add_row(path: &Path, panel: usize, row: &Value) -> Result<usize, Integrat
     let rows = rows_array_mut(&mut config, panel)?;
     let index = rows.len();
     rows.push(row.clone());
+    validate_sidepanels_value(runner, &config)?;
     write_bar_json(path, &config)?;
     Ok(index)
 }
 
 /// Removes row `row` from panel `panel`.
-pub fn remove_row(path: &Path, panel: usize, row: usize) -> Result<(), IntegrationError> {
+pub fn remove_row(
+    runner: &dyn CommandRunner,
+    path: &Path,
+    panel: usize,
+    row: usize,
+) -> Result<(), IntegrationError> {
     let mut config = read_bar_json(path)?;
     ensure_bar_v2(&mut config);
     let rows = rows_array_mut(&mut config, panel)?;
@@ -4202,12 +4230,19 @@ pub fn remove_row(path: &Path, panel: usize, row: usize) -> Result<(), Integrati
         return Err(row_index_error(row, count));
     }
     rows.remove(row);
+    validate_sidepanels_value(runner, &config)?;
     write_bar_json(path, &config)
 }
 
 /// Moves row `from` to position `to` inside panel `panel` (the other rows
 /// shift).
-pub fn move_row(path: &Path, panel: usize, from: usize, to: usize) -> Result<(), IntegrationError> {
+pub fn move_row(
+    runner: &dyn CommandRunner,
+    path: &Path,
+    panel: usize,
+    from: usize,
+    to: usize,
+) -> Result<(), IntegrationError> {
     let mut config = read_bar_json(path)?;
     ensure_bar_v2(&mut config);
     let rows = rows_array_mut(&mut config, panel)?;
@@ -4223,6 +4258,7 @@ pub fn move_row(path: &Path, panel: usize, from: usize, to: usize) -> Result<(),
     }
     let row = rows.remove(from);
     rows.insert(to, row);
+    validate_sidepanels_value(runner, &config)?;
     write_bar_json(path, &config)
 }
 
@@ -4708,7 +4744,11 @@ fn profile_missing(name: &str) -> IntegrationError {
 }
 
 /// Creates a profile from the current default layout.
-pub fn create_profile(path: &Path, name: &str) -> Result<(), IntegrationError> {
+pub fn create_profile(
+    runner: &dyn CommandRunner,
+    path: &Path,
+    name: &str,
+) -> Result<(), IntegrationError> {
     let name = config_name("profile", name)?;
     let mut config = read_bar_json(path)?;
     ensure_bar_v2(&mut config);
@@ -4721,12 +4761,18 @@ pub fn create_profile(path: &Path, name: &str) -> Result<(), IntegrationError> {
         return Err(profile_exists(&name));
     }
     profiles.insert(name, panels);
+    validate_sidepanels_value(runner, &config)?;
     write_bar_json(path, &config)
 }
 
 /// Renames a profile, keeping its panels and (when it was active) its
 /// `active_profile` selection.
-pub fn rename_profile(path: &Path, from: &str, to: &str) -> Result<(), IntegrationError> {
+pub fn rename_profile(
+    runner: &dyn CommandRunner,
+    path: &Path,
+    from: &str,
+    to: &str,
+) -> Result<(), IntegrationError> {
     let from = config_name("profile", from)?;
     let to = config_name("profile", to)?;
     let mut config = read_bar_json(path)?;
@@ -4750,11 +4796,16 @@ pub fn rename_profile(path: &Path, from: &str, to: &str) -> Result<(), Integrati
     if config.get("active_profile").and_then(Value::as_str) == Some(from.as_str()) {
         config["active_profile"] = Value::String(to);
     }
+    validate_sidepanels_value(runner, &config)?;
     write_bar_json(path, &config)
 }
 
 /// Deletes a profile and clears `active_profile` when it pointed at it.
-pub fn delete_profile(path: &Path, name: &str) -> Result<(), IntegrationError> {
+pub fn delete_profile(
+    runner: &dyn CommandRunner,
+    path: &Path,
+    name: &str,
+) -> Result<(), IntegrationError> {
     let name = config_name("profile", name)?;
     let mut config = read_bar_json(path)?;
     ensure_bar_v2(&mut config);
@@ -4767,11 +4818,16 @@ pub fn delete_profile(path: &Path, name: &str) -> Result<(), IntegrationError> {
     {
         object.remove("active_profile");
     }
+    validate_sidepanels_value(runner, &config)?;
     write_bar_json(path, &config)
 }
 
 /// Marks an existing profile as the config's default (`active_profile`).
-pub fn activate_profile(path: &Path, name: &str) -> Result<(), IntegrationError> {
+pub fn activate_profile(
+    runner: &dyn CommandRunner,
+    path: &Path,
+    name: &str,
+) -> Result<(), IntegrationError> {
     let name = config_name("profile", name)?;
     let mut config = read_bar_json(path)?;
     ensure_bar_v2(&mut config);
@@ -4779,6 +4835,7 @@ pub fn activate_profile(path: &Path, name: &str) -> Result<(), IntegrationError>
         return Err(profile_missing(&name));
     }
     config["active_profile"] = Value::String(name);
+    validate_sidepanels_value(runner, &config)?;
     write_bar_json(path, &config)
 }
 
@@ -4820,7 +4877,7 @@ fn rule_mut(
 }
 
 /// Appends an empty rule and returns its index.
-pub fn add_rule(path: &Path) -> Result<usize, IntegrationError> {
+pub fn add_rule(runner: &dyn CommandRunner, path: &Path) -> Result<usize, IntegrationError> {
     let mut config = read_bar_json(path)?;
     ensure_bar_v2(&mut config);
     let rules = rules_array_mut(&mut config)?;
@@ -4831,12 +4888,17 @@ pub fn add_rule(path: &Path) -> Result<usize, IntegrationError> {
         "hide": [],
         "order": [],
     }));
+    validate_sidepanels_value(runner, &config)?;
     write_bar_json(path, &config)?;
     Ok(index)
 }
 
 /// Removes rule `index`.
-pub fn remove_rule(path: &Path, index: usize) -> Result<(), IntegrationError> {
+pub fn remove_rule(
+    runner: &dyn CommandRunner,
+    path: &Path,
+    index: usize,
+) -> Result<(), IntegrationError> {
     let mut config = read_bar_json(path)?;
     ensure_bar_v2(&mut config);
     let rules = rules_array_mut(&mut config)?;
@@ -4845,6 +4907,7 @@ pub fn remove_rule(path: &Path, index: usize) -> Result<(), IntegrationError> {
         return Err(rule_index_error(index, count));
     }
     rules.remove(index);
+    validate_sidepanels_value(runner, &config)?;
     write_bar_json(path, &config)
 }
 
@@ -4883,6 +4946,7 @@ fn encode_rule_field(field: &str, text: &str) -> Result<Option<Value>, Integrati
 /// Edits one field of rule `index`. `show`, `hide` and `order` accept a JSON
 /// string array or a comma-separated list.
 pub fn set_rule_field(
+    runner: &dyn CommandRunner,
     path: &Path,
     index: usize,
     field: &str,
@@ -4900,6 +4964,7 @@ pub fn set_rule_field(
             rule.remove(field);
         }
     }
+    validate_sidepanels_value(runner, &config)?;
     write_bar_json(path, &config)
 }
 
@@ -4908,6 +4973,7 @@ pub fn set_rule_field(
 /// Every value is encoded before the file is touched, so an invalid field
 /// writes nothing and leaves no backup; one call leaves exactly one backup.
 pub fn apply_rule_fields(
+    runner: &dyn CommandRunner,
     path: &Path,
     index: usize,
     fields: &[(&str, &str)],
@@ -4922,6 +4988,7 @@ pub fn apply_rule_fields(
     ensure_bar_v2(&mut config);
     let rule = rule_mut(&mut config, index)?;
     apply_encoded(rule, encoded);
+    validate_sidepanels_value(runner, &config)?;
     write_bar_json(path, &config)
 }
 
@@ -6955,6 +7022,16 @@ mod tests {
         CommandResult::output(program, args.to_vec(), 0, "", "")
     }
 
+    /// A runner whose sidepanels validator accepts anything, for the mutators
+    /// that validate the patched document before writing.
+    fn validator() -> ScriptedRunner {
+        ScriptedRunner::new().on_prefix(
+            "loom-sidepanels",
+            &["--validate", "--config"],
+            CommandResult::output("loom-sidepanels", ["--validate", "--config"], 0, "", ""),
+        )
+    }
+
     fn reference_runner() -> ScriptedRunner {
         ScriptedRunner::new()
             .on(
@@ -8453,7 +8530,7 @@ mod tests {
         )
         .unwrap();
 
-        let index = add_panel(&path).unwrap();
+        let index = add_panel(&validator(), &path).unwrap();
         assert_eq!(index, 2);
         let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(value["future_top"], 1);
@@ -8462,21 +8539,21 @@ mod tests {
         assert_eq!(value["panels"][2]["width"], 260);
         assert_eq!(value["panels"][2]["title"], "LOOM");
 
-        remove_panel(&path, 1).unwrap();
-        move_panel(&path, 1, 0).unwrap();
+        remove_panel(&validator(), &path, 1).unwrap();
+        move_panel(&validator(), &path, 1, 0).unwrap();
         let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(value["panels"].as_array().unwrap().len(), 2);
         assert_eq!(value["panels"][0]["title"], "LOOM");
         assert_eq!(value["panels"][1]["title"], "A");
 
-        assert!(remove_panel(&path, 5).is_err());
-        assert!(move_panel(&path, 0, 5).is_err());
-        assert!(move_panel(&path, 5, 0).is_err());
+        assert!(remove_panel(&validator(), &path, 5).is_err());
+        assert!(move_panel(&validator(), &path, 0, 5).is_err());
+        assert!(move_panel(&validator(), &path, 5, 0).is_err());
 
         // A v1 bare panel is wrapped before the list is edited.
         let v1 = dir.join("v1.json");
         std::fs::write(&v1, r#"{"side":"top","title":"OLD","rows":[]}"#).unwrap();
-        assert_eq!(add_panel(&v1).unwrap(), 1);
+        assert_eq!(add_panel(&validator(), &v1).unwrap(), 1);
         let value: Value = serde_json::from_slice(&std::fs::read(&v1).unwrap()).unwrap();
         assert_eq!(value["version"], 2);
         assert_eq!(value["panels"][0]["title"], "OLD");
@@ -8491,7 +8568,7 @@ mod tests {
         let dir = temp_dir("sidepanels-shared-default");
         let path = dir.join("config.json");
         std::fs::write(&path, r#"{"version":2,"panels":[]}"#).unwrap();
-        add_panel(&path).unwrap();
+        add_panel(&validator(), &path).unwrap();
 
         let shared = loom_state::PANEL_DEFAULTS;
         let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
@@ -8657,6 +8734,7 @@ mod tests {
         .unwrap();
 
         let index = add_row(
+            &validator(),
             &path,
             0,
             &json!({"label": "NEW", "module": {"kind": "clock"}}),
@@ -8669,22 +8747,22 @@ mod tests {
         assert_eq!(value["panels"][0]["rows"][2]["label"], "NEW");
         assert_eq!(value["panels"][0]["rows"][2]["module"]["kind"], "clock");
 
-        remove_row(&path, 0, 1).unwrap();
-        move_row(&path, 0, 1, 0).unwrap();
+        remove_row(&validator(), &path, 0, 1).unwrap();
+        move_row(&validator(), &path, 0, 1, 0).unwrap();
         let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(value["panels"][0]["rows"].as_array().unwrap().len(), 2);
         assert_eq!(value["panels"][0]["rows"][0]["label"], "NEW");
         assert_eq!(value["panels"][0]["rows"][1]["label"], "A");
 
-        assert!(remove_row(&path, 0, 5).is_err());
-        assert!(move_row(&path, 0, 0, 5).is_err());
-        assert!(move_row(&path, 0, 5, 0).is_err());
-        assert!(add_row(&path, 5, &json!({})).is_err());
+        assert!(remove_row(&validator(), &path, 0, 5).is_err());
+        assert!(move_row(&validator(), &path, 0, 0, 5).is_err());
+        assert!(move_row(&validator(), &path, 0, 5, 0).is_err());
+        assert!(add_row(&validator(), &path, 5, &json!({})).is_err());
 
         // A panel without rows gets an empty list on first add.
         let bare = dir.join("bare.json");
         std::fs::write(&bare, r#"{"version":2,"panels":[{"side":"top"}]}"#).unwrap();
-        assert_eq!(add_row(&bare, 0, &json!({"label": "X"})).unwrap(), 0);
+        assert_eq!(add_row(&validator(), &bare, 0, &json!({"label": "X"})).unwrap(), 0);
 
         // A v1 bare panel is wrapped before its rows are edited.
         let v1 = dir.join("v1.json");
@@ -8731,7 +8809,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
 
         // A row that is not an object is rejected by add_row before writing.
-        let error = add_row(&path, 0, &json!("not a row")).unwrap_err();
+        let error = add_row(&validator(), &path, 0, &json!("not a row")).unwrap_err();
         assert!(error.message.contains("object"), "{}", error.message);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
 
@@ -8842,7 +8920,7 @@ mod tests {
         )
         .unwrap();
 
-        create_profile(&path, "wide").unwrap();
+        create_profile(&validator(), &path, "wide").unwrap();
         let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(value["future_top"], 1);
         // The new profile starts from the current default layout.
@@ -8852,35 +8930,35 @@ mod tests {
         );
 
         // Duplicate names (and blank names) are rejected.
-        let error = create_profile(&path, "wide").unwrap_err();
+        let error = create_profile(&validator(), &path, "wide").unwrap_err();
         assert_eq!(error.tool, "loom-sidepanels");
         assert!(
             error.message.contains("already exists"),
             "{}",
             error.message
         );
-        let error = create_profile(&path, "compact").unwrap_err();
+        let error = create_profile(&validator(), &path, "compact").unwrap_err();
         assert!(
             error.message.contains("already exists"),
             "{}",
             error.message
         );
-        let error = create_profile(&path, "  ").unwrap_err();
+        let error = create_profile(&validator(), &path, "  ").unwrap_err();
         assert!(error.message.contains("name"), "{}", error.message);
 
-        rename_profile(&path, "wide", "ultrawide").unwrap();
+        rename_profile(&validator(), &path, "wide", "ultrawide").unwrap();
         let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert!(value["profiles"].get("wide").is_none());
         assert_eq!(value["profiles"]["ultrawide"][0]["title"], "DEFAULT");
 
         // Renaming onto an existing name or from a missing one is an error.
-        let error = rename_profile(&path, "ultrawide", "compact").unwrap_err();
+        let error = rename_profile(&validator(), &path, "ultrawide", "compact").unwrap_err();
         assert!(
             error.message.contains("already exists"),
             "{}",
             error.message
         );
-        let error = rename_profile(&path, "missing", "other").unwrap_err();
+        let error = rename_profile(&validator(), &path, "missing", "other").unwrap_err();
         assert!(
             error.message.contains("does not exist"),
             "{}",
@@ -8888,27 +8966,27 @@ mod tests {
         );
 
         // Renaming the active profile keeps it active under the new name.
-        rename_profile(&path, "compact", "small").unwrap();
+        rename_profile(&validator(), &path, "compact", "small").unwrap();
         let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(value["active_profile"], "small");
         assert!(value["profiles"].get("compact").is_none());
 
-        activate_profile(&path, "bar").unwrap();
+        activate_profile(&validator(), &path, "bar").unwrap();
         let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(value["active_profile"], "bar");
-        let error = activate_profile(&path, "nope").unwrap_err();
+        let error = activate_profile(&validator(), &path, "nope").unwrap_err();
         assert!(
             error.message.contains("does not exist"),
             "{}",
             error.message
         );
 
-        delete_profile(&path, "bar").unwrap();
+        delete_profile(&validator(), &path, "bar").unwrap();
         let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert!(value["profiles"].get("bar").is_none());
         // Deleting the active profile clears the default instead of dangling.
         assert!(value.get("active_profile").is_none());
-        let error = delete_profile(&path, "bar").unwrap_err();
+        let error = delete_profile(&validator(), &path, "bar").unwrap_err();
         assert!(
             error.message.contains("does not exist"),
             "{}",
@@ -8923,7 +9001,7 @@ mod tests {
             r#"{"version":2,"layouts":{"a":[{"side":"left"}]},"panels":[]}"#,
         )
         .unwrap();
-        create_profile(&alias, "b").unwrap();
+        create_profile(&validator(), &alias, "b").unwrap();
         let value: Value = serde_json::from_slice(&std::fs::read(&alias).unwrap()).unwrap();
         assert!(value.get("profiles").is_none());
         assert_eq!(value["layouts"]["b"], json!([]));
@@ -8950,7 +9028,7 @@ mod tests {
         )
         .unwrap();
 
-        let index = add_rule(&path).unwrap();
+        let index = add_rule(&validator(), &path).unwrap();
         assert_eq!(index, 1);
         let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(value["future_top"], true);
@@ -8959,11 +9037,11 @@ mod tests {
         assert_eq!(value["rules"][1]["hide"], json!([]));
         assert_eq!(value["rules"][1]["order"], json!([]));
 
-        set_rule_field(&path, 1, "app", "kitty").unwrap();
-        set_rule_field(&path, 1, "workspace", "term").unwrap();
-        set_rule_field(&path, 1, "show", "Workspaces, #2").unwrap();
-        set_rule_field(&path, 1, "hide", r#"["Clock", "Volume"]"#).unwrap();
-        set_rule_field(&path, 1, "order", "Volume, Clock").unwrap();
+        set_rule_field(&validator(), &path, 1, "app", "kitty").unwrap();
+        set_rule_field(&validator(), &path, 1, "workspace", "term").unwrap();
+        set_rule_field(&validator(), &path, 1, "show", "Workspaces, #2").unwrap();
+        set_rule_field(&validator(), &path, 1, "hide", r#"["Clock", "Volume"]"#).unwrap();
+        set_rule_field(&validator(), &path, 1, "order", "Volume, Clock").unwrap();
 
         let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         let rule = &value["rules"][1];
@@ -8977,9 +9055,9 @@ mod tests {
         assert_eq!(value["rules"][0]["show"], json!(["Workspaces"]));
 
         // Empty list fields drop the key, which the app reads as empty.
-        set_rule_field(&path, 1, "workspace", " ").unwrap();
-        set_rule_field(&path, 1, "show", "").unwrap();
-        set_rule_field(&path, 1, "hide", "[]").unwrap();
+        set_rule_field(&validator(), &path, 1, "workspace", " ").unwrap();
+        set_rule_field(&validator(), &path, 1, "show", "").unwrap();
+        set_rule_field(&validator(), &path, 1, "hide", "[]").unwrap();
         let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert!(value["rules"][1].get("workspace").is_none());
         assert!(value["rules"][1].get("show").is_none());
@@ -8991,7 +9069,7 @@ mod tests {
         assert_eq!(view.rules[1].app, "kitty");
         assert_eq!(view.rules[1].order, vec!["Volume", "Clock"]);
 
-        remove_rule(&path, 0).unwrap();
+        remove_rule(&validator(), &path, 0).unwrap();
         let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(value["rules"].as_array().unwrap().len(), 1);
         assert_eq!(value["rules"][0]["app"], "kitty");
@@ -9024,6 +9102,7 @@ mod tests {
         .unwrap();
 
         apply_panel_fields(
+            &validator(),
             &path,
             0,
             &[("title", "BAR"), ("width", "320"), ("auto_hide", "true")],
@@ -9042,7 +9121,7 @@ mod tests {
         .unwrap();
         apply_output_override_fields(&path, "DP-1", &[("side", "right"), ("title", "MAIN")])
             .unwrap();
-        apply_rule_fields(&path, 0, &[("workspace", "web"), ("show", "Clock,Volume")]).unwrap();
+        apply_rule_fields(&validator(), &path, 0, &[("workspace", "web"), ("show", "Clock,Volume")]).unwrap();
 
         let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(value["future_top"], 1);
@@ -9082,6 +9161,7 @@ mod tests {
         std::fs::write(&path, original).unwrap();
 
         apply_panel_fields(
+            &validator(),
             &path,
             0,
             &[("title", "NEW"), ("width", "320"), ("auto_hide", "true")],
@@ -9114,7 +9194,7 @@ mod tests {
         // An invalid field writes nothing and leaves the existing backup alone.
         let before = std::fs::read_to_string(&path).unwrap();
         let error =
-            apply_panel_fields(&path, 0, &[("title", "OTHER"), ("width", "wide")]).unwrap_err();
+            apply_panel_fields(&validator(), &path, 0, &[("title", "OTHER"), ("width", "wide")]).unwrap_err();
         assert!(error.message.contains("width"), "{}", error.message);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
         assert_eq!(
@@ -9148,13 +9228,13 @@ mod tests {
             ("show", r#"["ok", 2]"#),
             ("hide", "[not json"),
         ] {
-            let error = set_rule_field(&path, 0, field, value).unwrap_err();
+            let error = set_rule_field(&validator(), &path, 0, field, value).unwrap_err();
             assert_eq!(error.tool, "loom-sidepanels");
             assert!(error.message.contains(field), "{field}: {}", error.message);
         }
-        let error = set_rule_field(&path, 9, "app", "x").unwrap_err();
+        let error = set_rule_field(&validator(), &path, 9, "app", "x").unwrap_err();
         assert!(error.message.contains("out of range"), "{}", error.message);
-        let error = remove_rule(&path, 9).unwrap_err();
+        let error = remove_rule(&validator(), &path, 9).unwrap_err();
         assert!(error.message.contains("out of range"), "{}", error.message);
 
         assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
@@ -9168,15 +9248,15 @@ mod tests {
             std::fs::write(&path, config).unwrap();
             let error = match tag {
                 "outputs" => set_output_override(&path, "DP-1", "width", "1").unwrap_err(),
-                "profiles" => create_profile(&path, "x").unwrap_err(),
-                _ => add_rule(&path).unwrap_err(),
+                "profiles" => create_profile(&validator(), &path, "x").unwrap_err(),
+                _ => add_rule(&validator(), &path).unwrap_err(),
             };
             assert!(error.message.contains(tag), "{tag}: {}", error.message);
         }
 
         // A missing file is reported like the other sidepanels writers.
         let missing = dir.join("missing.json");
-        let error = create_profile(&missing, "x").unwrap_err();
+        let error = create_profile(&validator(), &missing, "x").unwrap_err();
         assert!(error.message.contains("--init"), "{}", error.message);
 
         let _ = std::fs::remove_dir_all(&dir);

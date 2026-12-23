@@ -772,7 +772,7 @@ impl PanelsEditor {
     }
 
     fn add_now(self: &Rc<Self>) {
-        match integrations::add_panel(&self.path) {
+        match integrations::add_panel(self.app().runner.as_ref(), &self.path) {
             Ok(index) => {
                 self.selected.set(Some(index));
                 self.reload();
@@ -795,7 +795,7 @@ impl PanelsEditor {
         let Some(index) = self.selected.get() else {
             return;
         };
-        match integrations::remove_panel(&self.path, index) {
+        match integrations::remove_panel(self.app().runner.as_ref(), &self.path, index) {
             Ok(()) => {
                 self.reload();
                 self.app().toast(format!("Panel {index} removed"));
@@ -824,7 +824,7 @@ impl PanelsEditor {
         else {
             return;
         };
-        match integrations::move_panel(&self.path, index, target) {
+        match integrations::move_panel(self.app().runner.as_ref(), &self.path, index, target) {
             Ok(()) => {
                 self.selected.set(Some(target));
                 self.reload();
@@ -860,7 +860,7 @@ impl PanelsEditor {
             .iter()
             .map(|(field, value)| (*field, value.as_str()))
             .collect();
-        match integrations::apply_panel_fields(&self.path, index, &fields) {
+        match integrations::apply_panel_fields(self.app().runner.as_ref(), &self.path, index, &fields) {
             Ok(()) => {
                 self.reload();
                 self.app()
@@ -1531,7 +1531,7 @@ impl RowsEditor {
         // A row with neither a label nor a module is invalid, so the default
         // carries a label the user can replace.
         let row = serde_json::json!({"label": "New row"});
-        match integrations::add_row(&self.path, panel, &row) {
+        match integrations::add_row(self.app().runner.as_ref(), &self.path, panel, &row) {
             Ok(index) => {
                 self.row.set(Some(index));
                 self.reload();
@@ -1554,7 +1554,7 @@ impl RowsEditor {
         let (Some(panel), Some(row)) = (self.panel.get(), self.row.get()) else {
             return;
         };
-        match integrations::remove_row(&self.path, panel, row) {
+        match integrations::remove_row(self.app().runner.as_ref(), &self.path, panel, row) {
             Ok(()) => {
                 self.reload();
                 self.app().toast(format!("Row {row} removed"));
@@ -1583,7 +1583,7 @@ impl RowsEditor {
         else {
             return;
         };
-        match integrations::move_row(&self.path, panel, row, target) {
+        match integrations::move_row(self.app().runner.as_ref(), &self.path, panel, row, target) {
             Ok(()) => {
                 self.row.set(Some(target));
                 self.reload();
@@ -2573,7 +2573,7 @@ impl ProfilesEditor {
             self.app().toast("Nothing changed");
             return;
         }
-        match integrations::rename_profile(&self.path, &old, &new) {
+        match integrations::rename_profile(self.app().runner.as_ref(), &self.path, &old, &new) {
             Ok(()) => {
                 *self.selected.borrow_mut() = Some(new.clone());
                 self.reload();
@@ -2588,7 +2588,7 @@ impl ProfilesEditor {
             self.app().toast("Select a profile first");
             return;
         };
-        match integrations::activate_profile(&self.path, &name) {
+        match integrations::activate_profile(self.app().runner.as_ref(), &self.path, &name) {
             Ok(()) => {
                 self.reload();
                 self.app().toast(format!(
@@ -2607,6 +2607,7 @@ impl ProfilesEditor {
             return;
         };
         let app = self.app();
+        let runner = app.runner.clone();
         let editor = Rc::downgrade(self);
         let path = self.path.clone();
         self.app().confirm(
@@ -2616,7 +2617,7 @@ impl ProfilesEditor {
                 path.display()
             ),
             "Delete profile",
-            move || match integrations::delete_profile(&path, &name) {
+            move || match integrations::delete_profile(runner.as_ref(), &path, &name) {
                 Ok(()) => {
                     if let Some(editor) = editor.upgrade() {
                         *editor.selected.borrow_mut() = None;
@@ -2631,7 +2632,7 @@ impl ProfilesEditor {
 
     fn create(self: &Rc<Self>) {
         let name = self.new_name.text().trim().to_owned();
-        match integrations::create_profile(&self.path, &name) {
+        match integrations::create_profile(self.app().runner.as_ref(), &self.path, &name) {
             Ok(()) => {
                 // The entry is no longer a draft once its name is created.
                 self.new_name.set_text("");
@@ -2930,7 +2931,7 @@ impl RulesEditor {
     }
 
     fn add_now(self: &Rc<Self>) {
-        match integrations::add_rule(&self.path) {
+        match integrations::add_rule(self.app().runner.as_ref(), &self.path) {
             Ok(index) => {
                 self.selected.set(Some(index));
                 self.reload();
@@ -2953,7 +2954,7 @@ impl RulesEditor {
         let Some(index) = self.selected.get() else {
             return;
         };
-        match integrations::remove_rule(&self.path, index) {
+        match integrations::remove_rule(self.app().runner.as_ref(), &self.path, index) {
             Ok(()) => {
                 self.selected.set(None);
                 self.reload();
@@ -2989,7 +2990,7 @@ impl RulesEditor {
             .iter()
             .map(|(field, value)| (*field, value.as_str()))
             .collect();
-        match integrations::apply_rule_fields(&self.path, index, &fields) {
+        match integrations::apply_rule_fields(self.app().runner.as_ref(), &self.path, index, &fields) {
             Ok(()) => {
                 self.reload();
                 self.app()

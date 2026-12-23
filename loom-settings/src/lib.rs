@@ -3196,10 +3196,7 @@ layout {
         );
         let patched = patch(
             vrr,
-            &Edit::new(
-                "output \"eDP-1\".variable-refresh-rate.on-demand",
-                "true",
-            ),
+            &Edit::new("output \"eDP-1\".variable-refresh-rate.on-demand", "true"),
         )
         .unwrap();
         // The first block stays byte-identical; only the second changed.
@@ -3217,8 +3214,7 @@ layout {
             current_last(hdr, "output \"eDP-1\".hdr.mode").unwrap(),
             Some("off".to_owned())
         );
-        let patched =
-            patch(hdr, &Edit::new("output \"eDP-1\".hdr.mode", "on")).unwrap();
+        let patched = patch(hdr, &Edit::new("output \"eDP-1\".hdr.mode", "on")).unwrap();
         assert_eq!(
             patched,
             "output \"eDP-1\" {\n    hdr mode=\"on\"\n}\noutput \"eDP-1\" {\n    hdr mode=\"on\"\n}\n"

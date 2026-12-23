@@ -4208,8 +4208,7 @@ pub fn is_repeatable(path: &[Segment]) -> bool {
         })
         || PRESET_TEMPLATES.iter().any(|(parent, templates)| {
             templates.iter().any(|template| {
-                is(template.kind)
-                    && path_has_shape(path, &[parent, "preset"], template.suffix)
+                is(template.kind) && path_has_shape(path, &[parent, "preset"], template.suffix)
             })
         })
 }

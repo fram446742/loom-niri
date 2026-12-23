@@ -8775,7 +8775,10 @@ mod tests {
         // A panel without rows gets an empty list on first add.
         let bare = dir.join("bare.json");
         std::fs::write(&bare, r#"{"version":2,"panels":[{"side":"top"}]}"#).unwrap();
-        assert_eq!(add_row(&validator(), &bare, 0, &json!({"label": "X"})).unwrap(), 0);
+        assert_eq!(
+            add_row(&validator(), &bare, 0, &json!({"label": "X"})).unwrap(),
+            0
+        );
 
         // A v1 bare panel is wrapped before its rows are edited.
         let v1 = dir.join("v1.json");
@@ -9134,7 +9137,13 @@ mod tests {
         .unwrap();
         apply_output_override_fields(&path, "DP-1", &[("side", "right"), ("title", "MAIN")])
             .unwrap();
-        apply_rule_fields(&validator(), &path, 0, &[("workspace", "web"), ("show", "Clock,Volume")]).unwrap();
+        apply_rule_fields(
+            &validator(),
+            &path,
+            0,
+            &[("workspace", "web"), ("show", "Clock,Volume")],
+        )
+        .unwrap();
 
         let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(value["future_top"], 1);
@@ -9206,8 +9215,13 @@ mod tests {
 
         // An invalid field writes nothing and leaves the existing backup alone.
         let before = std::fs::read_to_string(&path).unwrap();
-        let error =
-            apply_panel_fields(&validator(), &path, 0, &[("title", "OTHER"), ("width", "wide")]).unwrap_err();
+        let error = apply_panel_fields(
+            &validator(),
+            &path,
+            0,
+            &[("title", "OTHER"), ("width", "wide")],
+        )
+        .unwrap_err();
         assert!(error.message.contains("width"), "{}", error.message);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
         assert_eq!(
@@ -9263,7 +9277,9 @@ mod tests {
             std::fs::write(&path, config).unwrap();
             let error = match tag {
                 "outputs" => set_output_override(&path, "DP-1", "width", "1").unwrap_err(),
-                "profiles" | "panels" | "panel 0" => create_profile(&validator(), &path, "x").unwrap_err(),
+                "profiles" | "panels" | "panel 0" => {
+                    create_profile(&validator(), &path, "x").unwrap_err()
+                }
                 _ => add_rule(&validator(), &path).unwrap_err(),
             };
             assert!(error.message.contains(tag), "{tag}: {}", error.message);
@@ -9395,7 +9411,11 @@ mod tests {
         drop(file);
         let mode = std::fs::metadata(&path).unwrap().permissions().mode();
         let _ = std::fs::remove_file(&path);
-        assert_eq!(mode & 0o777, 0o600, "candidate config is readable by others");
+        assert_eq!(
+            mode & 0o777,
+            0o600,
+            "candidate config is readable by others"
+        );
     }
 
     #[test]

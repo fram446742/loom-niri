@@ -1838,8 +1838,7 @@ mod tests {
         // hidden.
         seed_cache(&parking, vec![cache_window(10, "firefox", false)]);
         let marker = dir.join("menu-ran");
-        let windows =
-            Windows::new(Compositor::at(dir.join("unused.sock"))).with_parking(parking);
+        let windows = Windows::new(Compositor::at(dir.join("unused.sock"))).with_parking(parking);
         let picked = windows
             .call(
                 "pick-hidden",

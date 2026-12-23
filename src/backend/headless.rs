@@ -19,9 +19,11 @@ use smithay::backend::drm::DrmNode;
 use smithay::backend::egl::native::EGLSurfacelessDisplay;
 use smithay::backend::egl::{EGLContext, EGLDevice, EGLDisplay};
 use smithay::backend::libinput::LibinputInputBackend;
+use smithay::backend::renderer::ImportDma;
+#[cfg(not(test))]
+use smithay::backend::renderer::ImportEgl;
 use smithay::backend::renderer::element::RenderElementStates;
 use smithay::backend::renderer::gles::GlesRenderer;
-use smithay::backend::renderer::{ImportDma, ImportEgl};
 use smithay::output::{Mode, Output, PhysicalProperties, Subpixel};
 use smithay::reexports::calloop::LoopHandle;
 use smithay::reexports::input;
@@ -30,6 +32,7 @@ use smithay::reexports::wayland_protocols::wp::presentation_time::server::wp_pre
 #[cfg(feature = "xdp-gnome-screencast")]
 use smithay::utils::DeviceFd;
 use smithay::utils::Size;
+#[cfg(not(test))]
 use smithay::wayland::dmabuf::{DmabufFeedbackBuilder, DmabufGlobal};
 use smithay::wayland::presentation::Refresh;
 
@@ -41,6 +44,8 @@ use crate::utils::{get_monotonic_time, logical_output};
 #[derive(Default)]
 pub struct Headless {
     renderer: Option<GlesRenderer>,
+    /// Keeps the registered linux-dmabuf global alive; only used by the non-test init path.
+    #[cfg(not(test))]
     dmabuf_global: Option<DmabufGlobal>,
     /// DRM render node used by the EGL device backing the renderer (if detectable).
     ///
@@ -75,6 +80,7 @@ impl Headless {
 
         Self {
             renderer: None,
+            #[cfg(not(test))]
             dmabuf_global: None,
             render_node: None,
             #[cfg(feature = "xdp-gnome-screencast")]
@@ -94,101 +100,101 @@ impl Headless {
         // Unit tests use the headless backend as a pure fixture; creating a real EGL renderer
         // changes frame-callback timing and requires a GPU. Visual/headless binaries still get it.
         #[cfg(test)]
-        {
-            let _ = niri;
-            return;
-        }
+        let _ = niri;
 
         #[cfg(not(test))]
-        if let Err(err) = self.add_renderer() {
-            warn!("failed to create headless renderer: {err:?}");
-        } else if let Some(renderer) = self.renderer.as_mut() {
-            if let Err(err) = renderer.bind_wl_display(&niri.display_handle) {
-                warn!("error binding renderer wl_display: {err:?}");
-            }
+        {
+            if let Err(err) = self.add_renderer() {
+                warn!("failed to create headless renderer: {err:?}");
+            } else if let Some(renderer) = self.renderer.as_mut() {
+                if let Err(err) = renderer.bind_wl_display(&niri.display_handle) {
+                    warn!("error binding renderer wl_display: {err:?}");
+                }
 
-            let config = niri.config.borrow();
-            shaders::set_decoration_programs(renderer, &config);
-            if let Some(src) = config.animations.window_resize.custom_shader.as_deref() {
-                shaders::set_custom_resize_program(renderer, Some(src));
-            }
-            if let Some(src) = config.animations.window_close.custom_shader.as_deref() {
-                shaders::set_custom_close_program(renderer, Some(src));
-            }
-            if let Some(src) = config.animations.window_open.custom_shader.as_deref() {
-                shaders::set_custom_open_program(renderer, Some(src));
-            }
-            // Headless/virtual outputs render the configured post-process chains too.
-            #[cfg(feature = "effects")]
-            {
-                let passes = crate::niri::global_shader_pass_sources(&config.global_shader);
-                shaders::set_custom_global_passes(renderer, &passes);
-                let chains = crate::niri::scoped_shader_chains(&config);
-                shaders::set_scoped_programs(renderer, &chains);
-            }
-            drop(config);
+                let config = niri.config.borrow();
+                shaders::set_decoration_programs(renderer, &config);
+                if let Some(src) = config.animations.window_resize.custom_shader.as_deref() {
+                    shaders::set_custom_resize_program(renderer, Some(src));
+                }
+                if let Some(src) = config.animations.window_close.custom_shader.as_deref() {
+                    shaders::set_custom_close_program(renderer, Some(src));
+                }
+                if let Some(src) = config.animations.window_open.custom_shader.as_deref() {
+                    shaders::set_custom_open_program(renderer, Some(src));
+                }
+                // Headless/virtual outputs render the configured post-process chains too.
+                #[cfg(feature = "effects")]
+                {
+                    let passes = crate::niri::global_shader_pass_sources(&config.global_shader);
+                    shaders::set_custom_global_passes(renderer, &passes);
+                    let chains = crate::niri::scoped_shader_chains(&config);
+                    shaders::set_scoped_programs(renderer, &chains);
+                }
+                drop(config);
 
-            niri.update_shaders();
+                niri.update_shaders();
 
-            // Advertise linux-dmabuf feedback when we can identify the EGL device's DRM render
-            // node. This helps dmabuf-based screencopy clients (e.g. Sunshine) pick compatible
-            // formats/modifiers. If we can't determine a node, fall back to a format-list-only
-            // dmabuf global.
-            if self.dmabuf_global.is_none() {
-                // For screencopy, the client-provided dmabuf must be usable as a render target,
-                // so only advertise formats that are both renderable by the EGL context and
-                // importable by the renderer.
-                let render_formats = renderer.egl_context().dmabuf_render_formats();
-                let import_formats: FormatSet = renderer.dmabuf_formats().into_iter().collect();
-                let formats: FormatSet = render_formats
-                    .intersection(&import_formats)
-                    .copied()
-                    .collect();
+                // Advertise linux-dmabuf feedback when we can identify the EGL device's DRM render
+                // node. This helps dmabuf-based screencopy clients (e.g. Sunshine) pick compatible
+                // formats/modifiers. If we can't determine a node, fall back to a format-list-only
+                // dmabuf global.
+                if self.dmabuf_global.is_none() {
+                    // For screencopy, the client-provided dmabuf must be usable as a render target,
+                    // so only advertise formats that are both renderable by the EGL context and
+                    // importable by the renderer.
+                    let render_formats = renderer.egl_context().dmabuf_render_formats();
+                    let import_formats: FormatSet = renderer.dmabuf_formats().into_iter().collect();
+                    let formats: FormatSet = render_formats
+                        .intersection(&import_formats)
+                        .copied()
+                        .collect();
 
-                if formats.iter().next().is_none() {
-                    warn!(
-                        "headless: renderer reports no compatible dmabuf render formats; dmabuf screencopy will be unavailable"
-                    );
-                } else if let Some(render_node) = self.render_node {
-                    match DmabufFeedbackBuilder::new(render_node.dev_id(), formats.clone())
-                        .build()
-                        .context("error building default dmabuf feedback")
-                    {
-                        Ok(default_feedback) => {
-                            let global = niri
-                                .dmabuf_state
-                                .create_global_with_default_feedback::<State>(
-                                    &niri.display_handle,
-                                    &default_feedback,
+                    if formats.iter().next().is_none() {
+                        warn!(
+                            "headless: renderer reports no compatible dmabuf render formats; dmabuf screencopy will be unavailable"
+                        );
+                    } else if let Some(render_node) = self.render_node {
+                        match DmabufFeedbackBuilder::new(render_node.dev_id(), formats.clone())
+                            .build()
+                            .context("error building default dmabuf feedback")
+                        {
+                            Ok(default_feedback) => {
+                                let global = niri
+                                    .dmabuf_state
+                                    .create_global_with_default_feedback::<State>(
+                                        &niri.display_handle,
+                                        &default_feedback,
+                                    );
+                                self.dmabuf_global = Some(global);
+                            }
+                            Err(err) => {
+                                warn!(
+                                    "headless: failed to build dmabuf feedback ({err:?}); falling back to format-list-only dmabuf global"
                                 );
-                            self.dmabuf_global = Some(global);
+                                let formats_vec = formats.into_iter().collect::<Vec<_>>();
+                                let global = niri
+                                    .dmabuf_state
+                                    .create_global::<State>(&niri.display_handle, formats_vec);
+                                self.dmabuf_global = Some(global);
+                            }
                         }
-                        Err(err) => {
-                            warn!(
-                                "headless: failed to build dmabuf feedback ({err:?}); falling back to format-list-only dmabuf global"
-                            );
-                            let formats_vec = formats.into_iter().collect::<Vec<_>>();
-                            let global = niri
-                                .dmabuf_state
-                                .create_global::<State>(&niri.display_handle, formats_vec);
-                            self.dmabuf_global = Some(global);
-                        }
+                    } else {
+                        let formats_vec = formats.into_iter().collect::<Vec<_>>();
+                        let global = niri
+                            .dmabuf_state
+                            .create_global::<State>(&niri.display_handle, formats_vec);
+                        self.dmabuf_global = Some(global);
                     }
-                } else {
-                    let formats_vec = formats.into_iter().collect::<Vec<_>>();
-                    let global = niri
-                        .dmabuf_state
-                        .create_global::<State>(&niri.display_handle, formats_vec);
-                    self.dmabuf_global = Some(global);
                 }
             }
-        }
 
-        // In real headless sessions we want a default output so clients have something to render
-        // on. In tests, the harness explicitly creates predictable `headless-N` outputs; creating
-        // an extra default `HEADLESS-1` here causes name collisions and snapshot churn.
-        if self.outputs.is_empty() && !cfg!(test) {
-            let _ = self.create_virtual_output(niri, 1920, 1080, 60, None);
+            // In real headless sessions we want a default output so clients have something to
+            // render on. In tests, the harness explicitly creates predictable `headless-N` outputs;
+            // creating an extra default `HEADLESS-1` here causes name collisions and snapshot
+            // churn.
+            if self.outputs.is_empty() {
+                let _ = self.create_virtual_output(niri, 1920, 1080, 60, None);
+            }
         }
     }
 

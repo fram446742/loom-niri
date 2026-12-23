@@ -1111,8 +1111,6 @@ impl Op {
                     }
                 }
 
-                let mut workspace: Option<&Workspace<_>> = None;
-
                 match &mut layout.monitor_set {
                     MonitorSet::Normal { monitors, .. } => {
                         for mon in monitors {
@@ -1124,7 +1122,6 @@ impl Op {
 
                                     if win.0.id == next_to_id {
                                         found_next_to = true;
-                                        workspace = Some(ws);
                                     }
                                 }
                             }
@@ -1139,7 +1136,6 @@ impl Op {
 
                                 if win.0.id == next_to_id {
                                     found_next_to = true;
-                                    workspace = Some(ws);
                                 }
                             }
                         }

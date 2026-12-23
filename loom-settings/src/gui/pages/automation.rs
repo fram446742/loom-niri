@@ -623,11 +623,13 @@ fn window_row(
         let app = app.clone();
         let slot = slot.clone();
         assign.connect_clicked(move |_| {
-            let name = slot.text().to_string();
-            if name.trim().is_empty() {
-                app.toast("Enter a scratchpad slot");
-                return;
-            }
+            let name = match scratchpad_slot(&slot.text()) {
+                Ok(name) => name,
+                Err(message) => {
+                    app.toast(message);
+                    return;
+                }
+            };
             let params = serde_json::json!({ "name": name, "window": id }).to_string();
             app.run_with_runner(
                 move |runner| {
@@ -651,6 +653,16 @@ fn window_row(
     }
     row.add_suffix(&assign);
     row
+}
+
+/// The scratchpad slot to assign to: trimmed, or the message to show.
+fn scratchpad_slot(text: &str) -> Result<String, &'static str> {
+    let name = text.trim();
+    if name.is_empty() {
+        Err("Enter a scratchpad slot")
+    } else {
+        Ok(name.to_owned())
+    }
 }
 
 /// A switch that runs a companion mutation and reverts (and reports) when it
@@ -711,4 +723,16 @@ where
         }
     });
     switch
+}
+
+#[cfg(test)]
+mod tests {
+    use super::scratchpad_slot;
+
+    #[test]
+    fn scratchpad_slot_is_trimmed_and_never_blank() {
+        assert_eq!(scratchpad_slot("  term \n").unwrap(), "term");
+        assert!(scratchpad_slot(" \t ").is_err());
+        assert!(scratchpad_slot("").is_err());
+    }
 }

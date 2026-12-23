@@ -4169,31 +4169,48 @@ pub fn kind_of(path: &str) -> Option<Kind> {
         })
 }
 
+/// Whether `path` has `prefix` followed by the dotted `suffix`, by name.
+///
+/// Arguments are ignored, so a named block (`workspace "x"`) matches its
+/// template, but the whole path must match: a bare key name does not.
+fn path_has_shape(path: &[Segment], prefix: &[&str], suffix: &str) -> bool {
+    let suffix: Vec<&str> = suffix.split('.').collect();
+    path.len() == prefix.len() + suffix.len()
+        && path
+            .iter()
+            .zip(prefix.iter().chain(suffix.iter()))
+            .all(|(segment, name)| segment.name == *name)
+}
+
 /// Whether a key path names a setting niri accepts more than once.
 ///
 /// Repeated keys are edited as one ordered list: reading joins every
 /// occurrence in file order, and writing replaces the list. Matching is by
-/// the key's own name, exactly like [`kind_of`], so a path still counts before
-/// its block exists in the text.
+/// the full path (arguments ignored), so an unqualified key name cannot span
+/// every block that happens to use it; a path still counts before its block
+/// exists in the text.
 pub fn is_repeatable(path: &[Segment]) -> bool {
-    let Some(last) = path.last() else {
-        return false;
-    };
-    let name = last.name.as_str();
-    let is = |kind: Kind, suffix: &str| kind == Kind::Repeatable && suffix == name;
-    CATALOG
+    let is = |kind: Kind| kind == Kind::Repeatable;
+    CATALOG.iter().any(|spec| {
+        is(spec.kind) && {
+            let names: Vec<&str> = spec.path.split('.').collect();
+            path.len() == names.len()
+                && path
+                    .iter()
+                    .zip(names)
+                    .all(|(segment, name)| segment.name == name)
+        }
+    }) || OUTPUT_TEMPLATES
         .iter()
-        .any(|spec| is(spec.kind, spec.path.rsplit('.').next().unwrap_or_default()))
-        || OUTPUT_TEMPLATES
-            .iter()
-            .any(|template| is(template.kind, template.suffix))
-        || WORKSPACE_TEMPLATES
-            .iter()
-            .any(|template| is(template.kind, template.suffix))
-        || PRESET_TEMPLATES.iter().any(|(_, templates)| {
-            templates
-                .iter()
-                .any(|template| is(template.kind, template.suffix))
+        .any(|template| is(template.kind) && path_has_shape(path, &["output"], template.suffix))
+        || WORKSPACE_TEMPLATES.iter().any(|template| {
+            is(template.kind) && path_has_shape(path, &["workspace"], template.suffix)
+        })
+        || PRESET_TEMPLATES.iter().any(|(parent, templates)| {
+            templates.iter().any(|template| {
+                is(template.kind)
+                    && path_has_shape(path, &[parent, "preset"], template.suffix)
+            })
         })
 }
 
@@ -4395,6 +4412,17 @@ window-shaders {
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn repeatable_matching_needs_the_full_path() {
+        let path = |text| crate::parse_path(text).unwrap();
+        assert!(is_repeatable(&path("debug.ignore-drm-device")));
+        assert!(is_repeatable(&path(r#"workspace "x".open-on-output"#)));
+        // A bare key name must not span every block that uses it.
+        assert!(!is_repeatable(&path("ignore-drm-device")));
+        assert!(!is_repeatable(&path("open-on-output")));
+        assert!(!is_repeatable(&path(r#"output "eDP-1".open-on-output"#)));
     }
 
     #[test]

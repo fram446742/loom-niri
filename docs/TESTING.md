@@ -143,6 +143,7 @@ files instead of a copy.
 | `tab_indicator_config_is_horizontalized_idempotently` | `src/layout/pure.rs` | Left/Top become Top, Right/Bottom become Bottom, other fields are untouched, and it is idempotent | ~0.1 s |
 | `best_candidate_is_the_nearest_within_the_threshold` | `loom-settings/src/arrange.rs` | A returned candidate is within the threshold and no closer candidate exists; `None` means nothing is within it | ~0.5 s |
 | `intersects_is_symmetric_and_means_positive_overlap` | `loom-settings/src/arrange.rs` | Intersection is symmetric and equivalent to overlapping on both axes | ~0.16 s |
+| `lcs_1_1_covers_both_sides_in_order` | `loom-settings/src/diff.rs` | For one line per side, the LCS ops cover every index of both sides exactly once, in order | ~1.4 s |
 
 The strip harnesses are bounded: the working area is at most 8x8 with an origin
 in -2..=2, percent heights are limited to 0/25/50/100, aspects to 0..=2, there
@@ -178,6 +179,7 @@ The `loom-settings` harnesses run from `loom-settings/verification/kani`:
 ```sh
 cargo kani --harness best_candidate_is_the_nearest_within_the_threshold
 cargo kani --harness intersects_is_symmetric_and_means_positive_overlap
+cargo kani --no-assertion-reach-checks --harness lcs_1_1_covers_both_sides_in_order
 ```
 
 Loops whose bounds are symbolic need an explicit `#[kani::unwind]`, otherwise
@@ -231,11 +233,15 @@ Also surveyed and rejected, with the exact command and outcome:
   `cargo kani -p loom-state --harness state_home_prefers_a_non_empty_xdg_then_home`
   timed out at 400 seconds; `OsString`/`PathBuf` under Kani's memory model is too expensive
   even with a small concrete value pool.
-- `lcs_ops`/`coarse_ops`:
-  `cargo kani --harness lcs_ops_covers_both_sides_in_order` (and the `coarse_ops` one) from
-  `loom-settings/verification/kani` did not finish within several minutes, tried with 2- and
-  3-line inputs and unwind bounds 8-20; Kani's `Vec` model with symbolic indices does not
-  converge in bounded time.
+- `lcs_ops`/`coarse_ops` beyond 1x1: retried with one harness per concrete length pair,
+  `#[kani::solver(kissat)]`, `--no-assertion-reach-checks` and the tightest unwind per pair
+  (4-7), with `u8` elements (two values, since only equality matters) instead of symbolic
+  `&str`. `lcs_1_1_covers_both_sides_in_order` verifies in ~1.4 s; 1x2, 2x1, 2x2 and 3x3 each
+  ran out of memory after 95-160 s (kissat, cadical and minisat alike). Extracting the
+  backtracking (`backtrack_covers_both_sides_in_order`, symbolic `[u32; 4]` table) and
+  `coarse_ops` at 1x1 (`coarse_3_3_covers_both_sides_in_order`) also ran out of memory after
+  ~100-160 s, as did the symbolic `&str` model at 1x2. CBMC's symex finishes in seconds; the
+  solver then exhausts memory on the bit-blasted formula.
 - `Viewport::fit`/`rectangle`/`to_logical`, `enabled_state` and `catalog::normalize` were not
   attempted: the first needs heavy symbolic f64 arithmetic and the other two live in modules
   that pull `crate::`/GTK dependencies, which the include-based member cannot compile.

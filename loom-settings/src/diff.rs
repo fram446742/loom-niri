@@ -1,4 +1,6 @@
 //! A small, deterministic unified diff used for `--dry-run` previews.
+// `kani` is injected by the Kani toolchain and unknown to a plain rustc build.
+#![allow(unexpected_cfgs)]
 
 const CONTEXT: usize = 3;
 const MAX_CELLS: usize = 4_000_000;
@@ -10,7 +12,7 @@ enum Op {
     Insert(usize),
 }
 
-fn lcs_ops(before: &[&str], after: &[&str]) -> Vec<Op> {
+fn lcs_ops<T: PartialEq>(before: &[T], after: &[T]) -> Vec<Op> {
     let n = before.len();
     let m = after.len();
     if n.saturating_mul(m) > MAX_CELLS {
@@ -27,6 +29,13 @@ fn lcs_ops(before: &[&str], after: &[&str]) -> Vec<Op> {
             };
         }
     }
+    backtrack_ops(before, after, &table, width)
+}
+
+/// Walks the filled LCS table from `(0, 0)`, emitting one op per step so that every index
+/// of both sides appears exactly once, in order.
+fn backtrack_ops<T: PartialEq>(before: &[T], after: &[T], table: &[u32], width: usize) -> Vec<Op> {
+    let (n, m) = (before.len(), after.len());
     let mut ops = Vec::with_capacity(n + m);
     let (mut i, mut j) = (0, 0);
     while i < n && j < m {
@@ -53,7 +62,7 @@ fn lcs_ops(before: &[&str], after: &[&str]) -> Vec<Op> {
     ops
 }
 
-fn coarse_ops(before: &[&str], after: &[&str]) -> Vec<Op> {
+fn coarse_ops<T: PartialEq>(before: &[T], after: &[T]) -> Vec<Op> {
     let prefix = before
         .iter()
         .zip(after)
@@ -200,6 +209,54 @@ pub fn unified_diff(before: &str, after: &str, old_label: &str, new_label: &str)
         }
     }
     out
+}
+
+/// Formal verification harnesses, run with Kani (`cargo kani`), not by `cargo test`.
+/// See `docs/TESTING.md` for how to run them.
+#[cfg(kani)]
+mod verification {
+    use super::*;
+
+    /// Every index of both sides appears exactly once, in order: `Equal` advances both,
+    /// `Delete` only the left and `Insert` only the right.
+    fn covers_both_sides_in_order(ops: &[Op], n: usize, m: usize) {
+        let (mut left, mut right) = (0, 0);
+        for op in ops {
+            match *op {
+                Op::Equal(i, j) => {
+                    assert!(i == left && j == right);
+                    left += 1;
+                    right += 1;
+                }
+                Op::Delete(i) => {
+                    assert!(i == left);
+                    left += 1;
+                }
+                Op::Insert(j) => {
+                    assert!(j == right);
+                    right += 1;
+                }
+            }
+        }
+        assert!(left == n && right == m);
+    }
+
+    // Two distinct values are enough: only equality between elements matters.
+    fn element() -> u8 {
+        if kani::any() { 0 } else { 1 }
+    }
+
+    /// The only full `lcs_ops` proof that converges: one element per side. Larger pairs,
+    /// `backtrack_ops` alone and `coarse_ops` all run out of memory (see `docs/TESTING.md`).
+    #[kani::proof]
+    #[kani::solver(kissat)]
+    #[kani::unwind(4)]
+    fn lcs_1_1_covers_both_sides_in_order() {
+        let before: [u8; 1] = core::array::from_fn(|_| element());
+        let after: [u8; 1] = core::array::from_fn(|_| element());
+        let ops = lcs_ops(&before, &after);
+        covers_both_sides_in_order(&ops, 1, 1);
+    }
 }
 
 #[cfg(test)]

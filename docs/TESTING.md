@@ -242,15 +242,16 @@ Also surveyed and rejected, with the exact command and outcome:
   target with a bounded ASCII byte array and concrete name fields, which converges.
   `OutputName::compare` was not attempted: its symbolic `Option<String>` fields are too
   expensive.
-- `OutputAction::validate`:
-  `cargo kani -p niri-ipc --harness output_action_validate_agrees_with_the_modeline_ordering`
-  and `cargo kani -p niri-ipc --harness output_action_validate_requires_a_positive_custom_mode_refresh`
-  exceeded five minutes each; the error messages `format!` symbolic values, which does not
-  converge.
+- `OutputAction::validate`: retried with the modeline ordering assumed (eight symbolic `u16`s,
+  `modeline_ordering_implies_validate_ok`) and with per-branch concrete CustomMode refresh
+  values (`custom_mode_validate_accepts_exactly_a_positive_refresh`, `#[kani::unwind(20)]`).
+  No verdict in 400 s and 300 s (200 s when bounded), killed. Kani unwinds the formatting
+  loops of the error paths without a bound, so even merged concrete values do not converge.
 - `state_home_from`:
-  `cargo kani -p loom-state --harness state_home_prefers_a_non_empty_xdg_then_home`
-  timed out at 400 seconds; `OsString`/`PathBuf` under Kani's memory model is too expensive
-  even with a small concrete value pool.
+  `cargo kani -p loom-state --harness state_home_prefers_a_non_empty_xdg_then_home` with
+  `#[kani::unwind(4)]` and a three-value `OsString` pool (absent / empty / `"/state"`) ran
+  out of memory after 80 s; an earlier run timed out at 400 seconds. `OsString`/`PathBuf`
+  under Kani's memory model is too expensive even with a small concrete value pool.
 - `lcs_ops`/`coarse_ops` beyond 1x1: retried with one harness per concrete length pair,
   `#[kani::solver(kissat)]`, `--no-assertion-reach-checks` and the tightest unwind per pair
   (4-7), with `u8` elements (two values, since only equality matters) instead of symbolic

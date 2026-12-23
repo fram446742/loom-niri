@@ -3709,6 +3709,7 @@ pub fn validate_sidepanels_text(
 
 /// A fresh, uniquely named temporary file for a candidate config.
 fn create_validation_file() -> Result<(PathBuf, std::fs::File), IntegrationError> {
+    use std::os::unix::fs::OpenOptionsExt;
     for _ in 0..16 {
         let count = VALIDATION_FILE.fetch_add(1, Ordering::Relaxed);
         let path = std::env::temp_dir().join(format!(
@@ -3718,6 +3719,8 @@ fn create_validation_file() -> Result<(PathBuf, std::fs::File), IntegrationError
         match std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
+            // The candidate holds the user's config: never world-readable.
+            .mode(0o600)
             .open(&path)
         {
             Ok(file) => return Ok((path, file)),
@@ -9288,6 +9291,16 @@ mod tests {
             }
             CommandResult::output(program, args.to_vec(), 0, "", "")
         }
+    }
+
+    #[test]
+    fn validation_files_are_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let (path, file) = create_validation_file().unwrap();
+        drop(file);
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(mode & 0o777, 0o600, "candidate config is readable by others");
     }
 
     #[test]

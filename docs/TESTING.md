@@ -135,6 +135,14 @@ files instead of a copy.
 | `ensure_min_max_size_clamps_and_is_idempotent` | `src/utils/pure.rs` | The value is clamped (min wins on conflict) and the result is a fixed point; the maybe-zero variant keeps zero unless `min == max > 0` | ~0.1 s |
 | `overview_zoom_is_bounded_monotone_and_exact_at_the_ends` | `src/layout/pure.rs` | Zoom is in `[0.0001, 1]`, non-increasing in progress, exactly 1 at 0 and for `None`, and the clamped target at 1 | ~1.1 s |
 | `new_view_offset_contains_the_column_and_stays_within_one_view` | `src/layout/pure.rs` | For `view_width >= column_width` and non-negative gaps, the offset is at most one view wide and the view contains the column | ~3.3 s |
+| `working_area_is_inside_the_parent_and_reserves_the_struts` | `src/layout/pure.rs` | The working area has a non-negative size, starts at or after the strut edges, stays inside the parent when the struts fit, and is the parent when there are no struts at scale 1 | ~3.9 s |
+| `toplevel_bounds_reserves_the_border_and_stays_positive` | `src/layout/pure.rs` | The bounds are at least 1x1 and equal the floored working area minus twice the border width (zero when the border is off) | ~0.7 s |
+| `bisect_halves_the_bracket_around_a_monotone_threshold` | `src/layout/pure.rs` | The bracket keeps a fitting low end and a non-fitting high end around the threshold and halves exactly per step | ~0.6 s |
+| `stretch_rect_interpolates_between_the_ends` | `src/layout/pure.rs` | Progress 0 is `from`, 1 is `to`, and every edge stays between the ends' edges with a non-negative size | ~32 s |
+| `lerp_radius_reaches_both_ends_and_stays_between` | `src/layout/pure.rs` | Progress 0 is `from`, 1 is `to`, and each component stays between the ends | ~1.3 s |
+| `tab_indicator_config_is_horizontalized_idempotently` | `src/layout/pure.rs` | Left/Top become Top, Right/Bottom become Bottom, other fields are untouched, and it is idempotent | ~0.1 s |
+| `best_candidate_is_the_nearest_within_the_threshold` | `loom-settings/src/arrange.rs` | A returned candidate is within the threshold and no closer candidate exists; `None` means nothing is within it | ~0.5 s |
+| `intersects_is_symmetric_and_means_positive_overlap` | `loom-settings/src/arrange.rs` | Intersection is symmetric and equivalent to overlapping on both axes | ~0.16 s |
 
 The strip harnesses are bounded: the working area is at most 8x8 with an origin
 in -2..=2, percent heights are limited to 0/25/50/100, aspects to 0..=2, there
@@ -164,6 +172,17 @@ cargo kani --harness ensure_min_max_size_clamps_and_is_idempotent
 cargo kani --harness overview_zoom_is_bounded_monotone_and_exact_at_the_ends
 cargo kani --harness new_view_offset_contains_the_column_and_stays_within_one_view
 ```
+
+The `loom-settings` harnesses run from `loom-settings/verification/kani`:
+
+```sh
+cargo kani --harness best_candidate_is_the_nearest_within_the_threshold
+cargo kani --harness intersects_is_symmetric_and_means_positive_overlap
+```
+
+Loops whose bounds are symbolic need an explicit `#[kani::unwind]`, otherwise
+CBMC unwinds them to the full integer range and the proof never terminates.
+
 
 The config and ipc harnesses run from the repository root:
 
@@ -212,6 +231,14 @@ Also surveyed and rejected, with the exact command and outcome:
   `cargo kani -p loom-state --harness state_home_prefers_a_non_empty_xdg_then_home`
   timed out at 400 seconds; `OsString`/`PathBuf` under Kani's memory model is too expensive
   even with a small concrete value pool.
+- `lcs_ops`/`coarse_ops`:
+  `cargo kani --harness lcs_ops_covers_both_sides_in_order` (and the `coarse_ops` one) from
+  `loom-settings/verification/kani` did not finish within several minutes, tried with 2- and
+  3-line inputs and unwind bounds 8-20; Kani's `Vec` model with symbolic indices does not
+  converge in bounded time.
+- `Viewport::fit`/`rectangle`/`to_logical`, `enabled_state` and `catalog::normalize` were not
+  attempted: the first needs heavy symbolic f64 arithmetic and the other two live in modules
+  that pull `crate::`/GTK dependencies, which the include-based member cannot compile.
 
 ## 3. Feature test plan
 

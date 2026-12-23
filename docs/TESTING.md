@@ -146,12 +146,19 @@ files instead of a copy.
 | `lcs_1_1_covers_both_sides_in_order` | `loom-settings/src/diff.rs` | For one line per side, the LCS ops cover every index of both sides exactly once, in order | ~1.4 s |
 | `enabled_state_prefers_the_configured_side` | `loom-settings/src/pure.rs` | `enabled_state` matches the switch model: `"false"` counts as absent, `off` wins iff `off_wins`, and both keys present is a tie the switch breaks | ~0.1 s |
 | `bool_from_raw_accepts_exactly_the_documented_words` | `loom-settings/src/pure.rs` | Over every UTF-8 string of at most 4 bytes, the accepted boolean spellings are exactly true/yes/on/1 and false/no/off/0 | ~6 s |
+| `viewport_round_trips_at_half_scale` | `loom-settings/src/arrange.rs` | At scale 0.5, `to_logical(rectangle(display))` is the display's logical position for 16-bit symbolic coordinates | ~1 s |
+| `viewport_round_trips_at_unit_scale_with_an_offset` | `loom-settings/src/arrange.rs` | Same round-trip at scale 1 with a 7.5 offset | ~3.4 s |
+| `viewport_round_trips_at_double_scale` | `loom-settings/src/arrange.rs` | Same round-trip at scale 2 | ~1.1 s |
 
 The strip harnesses are bounded: the working area is at most 8x8 with an origin
 in -2..=2, percent heights are limited to 0/25/50/100, aspects to 0..=2, there
 are two tiles, and the scroll is in -8..=8. Every input is an integer, so all
 f64 intermediates are exact and the proofs are about the geometry, not about
 rounding.
+
+The Viewport round-trips fix the scale and offset to exact binary fractions (0.5, 1 and 2,
+with and without a 7.5 offset), so every f64 step is exact, and the only symbolic inputs are
+the 16-bit logical coordinates.
 
 Run from `verification/kani`:
 
@@ -184,6 +191,9 @@ cargo kani --harness intersects_is_symmetric_and_means_positive_overlap
 cargo kani --no-assertion-reach-checks --harness lcs_1_1_covers_both_sides_in_order
 cargo kani --no-assertion-reach-checks --harness enabled_state_prefers_the_configured_side
 cargo kani --no-assertion-reach-checks --harness bool_from_raw_accepts_exactly_the_documented_words
+cargo kani --no-assertion-reach-checks --harness viewport_round_trips_at_half_scale
+cargo kani --no-assertion-reach-checks --harness viewport_round_trips_at_unit_scale_with_an_offset
+cargo kani --no-assertion-reach-checks --harness viewport_round_trips_at_double_scale
 ```
 
 Loops whose bounds are symbolic need an explicit `#[kani::unwind]`, otherwise
@@ -246,11 +256,9 @@ Also surveyed and rejected, with the exact command and outcome:
   `coarse_ops` at 1x1 (`coarse_3_3_covers_both_sides_in_order`) also ran out of memory after
   ~100-160 s, as did the symbolic `&str` model at 1x2. CBMC's symex finishes in seconds; the
   solver then exhausts memory on the bit-blasted formula.
-- `Viewport::fit`/`rectangle`/`to_logical` was not attempted: it needs heavy symbolic f64
-  arithmetic, which Kani does not handle well.
-  `enabled_state` and the boolean arm of `catalog::normalize` now live in
-  `loom-settings/src/pure.rs` and are verified above with the Kani member including only
-  that module.
+- `Viewport::fit` with symbolic areas was not attempted: it divides by symbolic f64 values,
+  which Kani does not model well. The exact-scale round-trips of `rectangle`/`to_logical`
+  above are the bounded substitute.
 
 ## 3. Feature test plan
 

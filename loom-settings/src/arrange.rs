@@ -660,4 +660,39 @@ mod verification {
             && i64::from(b.y) < i64::from(a.y) + i64::from(a.height);
         assert_eq!(intersects_ab, overlap);
     }
+
+    /// Concrete binary-fraction scales keep every f64 step exact; the logical
+    /// coordinates are the only symbolic input.
+    macro_rules! viewport_round_trip {
+        ($name:ident, $scale:expr, $offset:expr) => {
+            #[kani::proof]
+            #[kani::unwind(2)]
+            fn $name() {
+                let viewport = Viewport {
+                    scale: $scale,
+                    offset_x: $offset,
+                    offset_y: -$offset,
+                };
+                let x: i16 = kani::any();
+                let y: i16 = kani::any();
+                let display = DisplayBox {
+                    output: String::new(),
+                    x: x.into(),
+                    y: y.into(),
+                    width: 1,
+                    height: 1,
+                    scale: 1.0,
+                    enabled: true,
+                };
+                let (screen_x, screen_y, _, _) = viewport.rectangle(&display);
+                let (logical_x, logical_y) = viewport.to_logical(screen_x, screen_y);
+                assert!(logical_x == i32::from(x));
+                assert!(logical_y == i32::from(y));
+            }
+        };
+    }
+
+    viewport_round_trip!(viewport_round_trips_at_half_scale, 0.5, 0.0);
+    viewport_round_trip!(viewport_round_trips_at_unit_scale_with_an_offset, 1.0, 7.5);
+    viewport_round_trip!(viewport_round_trips_at_double_scale, 2.0, 0.0);
 }

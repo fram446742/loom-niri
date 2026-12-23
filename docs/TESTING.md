@@ -118,6 +118,18 @@ files instead of a copy.
 | `order_modes_permute_the_input` | `src/layout/sticky_order.rs` | For `recent`, `newest-first` and `oldest-first`, the output is a permutation of the input (the custom mode is regex-driven and stubbed out; it is dead code for these modes) | ~4 s |
 | `layout_strip_keeps_tiles_inside_and_in_order` | `src/layout/sticky_strip.rs` | Tiles stay inside the strip in input order, widths fit the usable width, and the scroll is saturated to `0..=max_scroll` | ~20 s |
 | `layout_strip_visible_is_the_clipped_tiles` | `src/layout/sticky_strip.rs` | `visible` is exactly the tiles intersected with the strip, and every visible rect lies inside it | ~2 min |
+| `axis_map_swaps_main_and_cross_exactly` | `src/layout/axis.rs` | `point_in`/`size_in`/`rect_in` are involutions that swap main and cross exactly (identity on the horizontal axis) | ~0.4 s |
+| `resize_edges_in_is_an_involution_preserving_bits` | `src/layout/axis.rs` | `resize_edges_in` is an involution preserving the number of set flags, identity on the horizontal axis, LEFT<->TOP and RIGHT<->BOTTOM on the vertical axis | ~0.1 s |
+| `ring_positions_is_a_bijection_around_the_host` | `src/layout/carousel.rs` | For 1-4 outputs, `ring_positions` is a bijection onto `[-host_rank, n-1-host_rank]`, `ring[host] == 0`, order-preserving, host neighbours exactly +-1 | ~15 s |
+| `next_wakeup_stays_between_now_and_deadline_on_a_refresh_cycle` | `src/utils/commit_timing.rs` | `target <= deadline` implies wakeup `<= deadline`; `now <= deadline` implies wakeup `>= now`; wakeup is the deadline or a refresh-cycle target | ~4 s |
+| `empty_region_gives_empty_output` | `src/utils/region.rs` | An empty region clears the output | ~1.5 s |
+| `fit_to_keeps_radii_bounded_and_pairs_within_the_size` | `niri-config/src/appearance.rs` | `fit_to` keeps each radius in `[0, original]` and each pair sum within its dimension; zero stays zero | ~9 s |
+| `expanded_by_never_shrinks` | `niri-config/src/appearance.rs` | `expanded_by` never decreases a radius and keeps zero at zero | ~0.2 s |
+| `scaled_by_one_is_the_identity_and_zero_flattens` | `niri-config/src/appearance.rs` | `scaled_by(1)` is the identity and `scaled_by(0)` is all zeros | ~0.05 s |
+| `with_default_corners_fills_only_an_empty_enabled_set` | `niri-config/src/gestures.rs` | `with_default_corners` is idempotent, preserves `off` and explicit corners, and fills defaults only when enabled with no corner | ~0.1 s |
+| `h_v_factors_prefer_the_axis_then_the_base_then_one` | `niri-config/src/input.rs` | Each axis uses its explicit factor, else the base, else 1 | ~0.1 s |
+| `timestamp_duration_round_trip` | `niri-ipc/src/lib.rs` | `Duration -> Timestamp -> Duration` is the identity for `nanos < 1e9` | ~0.03 s |
+| `max_bpc_try_from_accepts_exactly_the_supported_values` | `niri-ipc/src/lib.rs` | `MaxBpc::try_from` succeeds exactly for 6/8/10/12/14/16 and maps back to the value | ~0.02 s |
 
 The strip harnesses are bounded: the working area is at most 8x8 with an origin
 in -2..=2, percent heights are limited to 0/25/50/100, aspects to 0..=2, there
@@ -133,6 +145,28 @@ cargo kani --no-assertion-reach-checks --harness layout_strip_keeps_tiles_inside
 cargo kani --no-assertion-reach-checks --harness layout_strip_visible_is_the_clipped_tiles
 ```
 
+The niri-source harnesses added with the backlog closure, also from `verification/kani`:
+
+```sh
+cargo kani --harness axis_map_swaps_main_and_cross_exactly
+cargo kani --harness resize_edges_in_is_an_involution_preserving_bits
+cargo kani --harness ring_positions_is_a_bijection_around_the_host
+cargo kani --harness next_wakeup_stays_between_now_and_deadline_on_a_refresh_cycle
+cargo kani --harness empty_region_gives_empty_output
+```
+
+The config and ipc harnesses run from the repository root:
+
+```sh
+cargo kani -p niri-config --harness fit_to_keeps_radii_bounded_and_pairs_within_the_size
+cargo kani -p niri-config --harness expanded_by_never_shrinks
+cargo kani -p niri-config --harness scaled_by_one_is_the_identity_and_zero_flattens
+cargo kani -p niri-config --harness with_default_corners_fills_only_an_empty_enabled_set
+cargo kani -p niri-config --harness h_v_factors_prefer_the_axis_then_the_base_then_one
+cargo kani -p niri-ipc --harness timestamp_duration_round_trip
+cargo kani -p niri-ipc --harness max_bpc_try_from_accepts_exactly_the_supported_values
+```
+
 `-Z stubbing` is needed because Kani cannot compile the `regex` crate; the stub
 replaces the custom order, which these harnesses never use.
 `--no-assertion-reach-checks` keeps the strip proofs under two minutes. The
@@ -145,6 +179,29 @@ Surveyed and rejected: the `loom-settings` patcher. A proof of "a no-op edit is
 byte-identical" would need a symbolic `&str` fed through the UTF-8 scanning state
 machine, string parsing, and a long allocation-heavy pipeline, which is far
 outside what Kani can do in bounded time.
+
+Also surveyed and rejected, with the exact command and outcome:
+
+- `panel_placement` beyond `d = 0`, `kelvin_to_rgb`, `guess_monitor_scale`: they call
+  `powf`/`ln`/`sqrt`, which Kani does not model.
+- `region_to_non_overlapping_rects` with symbolic rects:
+  `cargo kani --harness region_to_non_overlapping_rects_is_a_disjoint_cover_inside_the_bounds`
+  from `verification/kani` did not finish within 20 minutes (tried with symbolic and with
+  fixed 1-3 rect counts); the band sweep's symbolic `BTreeSet`/`Vec` operations do not
+  converge in bounded time.
+- `OutputName::matches`/`compare`:
+  `cargo kani -p niri-config --harness output_name_matches_its_formatted_name_and_ignores_ascii_case`
+  ran for over 10 minutes without a verdict and was killed; symbolic `String` heap contents
+  are too expensive.
+- `OutputAction::validate`:
+  `cargo kani -p niri-ipc --harness output_action_validate_agrees_with_the_modeline_ordering`
+  and `cargo kani -p niri-ipc --harness output_action_validate_requires_a_positive_custom_mode_refresh`
+  exceeded five minutes each; the error messages `format!` symbolic values, which does not
+  converge.
+- `state_home_from`:
+  `cargo kani -p loom-state --harness state_home_prefers_a_non_empty_xdg_then_home`
+  timed out at 400 seconds; `OsString`/`PathBuf` under Kani's memory model is too expensive
+  even with a small concrete value pool.
 
 ## 3. Feature test plan
 

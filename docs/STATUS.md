@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-12-22 (Polish round 3; Smithay pin refreshed 2026-12-18; current pins are in [`COMPATIBILITY.md`](COMPATIBILITY.md)).
+Last updated: 2026-12-23 (Backlog closure complete; AUR published; Smithay pin refreshed 2026-12-18; current pins are in [`COMPATIBILITY.md`](COMPATIBILITY.md)).
 
 Validation campaign: the reproducible infrastructure, baselines, headless E2E,
 live AMD evidence and blocked register live in [`validation/`](../validation/).
@@ -193,6 +193,22 @@ companion workspace **355**, and the completion generator **36** plus a clean
 (E0277, `HdrModeArg`/`HdrToSet` are not `JsonSchema`); that is a pre-existing
 feature-gated failure, not from this round.
 
+## Backlog closure (2026-12-23)
+
+Every workstream of [`superpowers/plans/2026-12-22-backlog-closure.md`](superpowers/plans/2026-12-22-backlog-closure.md) is closed and merged into `main`.
+
+| Workstream | Outcome |
+| --- | --- |
+| P0 Brightness OSD | `loomctl brightness` shows an HDR-aware OSD (nits and peak percent) with throttling and an SDR/DDC path. |
+| P1 Reference features | Real hide/unhide workspace actions with the `focus` flag, keyboard focus refresh after batched IPC actions, and animated focus-ring/shadow fades. |
+| P2 Dropped-item re-verification | 17 items audited: 10 present/equivalent, 5 still missing and kept as Loom design (no caller or a deliberate default/API shape), 2 not applicable. Zero ports; the table is in the external `DROPPED-FEATURES.md`. |
+| P3 Deferred triage | 23 must-fix rows closed (16 settings, 1 companion/nsticky, 6 wallpaper/sidepanels, 0 compositor), plus further rows fixed or dismissed with a written reason. |
+| P4 Kani expansion | 25 bounded harnesses across layout, config, IPC and settings helpers, each with a non-vacuity check; proofs rejected for Kani/CBMC limits are recorded with command and time in [`TESTING.md`](TESTING.md). |
+| P5 Follow-ups | Shared state-path resolver, `niri-ipc --all-features`, start-time ownership in `loom-monitor`, and the combined overview-continuity scenario. |
+| P6 Cleanup and release | `formal/kani` deleted, dead `kde` remote removed, config validated, docs refreshed, AUR `loom-niri-git` published at `r4858.gea0b299`. |
+
+Final verification on the merged tree: `scripts/test-all.sh` reported 52 PASS and 3 FAIL in its first full run. The three failures were a root clippy build of the Kani member without its included test dependencies, and rustfmt drift in `loom-settings` and `loom-companion`; all three are fixed in `e9361a4ec`/`ea0b299f6` and each failing check re-ran green. Exact counts: workspace root 1188, minimal build 616, `niri-ipc --features clap` 15, settings 291, wallpaper 122, monitor 117, companion 364, sidepanels 82, and the completion generator 36/36 with 45 files up to date. `loom-niri validate -c resources/loom-config/config.kdl` exits 0.
+
 ## What is published
 
 - `fram446742/loom-smithay` (pinned at `c845a96c` by this tree).
@@ -200,6 +216,7 @@ feature-gated failure, not from this round.
   previous losnoco-base experiment; kept for comparison).
 - `fram446742/loom-niri` branch `main` is the integration line. The old
   upstream-safe baseline is kept locally as `upstream`.
+- `loom-niri-git` on the AUR (`r4858.gea0b299`, `pkgrel` 1).
 
 ## Architecture decision (2026-11-23)
 

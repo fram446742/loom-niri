@@ -398,3 +398,45 @@ mod tests {
         assert_eq!(hot_corners.bottom_right, None);
     }
 }
+
+/// Formal verification harness, run with Kani (`cargo kani`), not by `cargo test`.
+/// See `docs/TESTING.md` for how to run it.
+#[cfg(kani)]
+mod verification {
+    use super::*;
+
+    fn any_corner() -> Option<HotCornerAction> {
+        let v: u8 = kani::any();
+        kani::assume(v < 3);
+        match v {
+            0 => None,
+            1 => Some(HotCornerAction::Overview),
+            _ => Some(HotCornerAction::GridOverview),
+        }
+    }
+
+    #[kani::proof]
+    fn with_default_corners_fills_only_an_empty_enabled_set() {
+        let corners = HotCorners {
+            off: kani::any(),
+            top_left: any_corner(),
+            top_right: any_corner(),
+            bottom_left: any_corner(),
+            bottom_right: any_corner(),
+        };
+
+        let defaulted = corners.with_default_corners();
+
+        assert_eq!(defaulted.off, corners.off);
+        assert_eq!(defaulted.with_default_corners(), defaulted);
+
+        if corners.off || corners.has_any_corner() {
+            assert_eq!(defaulted, corners);
+        } else {
+            assert_eq!(defaulted.top_left, Some(HotCornerAction::Overview));
+            assert_eq!(defaulted.bottom_left, Some(HotCornerAction::GridOverview));
+            assert_eq!(defaulted.top_right, None);
+            assert_eq!(defaulted.bottom_right, None);
+        }
+    }
+}

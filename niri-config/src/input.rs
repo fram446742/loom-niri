@@ -931,3 +931,45 @@ mod tests {
         ");
     }
 }
+
+/// Formal verification harness, run with Kani (`cargo kani`), not by `cargo test`.
+/// See `docs/TESTING.md` for how to run it.
+#[cfg(kani)]
+mod verification {
+    use super::*;
+
+    /// Small whole numbers keep every f64 exact.
+    fn any_factor<const MIN: i32, const MAX: i32>() -> Option<FloatOrInt<MIN, MAX>> {
+        let v: u8 = kani::any();
+        kani::assume(v < 6);
+        if v == 0 {
+            None
+        } else {
+            Some(FloatOrInt(v as f64 - 1.))
+        }
+    }
+
+    #[kani::proof]
+    fn h_v_factors_prefer_the_axis_then_the_base_then_one() {
+        let base = any_factor::<0, 100>();
+        let horizontal = any_factor::<-100, 100>();
+        let vertical = any_factor::<-100, 100>();
+        let factor = ScrollFactor {
+            base,
+            horizontal,
+            vertical,
+        };
+
+        let (h, v) = factor.h_v_factors();
+        let base_value = base.map(|f| f.0).unwrap_or(1.0);
+
+        assert_eq!(h, horizontal.map(|f| f.0).unwrap_or(base_value));
+        assert_eq!(v, vertical.map(|f| f.0).unwrap_or(base_value));
+        if horizontal.is_some() {
+            assert_eq!(h, horizontal.unwrap().0);
+        }
+        if vertical.is_some() {
+            assert_eq!(v, vertical.unwrap().0);
+        }
+    }
+}

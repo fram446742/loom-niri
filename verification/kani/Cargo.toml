@@ -11,8 +11,10 @@ test = false
 doctest = false
 
 [dependencies]
+bitflags.workspace = true
 niri-config = { path = "../../niri-config" }
-smithay.workspace = true
+smithay = { workspace = true, features = ["wayland_frontend"] }
+tracy-client.workspace = true
 tracing.workspace = true
 
 [lints]

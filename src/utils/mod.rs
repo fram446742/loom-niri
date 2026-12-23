@@ -1,5 +1,4 @@
 use std::cell::Cell;
-use std::cmp::{max, min};
 use std::ffi::{CString, OsStr};
 use std::fmt::Display;
 use std::io::Write;
@@ -41,6 +40,7 @@ use crate::niri::ClientState;
 
 pub mod commit_timing;
 pub mod id;
+pub mod pure;
 pub mod region;
 pub mod scale;
 pub mod signals;
@@ -492,49 +492,10 @@ pub fn get_credentials_for_client(dh: &DisplayHandle, client: &Client) -> Option
     client.get_credentials(dh).ok()
 }
 
-pub fn ensure_min_max_size(mut x: i32, min_size: i32, max_size: i32) -> i32 {
-    if max_size > 0 {
-        x = min(x, max_size);
-    }
-    if min_size > 0 {
-        x = max(x, min_size);
-    }
-    x
-}
-
-pub fn ensure_min_max_size_maybe_zero(x: i32, min_size: i32, max_size: i32) -> i32 {
-    if x != 0 {
-        ensure_min_max_size(x, min_size, max_size)
-    } else if min_size > 0 && min_size == max_size {
-        min_size
-    } else {
-        0
-    }
-}
-
-pub fn clamp_preferring_top_left_in_area(
-    area: Rectangle<f64, Logical>,
-    rect: &mut Rectangle<f64, Logical>,
-) {
-    rect.loc.x = f64::min(rect.loc.x, area.loc.x + area.size.w - rect.size.w);
-    rect.loc.y = f64::min(rect.loc.y, area.loc.y + area.size.h - rect.size.h);
-
-    // Clamp by top and left last so it takes precedence.
-    rect.loc.x = f64::max(rect.loc.x, area.loc.x);
-    rect.loc.y = f64::max(rect.loc.y, area.loc.y);
-}
-
-pub fn center_preferring_top_left_in_area(
-    area: Rectangle<f64, Logical>,
-    size: Size<f64, Logical>,
-) -> Point<f64, Logical> {
-    let area_size = area.size.to_point();
-    let size = size.to_point();
-    let mut offset = (area_size - size).downscale(2.);
-    offset.x = f64::max(offset.x, 0.);
-    offset.y = f64::max(offset.y, 0.);
-    area.loc + offset
-}
+pub use pure::{
+    center_preferring_top_left_in_area, clamp_preferring_top_left_in_area, ensure_min_max_size,
+    ensure_min_max_size_maybe_zero,
+};
 
 pub fn baba_is_float_offset(now: Duration, view_height: f64) -> f64 {
     let now = now.as_secs_f64();

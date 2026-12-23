@@ -6,31 +6,52 @@
 //! luminance only affects the blend space when the connector is actually signalling
 //! PQ (`hdr_active`), so hybrid/auto outputs that are currently SDR still use DDC.
 
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 
 use crate::have;
 
+/// Repeated presses inside this window only move the luminance, not the OSD.
+const OSD_WINDOW_MS: u128 = 150;
+
+struct BrightnessArgs {
+    direction: String,
+    percent: u64,
+    osd: bool,
+}
+
+/// Drops every `--no-osd` (wherever it sits) and keeps the positional rules:
+/// first positional is the direction, second the percent step.
+fn parse_args(args: &[String]) -> BrightnessArgs {
+    let osd = !args.iter().any(|arg| arg == "--no-osd");
+    let positional: Vec<&String> = args.iter().filter(|arg| *arg != "--no-osd").collect();
+    let direction = positional
+        .first()
+        .filter(|arg| !arg.is_empty())
+        .map(|arg| arg.as_str())
+        .unwrap_or("up")
+        .to_owned();
+    let percent = positional.get(1).map(|arg| parse_percent(arg)).unwrap_or(5);
+    BrightnessArgs {
+        direction,
+        percent,
+        osd,
+    }
+}
+
 pub fn run(args: &[String]) -> i32 {
-    if matches!(
-        args.first().map(String::as_str),
-        Some("-h" | "--help" | "help")
-    ) {
+    let args = parse_args(args);
+    if matches!(args.direction.as_str(), "-h" | "--help" | "help") {
         print_usage(false);
         return 0;
     }
-
-    let direction = args
-        .first()
-        .filter(|arg| !arg.is_empty())
-        .map(String::as_str)
-        .unwrap_or("up");
-    if direction != "up" && direction != "down" {
+    if args.direction != "up" && args.direction != "down" {
         print_usage(true);
         return 2;
     }
-    let percent = args.get(1).map(|arg| parse_percent(arg)).unwrap_or(5);
 
     let (niri_bin, outputs) = crate::client::resolve_client();
     let pick = outputs.as_deref().and_then(pick_output);
@@ -38,14 +59,21 @@ pub fn run(args: &[String]) -> i32 {
     if let Some(pick) = pick
         && (pick.active || pick.mode == "on")
     {
-        let reference = hdr_reference(pick.reference, direction, percent, pick.peak);
-        return Command::new(&niri_bin)
+        let reference = hdr_reference(pick.reference, &args.direction, args.percent, pick.peak);
+        let status = Command::new(&niri_bin)
             .args(["msg", "output", &pick.output, "hdr", &pick.mode])
             .arg("--reference-luminance")
             .arg(reference.to_string())
             .status()
             .map(|status| status.code().unwrap_or(1))
             .unwrap_or(1);
+        // Only mirror a luminance change that actually happened, and only in HDR:
+        // that is the one place where the reference is the whole brightness control.
+        if status == 0 && should_show_osd(args.osd, true) && have("noctalia") && throttle_osd() {
+            let percent = reference_percent(reference, pick.peak);
+            show_osd(&osd_text(reference, pick.peak), percent);
+        }
+        return status;
     }
 
     // SDR: the panel's DDC brightness. Noctalia's daemon owns it and answers over
@@ -60,7 +88,7 @@ pub fn run(args: &[String]) -> i32 {
     // absolute values if that matters.
     if have("noctalia") {
         let ok = Command::new("noctalia")
-            .args(noctalia_args(direction, percent))
+            .args(noctalia_args(&args.direction, args.percent))
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status()
@@ -74,7 +102,7 @@ pub fn run(args: &[String]) -> i32 {
         // No read to clamp against: --noverify keeps this one write to ~0.2 s and
         // the monitor clamps the relative step to 0-100 itself.
         let ok = Command::new("ddcutil")
-            .args(ddcutil_args(direction, percent))
+            .args(ddcutil_args(&args.direction, args.percent))
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status()
@@ -102,6 +130,80 @@ fn hdr_reference(reference: f64, direction: &str, percent: u64, peak: Option<f64
     value.trunc().clamp(50.0, max) as i64
 }
 
+/// Reference luminance as a percentage of the sink peak, with the same
+/// conservative 1000 cd/m² ceiling `hdr_reference` uses when the peak is unknown.
+fn reference_percent(reference: i64, peak: Option<f64>) -> u8 {
+    let peak = peak.filter(|peak| *peak > 50.0).unwrap_or(1000.0);
+    (reference as f64 / peak * 100.0).round().clamp(0.0, 100.0) as u8
+}
+
+fn osd_text(reference: i64, peak: Option<f64>) -> String {
+    format!("{reference} nits ({}%)", reference_percent(reference, peak))
+}
+
+fn throttle_allows(now_ms: u128, last_ms: Option<u128>, window_ms: u128) -> bool {
+    match last_ms {
+        None => true,
+        Some(last) => now_ms.saturating_sub(last) >= window_ms,
+    }
+}
+
+fn should_show_osd(osd: bool, hdr_active: bool) -> bool {
+    osd && hdr_active
+}
+
+fn now_ms() -> u128 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_millis())
+        .unwrap_or(0)
+}
+
+/// tmpfs only: the stamp is ephemeral state in the runtime dir, never on disk.
+fn osd_stamp_path() -> Option<PathBuf> {
+    std::env::var_os("XDG_RUNTIME_DIR")
+        .map(|dir| PathBuf::from(dir).join("loom").join("brightness-osd.stamp"))
+}
+
+/// True when the OSD may show now; records the press when it does. Without a
+/// runtime dir there is nowhere to throttle, so every press shows.
+fn throttle_osd() -> bool {
+    let Some(path) = osd_stamp_path() else {
+        return true;
+    };
+    let now = now_ms();
+    let last = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|text| text.trim().parse::<u128>().ok());
+    if !throttle_allows(now, last, OSD_WINDOW_MS) {
+        return false;
+    }
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::write(&path, now.to_string());
+    true
+}
+
+/// Noctalia renders the arbitrary text; the native slider is the fallback and
+/// only knows the percentage.
+fn show_osd(text: &str, percent: u8) {
+    let shown = Command::new("noctalia")
+        .args(["msg", "osd-show", "brightness", text])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false);
+    if !shown {
+        let _ = Command::new("noctalia")
+            .args(["msg", "brightness-osd", &format!("{percent}%")])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+}
+
 fn noctalia_args(direction: &str, percent: u64) -> [String; 3] {
     [
         "msg".to_owned(),
@@ -124,9 +226,10 @@ fn ddcutil_args(direction: &str, percent: u64) -> [String; 7] {
 }
 
 fn print_usage(to_stderr: bool) {
-    let text = "usage: loomctl brightness [up|down] [percent]\n  \
+    let text = "usage: loomctl brightness [up|down] [percent] [--no-osd]\n  \
                 up|down   direction (default up)\n  \
-                percent   step in percent (default 5)\n";
+                percent   step in percent (default 5)\n  \
+                --no-osd  do not show the HDR brightness OSD\n";
     if to_stderr {
         eprint!("{text}");
     } else {
@@ -240,6 +343,41 @@ mod tests {
         assert_eq!(up[5], "+20");
         let down = ddcutil_args("down", 15);
         assert_eq!(down[5], "-15");
+    }
+
+    #[test]
+    fn osd_text_mixes_nits_and_peak_percent() {
+        assert_eq!(osd_text(259, Some(1100.0)), "259 nits (24%)");
+        assert_eq!(osd_text(1100, Some(1100.0)), "1100 nits (100%)");
+        assert_eq!(osd_text(50, Some(1100.0)), "50 nits (5%)");
+        // No peak, or an implausible one: the same 1000 ceiling hdr_reference uses.
+        assert_eq!(osd_text(259, None), "259 nits (26%)");
+        assert_eq!(osd_text(259, Some(0.0)), "259 nits (26%)");
+    }
+
+    #[test]
+    fn throttle_allows_the_first_press_then_one_per_window() {
+        assert!(throttle_allows(1000, None, 150));
+        assert!(!throttle_allows(1100, Some(1000), 150));
+        assert!(throttle_allows(1150, Some(1000), 150));
+    }
+
+    #[test]
+    fn osd_only_fires_for_hdr_and_when_enabled() {
+        assert!(should_show_osd(true, true));
+        assert!(!should_show_osd(false, true));
+        assert!(!should_show_osd(true, false));
+        assert!(!should_show_osd(false, false));
+    }
+
+    #[test]
+    fn parse_args_accepts_no_osd_anywhere_and_keeps_the_step() {
+        let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(parse_args(&args(&["up"])).osd, true);
+        assert_eq!(parse_args(&args(&["down", "--no-osd"])).osd, false);
+        assert_eq!(parse_args(&args(&["--no-osd", "down", "20"])).osd, false);
+        assert_eq!(parse_args(&args(&["--no-osd", "down", "20"])).percent, 20);
+        assert_eq!(parse_args(&args(&["up", "20", "--no-osd"])).percent, 20);
     }
 
     #[test]

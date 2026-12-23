@@ -2123,9 +2123,11 @@ dependencies = [
 name = "loom-kani"
 version = "0.0.0"
 dependencies = [
+ "bitflags",
  "niri-config",
  "smithay",
  "tracing",
+ "tracy-client 0.19.0",
 ]
 
 [[package]]

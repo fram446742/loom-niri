@@ -15,6 +15,7 @@ use super::closing_window::{ClosingWindow, ClosingWindowRenderElement};
 #[cfg(feature = "navigation")]
 use super::grid_overview::GridItem;
 use super::monitor::InsertPosition;
+use super::pure::{compute_new_view_offset, compute_working_area};
 use super::tab_indicator::{TabIndicator, TabIndicatorRenderElement, TabInfo};
 use super::tile::{Tile, TileRenderElement, TileRenderSnapshot};
 use super::workspace::{InteractiveResize, ResolvedSize};
@@ -4725,7 +4726,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
 
                 // The active tile shows its focus ring, and a tile that lost the focus shows it
                 // while it shrinks back.
-                let focus_ring = focus_ring && tile.focus_ring_visible();
+                let focus_ring = focus_ring && is_active_tile;
 
                 // In the scrolling layout, we currently use visible only for hidden tabs in the
                 // tabbed mode. We want to animate their opacity when going in and out of tabbed
@@ -5457,7 +5458,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
         self.interactive_resize = None;
     }
 
-    pub fn refresh(&mut self, is_active: bool, is_focused: bool) {
+    pub fn refresh(&mut self, is_active: bool, is_focused: bool, focus_ring: bool) {
         let axis = self.axis();
         for (col_idx, col) in self.columns.iter_mut().enumerate() {
             let mut col_resize_data = None;
@@ -5497,6 +5498,15 @@ impl<W: LayoutElement> ScrollingSpace<W> {
             };
 
             for (tile_idx, tile) in col.tiles.iter_mut().enumerate() {
+                let selected = focus_ring
+                    && self.active_column_idx == col_idx
+                    && col.active_tile_idx == tile_idx;
+                tile.update_focus(
+                    selected,
+                    is_active
+                        && self.active_column_idx == col_idx
+                        && col.active_tile_idx == tile_idx,
+                );
                 let win = tile.window_mut();
 
                 let active_in_column = col.active_tile_idx == tile_idx;
@@ -7618,70 +7628,6 @@ impl<W: LayoutElement> Column<W> {
             );
         }
     }
-}
-
-fn compute_new_view_offset(
-    cur_x: f64,
-    view_width: f64,
-    new_col_x: f64,
-    new_col_width: f64,
-    gaps: f64,
-) -> f64 {
-    // If the column is wider than the view, always left-align it.
-    if view_width <= new_col_width {
-        return 0.;
-    }
-
-    // Compute the padding in case it needs to be smaller due to large tile width.
-    let padding = ((view_width - new_col_width) / 2.).clamp(0., gaps);
-
-    // Compute the desired new X with padding.
-    let new_x = new_col_x - padding;
-    let new_right_x = new_col_x + new_col_width + padding;
-
-    // If the column is already fully visible, leave the view as is.
-    if cur_x <= new_x && new_right_x <= cur_x + view_width {
-        return -(new_col_x - cur_x);
-    }
-
-    // Otherwise, prefer the alignment that results in less motion from the current position.
-    let dist_to_left = (cur_x - new_x).abs();
-    let dist_to_right = ((cur_x + view_width) - new_right_x).abs();
-    if dist_to_left <= dist_to_right {
-        -padding
-    } else {
-        -(view_width - padding - new_col_width)
-    }
-}
-
-fn compute_working_area(
-    parent_area: Rectangle<f64, Logical>,
-    scale: f64,
-    struts: Struts,
-) -> Rectangle<f64, Logical> {
-    let mut working_area = parent_area;
-
-    // Add struts.
-    working_area.size.w = f64::max(0., working_area.size.w - struts.left.0 - struts.right.0);
-    working_area.loc.x += struts.left.0;
-
-    working_area.size.h = f64::max(0., working_area.size.h - struts.top.0 - struts.bottom.0);
-    working_area.loc.y += struts.top.0;
-
-    // Round location to start at a physical pixel.
-    let loc = working_area
-        .loc
-        .to_physical_precise_ceil(scale)
-        .to_logical(scale);
-
-    let mut size_diff = (loc - working_area.loc).to_size();
-    size_diff.w = f64::min(working_area.size.w, size_diff.w);
-    size_diff.h = f64::min(working_area.size.h, size_diff.h);
-
-    working_area.size -= size_diff;
-    working_area.loc = loc;
-
-    working_area
 }
 
 fn compute_toplevel_bounds(

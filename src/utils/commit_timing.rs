@@ -107,3 +107,45 @@ mod tests {
         assert!(result >= TARGET);
     }
 }
+
+/// Formal verification harness, run with Kani (`cargo kani`), not by `cargo test`.
+/// See `docs/TESTING.md` for how to run it.
+#[cfg(kani)]
+mod verification {
+    use super::*;
+
+    /// Whole milliseconds in 0..=20 keep every Duration exact.
+    fn any_ms() -> Duration {
+        let ms: u8 = kani::any();
+        kani::assume(ms <= 20);
+        Duration::from_millis(ms as u64)
+    }
+
+    #[kani::proof]
+    fn next_wakeup_stays_between_now_and_deadline_on_a_refresh_cycle() {
+        let target = any_ms();
+        let deadline = any_ms();
+        let now = any_ms();
+        let refresh: u8 = kani::any();
+        kani::assume((1..=3).contains(&refresh));
+        let refresh = Duration::from_millis([1, 3, 5][refresh as usize - 1]);
+
+        let result = next_wakeup_time(target, Some(refresh), deadline, now);
+        let refresh_ms = refresh.as_millis();
+
+        // The wakeup never passes the deadline it is scheduling for.
+        if target <= deadline {
+            assert!(result <= deadline);
+        }
+        // It never fires before now, unless the quantized wakeup was already due.
+        if now <= deadline {
+            assert!(result >= now);
+        }
+        // It is either the deadline itself or a refresh-cycle target.
+        assert!(
+            result == deadline
+                || (result >= target && (result - target).as_millis() % refresh_ms == 0),
+            "wakeup {result:?} is the deadline {deadline:?} or on the refresh grid"
+        );
+    }
+}

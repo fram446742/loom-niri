@@ -3176,3 +3176,38 @@ mod tests {
         assert!(!workspace.is_hidden);
     }
 }
+
+/// Formal verification harnesses, run with Kani (`cargo kani`), not by `cargo test`.
+/// See `docs/TESTING.md` for how to run them.
+#[cfg(kani)]
+mod verification {
+    use super::*;
+
+    #[kani::proof]
+    fn timestamp_duration_round_trip() {
+        let secs: u8 = kani::any();
+        kani::assume(secs <= 3);
+        let nanos: u32 = kani::any();
+        kani::assume(nanos < 1_000_000_000);
+
+        let duration = Duration::new(secs as u64, nanos);
+        let timestamp = Timestamp::from(duration);
+
+        assert_eq!(timestamp.secs, secs as u64);
+        assert_eq!(timestamp.nanos, nanos);
+        assert_eq!(Duration::from(timestamp), duration);
+    }
+
+    #[kani::proof]
+    fn max_bpc_try_from_accepts_exactly_the_supported_values() {
+        let value: u8 = kani::any();
+
+        match MaxBpc::try_from(value) {
+            Ok(bpc) => {
+                assert!(matches!(value, 6 | 8 | 10 | 12 | 14 | 16));
+                assert_eq!(bpc as u8, value);
+            }
+            Err(_) => assert!(!matches!(value, 6 | 8 | 10 | 12 | 14 | 16)),
+        }
+    }
+}

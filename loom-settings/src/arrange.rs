@@ -586,3 +586,79 @@ mod tests {
         assert!(!arrangement.move_to("missing", 0, 0));
     }
 }
+
+/// Formal verification harnesses, run with Kani (`cargo kani`), not by `cargo test`.
+/// See `docs/TESTING.md` for how to run them.
+#[cfg(kani)]
+mod verification {
+    use super::*;
+
+    fn any_display_box() -> DisplayBox {
+        fn small(signed: bool) -> i32 {
+            let v: i8 = kani::any();
+            if signed {
+                kani::assume((-2..=2).contains(&v));
+            } else {
+                kani::assume((0..=2).contains(&v));
+            }
+            v as i32
+        }
+        DisplayBox {
+            output: String::new(),
+            x: small(true),
+            y: small(true),
+            width: small(false),
+            height: small(false),
+            scale: 1.,
+            enabled: true,
+        }
+    }
+
+    #[kani::proof]
+    fn best_candidate_is_the_nearest_within_the_threshold() {
+        let proposed: i8 = kani::any();
+        kani::assume((-3..=3).contains(&proposed));
+        let proposed = proposed as i32;
+        let threshold: u8 = kani::any();
+        kani::assume(threshold <= 8);
+        let threshold = threshold as i32;
+        let candidates: [i32; 3] = core::array::from_fn(|_| {
+            let v: i8 = kani::any();
+            kani::assume((-3..=3).contains(&v));
+            v as i32
+        });
+
+        let best = best_candidate(proposed, &candidates, threshold);
+
+        match best {
+            Some(candidate) => {
+                assert!(candidates.contains(&candidate));
+                assert!((candidate - proposed).abs() <= threshold);
+                for other in &candidates {
+                    assert!((other - proposed).abs() >= (candidate - proposed).abs());
+                }
+            }
+            None => {
+                for other in &candidates {
+                    assert!((other - proposed).abs() > threshold);
+                }
+            }
+        }
+    }
+
+    #[kani::proof]
+    fn intersects_is_symmetric_and_means_positive_overlap() {
+        let a = any_display_box();
+        let b = any_display_box();
+
+        let intersects_ab = intersects(&a, &b);
+        assert_eq!(intersects_ab, intersects(&b, &a));
+
+        let overlap = i64::from(a.x) < i64::from(b.x) + i64::from(b.width)
+            && i64::from(b.x) < i64::from(a.x) + i64::from(a.width)
+            && i64::from(a.y) < i64::from(b.y) + i64::from(b.height)
+            && i64::from(b.y) < i64::from(a.y) + i64::from(a.height);
+        assert_eq!(intersects_ab, overlap);
+
+    }
+}

@@ -103,6 +103,7 @@ pub mod grid_overview;
 pub mod insert_hint_element;
 pub mod monitor;
 pub mod opening_window;
+pub mod pure;
 pub mod scrolling;
 pub mod shadow;
 pub mod sticky_order;
@@ -954,25 +955,60 @@ impl<W: LayoutElement> Layout<W> {
         }
     }
 
-    pub fn toggle_workspace_visibility(&mut self, workspace_name: String) {
-        let Some(monitor) = self.monitor_for_workspace_mut(&workspace_name) else {
-            return;
-        };
-        let Some(ws_idx) = monitor.find_named_workspace_index(&workspace_name) else {
-            return;
-        };
+    /// Toggles a named workspace between hidden and visible.
+    ///
+    /// Returns the new visibility (`Some(true)` when the workspace is now visible), or `None`
+    /// when there is no workspace with that name.
+    pub fn toggle_workspace_visibility(&mut self, workspace_name: String) -> Option<bool> {
+        let monitor = self.monitor_for_workspace_mut(&workspace_name)?;
+        let ws_idx = monitor.find_named_workspace_index(&workspace_name)?;
 
-        let is_hidden = monitor.workspaces[ws_idx].hidden;
-
-        if is_hidden {
-            let Some(ws) = monitor.find_named_workspace(&workspace_name) else {
-                return;
-            };
-            monitor.unhide_workspace_by_id(ws.id(), false);
-            monitor.clean_up_workspaces();
+        if monitor.workspaces[ws_idx].hidden {
+            self.unhide_workspace(&workspace_name);
+            Some(true)
         } else {
-            monitor.hide_workspace_by_idx(ws_idx);
+            self.hide_workspace(&workspace_name);
+            Some(false)
         }
+    }
+
+    /// Hides a named workspace.
+    ///
+    /// Returns `Some(true)` if the workspace was hidden by this call, `Some(false)` if it was
+    /// already hidden, or `None` when there is no workspace with that name.
+    pub fn hide_workspace(&mut self, workspace_name: &str) -> Option<bool> {
+        let monitor = self.monitor_for_workspace_mut(workspace_name)?;
+        let ws_idx = monitor.find_named_workspace_index(workspace_name)?;
+
+        if monitor.workspaces[ws_idx].hidden {
+            return Some(false);
+        }
+
+        monitor.hide_workspace_by_idx(ws_idx);
+        Some(true)
+    }
+
+    /// Makes a named workspace permanently visible.
+    ///
+    /// A workspace that was only temporarily shown (focused by name while hidden, so it would
+    /// re-hide on leaving) becomes permanently visible too. Returns `Some(true)` if anything
+    /// changed, `Some(false)` if the workspace was already visible, or `None` when there is no
+    /// workspace with that name.
+    pub fn unhide_workspace(&mut self, workspace_name: &str) -> Option<bool> {
+        let monitor = self.monitor_for_workspace_mut(workspace_name)?;
+        let ws_idx = monitor.find_named_workspace_index(workspace_name)?;
+        let ws = &mut monitor.workspaces[ws_idx];
+
+        if !ws.hidden {
+            let was_temporary = ws.needs_hidden;
+            ws.needs_hidden = false;
+            return Some(was_temporary);
+        }
+
+        let id = ws.id();
+        monitor.unhide_workspace_by_id(id, false);
+        monitor.clean_up_workspaces();
+        Some(true)
     }
 
     pub fn add_output(
@@ -8603,10 +8639,11 @@ impl<W: LayoutElement> Layout<W> {
                         mon.dnd_scroll_gesture_end();
                     }
 
-                    let workspace_is_active = is_active && !mon.sticky_is_active();
+                    let workspace_focus_ring = !mon.sticky_is_active();
+                    let workspace_is_active = is_active && workspace_focus_ring;
                     for (ws_idx, ws) in mon.workspaces.iter_mut().enumerate() {
                         let is_focused = workspace_is_active && ws_idx == mon.active_workspace_idx;
-                        ws.refresh(workspace_is_active, is_focused);
+                        ws.refresh(workspace_is_active, is_focused, workspace_focus_ring);
 
                         if let Some(is_scrolling) = ongoing_scrolling_dnd {
                             // Lock or unlock the view for scrolling interactive move.
@@ -8624,13 +8661,15 @@ impl<W: LayoutElement> Layout<W> {
                     }
 
                     let sticky_is_active = is_active && mon.sticky_is_active();
+                    let sticky_focus_ring = mon.sticky_is_active();
                     mon.update_sticky_strip_layout();
-                    mon.sticky.refresh(sticky_is_active, sticky_is_active, true);
+                    mon.sticky
+                        .refresh(sticky_is_active, sticky_is_active, true, sticky_focus_ring);
                 }
             }
             MonitorSet::NoOutputs { workspaces, .. } => {
                 for ws in workspaces {
-                    ws.refresh(false, false);
+                    ws.refresh(false, false, true);
                     ws.view_offset_gesture_end(None);
                 }
             }
@@ -9202,16 +9241,7 @@ impl<W: LayoutElement> Default for MonitorSet<W> {
     }
 }
 
-fn compute_overview_zoom(target_zoom: f64, overview_progress: Option<f64>) -> f64 {
-    // Clamp to some sane values.
-    let zoom = target_zoom.clamp(0.0001, 0.75);
-
-    if let Some(p) = overview_progress {
-        (1. - p * (1. - zoom)).max(0.0001)
-    } else {
-        1.
-    }
-}
+use pure::compute_overview_zoom;
 
 #[cfg(not(feature = "navigation"))]
 impl<W: LayoutElement> Layout<W> {

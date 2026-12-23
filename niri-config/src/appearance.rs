@@ -1782,3 +1782,91 @@ mod tests {
         assert_eq!(effect.ignore_opacity, Some(0.45));
     }
 }
+
+/// Formal verification harnesses, run with Kani (`cargo kani`), not by `cargo test`.
+/// See `docs/TESTING.md` for how to run them.
+#[cfg(kani)]
+mod verification {
+    use super::*;
+
+    /// Small whole numbers: f32 represents them exactly, so the proofs are about the
+    /// geometry and not about rounding.
+    fn any_radius() -> f32 {
+        let v: u8 = kani::any();
+        kani::assume(v <= 4);
+        v as f32
+    }
+
+    fn any_dim() -> f32 {
+        let v: u8 = kani::any();
+        kani::assume(v <= 8);
+        v as f32
+    }
+
+    /// Positive dimensions keep the `fit_to` divisions from being 0/0.
+    fn any_positive_dim() -> f32 {
+        let v: u8 = kani::any();
+        kani::assume((1..=8).contains(&v));
+        v as f32
+    }
+
+    fn any_corner_radius() -> CornerRadius {
+        CornerRadius {
+            top_left: any_radius(),
+            top_right: any_radius(),
+            bottom_right: any_radius(),
+            bottom_left: any_radius(),
+        }
+    }
+
+    fn radii(r: CornerRadius) -> [f32; 4] {
+        [r.top_left, r.top_right, r.bottom_right, r.bottom_left]
+    }
+
+    #[kani::proof]
+    fn fit_to_keeps_radii_bounded_and_pairs_within_the_size() {
+        let r = any_corner_radius();
+        let width = any_positive_dim();
+        let height = any_positive_dim();
+
+        let fitted = r.fit_to(width, height);
+
+        for (fitted, original) in radii(fitted).into_iter().zip(radii(r)) {
+            assert!(0. <= fitted && fitted <= original);
+        }
+        assert!(fitted.top_left + fitted.top_right <= width);
+        assert!(fitted.bottom_left + fitted.bottom_right <= width);
+        assert!(fitted.top_left + fitted.bottom_left <= height);
+        assert!(fitted.top_right + fitted.bottom_right <= height);
+
+        // Square corners stay square.
+        for (fitted, original) in radii(fitted).into_iter().zip(radii(r)) {
+            if original == 0. {
+                assert_eq!(fitted, 0.);
+            }
+        }
+    }
+
+    #[kani::proof]
+    fn expanded_by_never_shrinks() {
+        let r = any_corner_radius();
+        let width = any_dim();
+
+        let expanded = r.expanded_by(width);
+
+        for (expanded, original) in radii(expanded).into_iter().zip(radii(r)) {
+            assert!(expanded >= original);
+            if original == 0. {
+                assert_eq!(expanded, 0.);
+            }
+        }
+    }
+
+    #[kani::proof]
+    fn scaled_by_one_is_the_identity_and_zero_flattens() {
+        let r = any_corner_radius();
+
+        assert_eq!(r.scaled_by(1.), r);
+        assert_eq!(r.scaled_by(0.), CornerRadius::default());
+    }
+}

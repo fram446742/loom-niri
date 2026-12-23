@@ -24,7 +24,7 @@ workspace "scratch" {
 ```
 
 Hidden workspaces are kept out of the overview and the render regions, and are placed after the visible workspaces.
-Toggle one at runtime with the [`toggle-workspace-visibility`](./Configuration:-Key-Bindings.md#toggle-workspace-visibility) action.
+Toggle or show one at runtime with the [`toggle-workspace-visibility`, `hide-workspace` and `unhide-workspace`](./Configuration:-Key-Bindings.md#toggle-workspace-visibility) actions.
 
 Actions like `focus-workspace` or `move-column-to-workspace` can refer to workspaces by name.
 Also, you can use an `open-on-workspace` window rule to make a window open on a specific named workspace:

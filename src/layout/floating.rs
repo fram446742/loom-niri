@@ -9,6 +9,7 @@ use smithay::backend::renderer::element::RenderElement;
 use smithay::utils::{Logical, Point, Rectangle, Scale, Serial, Size};
 
 use super::closing_window::{ClosingWindow, ClosingWindowRenderElement};
+use super::pure::compute_toplevel_bounds;
 use super::scrolling::ColumnWidth;
 use super::tile::{Tile, TileRenderElement, TileRenderSnapshot};
 use super::workspace::{InteractiveResize, ResolvedSize};
@@ -1467,7 +1468,8 @@ impl<W: LayoutElement> FloatingSpace<W> {
                     continue;
                 }
 
-                let focus_ring = focus_ring && tile.focus_ring_visible();
+                let focus_ring =
+                    focus_ring && Some(tile.window().id()) == self.active_window_id.as_ref();
                 let tile_size = tile.tile_size();
                 let scale = Scale::from((
                     if tile_size.w > 0. {
@@ -1507,7 +1509,8 @@ impl<W: LayoutElement> FloatingSpace<W> {
             // For the active tile, draw the focus ring.
             // The active tile shows its focus ring, and a tile that lost the focus shows it while
             // it shrinks back.
-            let focus_ring = focus_ring && tile.focus_ring_visible();
+            let focus_ring =
+                focus_ring && Some(tile.window().id()) == self.active_window_id.as_ref();
 
             let xray_pos = xray_pos.offset(tile_pos);
             tile.render(ctx.r(), tile_pos, xray_pos, focus_ring, &mut |elem| {
@@ -1651,9 +1654,20 @@ impl<W: LayoutElement> FloatingSpace<W> {
         self.interactive_resize = None;
     }
 
-    pub fn refresh(&mut self, is_active: bool, is_focused: bool, is_sticky: bool) {
+    pub fn refresh(
+        &mut self,
+        is_active: bool,
+        is_focused: bool,
+        is_sticky: bool,
+        focus_ring: bool,
+    ) {
         let active = self.active_window_id.clone();
         for tile in &mut self.tiles {
+            let selected = focus_ring && Some(tile.window().id()) == active.as_ref();
+            tile.update_focus(
+                selected,
+                is_active && Some(tile.window().id()) == active.as_ref(),
+            );
             let win = tile.window_mut();
 
             win.set_active_in_column(true);
@@ -1909,22 +1923,6 @@ impl<W: LayoutElement> FloatingSpace<W> {
             );
         }
     }
-}
-
-fn compute_toplevel_bounds(
-    border_config: niri_config::Border,
-    working_area_size: Size<f64, Logical>,
-) -> Size<i32, Logical> {
-    let mut border = 0.;
-    if !border_config.off {
-        border = border_config.width * 2.;
-    }
-
-    Size::from((
-        f64::max(working_area_size.w - border, 1.),
-        f64::max(working_area_size.h - border, 1.),
-    ))
-    .to_i32_floor()
 }
 
 fn resolve_preset_size(preset: PresetSize, view_size: f64) -> ResolvedSize {

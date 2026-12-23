@@ -1801,7 +1801,6 @@ impl<W: LayoutElement> Workspace<W> {
         layer: RenderLayer,
     ) {
         self.remember_tile_above_floating();
-        self.update_focus_rings_shown();
 
         self.scrolling.update_render_elements(
             is_active && !self.floating_is_active.get(),
@@ -1858,39 +1857,11 @@ impl<W: LayoutElement> Workspace<W> {
         if layer.is_normal() {
             self.shadow.update_render_elements(
                 self.view_size,
-                true,
+                1.,
                 CornerRadius::default(),
                 self.scale.fractional_scale(),
                 1.,
             );
-        }
-    }
-
-    /// Tells every tile whether its focus ring shows: the active window of the active space.
-    ///
-    /// Tiles grow their ring in and shrink it back as this changes. Not while the grid overview
-    /// shows, though: it draws its own rings, and a tile ring caught mid-way would pop when the
-    /// grid hands back to it.
-    fn update_focus_rings_shown(&mut self) {
-        #[cfg(feature = "navigation")]
-        let animate = self
-            .grid_overview
-            .as_ref()
-            .is_none_or(|go| !go.open && go.progress.is_none());
-        #[cfg(not(feature = "navigation"))]
-        let animate = true;
-        let floating_is_active = self.floating_is_active.get();
-
-        let active = self.scrolling.active_window().map(|win| win.id().clone());
-        for tile in self.scrolling.tiles_mut() {
-            let shown = !floating_is_active && Some(tile.window().id()) == active.as_ref();
-            tile.set_focus_ring_shown(shown, animate);
-        }
-
-        let active = self.floating.active_window().map(|win| win.id().clone());
-        for tile in self.floating.tiles_mut() {
-            let shown = floating_is_active && Some(tile.window().id()) == active.as_ref();
-            tile.set_focus_ring_shown(shown, animate);
         }
     }
 
@@ -4108,7 +4079,7 @@ impl<W: LayoutElement> Workspace<W> {
             ScrollingPart::All
         };
 
-        // Each tile knows whether its ring shows, see update_focus_rings_shown().
+        // The active tile gets the ring flag; the tile itself also draws a fading-out ring.
         self.scrolling
             .render(ctx, xray_pos, focus_ring, layer, part, &mut |elem| {
                 push(elem.into())
@@ -5065,14 +5036,33 @@ impl<W: LayoutElement> Workspace<W> {
         }
     }
 
-    pub fn refresh(&mut self, is_active: bool, is_focused: bool) {
-        self.scrolling
-            .refresh(is_active && !self.floating_is_active.get(), is_focused);
+    pub fn refresh(&mut self, is_active: bool, is_focused: bool, focus_ring: bool) {
+        self.scrolling.refresh(
+            is_active && !self.floating_is_active.get(),
+            is_focused,
+            focus_ring && !self.floating_is_active.get(),
+        );
         self.floating.refresh(
             is_active && self.floating_is_active.get(),
             is_focused,
             false,
+            focus_ring && self.floating_is_active.get(),
         );
+
+        // The grid overview draws its own rings, so snap the tile fades instead of letting them
+        // run unseen and pop when the grid hands back to the tiles.
+        #[cfg(feature = "navigation")]
+        let animate = self
+            .grid_overview
+            .as_ref()
+            .is_none_or(|go| !go.open && go.progress.is_none());
+        #[cfg(not(feature = "navigation"))]
+        let animate = true;
+        if !animate {
+            for tile in self.scrolling.tiles_mut().chain(self.floating.tiles_mut()) {
+                tile.finish_focus_transitions();
+            }
+        }
     }
 
     pub fn scroll_amount_to_activate(&self, window: &W::Id) -> f64 {

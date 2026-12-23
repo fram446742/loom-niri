@@ -20,8 +20,39 @@
 // `kani` is injected by the Kani toolchain and is unknown to a plain rustc build.
 #![allow(unexpected_cfgs)]
 
+/// Minimal stand-in for the parts of `crate::utils` that the included sources use.
+mod utils {
+    bitflags::bitflags! {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub struct ResizeEdge: u32 {
+            const TOP    = 0b0001;
+            const BOTTOM = 0b0010;
+            const LEFT   = 0b0100;
+            const RIGHT  = 0b1000;
+        }
+    }
+}
+
+#[path = "../../../src/layout/axis.rs"]
+mod axis;
+
+#[path = "../../../src/layout/carousel.rs"]
+mod carousel;
+
 #[path = "../../../src/layout/sticky_order.rs"]
 mod sticky_order;
 
 #[path = "../../../src/layout/sticky_strip.rs"]
 mod sticky_strip;
+
+#[path = "../../../src/utils/commit_timing.rs"]
+mod commit_timing;
+
+#[path = "../../../src/layout/pure.rs"]
+mod layout_pure;
+
+#[path = "../../../src/utils/pure.rs"]
+mod pure;
+
+#[path = "../../../src/utils/region.rs"]
+mod region;

@@ -22,6 +22,7 @@ pub mod diff;
 pub mod integrations;
 pub mod model;
 pub mod nodes;
+pub mod pure;
 
 pub use arrange::{
     Arrangement, DisplayBox, DragState, GRID, MAX_COORDINATE, SNAP_THRESHOLD, SnapResult, Viewport,

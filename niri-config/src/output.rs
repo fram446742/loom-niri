@@ -1,3 +1,6 @@
+// `kani` is injected by the Kani toolchain and unknown to a plain rustc build.
+#![allow(unexpected_cfgs)]
+
 use std::str::FromStr;
 
 use knuffel::Decode;
@@ -1073,5 +1076,43 @@ mod tests {
             chain.is_empty(),
             "a pass must not resolve a user preset: {chain:?}"
         );
+    }
+}
+
+/// Formal verification harnesses, run with Kani (`cargo kani`), not by `cargo test`.
+/// See `docs/TESTING.md` for how to run them.
+#[cfg(kani)]
+mod verification {
+    use super::*;
+
+    /// The target is a bounded ASCII string; the name fields are concrete, so only the
+    /// comparison loops are symbolic.
+    #[kani::proof]
+    #[kani::unwind(12)]
+    fn matches_accepts_exactly_the_connector_or_the_make_model_serial() {
+        let bytes: [u8; 10] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= bytes.len());
+        kani::assume(bytes[..len].iter().all(|byte| byte.is_ascii()));
+        let target = core::str::from_utf8(&bytes[..len]).unwrap();
+
+        let full = OutputName {
+            connector: "DP-1".to_owned(),
+            make: Some("ACME".to_owned()),
+            model: Some("X1".to_owned()),
+            serial: Some("42".to_owned()),
+        };
+        let expected =
+            target.eq_ignore_ascii_case("DP-1") || target.eq_ignore_ascii_case("ACME X1 42");
+        assert!(full.matches(target) == expected);
+
+        // Without make/model/serial only the connector can match.
+        let connector_only = OutputName {
+            connector: "DP-1".to_owned(),
+            make: None,
+            model: None,
+            serial: None,
+        };
+        assert!(connector_only.matches(target) == target.eq_ignore_ascii_case("DP-1"));
     }
 }

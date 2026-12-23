@@ -6,6 +6,7 @@
 //! plus workspace and shader-preset settings for every named
 //! `workspace`/`preset` block, so the GUI can edit the blocks that exist.
 
+use crate::pure::bool_from_raw;
 use crate::{PatchError, Segment, scan};
 
 /// One entry in the settings catalog.
@@ -4248,10 +4249,10 @@ pub fn normalize(kind: Kind, raw: &str) -> Result<String, String> {
                 Err(format!("{value} must be one of {allowed}"))
             }
         }
-        Kind::Flag | Kind::Bool { .. } => match raw {
-            "true" | "yes" | "on" | "1" => Ok("true".to_owned()),
-            "false" | "no" | "off" | "0" => Ok("false".to_owned()),
-            other => Err(format!("{other} is not a boolean")),
+        Kind::Flag | Kind::Bool { .. } => match bool_from_raw(raw) {
+            Some(true) => Ok("true".to_owned()),
+            Some(false) => Ok("false".to_owned()),
+            None => Err(format!("{raw} is not a boolean")),
         },
         Kind::Text => Ok(raw.to_owned()),
         Kind::Choice(choices) => {

@@ -128,6 +128,7 @@ files instead of a copy.
 | `scaled_by_one_is_the_identity_and_zero_flattens` | `niri-config/src/appearance.rs` | `scaled_by(1)` is the identity and `scaled_by(0)` is all zeros | ~0.05 s |
 | `with_default_corners_fills_only_an_empty_enabled_set` | `niri-config/src/gestures.rs` | `with_default_corners` is idempotent, preserves `off` and explicit corners, and fills defaults only when enabled with no corner | ~0.1 s |
 | `h_v_factors_prefer_the_axis_then_the_base_then_one` | `niri-config/src/input.rs` | Each axis uses its explicit factor, else the base, else 1 | ~0.1 s |
+| `matches_accepts_exactly_the_connector_or_the_make_model_serial` | `niri-config/src/output.rs` | For a bounded ASCII target, `OutputName::matches` is exactly case-insensitive equality with the connector or with "make model serial", and only the connector when those are absent | ~37 s |
 | `timestamp_duration_round_trip` | `niri-ipc/src/lib.rs` | `Duration -> Timestamp -> Duration` is the identity for `nanos < 1e9` | ~0.03 s |
 | `max_bpc_try_from_accepts_exactly_the_supported_values` | `niri-ipc/src/lib.rs` | `MaxBpc::try_from` succeeds exactly for 6/8/10/12/14/16 and maps back to the value | ~0.02 s |
 | `clamp_preferring_top_left_keeps_the_rect_inside_and_is_idempotent` | `src/utils/pure.rs` | A fitting rect is clamped inside the area (top-left wins) and clamping is idempotent | ~2.6 s |
@@ -143,12 +144,22 @@ files instead of a copy.
 | `tab_indicator_config_is_horizontalized_idempotently` | `src/layout/pure.rs` | Left/Top become Top, Right/Bottom become Bottom, other fields are untouched, and it is idempotent | ~0.1 s |
 | `best_candidate_is_the_nearest_within_the_threshold` | `loom-settings/src/arrange.rs` | A returned candidate is within the threshold and no closer candidate exists; `None` means nothing is within it | ~0.5 s |
 | `intersects_is_symmetric_and_means_positive_overlap` | `loom-settings/src/arrange.rs` | Intersection is symmetric and equivalent to overlapping on both axes | ~0.16 s |
+| `lcs_1_1_covers_both_sides_in_order` | `loom-settings/src/diff.rs` | For one line per side, the LCS ops cover every index of both sides exactly once, in order | ~1.4 s |
+| `enabled_state_prefers_the_configured_side` | `loom-settings/src/pure.rs` | `enabled_state` matches the switch model: `"false"` counts as absent, `off` wins iff `off_wins`, and both keys present is a tie the switch breaks | ~0.1 s |
+| `bool_from_raw_accepts_exactly_the_documented_words` | `loom-settings/src/pure.rs` | Over every UTF-8 string of at most 4 bytes, the accepted boolean spellings are exactly true/yes/on/1 and false/no/off/0 | ~6 s |
+| `viewport_round_trips_at_half_scale` | `loom-settings/src/arrange.rs` | At scale 0.5, `to_logical(rectangle(display))` is the display's logical position for 16-bit symbolic coordinates | ~1 s |
+| `viewport_round_trips_at_unit_scale_with_an_offset` | `loom-settings/src/arrange.rs` | Same round-trip at scale 1 with a 7.5 offset | ~3.4 s |
+| `viewport_round_trips_at_double_scale` | `loom-settings/src/arrange.rs` | Same round-trip at scale 2 | ~1.1 s |
 
 The strip harnesses are bounded: the working area is at most 8x8 with an origin
 in -2..=2, percent heights are limited to 0/25/50/100, aspects to 0..=2, there
 are two tiles, and the scroll is in -8..=8. Every input is an integer, so all
 f64 intermediates are exact and the proofs are about the geometry, not about
 rounding.
+
+The Viewport round-trips fix the scale and offset to exact binary fractions (0.5, 1 and 2,
+with and without a 7.5 offset), so every f64 step is exact, and the only symbolic inputs are
+the 16-bit logical coordinates.
 
 Run from `verification/kani`:
 
@@ -178,6 +189,12 @@ The `loom-settings` harnesses run from `loom-settings/verification/kani`:
 ```sh
 cargo kani --harness best_candidate_is_the_nearest_within_the_threshold
 cargo kani --harness intersects_is_symmetric_and_means_positive_overlap
+cargo kani --no-assertion-reach-checks --harness lcs_1_1_covers_both_sides_in_order
+cargo kani --no-assertion-reach-checks --harness enabled_state_prefers_the_configured_side
+cargo kani --no-assertion-reach-checks --harness bool_from_raw_accepts_exactly_the_documented_words
+cargo kani --no-assertion-reach-checks --harness viewport_round_trips_at_half_scale
+cargo kani --no-assertion-reach-checks --harness viewport_round_trips_at_unit_scale_with_an_offset
+cargo kani --no-assertion-reach-checks --harness viewport_round_trips_at_double_scale
 ```
 
 Loops whose bounds are symbolic need an explicit `#[kani::unwind]`, otherwise
@@ -192,6 +209,7 @@ cargo kani -p niri-config --harness expanded_by_never_shrinks
 cargo kani -p niri-config --harness scaled_by_one_is_the_identity_and_zero_flattens
 cargo kani -p niri-config --harness with_default_corners_fills_only_an_empty_enabled_set
 cargo kani -p niri-config --harness h_v_factors_prefer_the_axis_then_the_base_then_one
+cargo kani -p niri-config --harness matches_accepts_exactly_the_connector_or_the_make_model_serial
 cargo kani -p niri-ipc --harness timestamp_duration_round_trip
 cargo kani -p niri-ipc --harness max_bpc_try_from_accepts_exactly_the_supported_values
 ```
@@ -218,27 +236,34 @@ Also surveyed and rejected, with the exact command and outcome:
   from `verification/kani` did not finish within 20 minutes (tried with symbolic and with
   fixed 1-3 rect counts); the band sweep's symbolic `BTreeSet`/`Vec` operations do not
   converge in bounded time.
-- `OutputName::matches`/`compare`:
+- `OutputName::matches` with symbolic `String` contents:
   `cargo kani -p niri-config --harness output_name_matches_its_formatted_name_and_ignores_ascii_case`
-  ran for over 10 minutes without a verdict and was killed; symbolic `String` heap contents
-  are too expensive.
-- `OutputAction::validate`:
-  `cargo kani -p niri-ipc --harness output_action_validate_agrees_with_the_modeline_ordering`
-  and `cargo kani -p niri-ipc --harness output_action_validate_requires_a_positive_custom_mode_refresh`
-  exceeded five minutes each; the error messages `format!` symbolic values, which does not
-  converge.
+  ran for over 10 minutes without a verdict and was killed. The harness above replaces the
+  target with a bounded ASCII byte array and concrete name fields, which converges.
+  `OutputName::compare` was not attempted: its symbolic `Option<String>` fields are too
+  expensive.
+- `OutputAction::validate`: retried with the modeline ordering assumed (eight symbolic `u16`s,
+  `modeline_ordering_implies_validate_ok`) and with per-branch concrete CustomMode refresh
+  values (`custom_mode_validate_accepts_exactly_a_positive_refresh`, `#[kani::unwind(20)]`).
+  No verdict in 400 s and 300 s (200 s when bounded), killed. Kani unwinds the formatting
+  loops of the error paths without a bound, so even merged concrete values do not converge.
 - `state_home_from`:
-  `cargo kani -p loom-state --harness state_home_prefers_a_non_empty_xdg_then_home`
-  timed out at 400 seconds; `OsString`/`PathBuf` under Kani's memory model is too expensive
-  even with a small concrete value pool.
-- `lcs_ops`/`coarse_ops`:
-  `cargo kani --harness lcs_ops_covers_both_sides_in_order` (and the `coarse_ops` one) from
-  `loom-settings/verification/kani` did not finish within several minutes, tried with 2- and
-  3-line inputs and unwind bounds 8-20; Kani's `Vec` model with symbolic indices does not
-  converge in bounded time.
-- `Viewport::fit`/`rectangle`/`to_logical`, `enabled_state` and `catalog::normalize` were not
-  attempted: the first needs heavy symbolic f64 arithmetic and the other two live in modules
-  that pull `crate::`/GTK dependencies, which the include-based member cannot compile.
+  `cargo kani -p loom-state --harness state_home_prefers_a_non_empty_xdg_then_home` with
+  `#[kani::unwind(4)]` and a three-value `OsString` pool (absent / empty / `"/state"`) ran
+  out of memory after 80 s; an earlier run timed out at 400 seconds. `OsString`/`PathBuf`
+  under Kani's memory model is too expensive even with a small concrete value pool.
+- `lcs_ops`/`coarse_ops` beyond 1x1: retried with one harness per concrete length pair,
+  `#[kani::solver(kissat)]`, `--no-assertion-reach-checks` and the tightest unwind per pair
+  (4-7), with `u8` elements (two values, since only equality matters) instead of symbolic
+  `&str`. `lcs_1_1_covers_both_sides_in_order` verifies in ~1.4 s; 1x2, 2x1, 2x2 and 3x3 each
+  ran out of memory after 95-160 s (kissat, cadical and minisat alike). Extracting the
+  backtracking (`backtrack_covers_both_sides_in_order`, symbolic `[u32; 4]` table) and
+  `coarse_ops` at 1x1 (`coarse_3_3_covers_both_sides_in_order`) also ran out of memory after
+  ~100-160 s, as did the symbolic `&str` model at 1x2. CBMC's symex finishes in seconds; the
+  solver then exhausts memory on the bit-blasted formula.
+- `Viewport::fit` with symbolic areas was not attempted: it divides by symbolic f64 values,
+  which Kani does not model well. The exact-scale round-trips of `rectangle`/`to_logical`
+  above are the bounded substitute.
 
 ## 3. Feature test plan
 

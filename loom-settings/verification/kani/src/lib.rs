@@ -18,3 +18,8 @@
 #[path = "../../../src/arrange.rs"]
 mod arrange;
 
+#[path = "../../../src/diff.rs"]
+mod diff;
+
+#[path = "../../../src/pure.rs"]
+mod pure;

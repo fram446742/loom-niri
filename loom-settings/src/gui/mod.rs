@@ -30,7 +30,10 @@ pub mod widgets;
 use pages::Page;
 
 /// Validates JSON editor text before it is written; the error is shown as is.
-type JsonValidator = Rc<dyn Fn(&str) -> Result<(), String>>;
+///
+/// Send + Sync so Save can run it off the GTK thread: the owning app's
+/// validator may take up to its probe cap.
+type JsonValidator = Arc<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
 
 /// Shared state for every page.
 pub(crate) struct App {
@@ -662,9 +665,9 @@ impl App {
         path: &Path,
         title: &str,
         description: &str,
-        validate: impl Fn(&str) -> Result<(), String> + 'static,
+        validate: impl Fn(&str) -> Result<(), String> + Send + Sync + 'static,
     ) -> adw::PreferencesGroup {
-        self.json_editor_impl(path, title, description, "{}", Some(Rc::new(validate)))
+        self.json_editor_impl(path, title, description, "{}", Some(Arc::new(validate)))
     }
 
     fn json_editor_impl(
@@ -901,29 +904,22 @@ impl App {
             let saved_text = saved_text.clone();
             button.connect_clicked(move |_| {
                 let text = read();
-                if let Some(validate) = &validator
-                    && let Err(err) = validate(&text)
-                {
-                    app.report("Refusing to save an invalid config", &err);
+                // The validator calls the owning app, which can take up to
+                // its probe cap: run it off the GTK thread.
+                let Some(validate) = validator.clone() else {
+                    app.save_json_editor_text(&path, text, &saved_text);
                     return;
-                }
-                match save_json_text(&path, &text) {
-                    Ok(backup) => {
-                        *saved_text.borrow_mut() = text.clone();
-                        let summary = match backup {
-                            Some(backup) => {
-                                format!("Saved {}; backup at {}", path.display(), backup.display())
-                            }
-                            None => format!("Saved {}", path.display()),
-                        };
-                        app.toast(summary);
-                        let app = app.clone();
-                        app.rebuild_deferred();
-                    }
-                    Err(err) => {
-                        app.report("Cannot save JSON", &format!("{}: {err}", path.display()));
-                    }
-                }
+                };
+                let work_text = text.clone();
+                let path = path.clone();
+                let saved_text = saved_text.clone();
+                app.run_async(
+                    move || validate(&work_text),
+                    move |app, result| match result {
+                        Ok(()) => app.save_json_editor_text(&path, text, &saved_text),
+                        Err(err) => app.report("Refusing to save an invalid config", &err),
+                    },
+                );
             });
             button.add_css_class("pill");
             actions.append(&button);
@@ -939,6 +935,30 @@ impl App {
             group.add(&actions);
         }
         group
+    }
+
+    /// Writes validated JSON editor text, keeping the editor's baseline in
+    /// step so a reload does not ask to discard what was just saved.
+    fn save_json_editor_text(
+        self: &Rc<Self>,
+        path: &Path,
+        text: String,
+        saved_text: &Rc<RefCell<String>>,
+    ) {
+        match save_json_text(path, &text) {
+            Ok(backup) => {
+                *saved_text.borrow_mut() = text;
+                let summary = match backup {
+                    Some(backup) => {
+                        format!("Saved {}; backup at {}", path.display(), backup.display())
+                    }
+                    None => format!("Saved {}", path.display()),
+                };
+                self.toast(summary);
+                self.rebuild_deferred();
+            }
+            Err(err) => self.report("Cannot save JSON", &format!("{}: {err}", path.display())),
+        }
     }
 
     /// Selects a sidebar page and, on narrow layouts, reveals the content.
@@ -4077,6 +4097,78 @@ window-shaders {
             "the Advanced save did not rebuild the page"
         );
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The owning app's validator runs off the GTK thread, so a slow probe
+    /// cannot freeze the window.
+    #[test]
+    fn sidepanels_validation_runs_off_the_gtk_thread() {
+        if !ensure_gtk() {
+            return;
+        }
+        #[derive(Default)]
+        struct ThreadRecordingRunner {
+            thread: std::sync::Mutex<Option<std::thread::ThreadId>>,
+        }
+        impl CommandRunner for ThreadRecordingRunner {
+            fn run(&self, program: &str, args: &[&str]) -> CommandResult {
+                if program == "loom-sidepanels" && args.contains(&"--validate") {
+                    *self.thread.lock().unwrap() = Some(std::thread::current().id());
+                }
+                CommandResult::output(program, args.iter().copied(), 0, "", "")
+            }
+        }
+
+        let application = adw::Application::builder()
+            .application_id("org.loom.Settings.SidepanelsThreadTest")
+            .build();
+        let _ = application.register(None::<&gtk::gio::Cancellable>);
+        application.connect_activate(|_| {});
+        application.activate();
+
+        let dir = std::env::temp_dir().join(format!(
+            "loom-settings-sidepanels-thread-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let config_path = dir.join("config.json");
+        std::fs::copy(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sidepanels-config.json"),
+            &config_path,
+        )
+        .unwrap();
+        let _env = EnvGuard::set("LOOM_SIDEPANELS_CONFIG", &config_path);
+        let runner = Arc::new(ThreadRecordingRunner::default());
+        let app = build_application(
+            &application,
+            dir.join("config.kdl"),
+            String::new(),
+            runner.clone() as Arc<dyn CommandRunner>,
+        );
+        let page = app
+            .stack
+            .child_by_name(Page::Sidepanels.name())
+            .expect("the Sidepanels page is not in the stack");
+        let group =
+            find_group(&page, "Panel configuration").expect("the config JSON editor is missing");
+        let view = find_text_view(group.upcast_ref()).expect("the JSON editor has no text view");
+        let buffer = view.buffer();
+        buffer.set_text(r#"{"version":2,"panels":[]}"#);
+        click(&find_button(group.upcast_ref(), "Save").expect("the JSON Save button is missing"));
+        for _ in 0..100 {
+            if runner.thread.lock().unwrap().is_some() {
+                break;
+            }
+            pump(30);
+        }
+        let recorded = *runner.thread.lock().unwrap();
+        assert_eq!(
+            recorded.expect("the validator never ran"),
+            std::thread::current().id(),
+            "the validator ran on the GTK thread"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

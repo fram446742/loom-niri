@@ -1036,6 +1036,14 @@ fn apply_picked_images(draft: &mut WallpaperDraft, paths: &[PathBuf]) {
     }
 }
 
+/// The interval a text field holds: a positive whole number of seconds.
+fn parse_interval(text: &str) -> Option<u64> {
+    text.trim()
+        .parse::<u64>()
+        .ok()
+        .filter(|seconds| *seconds > 0)
+}
+
 /// Whether the draft has edits that a target switch would discard. A failed
 /// load has no baseline, so it is not treated as dirty.
 fn draft_is_dirty(
@@ -1621,10 +1629,35 @@ pub(crate) fn set_test_picker(picker: Option<TestPicker>) {
     TEST_PICKER.with(|slot| *slot.borrow_mut() = picker);
 }
 
+thread_local! {
+    /// Set while a picker's nested loop runs: a second pick would re-enter it.
+    static PICKING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Marks one picker as running for as long as it lives.
+struct Picking;
+
+impl Picking {
+    /// Enters the picker, or `None` when one already runs on this thread.
+    fn enter() -> Option<Self> {
+        PICKING.with(|picking| (!picking.replace(true)).then_some(Self))
+    }
+}
+
+impl Drop for Picking {
+    fn drop(&mut self) {
+        PICKING.with(|picking| picking.set(false));
+    }
+}
+
 /// Opens a multi-select image dialog and blocks until it closes. The callback
 /// runs in this thread's main context, so a nested iteration is enough and the
 /// caller stays a plain function.
 fn pick_images(parent: &impl IsA<gtk::Window>) -> Vec<PathBuf> {
+    // The nested loop dispatches events, so a second pick could re-enter here.
+    let Some(_picking) = Picking::enter() else {
+        return Vec::new();
+    };
     #[cfg(test)]
     if let Some(picker) = TEST_PICKER.with(|slot| slot.borrow().clone()) {
         return picker();
@@ -1651,8 +1684,16 @@ fn pick_images(parent: &impl IsA<gtk::Window>) -> Vec<PathBuf> {
         });
     }
     let context = gtk::glib::MainContext::default();
-    while picked.borrow().is_none() {
-        context.iteration(true);
+    // `iteration` blocks for an event and returns false when there is nothing
+    // left to dispatch, so the loop cannot spin on an empty context. The
+    // borrow is released before iterating: the dialog callback writes it.
+    loop {
+        if picked.borrow().is_some() {
+            break;
+        }
+        if !context.iteration(true) {
+            break;
+        }
     }
     picked.borrow_mut().take().unwrap_or_default()
 }
@@ -2392,8 +2433,12 @@ fn scene_editor(app: &Rc<App>, selection: &SceneSelection) -> Vec<adw::Preferenc
             if guard.get() {
                 return;
             }
-            if let Ok(seconds) = entry.text().trim().parse::<u64>() {
-                draft_state.borrow_mut().with_interval(seconds);
+            match parse_interval(&entry.text()) {
+                Some(seconds) => {
+                    entry.remove_css_class("error");
+                    draft_state.borrow_mut().with_interval(seconds);
+                }
+                None => entry.add_css_class("error"),
             }
         });
     }
@@ -2755,6 +2800,26 @@ mod tests {
 
     fn ok(program: &str, args: &[&str]) -> CommandResult {
         CommandResult::output(program, args.to_vec(), 0, "{}", "")
+    }
+
+    #[test]
+    fn a_picker_cannot_reenter_itself() {
+        let first = Picking::enter().expect("the first picker enters");
+        assert!(Picking::enter().is_none(), "a second picker must not enter");
+        drop(first);
+        assert!(
+            Picking::enter().is_some(),
+            "the guard clears when the picker ends"
+        );
+    }
+
+    #[test]
+    fn interval_text_must_be_a_positive_number() {
+        assert_eq!(parse_interval("300"), Some(300));
+        assert_eq!(parse_interval(" 30 "), Some(30));
+        assert_eq!(parse_interval("0"), None, "zero would rotate every redraw");
+        assert_eq!(parse_interval("abc"), None);
+        assert_eq!(parse_interval(""), None);
     }
 
     #[test]

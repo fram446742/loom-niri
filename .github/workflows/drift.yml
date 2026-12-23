@@ -95,6 +95,14 @@ jobs:
             echo "Workflow run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           } > drift-issue.md
 
+          # Issues off in this repository is a setting, not a drift failure: keep the
+          # report visible in the run summary instead of failing the job.
+          if [ "$(gh api "repos/${GITHUB_REPOSITORY}" --jq .has_issues)" != "true" ]; then
+            echo "::warning::Issues are disabled in this repository; writing the drift report to the job summary."
+            cat drift-issue.md >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
           # Match the marker in the body rather than the title, and let jq
           # pick the first match so no `head` can SIGPIPE under pipefail.
           issue_number="$(gh issue list --state open --limit 100 --json number,body \

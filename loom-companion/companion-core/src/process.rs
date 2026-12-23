@@ -9,6 +9,7 @@
 use std::io::{Read, Write};
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -161,10 +162,20 @@ fn run_with_input(
             let _ = stdin.write_all(&input);
         })
     });
-    let stdout = child.stdout.take();
-    let stderr = child.stderr.take();
-    let stdout_reader = thread::spawn(move || read_capped(stdout));
-    let stderr_reader = thread::spawn(move || read_capped(stderr));
+    // The readers publish into shared slots so a timed-out call can take what
+    // arrived without joining a thread a stray pipe holder keeps blocked.
+    let stdout = Arc::new(Mutex::new(String::new()));
+    let stderr = Arc::new(Mutex::new(String::new()));
+    let stdout_reader = {
+        let slot = Arc::clone(&stdout);
+        let pipe = child.stdout.take();
+        thread::spawn(move || *slot.lock().unwrap() = read_capped(pipe))
+    };
+    let stderr_reader = {
+        let slot = Arc::clone(&stderr);
+        let pipe = child.stderr.take();
+        thread::spawn(move || *slot.lock().unwrap() = read_capped(pipe))
+    };
 
     let timeout = timeout.max(Duration::from_millis(1));
     let mut timed_out = false;
@@ -225,8 +236,15 @@ fn run_with_input(
             let _ = writer.join();
         }
     }
-    let stdout = stdout_reader.join().unwrap_or_default();
-    let stderr = stderr_reader.join().unwrap_or_default();
+    // A timed-out command may have left a descendant outside the killed group
+    // holding the pipes open (same as the stdin writer above), so joining
+    // would block past the deadline: detach and keep what was read so far.
+    if !timed_out {
+        let _ = stdout_reader.join();
+        let _ = stderr_reader.join();
+    }
+    let stdout = std::mem::take(&mut *stdout.lock().unwrap());
+    let stderr = std::mem::take(&mut *stderr.lock().unwrap());
     CommandResult {
         success: status.is_some_and(|status| status.success()) && !timed_out,
         code: status.and_then(|status| status.code()),
@@ -368,6 +386,26 @@ mod tests {
         assert!(
             started.elapsed() < Duration::from_secs(2),
             "stdin writer outlived the deadline: {:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn pipe_readers_do_not_outlive_the_deadline() {
+        // The `setsid` descendant leaves the command's process group but keeps
+        // stdout and stderr open, so killing the group never unblocks the
+        // reader threads.
+        let started = Instant::now();
+        let result = run_shell(
+            "setsid sleep 5; sleep 10",
+            Duration::from_millis(100),
+            &[],
+            true,
+        );
+        assert!(result.timed_out, "{result:?}");
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "pipe readers outlived the deadline: {:?}",
             started.elapsed()
         );
     }

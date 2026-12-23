@@ -659,6 +659,5 @@ mod verification {
             && i64::from(a.y) < i64::from(b.y) + i64::from(b.height)
             && i64::from(b.y) < i64::from(a.y) + i64::from(a.height);
         assert_eq!(intersects_ab, overlap);
-
     }
 }

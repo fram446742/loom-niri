@@ -2247,7 +2247,10 @@ mod tests {
         };
         assert_eq!(combo.selected(), 4, "cubic-bezier is the fifth choice");
         let pending = settings::pending_edits(std::slice::from_ref(&row));
-        assert!(pending.edits.is_empty(), "an untouched row produced an edit");
+        assert!(
+            pending.edits.is_empty(),
+            "an untouched row produced an edit"
+        );
 
         // Deliberately picking another curve is a real edit.
         combo.set_selected(0);

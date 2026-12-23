@@ -860,7 +860,12 @@ impl PanelsEditor {
             .iter()
             .map(|(field, value)| (*field, value.as_str()))
             .collect();
-        match integrations::apply_panel_fields(self.app().runner.as_ref(), &self.path, index, &fields) {
+        match integrations::apply_panel_fields(
+            self.app().runner.as_ref(),
+            &self.path,
+            index,
+            &fields,
+        ) {
             Ok(()) => {
                 self.reload();
                 self.app()
@@ -2990,7 +2995,12 @@ impl RulesEditor {
             .iter()
             .map(|(field, value)| (*field, value.as_str()))
             .collect();
-        match integrations::apply_rule_fields(self.app().runner.as_ref(), &self.path, index, &fields) {
+        match integrations::apply_rule_fields(
+            self.app().runner.as_ref(),
+            &self.path,
+            index,
+            &fields,
+        ) {
             Ok(()) => {
                 self.reload();
                 self.app()

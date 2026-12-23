@@ -30,7 +30,10 @@ pub mod widgets;
 use pages::Page;
 
 /// Validates JSON editor text before it is written; the error is shown as is.
-type JsonValidator = Rc<dyn Fn(&str) -> Result<(), String>>;
+///
+/// Send + Sync so Save can run it off the GTK thread: the owning app's
+/// validator may take up to its probe cap.
+type JsonValidator = Arc<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
 
 /// Shared state for every page.
 pub(crate) struct App {
@@ -662,9 +665,9 @@ impl App {
         path: &Path,
         title: &str,
         description: &str,
-        validate: impl Fn(&str) -> Result<(), String> + 'static,
+        validate: impl Fn(&str) -> Result<(), String> + Send + Sync + 'static,
     ) -> adw::PreferencesGroup {
-        self.json_editor_impl(path, title, description, "{}", Some(Rc::new(validate)))
+        self.json_editor_impl(path, title, description, "{}", Some(Arc::new(validate)))
     }
 
     fn json_editor_impl(
@@ -901,29 +904,22 @@ impl App {
             let saved_text = saved_text.clone();
             button.connect_clicked(move |_| {
                 let text = read();
-                if let Some(validate) = &validator
-                    && let Err(err) = validate(&text)
-                {
-                    app.report("Refusing to save an invalid config", &err);
+                // The validator calls the owning app, which can take up to
+                // its probe cap: run it off the GTK thread.
+                let Some(validate) = validator.clone() else {
+                    app.save_json_editor_text(&path, text, &saved_text);
                     return;
-                }
-                match save_json_text(&path, &text) {
-                    Ok(backup) => {
-                        *saved_text.borrow_mut() = text.clone();
-                        let summary = match backup {
-                            Some(backup) => {
-                                format!("Saved {}; backup at {}", path.display(), backup.display())
-                            }
-                            None => format!("Saved {}", path.display()),
-                        };
-                        app.toast(summary);
-                        let app = app.clone();
-                        app.rebuild_deferred();
-                    }
-                    Err(err) => {
-                        app.report("Cannot save JSON", &format!("{}: {err}", path.display()));
-                    }
-                }
+                };
+                let work_text = text.clone();
+                let path = path.clone();
+                let saved_text = saved_text.clone();
+                app.run_async(
+                    move || validate(&work_text),
+                    move |app, result| match result {
+                        Ok(()) => app.save_json_editor_text(&path, text, &saved_text),
+                        Err(err) => app.report("Refusing to save an invalid config", &err),
+                    },
+                );
             });
             button.add_css_class("pill");
             actions.append(&button);
@@ -939,6 +935,30 @@ impl App {
             group.add(&actions);
         }
         group
+    }
+
+    /// Writes validated JSON editor text, keeping the editor's baseline in
+    /// step so a reload does not ask to discard what was just saved.
+    fn save_json_editor_text(
+        self: &Rc<Self>,
+        path: &Path,
+        text: String,
+        saved_text: &Rc<RefCell<String>>,
+    ) {
+        match save_json_text(path, &text) {
+            Ok(backup) => {
+                *saved_text.borrow_mut() = text;
+                let summary = match backup {
+                    Some(backup) => {
+                        format!("Saved {}; backup at {}", path.display(), backup.display())
+                    }
+                    None => format!("Saved {}", path.display()),
+                };
+                self.toast(summary);
+                self.rebuild_deferred();
+            }
+            Err(err) => self.report("Cannot save JSON", &format!("{}: {err}", path.display())),
+        }
     }
 
     /// Selects a sidebar page and, on narrow layouts, reveals the content.
@@ -2156,7 +2176,6 @@ mod tests {
     }
 
     /// An absent key shows niri's effective default, not the control's zero.
-    #[test]
     fn absent_rows_show_niri_defaults() {
         if !ensure_gtk() {
             return;
@@ -2185,6 +2204,8 @@ mod tests {
         for (path, expected) in [
             ("layout.gaps", 16.0),
             ("input.keyboard.repeat-delay", 600.0),
+            // niri's shader speed defaults to 1, not the control's 0.
+            ("layout.focus-ring.shader.speed", 1.0),
         ] {
             match row(path, None).control {
                 settings::Control::Spin(spin) => assert_eq!(spin.value(), expected, "{path}"),
@@ -2205,6 +2226,74 @@ mod tests {
                 .is_empty(),
             "an untouched default row produced an edit"
         );
+    }
+
+    /// A multi-token choice (`cubic-bezier 0.4 0 0.2 1`) keeps its extra
+    /// tokens while its leading choice stays selected, so an untouched row
+    /// never overwrites it with a bare `linear`.
+    fn multi_token_choice_rows_keep_their_value() {
+        if !ensure_gtk() {
+            return;
+        }
+        let path = "animations.layer-open.curve";
+        let spec = loom_settings::catalog_for("")
+            .into_iter()
+            .find(|spec| spec.path == path)
+            .expect("curve row");
+        let row = settings::build_row(spec, Some("cubic-bezier 0.4 0 0.2 1"));
+        let combo = match &row.control {
+            settings::Control::Combo(combo, _) => combo.clone(),
+            _ => panic!("curve is not a combo"),
+        };
+        assert_eq!(combo.selected(), 4, "cubic-bezier is the fifth choice");
+        let pending = settings::pending_edits(std::slice::from_ref(&row));
+        assert!(pending.edits.is_empty(), "an untouched row produced an edit");
+
+        // Deliberately picking another curve is a real edit.
+        combo.set_selected(0);
+        let pending = settings::pending_edits(std::slice::from_ref(&row));
+        assert!(pending.errors.is_empty());
+        assert_eq!(pending.edits.len(), 1);
+        assert_eq!(pending.edits[0].value.trim_matches('"'), "linear");
+    }
+
+    /// A OneOfInt row maps every allowed value to its entry, and an
+    /// out-of-set stored value is shown as it is rather than as the first
+    /// allowed one.
+    fn one_of_int_rows_map_values_and_show_an_invalid_one() {
+        if !ensure_gtk() {
+            return;
+        }
+        let catalog = loom_settings::catalog_for("output \"eDP-1\" {\n}\n");
+        let spec = catalog
+            .into_iter()
+            .find(|spec| spec.path == "output \"eDP-1\".max-bpc")
+            .expect("max-bpc row");
+        let combo = |value: &str| {
+            let row = settings::build_row(spec.clone(), Some(value));
+            let (combo, choices) = match &row.control {
+                settings::Control::Combo(combo, choices) => (combo.clone(), choices.clone()),
+                _ => panic!("max-bpc is not a combo"),
+            };
+            (row, combo, choices)
+        };
+
+        let (_, widget, choices) = combo("10");
+        assert_eq!(choices[widget.selected() as usize], "10");
+
+        let (row, widget, choices) = combo("7");
+        assert_eq!(choices[widget.selected() as usize], "7");
+        assert!(
+            settings::pending_edits(std::slice::from_ref(&row))
+                .edits
+                .is_empty(),
+            "an untouched invalid row produced an edit"
+        );
+
+        widget.set_selected(choices.iter().position(|c| c == "6").unwrap() as u32);
+        let pending = settings::pending_edits(std::slice::from_ref(&row));
+        assert_eq!(pending.edits.len(), 1);
+        assert_eq!(pending.edits[0].value, "6");
     }
 
     /// A repeated key is an ordered list: editing one entry keeps the others,
@@ -2272,6 +2361,9 @@ mod tests {
             return;
         }
         headless_control_center_builds_every_page();
+        absent_rows_show_niri_defaults();
+        multi_token_choice_rows_keep_their_value();
+        one_of_int_rows_map_values_and_show_an_invalid_one();
         async_work_shows_the_busy_state_and_returns_on_the_main_loop();
         saving_edits_writes_the_owning_include_and_not_the_root();
         repeatable_rows_model_ordered_lists();
@@ -2287,6 +2379,7 @@ mod tests {
         sidepanels_profiles_tab();
         sidepanels_rules_tab();
         sidepanels_rebuilds_after_init_and_advanced_saves();
+        sidepanels_validation_runs_off_the_gtk_thread();
         displays_mirror_apply_reaches_the_monitor_cli();
         automation_plugins_group();
     }
@@ -4045,6 +4138,77 @@ window-shaders {
             "the Advanced save did not rebuild the page"
         );
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The owning app's validator runs off the GTK thread, so a slow probe
+    /// cannot freeze the window.
+    fn sidepanels_validation_runs_off_the_gtk_thread() {
+        if !ensure_gtk() {
+            return;
+        }
+        #[derive(Default)]
+        struct ThreadRecordingRunner {
+            thread: std::sync::Mutex<Option<std::thread::ThreadId>>,
+        }
+        impl CommandRunner for ThreadRecordingRunner {
+            fn run(&self, program: &str, args: &[&str]) -> CommandResult {
+                if program == "loom-sidepanels" && args.contains(&"--validate") {
+                    *self.thread.lock().unwrap() = Some(std::thread::current().id());
+                }
+                CommandResult::output(program, args.iter().copied(), 0, "", "")
+            }
+        }
+
+        let application = adw::Application::builder()
+            .application_id("org.loom.Settings.SidepanelsThreadTest")
+            .build();
+        let _ = application.register(None::<&gtk::gio::Cancellable>);
+        application.connect_activate(|_| {});
+        application.activate();
+
+        let dir = std::env::temp_dir().join(format!(
+            "loom-settings-sidepanels-thread-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let config_path = dir.join("config.json");
+        std::fs::copy(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sidepanels-config.json"),
+            &config_path,
+        )
+        .unwrap();
+        let _env = EnvGuard::set("LOOM_SIDEPANELS_CONFIG", &config_path);
+        let runner = Arc::new(ThreadRecordingRunner::default());
+        let app = build_application(
+            &application,
+            dir.join("config.kdl"),
+            String::new(),
+            runner.clone() as Arc<dyn CommandRunner>,
+        );
+        let page = app
+            .stack
+            .child_by_name(Page::Sidepanels.name())
+            .expect("the Sidepanels page is not in the stack");
+        let group =
+            find_group(&page, "Panel configuration").expect("the config JSON editor is missing");
+        let view = find_text_view(group.upcast_ref()).expect("the JSON editor has no text view");
+        let buffer = view.buffer();
+        buffer.set_text(r#"{"version":2,"panels":[]}"#);
+        click(&find_button(group.upcast_ref(), "Save").expect("the JSON Save button is missing"));
+        for _ in 0..100 {
+            if runner.thread.lock().unwrap().is_some() {
+                break;
+            }
+            pump(30);
+        }
+        let recorded = *runner.thread.lock().unwrap();
+        assert_ne!(
+            recorded.expect("the validator never ran"),
+            std::thread::current().id(),
+            "the validator ran on the GTK thread"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

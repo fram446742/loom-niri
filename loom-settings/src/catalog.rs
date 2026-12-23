@@ -88,7 +88,7 @@ pub const CATALOG: &[SettingSpec] = &[
         label: "Gaps",
         help: "Logical pixels between windows (fractional values allowed).",
         kind: Kind::Float {
-            min: -65535.0,
+            min: 0.0,
             max: 65535.0,
             default: Some(16.0),
         },
@@ -3713,14 +3713,16 @@ pub fn output_names(text: &str) -> Result<Vec<String>, PatchError> {
 /// cannot insert into it and would append a duplicate block that niri ignores.
 pub fn keyboard_names(text: &str) -> Result<Vec<String>, PatchError> {
     let scan = scan(text)?;
-    let mut names = Vec::new();
+    let mut names: Vec<String> = Vec::new();
     for block in &scan.blocks {
         if block.path.len() == 2
             && block.path[0].name == "input"
             && block.path[0].args.is_empty()
             && block.path[1].name == "keyboard"
             && block.path[1].args.len() == 1
-            && !names.contains(&block.path[1].args[0])
+            && !names
+                .iter()
+                .any(|name| name.eq_ignore_ascii_case(&block.path[1].args[0]))
         {
             names.push(block.path[1].args[0].clone());
         }
@@ -4167,31 +4169,48 @@ pub fn kind_of(path: &str) -> Option<Kind> {
         })
 }
 
+/// Whether `path` has `prefix` followed by the dotted `suffix`, by name.
+///
+/// Arguments are ignored, so a named block (`workspace "x"`) matches its
+/// template, but the whole path must match: a bare key name does not.
+fn path_has_shape(path: &[Segment], prefix: &[&str], suffix: &str) -> bool {
+    let suffix: Vec<&str> = suffix.split('.').collect();
+    path.len() == prefix.len() + suffix.len()
+        && path
+            .iter()
+            .zip(prefix.iter().chain(suffix.iter()))
+            .all(|(segment, name)| segment.name == *name)
+}
+
 /// Whether a key path names a setting niri accepts more than once.
 ///
 /// Repeated keys are edited as one ordered list: reading joins every
 /// occurrence in file order, and writing replaces the list. Matching is by
-/// the key's own name, exactly like [`kind_of`], so a path still counts before
-/// its block exists in the text.
+/// the full path (arguments ignored), so an unqualified key name cannot span
+/// every block that happens to use it; a path still counts before its block
+/// exists in the text.
 pub fn is_repeatable(path: &[Segment]) -> bool {
-    let Some(last) = path.last() else {
-        return false;
-    };
-    let name = last.name.as_str();
-    let is = |kind: Kind, suffix: &str| kind == Kind::Repeatable && suffix == name;
-    CATALOG
+    let is = |kind: Kind| kind == Kind::Repeatable;
+    CATALOG.iter().any(|spec| {
+        is(spec.kind) && {
+            let names: Vec<&str> = spec.path.split('.').collect();
+            path.len() == names.len()
+                && path
+                    .iter()
+                    .zip(names)
+                    .all(|(segment, name)| segment.name == name)
+        }
+    }) || OUTPUT_TEMPLATES
         .iter()
-        .any(|spec| is(spec.kind, spec.path.rsplit('.').next().unwrap_or_default()))
-        || OUTPUT_TEMPLATES
-            .iter()
-            .any(|template| is(template.kind, template.suffix))
-        || WORKSPACE_TEMPLATES
-            .iter()
-            .any(|template| is(template.kind, template.suffix))
-        || PRESET_TEMPLATES.iter().any(|(_, templates)| {
-            templates
-                .iter()
-                .any(|template| is(template.kind, template.suffix))
+        .any(|template| is(template.kind) && path_has_shape(path, &["output"], template.suffix))
+        || WORKSPACE_TEMPLATES.iter().any(|template| {
+            is(template.kind) && path_has_shape(path, &["workspace"], template.suffix)
+        })
+        || PRESET_TEMPLATES.iter().any(|(parent, templates)| {
+            templates.iter().any(|template| {
+                is(template.kind)
+                    && path_has_shape(path, &[parent, "preset"], template.suffix)
+            })
         })
 }
 
@@ -4393,6 +4412,25 @@ window-shaders {
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn repeatable_matching_needs_the_full_path() {
+        let path = |text| crate::parse_path(text).unwrap();
+        assert!(is_repeatable(&path("debug.ignore-drm-device")));
+        assert!(is_repeatable(&path(r#"workspace "x".open-on-output"#)));
+        // A bare key name must not span every block that uses it.
+        assert!(!is_repeatable(&path("ignore-drm-device")));
+        assert!(!is_repeatable(&path("open-on-output")));
+        assert!(!is_repeatable(&path(r#"output "eDP-1".open-on-output"#)));
+    }
+
+    #[test]
+    fn keyboard_device_names_dedupe_case_insensitively() {
+        // niri matches device names with `eq_ignore_ascii_case`, so two blocks
+        // differing only in case are one device.
+        let text = "input {\n    keyboard \"Dev\" {\n        repeat-delay 100\n    }\n    keyboard \"dev\" {\n        repeat-delay 200\n    }\n}\n";
+        assert_eq!(keyboard_names(text).unwrap(), vec!["Dev".to_owned()]);
     }
 
     #[test]
@@ -4885,6 +4923,20 @@ layout {
         // The compositor's own parser accepts the widened values.
         let config = "layout {\n    focus-ring {\n        width 96\n    }\n    border {\n        width 100.5\n    }\n}\n";
         niri_config::Config::parse_mem(config).expect("niri accepts FloatOrInt border widths");
+    }
+
+    #[test]
+    fn gaps_reject_negative_values() {
+        let kind = CATALOG
+            .iter()
+            .find(|spec| spec.path == "layout.gaps")
+            .expect("gaps row")
+            .kind;
+        assert_eq!(normalize(kind, "0").unwrap(), "0");
+        assert_eq!(normalize(kind, "12.5").unwrap(), "12.5");
+        assert!(normalize(kind, "-1").is_err(), "negative gaps");
+        niri_config::Config::parse_mem("layout {\n    gaps -1\n}\n")
+            .expect_err("niri rejects negative gaps");
     }
 
     #[test]

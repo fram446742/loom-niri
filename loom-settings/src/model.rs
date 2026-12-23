@@ -132,20 +132,26 @@ pub fn import_model(text: &str, model: &Model) -> Result<String, PatchError> {
     }
 
     let mut index = 0;
+    let mut lists_written: Vec<String> = Vec::new();
     while index < model.settings.len() {
         let setting = &model.settings[index];
         let kind = find(&out, &setting.path)
             .map(|spec| spec.kind)
             .or_else(|| kind_of(&setting.path));
-        // Consecutive entries with the same repeatable path are one list.
+        // Every entry with the same repeatable path is one list, however the
+        // model interleaves them: write it once, in model order.
         if kind == Some(Kind::Repeatable) {
-            let path = setting.path.clone();
-            let mut values = Vec::new();
-            while index < model.settings.len() && model.settings[index].path == path {
-                values.push(model.settings[index].value.clone());
-                index += 1;
+            if !lists_written.contains(&setting.path) {
+                lists_written.push(setting.path.clone());
+                let values: Vec<String> = model
+                    .settings
+                    .iter()
+                    .filter(|entry| entry.path == setting.path)
+                    .map(|entry| entry.value.clone())
+                    .collect();
+                out = patch(&out, &Edit::list(setting.path.clone(), values))?;
             }
-            out = patch(&out, &Edit::list(path, values))?;
+            index += 1;
             continue;
         }
         let edit = if setting.flag && !setting.raw {
@@ -318,6 +324,30 @@ environment {
         let parsed: Model = serde_json::from_str(&json).unwrap();
         let rebuilt = import_model("", &parsed).unwrap();
         assert_eq!(export_model(&rebuilt).settings, model.settings);
+    }
+
+    #[test]
+    fn import_groups_non_consecutive_repeatable_entries() {
+        let setting = |path: &str, value: &str| SettingValue {
+            path: path.to_owned(),
+            value: value.to_owned(),
+            flag: false,
+            raw: false,
+        };
+        let model = Model {
+            settings: vec![
+                setting("debug.ignore-drm-device", "/dev/dri/card1"),
+                setting("layout.gaps", "8"),
+                setting("debug.ignore-drm-device", "/dev/dri/card2"),
+            ],
+            ..Model::default()
+        };
+        let imported = import_model("", &model).unwrap();
+        assert_eq!(
+            crate::nodes::repeated_values(&imported, "debug.ignore-drm-device").unwrap(),
+            vec!["/dev/dri/card1", "/dev/dri/card2"]
+        );
+        assert!(imported.contains("8"));
     }
 
     #[test]

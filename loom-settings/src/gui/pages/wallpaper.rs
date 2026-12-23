@@ -1534,13 +1534,28 @@ fn target_rows(stored: &[String], runtime: &[String]) -> Vec<TargetRow> {
                 continue;
             }
             // Both the bare and the prefixed key exist: keep both editable
-            // under distinct titles instead of hiding one.
-            rows[index].display = format!("{display} (legacy \"{}\")", existing.key);
-            rows.push(TargetRow {
-                display,
-                key: key.clone(),
-                problem: None,
-            });
+            // under distinct titles instead of hiding one. The "(legacy)"
+            // label always follows the bare key, whatever its stored order.
+            let is_legacy = |key: &str| {
+                matches!(
+                    integrations::TargetKey::parse(key),
+                    Ok(integrations::TargetKey::LegacyWorkspace(_))
+                )
+            };
+            if is_legacy(key) && !is_legacy(&existing.key) {
+                rows.push(TargetRow {
+                    display: format!("{display} (legacy \"{key}\")"),
+                    key: key.clone(),
+                    problem: None,
+                });
+            } else {
+                rows[index].display = format!("{display} (legacy \"{}\")", existing.key);
+                rows.push(TargetRow {
+                    display,
+                    key: key.clone(),
+                    problem: None,
+                });
+            }
         } else {
             rows.push(TargetRow {
                 display,
@@ -3277,6 +3292,28 @@ mod tests {
                 problem: None,
             }
         );
+    }
+
+    #[test]
+    fn the_legacy_label_follows_the_bare_key() {
+        // Whichever key is stored first, the "(legacy)" title belongs to the
+        // bare form and the prefixed form keeps the plain title.
+        for stored in [
+            ["workspace:1".to_owned(), "1".to_owned()],
+            ["1".to_owned(), "workspace:1".to_owned()],
+        ] {
+            let rows = target_rows(&stored, &[]);
+            let legacy = rows
+                .iter()
+                .find(|row| row.key == "1")
+                .expect("the bare key is hidden");
+            assert_eq!(legacy.display, "workspace:1 (legacy \"1\")");
+            let canonical = rows
+                .iter()
+                .find(|row| row.key == "workspace:1")
+                .expect("the prefixed key is hidden");
+            assert_eq!(canonical.display, "workspace:1");
+        }
     }
 
     #[test]

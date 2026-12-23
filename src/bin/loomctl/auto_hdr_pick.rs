@@ -429,12 +429,24 @@ fn staged_path(path: &Path) -> PathBuf {
     path.with_file_name(format!("{name}.tmp-{}", std::process::id()))
 }
 
+/// A backup name that cannot collide with another write in the same
+/// millisecond: the timestamp is joined by the process id and, if that is
+/// still taken, a counter.
 fn backup_path(path: &Path, millis: u128) -> PathBuf {
     let name = path
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| "config".to_owned());
-    path.with_file_name(format!("{name}.bak-{millis}"))
+    let mut candidate = path.with_file_name(format!("{name}.bak-{millis}-{}", std::process::id()));
+    let mut counter = 0;
+    while candidate.exists() {
+        counter += 1;
+        candidate = path.with_file_name(format!(
+            "{name}.bak-{millis}-{}-{counter}",
+            std::process::id()
+        ));
+    }
+    candidate
 }
 
 /// Writes two files as one unit: both are staged before either target is
@@ -442,6 +454,8 @@ fn backup_path(path: &Path, millis: u128) -> PathBuf {
 /// so the pair is old-or-new and never mixed. Each existing file is backed up
 /// once, before any rename.
 fn write_pair(first: (&Path, &str), second: (&Path, &str)) -> Result<(), String> {
+    // Finish (or roll back) a pair write interrupted by a crash first.
+    recover_journal(first.0)?;
     write_pair_with(first, second, |from, to| fs::rename(from, to))
 }
 
@@ -499,8 +513,29 @@ fn write_pair_with(
         }
     };
 
+    let entries = [
+        JournalEntry {
+            path: first_path.to_path_buf(),
+            backup: first_backup.clone(),
+        },
+        JournalEntry {
+            path: second_path.to_path_buf(),
+            backup: second_backup.clone(),
+        },
+    ];
+    // The journal makes a crash between the two renames recoverable: the next
+    // write restores the old pair instead of leaving it mixed.
+    if let Err(err) = write_journal(first_path, Phase::InFlight, &entries) {
+        for backup in [&first_backup, &second_backup].into_iter().flatten() {
+            let _ = fs::remove_file(backup);
+        }
+        discard_staged();
+        return Err(err);
+    }
+
     if let Err(err) = rename(&first_tmp, first_path) {
         discard_staged();
+        let _ = remove_journal(first_path);
         for backup in [&first_backup, &second_backup].into_iter().flatten() {
             let _ = fs::remove_file(backup);
         }
@@ -508,12 +543,113 @@ fn write_pair_with(
     }
     if let Err(err) = rename(&second_tmp, second_path) {
         let _ = fs::remove_file(&second_tmp);
-        restore(first_path, first_backup.as_deref());
-        if let Some(backup) = &second_backup {
-            let _ = fs::remove_file(backup);
+        let restore_error = restore(first_path, first_backup.as_deref(), &rename);
+        let mut message = format!("cannot replace {}: {err}", second_path.display());
+        match restore_error {
+            Ok(()) => {
+                let _ = remove_journal(first_path);
+                if let Some(backup) = &second_backup {
+                    let _ = fs::remove_file(backup);
+                }
+            }
+            Err(restore_error) => {
+                // Keep the backup and the journal so the next run can retry.
+                message.push_str(&format!(
+                    "; restoring {} failed: {restore_error} (backup kept)",
+                    first_path.display()
+                ));
+            }
         }
-        return Err(format!("cannot replace {}: {err}", second_path.display()));
+        return Err(message);
     }
+    // Both targets are new: the journal is marked committed before it is
+    // removed, so a crash here does not roll a successful write back.
+    let _ = write_journal(first_path, Phase::Committed, &entries);
+    let _ = remove_journal(first_path);
+    Ok(())
+}
+
+/// Whether an interrupted pair write had already replaced both files.
+#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+enum Phase {
+    InFlight,
+    Committed,
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+struct JournalEntry {
+    path: PathBuf,
+    backup: Option<PathBuf>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Journal {
+    phase: Phase,
+    entries: Vec<JournalEntry>,
+}
+
+fn journal_path(first_path: &Path) -> PathBuf {
+    first_path.with_file_name(".loom-auto-hdr-pair-journal.json")
+}
+
+fn write_journal(first_path: &Path, phase: Phase, entries: &[JournalEntry]) -> Result<(), String> {
+    let path = journal_path(first_path);
+    let text = serde_json::to_string(&Journal {
+        phase,
+        entries: entries.to_vec(),
+    })
+    .map_err(|err| format!("cannot encode the pair journal: {err}"))?;
+    let tmp = path.with_extension("tmp");
+    fs::write(&tmp, text).map_err(|err| format!("cannot write {}: {err}", tmp.display()))?;
+    if let Err(err) = fs::rename(&tmp, &path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("cannot write {}: {err}", path.display()));
+    }
+    Ok(())
+}
+
+fn remove_journal(first_path: &Path) -> Result<(), String> {
+    match fs::remove_file(journal_path(first_path)) {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(format!(
+            "cannot remove {}: {err}",
+            journal_path(first_path).display()
+        )),
+    }
+}
+
+/// Finishes a pair write a crash interrupted: an in-flight journal restores
+/// every backed-up target, a committed one just cleans up.
+fn recover_journal(first_path: &Path) -> Result<(), String> {
+    let path = journal_path(first_path);
+    let text = match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(err) => return Err(format!("cannot read {}: {err}", path.display())),
+    };
+    let journal: Journal = serde_json::from_str(&text)
+        .map_err(|err| format!("cannot parse {}: {err}", path.display()))?;
+    if journal.phase == Phase::InFlight {
+        for entry in &journal.entries {
+            match &entry.backup {
+                Some(backup) if backup.exists() => {
+                    fs::rename(backup, &entry.path).map_err(|err| {
+                        format!(
+                            "cannot restore {} from {}: {err}",
+                            entry.path.display(),
+                            backup.display()
+                        )
+                    })?
+                }
+                Some(_) => {}
+                None => {
+                    let _ = fs::remove_file(&entry.path);
+                }
+            }
+        }
+    }
+    fs::remove_file(&path).map_err(|err| format!("cannot remove {}: {err}", path.display()))?;
     Ok(())
 }
 
@@ -530,14 +666,26 @@ fn backup(path: &Path, millis: u128) -> Result<Option<PathBuf>, String> {
 
 /// Puts a file back after a half-committed pair write: the backup is renamed
 /// over the new content, or a file that did not exist before is removed.
-fn restore(path: &Path, backup: Option<&Path>) {
+/// A failed rollback is reported, never swallowed: the backup is the only
+/// copy of the old content left.
+fn restore(
+    path: &Path,
+    backup: Option<&Path>,
+    rename: &impl Fn(&Path, &Path) -> std::io::Result<()>,
+) -> Result<(), String> {
     match backup {
-        Some(backup) => {
-            let _ = fs::rename(backup, path);
-        }
-        None => {
-            let _ = fs::remove_file(path);
-        }
+        Some(backup) => rename(backup, path).map_err(|err| {
+            format!(
+                "cannot restore {} from {}: {err}",
+                path.display(),
+                backup.display()
+            )
+        }),
+        None => match fs::remove_file(path) {
+            Ok(()) => Ok(()),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(err) => Err(format!("cannot remove {}: {err}", path.display())),
+        },
     }
 }
 
@@ -876,5 +1024,100 @@ mod tests {
         assert_eq!(format!("{:016x}", fnv1a("steam_app_1")).len(), 16);
         assert_eq!(fnv1a("a"), fnv1a("a"));
         assert_ne!(fnv1a("a"), fnv1a("b"));
+    }
+
+    #[test]
+    fn a_failed_rollback_is_reported_and_keeps_the_backup() {
+        let paths = temp_paths();
+        seed_pair(&paths, "old rule", "old state");
+
+        let error = write_pair_with(
+            (&paths.rule_file, "new rule"),
+            (&paths.state_file, "new state"),
+            |from, to| {
+                if to == paths.state_file {
+                    Err(std::io::Error::other("injected rename failure"))
+                } else if from.to_string_lossy().contains(".bak-") {
+                    Err(std::io::Error::other("injected restore failure"))
+                } else {
+                    fs::rename(from, to)
+                }
+            },
+        )
+        .unwrap_err();
+
+        assert!(error.contains("restoring"), "{error}");
+        assert!(error.contains("backup kept"), "{error}");
+        let backups = entries(&paths, ".bak-");
+        let rule_backup = backups
+            .iter()
+            .find(|name| name.starts_with("auto-hdr.kdl.bak-"))
+            .expect("the rollback deleted its only copy of the old rule");
+        assert_eq!(
+            fs::read_to_string(paths.rule_file.with_file_name(rule_backup)).unwrap(),
+            "old rule"
+        );
+
+        fs::remove_dir_all(paths.rule_file.parent().unwrap().parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn an_interrupted_pair_write_is_rolled_back_on_recovery() {
+        let paths = temp_paths();
+        seed_pair(&paths, "old rule", "old state");
+        let rule_backup = backup_path(&paths.rule_file, 1);
+        let state_backup = backup_path(&paths.state_file, 1);
+        fs::copy(&paths.rule_file, &rule_backup).unwrap();
+        fs::copy(&paths.state_file, &state_backup).unwrap();
+        // A crash after the first rename leaves a mixed pair plus a journal.
+        fs::write(&paths.rule_file, "half new").unwrap();
+        write_journal(
+            &paths.rule_file,
+            Phase::InFlight,
+            &[
+                JournalEntry {
+                    path: paths.rule_file.clone(),
+                    backup: Some(rule_backup),
+                },
+                JournalEntry {
+                    path: paths.state_file.clone(),
+                    backup: Some(state_backup),
+                },
+            ],
+        )
+        .unwrap();
+
+        recover_journal(&paths.rule_file).unwrap();
+
+        assert_eq!(fs::read_to_string(&paths.rule_file).unwrap(), "old rule");
+        assert_eq!(fs::read_to_string(&paths.state_file).unwrap(), "old state");
+        assert!(!journal_path(&paths.rule_file).exists(), "journal survived");
+
+        fs::remove_dir_all(paths.rule_file.parent().unwrap().parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn a_committed_journal_does_not_roll_a_successful_write_back() {
+        let paths = temp_paths();
+        seed_pair(&paths, "new rule", "new state");
+        let rule_backup = backup_path(&paths.rule_file, 1);
+        fs::copy(&paths.rule_file, &rule_backup).unwrap();
+        write_journal(
+            &paths.rule_file,
+            Phase::Committed,
+            &[JournalEntry {
+                path: paths.rule_file.clone(),
+                backup: Some(rule_backup.clone()),
+            }],
+        )
+        .unwrap();
+
+        recover_journal(&paths.rule_file).unwrap();
+
+        assert_eq!(fs::read_to_string(&paths.rule_file).unwrap(), "new rule");
+        assert!(rule_backup.exists(), "the user backup was consumed");
+        assert!(!journal_path(&paths.rule_file).exists());
+
+        fs::remove_dir_all(paths.rule_file.parent().unwrap().parent().unwrap()).ok();
     }
 }

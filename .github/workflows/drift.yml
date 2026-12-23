@@ -103,12 +103,21 @@ jobs:
             exit 0
           fi
 
-          # Match the marker in the body rather than the title, and let jq
-          # pick the first match so no `head` can SIGPIPE under pipefail.
-          issue_number="$(gh issue list --state open --limit 100 --json number,body \
+          # REST, not `gh issue create`: the GraphQL mutation is refused for the
+          # workflow token even with `issues: write` (Resource not accessible by
+          # integration), while the REST issues endpoint accepts it.
+          # Match the marker in the body rather than the title.
+          issue_number="$(gh api "repos/${GITHUB_REPOSITORY}/issues?state=open&per_page=100" \
             --jq 'first(.[] | select((.body // "") | contains("<!-- loom-upstream-drift"))) | .number // empty')"
+          status=0
           if [ -n "$issue_number" ]; then
-            gh issue edit "$issue_number" --body-file drift-issue.md
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/issues/${issue_number}" \
+              -F body=@drift-issue.md > /dev/null || status=$?
           else
-            gh issue create --title "$DRIFT_ISSUE_TITLE" --body-file drift-issue.md
+            gh api "repos/${GITHUB_REPOSITORY}/issues" \
+              -f title="$DRIFT_ISSUE_TITLE" -F body=@drift-issue.md > /dev/null || status=$?
+          fi
+          if [ "$status" -ne 0 ]; then
+            echo "::warning::could not update the drift issue; writing the report to the job summary."
+            cat drift-issue.md >> "$GITHUB_STEP_SUMMARY"
           fi

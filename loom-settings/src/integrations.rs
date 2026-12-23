@@ -11529,4 +11529,42 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn mutators_refuse_a_document_the_app_rejects() {
+        let dir = temp_dir("sidepanels-rejected");
+        let path = dir.join("config.json");
+        let original = r#"{"version":2,"panels":[]}"#;
+        std::fs::write(&path, original).unwrap();
+        let refusing = ScriptedRunner::new().on_prefix(
+            "loom-sidepanels",
+            &["--validate", "--config"],
+            CommandResult::output(
+                "loom-sidepanels",
+                ["--validate", "--config"],
+                1,
+                "",
+                "panel 0 is invalid",
+            ),
+        );
+
+        let error = add_panel(&refusing, &path).unwrap_err();
+        assert!(error.message.contains("panel 0 is invalid"), "{error}");
+        let error = add_rule(&refusing, &path).unwrap_err();
+        assert!(error.message.contains("panel 0 is invalid"), "{error}");
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            original,
+            "a rejected document was written"
+        );
+        assert!(
+            std::fs::read_dir(&dir)
+                .unwrap()
+                .flatten()
+                .all(|entry| !entry.file_name().to_string_lossy().contains(".bak-")),
+            "a rejected document left a backup"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

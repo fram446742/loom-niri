@@ -13,6 +13,7 @@ use smithay::utils::{Logical, Point, Rectangle, Scale, Size, Transform};
 
 use super::focus_ring::{FocusRing, FocusRingRenderElement};
 use super::opening_window::{OpenAnimation, OpeningWindowRenderElement};
+use super::pure::normalize_tab_indicator_config;
 use super::shadow::Shadow;
 use super::tab_indicator::{TabIndicator, TabIndicatorRenderElement, TabInfo};
 use super::{
@@ -349,20 +350,6 @@ impl WindowSizeOverride {
             self.rendered_frames.add(1, Ordering::SeqCst);
         }
     }
-}
-
-/// Tabs inside a tile are laid out horizontally: a vertical bar next to the window would take
-/// width the column doesn't reserve.
-fn normalize_tab_indicator_config(
-    mut config: niri_config::TabIndicator,
-) -> niri_config::TabIndicator {
-    use niri_config::TabIndicatorPosition;
-
-    config.position = match config.position {
-        TabIndicatorPosition::Left | TabIndicatorPosition::Top => TabIndicatorPosition::Top,
-        TabIndicatorPosition::Right | TabIndicatorPosition::Bottom => TabIndicatorPosition::Bottom,
-    };
-    config
 }
 
 #[derive(Debug, Default)]

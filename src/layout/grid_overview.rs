@@ -9,6 +9,7 @@ use smithay::utils::{Logical, Point, Rectangle, Size};
 
 use super::axis::AxisMap;
 use super::focus_ring::{FocusRing, FocusRingRenderElement};
+use super::pure::{bisect, lerp_radius, stretch_rect};
 use super::tab_indicator::{TabIndicator, TabIndicatorRenderElement, TabInfo};
 use super::{Animation, Clock, LayoutElement, Options, OverviewGesture, OverviewProgress};
 use crate::input::swipe_tracker::SwipeTracker;
@@ -1926,20 +1927,6 @@ fn columns_and_floating<W: LayoutElement>(
     (groups, floating)
 }
 
-/// Narrows down, in `steps` halvings, the largest value that `fits` between `yes`, one that does,
-/// and `no`, one that doesn't.
-fn bisect(mut yes: f64, mut no: f64, steps: u32, fits: impl Fn(f64) -> bool) -> (f64, f64) {
-    for _ in 0..steps {
-        let mid = (yes + no) / 2.;
-        if fits(mid) {
-            yes = mid;
-        } else {
-            no = mid;
-        }
-    }
-    (yes, no)
-}
-
 fn rect_center(r: Rectangle<f64, Logical>) -> Point<f64, Logical> {
     r.loc + Point::from((r.size.w / 2., r.size.h / 2.))
 }
@@ -2040,54 +2027,12 @@ fn slide_progress(anim: &Animation, now: Duration) -> (f64, f64) {
     )
 }
 
-/// Moves each edge of `from` toward `to`, the edges in front in the direction of motion with the
-/// `lead` progress and the ones behind with the `trail` progress.
-fn stretch_rect(
-    from: Rectangle<f64, Logical>,
-    to: Rectangle<f64, Logical>,
-    lead: f64,
-    trail: f64,
-) -> Rectangle<f64, Logical> {
-    let lerp = |a: f64, b: f64, t: f64| a + (b - a) * t;
-    let moves_right = to.loc.x + to.size.w / 2. >= from.loc.x + from.size.w / 2.;
-    let moves_down = to.loc.y + to.size.h / 2. >= from.loc.y + from.size.h / 2.;
-    let (left_t, right_t) = if moves_right {
-        (trail, lead)
-    } else {
-        (lead, trail)
-    };
-    let (top_t, bottom_t) = if moves_down {
-        (trail, lead)
-    } else {
-        (lead, trail)
-    };
-
-    let left = lerp(from.loc.x, to.loc.x, left_t);
-    let right = lerp(from.loc.x + from.size.w, to.loc.x + to.size.w, right_t);
-    let top = lerp(from.loc.y, to.loc.y, top_t);
-    let bottom = lerp(from.loc.y + from.size.h, to.loc.y + to.size.h, bottom_t);
-    Rectangle::new(
-        Point::from((left, top)),
-        Size::from(((right - left).max(0.), (bottom - top).max(0.))),
-    )
-}
-
 /// The focus ring sliding to a new cell.
 #[derive(Debug)]
 struct GridRingSlide {
     from: Rectangle<f64, Logical>,
     from_radius: CornerRadius,
     anim: Animation,
-}
-
-fn lerp_radius(from: CornerRadius, to: CornerRadius, t: f32) -> CornerRadius {
-    let lerp = |a: f32, b: f32| a + (b - a) * t;
-    CornerRadius {
-        top_left: lerp(from.top_left, to.top_left),
-        top_right: lerp(from.top_right, to.top_right),
-        bottom_right: lerp(from.bottom_right, to.bottom_right),
-        bottom_left: lerp(from.bottom_left, to.bottom_left),
-    }
 }
 
 /// A highlight drawn behind the cell of a minimized window, with its own fade.

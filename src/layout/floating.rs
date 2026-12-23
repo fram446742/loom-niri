@@ -9,6 +9,7 @@ use smithay::backend::renderer::element::RenderElement;
 use smithay::utils::{Logical, Point, Rectangle, Scale, Serial, Size};
 
 use super::closing_window::{ClosingWindow, ClosingWindowRenderElement};
+use super::pure::compute_toplevel_bounds;
 use super::scrolling::ColumnWidth;
 use super::tile::{Tile, TileRenderElement, TileRenderSnapshot};
 use super::workspace::{InteractiveResize, ResolvedSize};
@@ -1922,22 +1923,6 @@ impl<W: LayoutElement> FloatingSpace<W> {
             );
         }
     }
-}
-
-fn compute_toplevel_bounds(
-    border_config: niri_config::Border,
-    working_area_size: Size<f64, Logical>,
-) -> Size<i32, Logical> {
-    let mut border = 0.;
-    if !border_config.off {
-        border = border_config.width * 2.;
-    }
-
-    Size::from((
-        f64::max(working_area_size.w - border, 1.),
-        f64::max(working_area_size.h - border, 1.),
-    ))
-    .to_i32_floor()
 }
 
 fn resolve_preset_size(preset: PresetSize, view_size: f64) -> ResolvedSize {

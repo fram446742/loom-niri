@@ -15,7 +15,7 @@ use super::closing_window::{ClosingWindow, ClosingWindowRenderElement};
 #[cfg(feature = "navigation")]
 use super::grid_overview::GridItem;
 use super::monitor::InsertPosition;
-use super::pure::compute_new_view_offset;
+use super::pure::{compute_new_view_offset, compute_working_area};
 use super::tab_indicator::{TabIndicator, TabIndicatorRenderElement, TabInfo};
 use super::tile::{Tile, TileRenderElement, TileRenderSnapshot};
 use super::workspace::{InteractiveResize, ResolvedSize};
@@ -7628,36 +7628,6 @@ impl<W: LayoutElement> Column<W> {
             );
         }
     }
-}
-
-fn compute_working_area(
-    parent_area: Rectangle<f64, Logical>,
-    scale: f64,
-    struts: Struts,
-) -> Rectangle<f64, Logical> {
-    let mut working_area = parent_area;
-
-    // Add struts.
-    working_area.size.w = f64::max(0., working_area.size.w - struts.left.0 - struts.right.0);
-    working_area.loc.x += struts.left.0;
-
-    working_area.size.h = f64::max(0., working_area.size.h - struts.top.0 - struts.bottom.0);
-    working_area.loc.y += struts.top.0;
-
-    // Round location to start at a physical pixel.
-    let loc = working_area
-        .loc
-        .to_physical_precise_ceil(scale)
-        .to_logical(scale);
-
-    let mut size_diff = (loc - working_area.loc).to_size();
-    size_diff.w = f64::min(working_area.size.w, size_diff.w);
-    size_diff.h = f64::min(working_area.size.h, size_diff.h);
-
-    working_area.size -= size_diff;
-    working_area.loc = loc;
-
-    working_area
 }
 
 fn compute_toplevel_bounds(

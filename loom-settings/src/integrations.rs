@@ -4752,10 +4752,23 @@ pub fn create_profile(
     let name = config_name("profile", name)?;
     let mut config = read_bar_json(path)?;
     ensure_bar_v2(&mut config);
-    let panels = config
-        .get("panels")
-        .cloned()
-        .unwrap_or_else(|| Value::Array(Vec::new()));
+    // A profile is a panel list, so a malformed `panels` value must not be
+    // copied into one: the app would then reject the whole config.
+    let panels = match config.get("panels").cloned() {
+        Some(panels) => {
+            let array = panels.as_array().ok_or_else(|| {
+                IntegrationError::new(Tool::Sidepanels, "`panels` must be an array")
+            })?;
+            if let Some(index) = array.iter().position(|panel| !panel.is_object()) {
+                return Err(IntegrationError::new(
+                    Tool::Sidepanels,
+                    format!("panel {index} must contain a JSON object"),
+                ));
+            }
+            panels
+        }
+        None => Value::Array(Vec::new()),
+    };
     let profiles = profiles_object_mut(&mut config)?;
     if profiles.contains_key(&name) {
         return Err(profile_exists(&name));
@@ -9244,11 +9257,13 @@ mod tests {
             (r#"{"version":2,"outputs":[],"panels":[]}"#, "outputs"),
             (r#"{"version":2,"profiles":[],"panels":[]}"#, "profiles"),
             (r#"{"version":2,"rules":{},"panels":[]}"#, "rules"),
+            (r#"{"version":2,"panels":"nope"}"#, "panels"),
+            (r#"{"version":2,"panels":[1]}"#, "panel 0"),
         ] {
             std::fs::write(&path, config).unwrap();
             let error = match tag {
                 "outputs" => set_output_override(&path, "DP-1", "width", "1").unwrap_err(),
-                "profiles" => create_profile(&validator(), &path, "x").unwrap_err(),
+                "profiles" | "panels" | "panel 0" => create_profile(&validator(), &path, "x").unwrap_err(),
                 _ => add_rule(&validator(), &path).unwrap_err(),
             };
             assert!(error.message.contains(tag), "{tag}: {}", error.message);

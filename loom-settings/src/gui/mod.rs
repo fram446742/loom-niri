@@ -4793,11 +4793,23 @@ window-shaders {
                 .expect("the workspace sharing switch is missing");
             let same_monitors = find_switch_row(&assignment, "Same for every monitor")
                 .expect("the monitor sharing switch is missing");
+            // Invalid interval text is marked instead of silently dropped,
+            // and a valid one clears the mark.
+            interval.set_text("not a number");
+            pump(60);
+            assert!(
+                interval.has_css_class("error"),
+                "invalid interval text must be marked"
+            );
             // A sharing switch changes the edited target, so it follows the
             // same discard contract: confirm while dirty, and put the switch
             // back when the confirmation is cancelled.
             interval.set_text("88");
             pump(60);
+            assert!(
+                !interval.has_css_class("error"),
+                "valid interval text must clear the mark"
+            );
             same_workspaces.set_active(false);
             pump(60);
             assert!(

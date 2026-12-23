@@ -128,6 +128,7 @@ files instead of a copy.
 | `scaled_by_one_is_the_identity_and_zero_flattens` | `niri-config/src/appearance.rs` | `scaled_by(1)` is the identity and `scaled_by(0)` is all zeros | ~0.05 s |
 | `with_default_corners_fills_only_an_empty_enabled_set` | `niri-config/src/gestures.rs` | `with_default_corners` is idempotent, preserves `off` and explicit corners, and fills defaults only when enabled with no corner | ~0.1 s |
 | `h_v_factors_prefer_the_axis_then_the_base_then_one` | `niri-config/src/input.rs` | Each axis uses its explicit factor, else the base, else 1 | ~0.1 s |
+| `matches_accepts_exactly_the_connector_or_the_make_model_serial` | `niri-config/src/output.rs` | For a bounded ASCII target, `OutputName::matches` is exactly case-insensitive equality with the connector or with "make model serial", and only the connector when those are absent | ~37 s |
 | `timestamp_duration_round_trip` | `niri-ipc/src/lib.rs` | `Duration -> Timestamp -> Duration` is the identity for `nanos < 1e9` | ~0.03 s |
 | `max_bpc_try_from_accepts_exactly_the_supported_values` | `niri-ipc/src/lib.rs` | `MaxBpc::try_from` succeeds exactly for 6/8/10/12/14/16 and maps back to the value | ~0.02 s |
 | `clamp_preferring_top_left_keeps_the_rect_inside_and_is_idempotent` | `src/utils/pure.rs` | A fitting rect is clamped inside the area (top-left wins) and clamping is idempotent | ~2.6 s |
@@ -208,6 +209,7 @@ cargo kani -p niri-config --harness expanded_by_never_shrinks
 cargo kani -p niri-config --harness scaled_by_one_is_the_identity_and_zero_flattens
 cargo kani -p niri-config --harness with_default_corners_fills_only_an_empty_enabled_set
 cargo kani -p niri-config --harness h_v_factors_prefer_the_axis_then_the_base_then_one
+cargo kani -p niri-config --harness matches_accepts_exactly_the_connector_or_the_make_model_serial
 cargo kani -p niri-ipc --harness timestamp_duration_round_trip
 cargo kani -p niri-ipc --harness max_bpc_try_from_accepts_exactly_the_supported_values
 ```
@@ -234,10 +236,12 @@ Also surveyed and rejected, with the exact command and outcome:
   from `verification/kani` did not finish within 20 minutes (tried with symbolic and with
   fixed 1-3 rect counts); the band sweep's symbolic `BTreeSet`/`Vec` operations do not
   converge in bounded time.
-- `OutputName::matches`/`compare`:
+- `OutputName::matches` with symbolic `String` contents:
   `cargo kani -p niri-config --harness output_name_matches_its_formatted_name_and_ignores_ascii_case`
-  ran for over 10 minutes without a verdict and was killed; symbolic `String` heap contents
-  are too expensive.
+  ran for over 10 minutes without a verdict and was killed. The harness above replaces the
+  target with a bounded ASCII byte array and concrete name fields, which converges.
+  `OutputName::compare` was not attempted: its symbolic `Option<String>` fields are too
+  expensive.
 - `OutputAction::validate`:
   `cargo kani -p niri-ipc --harness output_action_validate_agrees_with_the_modeline_ordering`
   and `cargo kani -p niri-ipc --harness output_action_validate_requires_a_positive_custom_mode_refresh`
